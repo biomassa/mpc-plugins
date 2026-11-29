@@ -1,0 +1,27 @@
+diff --git a/framework/mpc_plugin.h b/framework/mpc_plugin.h
+index dbf239b..632cf38 100644
+--- a/framework/mpc_plugin.h
++++ b/framework/mpc_plugin.h
+@@ -356,6 +356,9 @@ public:
+     virtual void loadExtraState(const uint8_t* data, size_t size) { (void)data; (void)size; }
+     // Optional: custom value text. Return false to use the default formatting.
+     virtual bool formatValue(int index, float plainValue, std::string& out) { (void)index; (void)plainValue; (void)out; return false; }
++    // LOCAL PATCH (blackdingus, 2026-11-29): a parameter name that changes at run time (the MPC re-reads names on a
++    // display update). Return true and set out to override the declared name. Called on the host's threads.
++    virtual bool formatName(int index, std::string& out) { (void)index; (void)out; return false; }
+ 
+     // ----- parameter declaration (call from your constructor) --------------
+     int addParam(const Param& p)
+@@ -673,7 +676,11 @@ inline VstIntPtr dispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntP
+             copyString(str, kStr, p->displayText(index).c_str()); return 0;
+         case effGetParamName:
+             if (index < 0 || index >= p->numParams()) return 0;
+-            copyString(str, kStr, p->param(index).name.c_str()); return 0;
++        {
++            std::string nm;
++            if (!p->formatName(index, nm)) nm = p->param(index).name;
++            copyString(str, kStr, nm.c_str()); return 0;
++        }
+         case effCanBeAutomated:
+             return (index >= 0 && index < p->numParams() && p->param(index).automatable) ? 1 : 0;
+         case effString2Parameter:

@@ -7,11 +7,59 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- Effects per voice (user 2026-11-29): a resonant filter, Drive, Crush, SRR (sample-rate reduction), AM and a tape delay. Order: amp envelope and pad attack / release -> Filter -> Drive -> Crush -> SRR -> AM -> level / pan -> delay -> Master. Each effect has an On / Off button; Off = no effect and no CPU. A switch fades over 10 ms. All effects are Off in a new instance.
+  - Filter: a saturating state variable filter. Morph (LP - BP - HP), Cutoff (20 Hz - 20 kHz), Resonance (self-oscillates at the top), Filt Drive.
+  - Drive (gain 1-40x), Drive Type (Soft, Hard, Fold), Drive Tone (tilt around 1 kHz), Dirt Mix (dry / wet of Drive, Crush, SRR and AM).
+  - Crush (16 to 1 bit), Dither. SRR (44.1 kHz to 50 Hz), SRR Jitter.
+  - AM Depth, AM Rate (0.1 Hz - 12 kHz, default 12 Hz), AM Shape (Sine, Square, Random), AM Track (the rate follows the voice's speed, or its pitch in STRETCH).
+  - Tape delay, stereo, per voice: Dly Time (10 ms - 2 s, glides like tape), Dly Feedback (0-110 %), Dly Tone, Dly Mix (dry / wet), Wow, Flutter, Saturation, Ping-pong (the first echo starts on the voice's side), Dly Width (0 % = mono echoes, 100 % = full width). Delay Off: the echoes ring out (feedback limited to 90 %), then the delay stops computing.
+  - When a voice goes off, its effects fade out over 10 ms (a self-oscillating filter too). The delay echoes go on.
+  - Measured on the MPC One G2 (driftLoop's code in a test program): 4 voices with every effect On take 3.4 % of a 128-frame block (VARI) and 9.7 % (STRETCH); without effects 0.8 % and 8.5 %.
+- Resonator per voice (user 2026-11-29), from Mutable Instruments Rings (MIT, Emilie Gillet; files in `third_party/mi-rings`): the voice's sound excites a resonator, first in the voice's chain (before the Filter). Models MODAL (60 modes), SYMP (8 sympathetic strings, chords from Structure) and STRING (Karplus-Strong with dispersion). Reso Pitch C0-C8 (default C3; Snap to the tuning with the voice's Snap), Structure, Brightness, Damping, Position, Reso Width (stereo: odd modes left, even right) or Balance (Mono: between output 1 and 2; its own value), Reso Mix. RESO and STEREO / MONO buttons on FX 1; V1-V4 there are smaller, between DRIVE and RESO. Rings' own output limiter. Measured on the MPC One G2: 4 STRETCH voices with every effect and Reso Modal on: 15.1 % of a block on average, 18.5 % worst.
+- Pitch in STRETCH: -2400 to +2400 cents (was -1200 to +1200; user 2026-11-29). The Speed knob drives it 1:1.
+- PLAY header reset buttons (user 2026-11-29): VARI "1x" (right of the speed text) brings Speed back to 0 c; STRETCH "P 1x" (left of the text) brings Pitch back to 0 c and "T 1x" (right of the text) brings Time back to 1x. The value glides back over 1 s (evenly in cents; Time evenly per doubling, from Freeze evenly on the knob). Knob moves during the glide are ignored. A button is lit in the voice's colour while its value is at 1x / 0 c. A gesture recording records the glide.
+- A project load starts the voices again that were playing (Latch voices; Hold voices stay off). Project state version 5 (versions 1-4 still load; nothing starts then).
+- EFFECTS function key (before SETUP) with 3 sub-pages: FX 1 (Filter, Drive), FX 2 (Crush / SRR, AM), FX 3 (Delay). The key shows the name of the open sub-page. On / Off buttons above the blocks; V1-V4 buttons at the top right.
+- Segment switches (Drive Type, AM Shape; on VOICE: Pad, Direction, Stretch, Re-entry) have their words in the button pictures. Reason: the generator's Text captions do not draw on the MPC One G2 (the buttons were empty, user 2026-11-29).
+
+- Stretch per voice (user 2026-11-29): VARI (varispeed, as before) or STRETCH (pitch and time apart, with the Bungee library, MPL-2.0). In STRETCH the Speed knob is Pitch (-1200 to +1200 cents, Snap as before; Speed and Pitch are separate values) and Time sets how fast the loop moves (0 = Freeze to 4x, 1x at the centre of the knob). A change of mode while the voice sounds crossfades over 20 ms.
+- STRETCH reads the loop as a continuous signal (the loop engine with its crossfade, Rand Pos and ping-pong), so loop wraps do not dip. Measured: direct jumps dipped 9-16 dB at wraps near the sample start.
+- The gesture recorder also records Time. Project state version 4 (version 1-3 projects still load).
+- PLAY header in STRETCH: pitch and time, for example `+386.3c  T 0.50x`.
+- A mono sample uses a mono Bungee stretcher, a stereo sample a stereo one (user 2026-11-29).
+- Only one STRETCH voice starts per audio block (user 2026-11-29). Measured on the MPC One G2: 4 starts in one block took 87-95 % of a 128-frame block; now 14 %.
+- Each STRETCH voice computes its grains in its own block of four. Measured on the MPC: the worst block with 4 voices went from 30 % to 10 %.
+- Local SDK changes, kept as patches in `tools/sdk-patches/` with `apply.sh`: `tools/build.py` reads an optional `build` block in `plugin.json` (C++ standard, include folders, defines, extra sources); `framework/mpc_plugin.h` has a `formatName()` hook (a parameter name that changes at run time).
+
+### Changed
+
+- Function keys: PLAY, VOICE, AMP ENV, PAN ENV, EFFECTS, SETUP.
+- The engines (VARI, STRETCH) now give the voice before level and pan; level, pan and Master come after the effects. Output with the effects Off is the same as before (checked on rendered test scenes), except in the 20 ms crossfade of a VARI / STRETCH change: there the two engines' pan gains are mixed (difference up to -70 dB).
+- Pages (user 2026-11-29): AMP ENV and PAN ENV show the envelopes of the focused voice, in its colour; they replace ENV1-ENV4 and PAN1-PAN4. Function keys: PLAY, VOICE, AMP ENV, PAN ENV, SETUP. The envelopes stay per voice (saved and automatable as before).
+- V1-V4 buttons at the top left of VOICE, AMP ENV and PAN ENV change the focused voice (user 2026-11-29).
+- Playheads (user 2026-11-29): an 8 x 8 px square that moves in its own strip under the waveform (PLAY) and under the envelope (AMP ENV, PAN ENV): white while the voice plays, grey while it is off. 15 updates per second. Reason, measured on the MPC One G2: the playheads over the waveform and the envelope made the MPC redraw the whole area under them; the MPC's UI thread used 40 % (PLAY) and 77 % (ENV page) of one core, 2.5 % on VOICE. driftLoop now sends about 45 display updates per second (was about 270).
+- Q-Links on PLAY and the VOICE page (user 2026-11-29): 5-8 Speed (Pitch), Time, Snap, Stretch; 13-16 Master, Crossfade, Direction, Zoom.
+- driftLoop builds with C++20.
+
+### Removed
+
+- The diagnostic log (/tmp/driftloop.log on the MPC: MIDI events, state lines).
+
+### Fixed
+
+- STRETCH starts at low Pitch with high Time: Bungee read up to 6144 frames before the pre-filled part (silence there, a softer start; already at -1200 c with Time 4x). The pre-fill now follows Bungee's measured look-back (2048 + 512 x Time / pitch ratio frames, at least 4096).
+- Tape delay: the read position could round to one frame past the end of the delay line (float precision), which read memory outside the line and could put NaN into the feedback loop (the echoes then went silent). Found as a test that failed in 3 of 14 runs; the read index is now computed in double and kept inside the line.
+- During a state load the gesture state display (G1-G4 State) no longer overwrites the value being restored (host simulator round trip failed in 6-8 of 30 runs after the effects were added; 0 of 60 now).
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
 
-- First version: a barebones free-running looper (MVP). The user's decisions are in `PLAN.md`.
+- A free running looper with gesture recorder
 - 4 voices on pads 1-4 (Pad 1 Note, default 37). Per voice: Latch / Hold, Ghost / Restart, sample, Start, Length, Speed (+-2400 cents, Snap to the tuning), Direction (Fwd, Rev, Ping), Rand Pos, Level, Pan.
 - 10 ms crossfade at the loop wrap. Shortest loop 50 ms.
 - PLAY page: header (voice, sample, speed, direction buttons), waveform of the focused voice with start / end lines that you drag, field with the 4 voices (pan / level) that you drag, sample list.

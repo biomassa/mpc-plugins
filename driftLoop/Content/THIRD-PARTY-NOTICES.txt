@@ -1,0 +1,49 @@
+driftLoop by blackdingus - third-party notices
+==============================================
+
+driftLoop itself is MIT licensed (github.com/biomassa/mpc-plugins, folder driftLoop).
+
+1. Bungee (STRETCH mode)
+   Bungee Basic by Parabola Research, https://github.com/kupix/bungee (commit 61f52bf).
+   Licence: Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/).
+   The source code of the Bungee files used is in driftLoop/third_party/bungee of
+   https://github.com/biomassa/mpc-plugins, without changes.
+
+2. Eigen (used by Bungee)
+   https://eigen.tuxfamily.org, built with EIGEN_MPL2_ONLY.
+   Licence: Mozilla Public License 2.0. Source: driftLoop/third_party/bungee/submodules/eigen
+   of https://github.com/biomassa/mpc-plugins.
+
+3. pffft (used by Bungee)
+   https://bitbucket.org/jpommier/pffft, Copyright (c) 2013 Julien Pommier; based on FFTPACK
+   (Copyright (c) 2004 the University Corporation for Atmospheric Research).
+   Licence: the FFTPACK licence (BSD-like); full text in
+   driftLoop/third_party/bungee/submodules/pffft of https://github.com/biomassa/mpc-plugins.
+
+4. Mutable Instruments Rings and stmlib (resonator)
+   https://github.com/pichenettes/eurorack (folder rings), https://github.com/pichenettes/stmlib
+   Copyright 2015 Emilie Gillet (and 2012 for stmlib).
+   Change: the sample rate in rings/dsp/dsp.h is 44.1 kHz (was 48 kHz).
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+   THE SOFTWARE.
+
+5. Inspiration (no code used)
+   driftLoop is inspired by the Max patch oual_qroccss from Philip Meyer's Max tutorials,
+   https://github.com/pdmeyer/philip-meyer-max-tutorials (MIT), which updates an original
+   patch by an unknown author (2007).

@@ -1,0 +1,122 @@
+diff --git a/tools/build.py b/tools/build.py
+index cdbbe32..cd48258 100644
+--- a/tools/build.py
++++ b/tools/build.py
+@@ -26,6 +26,8 @@ Standard library only. Python 3.9+.
+ """
+ 
+ import argparse
++import glob as globmod
++import hashlib
+ import json
+ import os
+ import platform
+@@ -353,6 +355,7 @@ class Builder:
+         self.zig = None
+         self.docker = None
+         self.system_cxx = None
++        self.build_cfg = manifest.get("build", {}) if isinstance(manifest.get("build", {}), dict) else {}
+         self.version_script_ok = os.path.isfile(EXPORTS_MAP)
+         if not self.version_script_ok:
+             warn("tools/exports.map is missing; building without a linker version script")
+@@ -375,8 +378,56 @@ class Builder:
+         flags.append("-I" + os.path.join(self.project, "src"))
+         for d in self.args.define or []:
+             flags.append("-D" + d)
++        # LOCAL PATCH (blackdingus, 2026-11-29): optional "build" block in plugin.json (C++ standard, include
++        # dirs, defines, extra sources). Redo it if an SDK update overwrites this file.
++        std = self.build_cfg.get("cxxStd")
++        if std:
++            flags = ["-std=" + std if f.startswith("-std=") else f for f in flags]
++        flags += self.extra_cflags()
+         return flags
+ 
++    def extra_cflags(self):
++        out = []
++        for d in self.build_cfg.get("includeDirs", []):
++            out.append("-I" + os.path.join(self.project, d))
++        for d in self.build_cfg.get("defines", []):
++            out.append("-D" + d)
++        return out
++
++    def extra_objects(self, label, cxx, cc, target_flags):
++        """LOCAL PATCH: compiles plugin.json build.extraSources to cached objects in build/obj/<label>/."""
++        groups = self.build_cfg.get("extraSources", [])
++        if not groups:
++            return []
++        objdir = os.path.join(self.project, "build", "obj", label)
++        os.makedirs(objdir, exist_ok=True)
++        objs = []
++        base = ["-O0", "-g"] if self.args.debug else ["-O2"]
++        base += ["-fPIC", "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-w"] + self.extra_cflags()
++        for g in groups:
++            lang = g.get("lang", "c++")
++            files = []
++            for pat in g.get("files", []):
++                files += sorted(globmod.glob(os.path.join(self.project, pat)))
++            for f in files:
++                if lang == "c":
++                    argv = cc + base + target_flags + g.get("flags", []) + ["-c", f]
++                else:
++                    std = "-std=" + self.build_cfg.get("cxxStd", "c++17")
++                    argv = cxx + base + [std, "-fvisibility-inlines-hidden"] + target_flags + g.get("flags", []) + ["-c", f]
++                key = hashlib.sha1((" ".join(argv) + f).encode()).hexdigest()[:10]
++                obj = os.path.join(objdir, os.path.splitext(os.path.basename(f))[0] + "-" + key + ".o")
++                if not (os.path.isfile(obj) and os.path.getmtime(obj) >= os.path.getmtime(f)):
++                    code, out = run(argv + ["-o", obj])
++                    if code != 0:
++                        log(out.rstrip())
++                        raise BuildError("%s: compiling %s failed" % (label, os.path.relpath(f, self.project)))
++                objs.append(obj)
++        with open(os.path.join(objdir, "objects.txt"), "w") as fh:   # the current list (old objects may stay in the folder)
++            fh.write("\n".join(objs) + "\n")
++        log("  [%s] %d extra object%s (plugin.json build.extraSources)" % (label, len(objs), "" if len(objs) == 1 else "s"))
++        return objs
++
+     def link_flags_arm(self):
+         flags = ["-Wl,--gc-sections"]
+         if not self.args.debug:
+@@ -408,13 +459,15 @@ class Builder:
+     def build_native(self, output):
+         flags = self.common_flags()
+         if self.toolchain == "zig":
+-            argv = self.zig + ["c++"] + flags + native_target_flags_for_zig() + ["-o", output] + self.sources
++            objs = self.extra_objects("native", self.zig + ["c++"], self.zig + ["cc"], native_target_flags_for_zig())
++            argv = self.zig + ["c++"] + flags + native_target_flags_for_zig() + ["-o", output] + self.sources + objs
+         else:
+             if not self.system_cxx:
+                 warn("no native C++ compiler found (c++/g++/clang++); skipping the native build and host_sim.\n"
+                      "         Install a compiler, or use --toolchain zig, to get parameter dumps and host-sim testing.")
+                 return False
+-            argv = self.system_cxx + flags + ["-o", output] + self.sources
++            objs = self.extra_objects("native", self.system_cxx, ["cc"], [])
++            argv = self.system_cxx + flags + ["-o", output] + self.sources + objs
+             if IS_MAC:
+                 argv.append("-dynamiclib")
+         self.compile("native", argv, output)
+@@ -428,6 +481,8 @@ class Builder:
+         Windows/Linux: build/desktop/<Name>/<slug>.dll|so beside plugin.json and Content/; copy the whole folder
+                        into the host's VST2 folder.
+         Returns the path to copy."""
++        if self.build_cfg.get("extraSources"):
++            raise BuildError("--target desktop does not support plugin.json build.extraSources (local patch)")
+         base = os.path.join(self.project, "build", "desktop")
+         name = legal_filename(self.manifest["name"])
+         if os.path.isdir(base):
+@@ -525,9 +580,14 @@ class Builder:
+         if self.version_script_ok:
+             flags.append("-Wl,--version-script=" + EXPORTS_MAP)
+         if self.toolchain == "zig":
+-            argv = self.zig + ["c++"] + flags + ["-target", zig_target, "-mcpu=" + zig_cpu, "-o", output] + self.sources
++            tf = ["-target", zig_target, "-mcpu=" + zig_cpu]
++            objs = self.extra_objects(target, self.zig + ["c++"], self.zig + ["cc"], tf)
++            argv = self.zig + ["c++"] + flags + tf + ["-o", output] + self.sources + objs
+         else:
+-            argv = [gcc] + flags + gcc_arch + ["-static-libstdc++", "-static-libgcc", "-o", output] + self.sources
++            if self.build_cfg.get("extraSources") and self.toolchain == "docker":
++                raise BuildError("plugin.json build.extraSources is not supported with --toolchain docker (local patch)")
++            objs = self.extra_objects(target, [gcc], [gcc[:-2] + "cc"], gcc_arch)
++            argv = [gcc] + flags + gcc_arch + ["-static-libstdc++", "-static-libgcc", "-o", output] + self.sources + objs
+             if self.toolchain == "docker":
+                 self.docker.ensure_image()
+                 argv = self.docker.wrap(argv)

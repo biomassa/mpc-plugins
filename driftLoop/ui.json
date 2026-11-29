@@ -27,8 +27,9 @@
           "widget": "fader"
         },
         {
-          "param": "Snap",
-          "widget": "switch"
+          "param": "Time",
+          "widget": "fader",
+          "polarity": "bipolar"
         },
         "empty",
         {
@@ -40,27 +41,197 @@
           "widget": "fader"
         },
         {
-          "param": "Direction",
+          "param": "Snap",
           "widget": "switch"
         },
         {
           "param": "Pad",
           "widget": "switch"
         },
-        "empty",
+        {
+          "param": "Direction",
+          "widget": "switch"
+        },
         {
           "param": "Pan",
           "widget": "knob",
           "polarity": "bipolar"
         },
         {
-          "param": "Zoom",
-          "widget": "knob"
+          "param": "Stretch",
+          "widget": "switch"
         },
         {
           "param": "Re-entry",
           "widget": "switch"
         },
+        {
+          "param": "Zoom",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "FX 1",
+      "controls": [
+        {
+          "param": "Morph",
+          "widget": "knob"
+        },
+        {
+          "param": "Drive",
+          "widget": "fader"
+        },
+        {
+          "param": "Reso Model",
+          "widget": "switch"
+        },
+        {
+          "param": "Damping",
+          "widget": "fader"
+        },
+        {
+          "param": "Cutoff",
+          "widget": "knob"
+        },
+        {
+          "param": "Drive Type",
+          "widget": "switch"
+        },
+        {
+          "param": "Reso Pitch",
+          "widget": "knob"
+        },
+        {
+          "param": "Position",
+          "widget": "fader"
+        },
+        {
+          "param": "Resonance",
+          "widget": "fader"
+        },
+        {
+          "param": "Drive Tone",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Structure",
+          "widget": "fader"
+        },
+        {
+          "param": "Reso Width",
+          "widget": "fader"
+        },
+        {
+          "param": "Filt Drive",
+          "widget": "fader"
+        },
+        {
+          "param": "Dirt Mix",
+          "widget": "fader"
+        },
+        {
+          "param": "Brightness",
+          "widget": "fader"
+        },
+        {
+          "param": "Reso Mix",
+          "widget": "fader"
+        }
+      ]
+    },
+    {
+      "name": "FX 2",
+      "controls": [
+        {
+          "param": "Crush",
+          "widget": "fader"
+        },
+        {
+          "param": "AM Depth",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Dither",
+          "widget": "fader"
+        },
+        {
+          "param": "AM Rate",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "SRR",
+          "widget": "knob"
+        },
+        {
+          "param": "AM Shape",
+          "widget": "switch"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "SRR Jitter",
+          "widget": "fader"
+        },
+        {
+          "param": "AM Track",
+          "widget": "switch"
+        },
+        "empty",
+        "empty"
+      ]
+    },
+    {
+      "name": "FX 3",
+      "controls": [
+        {
+          "param": "Dly Time",
+          "widget": "knob"
+        },
+        {
+          "param": "Wow",
+          "widget": "fader"
+        },
+        {
+          "param": "Dly Width",
+          "widget": "fader"
+        },
+        "empty",
+        {
+          "param": "Dly Feedback",
+          "widget": "fader"
+        },
+        {
+          "param": "Flutter",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Dly Tone",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Saturation",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Dly Mix",
+          "widget": "fader"
+        },
+        {
+          "param": "Ping-pong",
+          "widget": "switch"
+        },
+        "empty",
         "empty"
       ]
     },

@@ -60,6 +60,11 @@ def text_png(path, w, h, text, bg, fg, size=22, border=None):
     im.save(path)
 
 
+def _text_w(text, size):
+    """The width in px of text at a font size (as text_png draws it)."""
+    return ImageDraw.Draw(Image.new("RGBA", (1, 1))).textbbox((0, 0), text, font=_font(size))[2]
+
+
 def slot_xy(k):
     """Top-left of slot k (reading order) of the generator's 4 x 4 grid."""
     return SLOT_X[k % 4], SLOT_Y[k // 4]
@@ -171,6 +176,8 @@ class Lists:
             tag = "" if lit == ON_C else "_%02x%02x%02x" % lit
             bx, by = x + 15 + col * (w + gap), (y + 50 + r * (h + 4)) if tall else (y + BODY_Y + r * (h + 2))
             px = PAD_PX if rows == 1 else PAD2_PX
+            while px > 14 and _text_w(c, px) > w:   # 2026-11-28: shrink a caption that is cut off (ASSIGN "Row Pad")
+                px -= 1
             on = self._img(f"pad_{w}x{h}_{i}_{c}_on{tag}".replace("/", "-").replace(" ", "_"), w, h, c, lit, DARK_C, px)
             off = self._img(f"pad_{w}x{h}_{i}_{c}_off".replace("/", "-").replace(" ", "_"), w, h, c, OFF_C, (0xe4, 0xe4, 0xe6), px)
             out.append(_button(f"{prefix}_{i}", f"Parameter {pidx}", on, off, i, n, f"{bx} {by} {w} {h}"))

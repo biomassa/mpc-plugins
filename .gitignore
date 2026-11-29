@@ -5,6 +5,9 @@ dist/
 # macOS
 .DS_Store
 
+# Python caches (skin scripts)
+__pycache__/
+
 # AI assistant files
 CLAUDE.md
 CLAUDE.local.md
@@ -18,4 +21,4 @@ AGENTS.md
 
 # driftLoop research (user 2026-11-29): stretcher test renders and fetched libraries
 driftLoop/research/
-driftLoop/third_party/
+# driftLoop/third_party/bungee is tracked (user 2026-11-29: only the files the build needs); the full clones are in driftLoop/research/third_party
