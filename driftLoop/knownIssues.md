@@ -5,7 +5,7 @@
 - **Status (0.2.0, 2026-11-29):** tested on the MPC One G2 by the author, in the unit tests and in the host simulator. The items below were open when they were written; some may be answered by now.
 - The waveform uses 240 film-strip columns driven by parameters, as Loopop's Grain Synth does on the MPC One G2. Not yet seen in driftLoop on the MPC.
 - Not known: does the MPC record automation of a voice parameter (V2 Speed ...) when you turn its mirror (Speed) on a Q-Link? The plugin writes the voice parameter and tells the host.
-- The mirror parameters (Start, Speed ... without a voice number) cannot be automated (user 2026-11-29). Not known: do the MPC's Q-Links still drive a parameter that cannot be automated? Test this first on the MPC.
+- The mirror parameters (Start, Speed ... without a voice number) cannot be automated. Not known: do the MPC's Q-Links still drive a parameter that cannot be automated? Test this first on the MPC.
 - The waveform sends at most 60 column reports to the MPC for each 30 ms pass (a full redraw takes about 120 ms). This is a precaution after percSeq 1.0.0 (crackles with 51-252 reports per action; that cause is not proven).
 - Not known: does the drag on the speed text (a transparent knob with a horizontal drag) work on the MPC?
 - Not known: how the Q-Link sidebar of the MPC covers the right part of the waveform and the field.
@@ -28,19 +28,19 @@
 - CPU of STRETCH was measured on the MPC One G2 with driftLoop's code in a test program beside the MPC app (see README, CPU), not inside the MPC app. Measure it in the app after the install.
 - A STRETCH start prepares 93 ms of the loop and starts Bungee: about 0.33 ms (14 % of a block) on the MPC. Only one voice starts per block, so the 4th of 4 pads hit together starts 8.7 ms late.
 - Pitch up makes more Bungee grains (256 output frames per grain at +1200 c, 1024 at -1200 c). Measured at +1200 c with 4 voices: 8 % average, 10.5 % worst block.
-- A mono sample uses a mono stretcher (user 2026-11-29). On the Mac this saves about 16 % of a STRETCH voice's work (12.6 against 15.0 microseconds per block), not half. Not measured on the MPC. Each voice keeps a mono and a stereo stretcher (about 0.3 and 0.45 MB).
+- A mono sample uses a mono stretcher. On the Mac this saves about 16 % of a STRETCH voice's work (12.6 against 15.0 microseconds per block), not half. Not measured on the MPC. Each voice keeps a mono and a stereo stretcher (about 0.3 and 0.45 MB).
 - Not known: does the MPC's own Q-Link pop-up show "Pitch" or "Speed" in STRETCH? The plugin reports "Pitch", but the MPC reads names again only on a display update. The VOICE page shows the right name (two labels).
 - Heap allocations in the audio thread in STRETCH: none in 24,000 test blocks with random Pitch, Time, pad restarts and mode changes (macOS, a malloc counter with a control). One early test run counted 1 allocation while the test itself also wrote parameters in the counted time; the test now counts process() only.
 - In silent parts of a sample, STRETCH output has noise at about -168 dB (rounding in Bungee's FFT). You cannot hear it.
 - VOICE page: the segment captions are in the button pictures now (2026-11-29). Earlier tries: Text labels did not draw on the MPC One G2; Name labels on top of the buttons drew but took the touches (measured 2026-11-29).
 - Not known on the MPC: does a touch on the name of the Speed / Pitch field (two labels on top) still select the field?
-- The MPC's own bar (Slider ColourBar) does not draw on the MPC One G2 (user, 2026-11-29), as Plotter and Meter. The playheads are small squares (pictures) in their own strip.
+- The MPC's own bar (Slider ColourBar) does not draw on the MPC One G2, as Plotter and Meter. The playheads are small squares (pictures) in their own strip.
 - Not measured on the MPC yet: the UI-thread cost of the new pages and lines. Before: PLAY 40 %, ENV page 77 %, VOICE 2.5 % of one core.
 
 ## Effects (not tested on the MPC)
 
 - CPU of the effects was measured with driftLoop's code in a test program beside the MPC app (README, CPU), not inside the app.
-- Measured on the MPC One G2 (user, 2026-11-29): the generator's segment captions (Text labels) were empty. The segment switches now have their words in the pictures (not seen on the MPC yet). The words of AM Shape (SINE, SQUARE, RANDOM) are small (14 px) to fit the 80 px buttons.
+- Measured on the MPC One G2: the generator's segment captions (Text labels) were empty. The segment switches now have their words in the pictures (not seen on the MPC yet). The words of AM Shape (SINE, SQUARE, RANDOM) are small (14 px) to fit the 80 px buttons.
 - The ping-pong echoes are hard left and right at Dly Width 100 %; the first echo is the loudest, so its side sounds stronger.
 - Delay Off with a long Dly Time: the feedback is limited to 90 %, so the echoes die, but slowly: to -90 dB takes about 100 echoes (12 s at 120 ms, about 3 minutes at 2 s). Until then the delay keeps computing (about 0.4 % of a block per voice).
 - During the 20 ms crossfade of a VARI / STRETCH change, the voice's pan gains of the two engines are mixed before the effects (one effect chain per voice). The output differs from before by up to -70 dB there.
