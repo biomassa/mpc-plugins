@@ -22,3 +22,6 @@ AGENTS.md
 # driftLoop research (user 2026-11-29): stretcher test renders and fetched libraries
 driftLoop/research/
 # driftLoop/third_party/bungee is tracked (user 2026-11-29: only the files the build needs); the full clones are in driftLoop/research/third_party
+
+# Plans and decision logs stay local
+PLAN.md
