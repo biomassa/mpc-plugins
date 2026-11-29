@@ -13,8 +13,9 @@ Plugins for Akai MPC standalone hardware, made with the official [MPC Plugin SDK
 | [Scala Retuner](Scala%20Retuner/) | Instrument (silent) | Retunes the notes of its track to a Scala scale. Keygroup and OPx-4 tracks play the retuned notes. |
 | [scalaSeq](scalaSeq/) | Instrument (silent) | A monophonic pitch and gate sequencer for Scala tunings, with lanes, chance operations, locks and CC lanes. It plays MIDI on keygroup and OPx-4 tracks. |
 | [percSeq](percSeq/) | Instrument (silent) | A 16-row step sequencer for drum tracks and chopped samples. Each row has its own playhead, rate and length. Chance operations with a sound pool, FLAM, sample reverse, locks and CC lanes. It plays MIDI on a drum track. |
+| [driftLoop](driftLoop/) | Instrument | A free-running looper with 4 voices that do not follow the tempo, for live performance. Loops of WAV files from any drive, start and length on the waveform, voices moved in a pan / level field, envelopes for level and pan, and a gesture recorder on the pads. |
 
-The user guides (features and basic use) are in the root of this repository: [docs-percSeq.md](docs-percSeq.md), [docs-scalaSeq.md](docs-scalaSeq.md) and [docs-Scala Retuner.md](docs-Scala%20Retuner.md).
+The user guides (features and basic use) are in the root of this repository: [docs-percSeq.md](docs-percSeq.md), [docs-scalaSeq.md](docs-scalaSeq.md), [docs-Scala Retuner.md](docs-Scala%20Retuner.md) and [docs-driftLoop.md](docs-driftLoop.md).
 
 Each plugin folder has:
 
