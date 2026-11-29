@@ -26,9 +26,9 @@ driftLoop is a free-running looper instrument for Akai MPC standalone hardware (
 
 ## Effects (per voice)
 
-Each voice has its own effects. The order is: amp envelope and pad attack / release -> Filter -> Drive -> Crush -> SRR -> AM -> level and pan -> tape delay -> Master.
+Each voice has its own effects. The order is: amp envelope and pad attack / release -> Resonator (see below) -> Filter -> Drive -> Crush -> SRR -> AM -> level and pan -> tape delay -> Master.
 
-- Each effect has an On / Off button (FILTER, DRIVE, CRUSH, SRR, AM, DELAY). Off = no effect and no CPU. A switch fades over 10 ms. All effects are Off in a new instance.
+- Each effect has an On / Off button (RESO, FILTER, DRIVE, CRUSH, SRR, AM, DELAY). Off = no effect and no CPU. A switch fades over 10 ms. All effects are Off in a new instance.
 - **Filter** (a saturating state variable filter: the resonance gets thick and compresses when it is loud): Morph (LP at the left, BP at the centre, HP at the right; between them a mix), Cutoff (20 Hz - 20 kHz), Resonance (at the top it self-oscillates: a tone without input), Filt Drive (gain 1-8x into the filter).
 - **Drive**: Drive (gain 1-40x), Drive Type (Soft = round clipping, Hard = hard clipping, Fold = wave folding), Drive Tone (tilt around 1 kHz: right = brighter, left = darker, up to 12 dB between highs and lows), Dirt Mix (dry / wet of Drive, Crush, SRR and AM together).
 - **Crush**: Crush (16 bit to 1 bit), Dither (noise before the rounding, 0-1 step).

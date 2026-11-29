@@ -136,9 +136,9 @@ UX and UI are the most important part: this is a LIVE PERFORMANCE TOOL.
 
 ### Effects (user decisions 2026-11-29, late night)
 - Reverb from the patch: NOT now (user unsure); in the Later list. Tape delay is new (not in the patch).
-- Everything PER VOICE (4 x): resonant filter, Drive, Crush, SRR, AM, tape delay. Edited for the focused voice
+- Everything PER VOICE (4 x): resonant filter, Drive, Crush, SRR, AM, tape delay (+ the Rings resonator, see below). Edited for the focused voice
   (mirror parameters, as VOICE / ENV pages); the per-voice parameters are the saved, automatable ones.
-- Chain per voice (user 2026-11-29, revised): amp envelope + pad attack/release -> Filter -> Drive -> Crush -> SRR ->
+- Chain per voice (user 2026-11-29, revised; Resonator added first, see below): amp envelope + pad attack/release -> Filter -> Drive -> Crush -> SRR ->
   AM -> level/pan -> tape delay (stereo, after pan) -> master. (Envelope first: same in VARI and STRETCH.)
 - User: "i need filter and delay to sound great especially".
 - Filter: saturating SVF (tanh in the resonance path; user 2026-11-29). Delay: no test renders, tested on the MPC

@@ -11,7 +11,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
-- Effects per voice (user 2026-11-29): a resonant filter, Drive, Crush, SRR (sample-rate reduction), AM and a tape delay. Order: amp envelope and pad attack / release -> Filter -> Drive -> Crush -> SRR -> AM -> level / pan -> delay -> Master. Each effect has an On / Off button; Off = no effect and no CPU. A switch fades over 10 ms. All effects are Off in a new instance.
+- Effects per voice (user 2026-11-29): a resonator (see below), a resonant filter, Drive, Crush, SRR (sample-rate reduction), AM and a tape delay. Order: amp envelope and pad attack / release -> Resonator -> Filter -> Drive -> Crush -> SRR -> AM -> level / pan -> delay -> Master. Each effect has an On / Off button; Off = no effect and no CPU. A switch fades over 10 ms. All effects are Off in a new instance.
   - Filter: a saturating state variable filter. Morph (LP - BP - HP), Cutoff (20 Hz - 20 kHz), Resonance (self-oscillates at the top), Filt Drive.
   - Drive (gain 1-40x), Drive Type (Soft, Hard, Fold), Drive Tone (tilt around 1 kHz), Dirt Mix (dry / wet of Drive, Crush, SRR and AM).
   - Crush (16 to 1 bit), Dither. SRR (44.1 kHz to 50 Hz), SRR Jitter.
