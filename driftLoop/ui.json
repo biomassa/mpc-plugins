@@ -1,0 +1,134 @@
+{
+  "kit": "amber",
+  "qlinkGroups": "columns",
+  "pages": [
+    {
+      "name": "VOICE",
+      "controls": [
+        {
+          "param": "Start",
+          "widget": "fader"
+        },
+        {
+          "param": "Speed",
+          "widget": "fader",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Rand Pos",
+          "widget": "fader"
+        },
+        {
+          "param": "Master",
+          "widget": "fader"
+        },
+        {
+          "param": "Length",
+          "widget": "fader"
+        },
+        {
+          "param": "Snap",
+          "widget": "switch"
+        },
+        "empty",
+        {
+          "param": "Crossfade",
+          "widget": "knob"
+        },
+        {
+          "param": "Level",
+          "widget": "fader"
+        },
+        {
+          "param": "Direction",
+          "widget": "switch"
+        },
+        {
+          "param": "Pad",
+          "widget": "switch"
+        },
+        "empty",
+        {
+          "param": "Pan",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Zoom",
+          "widget": "knob"
+        },
+        {
+          "param": "Re-entry",
+          "widget": "switch"
+        },
+        "empty"
+      ]
+    },
+    {
+      "name": "SETUP",
+      "controls": [
+        {
+          "param": "Tuning",
+          "widget": "knob"
+        },
+        {
+          "param": "Stop Kills",
+          "widget": "switch"
+        },
+        {
+          "param": "V1 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "G1 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "Learn",
+          "widget": "switch"
+        },
+        {
+          "param": "Crossfade",
+          "widget": "knob"
+        },
+        {
+          "param": "V2 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "G2 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "MIDI Ch",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "V3 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "G3 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "Master",
+          "widget": "fader"
+        },
+        "empty",
+        {
+          "param": "V4 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "G4 Note",
+          "widget": "knob"
+        }
+      ]
+    }
+  ],
+  "style": {
+    "background": "ff1e1d1e"
+  }
+}

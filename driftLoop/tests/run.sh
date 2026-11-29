@@ -1,0 +1,14 @@
+#!/bin/sh
+# Build and run the tests on this machine. Usage: sh tests/run.sh (from the project folder)
+set -e
+cd "$(dirname "$0")/.."
+OUT="${TMPDIR:-/tmp}"
+c++ -std=c++17 -O2 -Wall -Wextra -I../../framework -o "$OUT/driftloop_plugin_tests" tests/test_plugin.cpp -lpthread
+MPC_PLUGIN_FOLDER="$(pwd)" "$OUT/driftloop_plugin_tests"
+# list scrolling needs more files than rows: a folder with 15 copies of a test sample
+L="$OUT/driftloop_list_test"
+rm -rf "$L" && mkdir -p "$L/Content/Samples" "$L/Content/Scales"
+cp plugin.json "$L/"
+for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do cp Content/Samples/test3-clicks.wav "$L/Content/Samples/s$i.wav"; done
+cp Content/Scales/12-edo.scl "$L/Content/Scales/"
+DL_LIST_TEST=1 MPC_PLUGIN_FOLDER="$L" "$OUT/driftloop_plugin_tests"

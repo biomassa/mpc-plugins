@@ -1,0 +1,17 @@
+{
+  "name": "driftLoop",
+  "manufacturer": "blackdingus",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "BxDl",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/driftloop-arm32.so",
+  "file64": "VST/driftloop-arm64.so",
+  "description": "Free-running 4-voice looper (not tempo-synced) for live performance: loops of WAV samples on pads 1-4, start and length on the waveform, voices moved in a pan / level field.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}

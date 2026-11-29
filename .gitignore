@@ -15,3 +15,7 @@ AGENTS.md
 
 # Belongs to the SDK clone
 .gitkeep
+
+# driftLoop research (user 2026-11-29): stretcher test renders and fetched libraries
+driftLoop/research/
+driftLoop/third_party/
