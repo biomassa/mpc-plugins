@@ -135,7 +135,7 @@ def list_panel(tag):
 DEFS = {}
 
 
-# PLAY header reset buttons (user 2026-11-29): VARI "1x" right of the speed text; STRETCH "P 1x" left of the pitch / time
+# PLAY header reset buttons: VARI "1x" right of the speed text; STRETCH "P 1x" left of the pitch / time
 # text and "T 1x" right of it. Dark grey like FWD / REV / PING; lit in the voice's colour while the value is at 1x / 0 c.
 RST_W = 64
 RST_X = (HX + 520 - RST_W - 6, 900 - RST_W - 10)          # left of the text, right of the text (before FWD)
@@ -165,7 +165,7 @@ def play_tab():
         c.append(label(f"hv{v}", "Name", f"WithName[V{v + 1}]/{prm('Voice')}", f"{HX} {HY} 70 {HH}", 34, col,
                        vis=[focus_is(v)], style="SemiBold"))
         c.append(label(f"hs{v}", "Value", prm("Sample"), f"{HX + 80} {HY} 420 {HH}", 30, col, vis=[focus_is(v)]))
-        # speed text (user 2026-11-29): VARI "+386.3c x1.250", STRETCH "+386.3c  T 0.50x" (own display parameter)
+        # speed text: VARI "+386.3c x1.250", STRETCH "+386.3c  T 0.50x" (own display parameter)
         c.append(label(f"hp{v}", "Value", prm("Header Speed"), f"{HX + 520} {HY} 330 {HH}", 30, col, vis=[focus_is(v)]))
     # ---- waveform
     c.append(image("wbg", "ff141414", f"{WX} {WY} {WW} {WH}"))
@@ -181,7 +181,7 @@ def play_tab():
     # start / end lines (3 px: pad width WW + 3 puts the left edge at value * WW) and the playhead (2 px)
     c.append(xypad("mks", prm("Mark Start"), FIXED_MID, "dl_mark.png", f"{WX - 1} {WY} {WW + 3} {WH}"))
     c.append(xypad("mke", prm("Mark End"), FIXED_MID, "dl_mark.png", f"{WX - 2} {WY} {WW + 3} {WH}"))
-    # playhead of the focused voice (user 2026-11-29): a line under the waveform that grows from the left edge
+    # playhead of the focused voice: a line under the waveform that grows from the left edge
     # (measured: a playhead over the waveform made the MPC redraw its 240 film strips, 40 % of a core)
     c += head_bars("p", prm("Playhead"), WX, WY + WH + 4, WW)
     # ---- field
@@ -194,7 +194,7 @@ def play_tab():
         c.append(xypad(f"ring{v}", x, y, f"dl_ring{v}.png", f"{FX - 8} {FY - 8} {FW + 16} {FH + 16}", vis=[focus_is(v)]))
         c.append(xypad(f"dim{v}", x, y, f"dl_dim{v}.png", f"{FX} {FY} {FW} {FH}", vis=[f"IndexedEnabling/0/2/{prm(f'On {v + 1}')}"]))
         c.append(xypad(f"lit{v}", x, y, f"dl_lit{v}.png", f"{FX} {FY} {FW} {FH}", vis=[f"IndexedEnabling/1/2/{prm(f'On {v + 1}')}"]))
-        # gesture recorder (user 2026-11-29): red ring while its pad records, dashed ring while the gesture plays
+        # gesture recorder: red ring while its pad records, dashed ring while the gesture plays
         gs = prm(f"G{v + 1} State")
         c.append(xypad(f"grec{v}", x, y, "dl_grec.png", f"{FX - 16} {FY - 16} {FW + 32} {FH + 32}", vis=[f"IndexedEnabling/1/3/{gs}"]))
         c.append(xypad(f"gply{v}", x, y, "dl_gplay.png", f"{FX - 16} {FY - 16} {FW + 32} {FH + 32}", vis=[f"IndexedEnabling/2/3/{gs}"]))
@@ -229,7 +229,7 @@ RATES = ("1/8", "1/4", "1/2", "1", "2", "4", "8")
 
 def slot(nm, ctype, handle, x, y, vis=None):
     """A generated kit control (faderUni, knobUni ...) as a selectable slot: touch selects it and banks its Q-Link,
-    the data wheel edits it, double tap opens the overlay (user 2026-11-29)."""
+    the data wheel edits it, double tap opens the overlay."""
     e = {"version": 2, "componentData": {"version": 1, "name": nm, "type": ctype, "data": {"version": 1, "handleName": "Data"}},
          "handle remapping": {"version": 1, "map": [{"key": "Data", "value": handle}]},
          "bounds": {"version": 2 if vis else 1, "acceptsHWFocus": "Yes", "showWhenDataModelInvalid": "Hide", "whenVisible": "Always",
@@ -240,15 +240,15 @@ def slot(nm, ctype, handle, x, y, vis=None):
 
 
 def voice_buttons(tag, y=8, x0=None):
-    """User 2026-11-29: V1-V4 buttons (100 x 32) at the top left (AMP ENV, PAN ENV, VOICE); a tap focuses that voice. The text
+    """V1-V4 buttons (100 x 32) at the top left (AMP ENV, PAN ENV, VOICE); a tap focuses that voice. The text
     is in the pictures (labels on top of buttons take the touches on the G2, measured 2026-11-29). FX pages: top right
-    (x0 = 700, user 2026-11-29), because the On/Off buttons sit above the blocks there."""
+    (x0 = 700), because the On/Off buttons sit above the blocks there."""
     x0 = EX if x0 is None else x0
     return [button(f"vb{tag}{v}", prm("Voice"), f"dl_vb{v}_on.png", f"dl_vb{v}_off.png", v, 4, f"{x0 + v * 108} {y} 100 32")
             for v in range(4)]
 
 
-# FX pages (user 2026-11-29): On/Off touch buttons above their blocks (text in the picture; On = filled amber, dark text;
+# FX pages: On/Off touch buttons above their blocks (text in the picture; On = filled amber, dark text;
 # Off = dark grey, grey text), 100 x 32 at y 1. Blocks in Q-Link columns 1-2.
 FX_BUTTONS = {"FX 1": [("FILTER", "Filter On", 0, 0), ("DRIVE", "Drive On", 1, 0)],
               "FX 2": [("CRUSH", "Crush On", 0, 0), ("SRR", "SRR On", 0, 1), ("AM", "AM On", 1, 0)],
@@ -259,7 +259,7 @@ SEG_PICS = []   # (file, width, height, text, on) made by pictures()
 
 
 def segments_with_text(head, tab):
-    """User 2026-11-29: the generator's segment captions are Text labels, which the G2 does not draw. Each segment switch
+    """the generator's segment captions are Text labels, which the G2 does not draw. Each segment switch
     gets its own copy of the radio component with the words in the button pictures (On = filled amber + dark text, Off =
     dark grey + grey text, as the ON/OFF buttons); the Text captions are removed."""
     cd = tab["componentDefinition"]["componentsData"]
@@ -305,7 +305,7 @@ def fx_buttons(page):
 
 
 def head_bars(tag, handle, x, y, w):
-    """User 2026-11-29: the playhead as an 8 x 8 px square that moves along its own strip under the waveform / the
+    """the playhead as an 8 x 8 px square that moves along its own strip under the waveform / the
     envelope: pure white while the focused voice plays, grey while it is off (the position still moves, as Ghost).
     The XYPad is w + 8 px wide, so the square's centre sits at x + value * w. The page's touch guard (later in the
     paint order) keeps touches off it. (Measured: a playhead over the film-strip area made the MPC redraw it.)"""
@@ -315,7 +315,7 @@ def head_bars(tag, handle, x, y, w):
 
 
 def env_page(kind, fn):
-    """User 2026-11-29: AMP ENV (kind 0) and PAN ENV (kind 1) show the focused voice (mirror parameters "AE ..." /
+    """AMP ENV (kind 0) and PAN ENV (kind 1) show the focused voice (mirror parameters "AE ..." /
     "PE ..."), in its colour; V1-V4 buttons change the focus. Editing as before: tap = add, drag = move, double tap =
     remove. The playhead is a line under the canvas."""
     c = []
@@ -408,7 +408,7 @@ def pictures():
         im = Image.new("RGBA", (HANDLE, HANDLE), (0, 0, 0, 0))
         ImageDraw.Draw(im).ellipse([2, 2, HANDLE - 3, HANDLE - 3], fill=(0x1e, 0x1d, 0x1e, 0xff), outline=VOICE_C[v] + (0xff,), width=4)
         im.save(os.path.join(OUT, f"dl_handle{v}.png"))
-    # pan envelope columns (user 2026-11-29: through the centre, bipolar): fill between the centre and the value
+    # pan envelope columns (through the centre, bipolar): fill between the centre and the value
     for v in range(4):
         st = Image.new("RGBA", (ECOLW, EH * ELEVELS), (0, 0, 0, 0))
         d = ImageDraw.Draw(st)
@@ -423,7 +423,7 @@ def pictures():
             d.rectangle([0, yv - 1, ECOLW - 1, yv + 1], fill=VOICE_C[v] + (0xff,))
         st.save(os.path.join(OUT, f"dl_pan{v}.png"))
     Image.new("RGBA", (3, EH), (0xe8, 0xe6, 0xdf, 0xc0)).save(os.path.join(OUT, "dl_ehead.png"))
-    # playhead squares (user 2026-11-29): 8 x 8, pure white (as bright as possible) while playing, grey while off
+    # playhead squares: 8 x 8, pure white (as bright as possible) while playing, grey while off
     Image.new("RGBA", (8, 8), (0xff, 0xff, 0xff, 0xff)).save(os.path.join(OUT, "dl_hsq_r.png"))
     Image.new("RGBA", (8, 8), (0x8a, 0x88, 0x85, 0xff)).save(os.path.join(OUT, "dl_hsq_g.png"))
     # AMP ENV / PAN ENV columns: the 4 voice strips one under the other (frame = voice x levels + level)
@@ -433,22 +433,22 @@ def pictures():
         for v, pp in enumerate(parts):
             m.paste(pp, (0, v * parts[0].height))
         m.save(os.path.join(OUT, f"dl_{name}m.png"))
-    # V1-V4 buttons (user 2026-11-29): the focused voice filled with its colour, dark text; the others dark grey,
+    # V1-V4 buttons: the focused voice filled with its colour, dark text; the others dark grey,
     # text in their own colour
     for v in range(4):
         skin_ui.text_png(os.path.join(OUT, f"dl_vb{v}_on.png"), 100, 32, f"V{v + 1}", VOICE_C[v], (0x1e, 0x1d, 0x1e), 26)
         skin_ui.text_png(os.path.join(OUT, f"dl_vb{v}_off.png"), 100, 32, f"V{v + 1}", (0x3a, 0x3a, 0x3c), VOICE_C[v], 26)
-    for f, w, h, text, on, size in SEG_PICS:   # segment switches with their words (user 2026-11-29)
+    for f, w, h, text, on, size in SEG_PICS:   # segment switches with their words
         if on:
             skin_ui.text_png(os.path.join(OUT, f), w, h, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), size)
         else:
             skin_ui.text_png(os.path.join(OUT, f), w, h, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), size)
-    for text, _, _, _, _ in RESETS:   # PLAY header reset buttons (user 2026-11-29)
+    for text, _, _, _, _ in RESETS:   # PLAY header reset buttons
         tag = text.replace(" ", "")
         skin_ui.text_png(os.path.join(OUT, f"dl_rst{tag}_off.png"), RST_W, 40, text, (0x3a, 0x3a, 0x3c), (0xb4, 0xb2, 0xa9), 24)
         for v in range(4):
             skin_ui.text_png(os.path.join(OUT, f"dl_rst{tag}_on{v}.png"), RST_W, 40, text, VOICE_C[v], (0x1e, 0x1d, 0x1e), 24)
-    for text in ("RESO",):   # resonator on/off (user 2026-11-29)
+    for text in ("RESO",):   # resonator on/off
         skin_ui.text_png(os.path.join(OUT, f"dl_on_{text}.png"), 100, 32, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
         skin_ui.text_png(os.path.join(OUT, f"dl_off_{text}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
     skin_ui.text_png(os.path.join(OUT, "dl_rout_stereo.png"), 100, 32, "STEREO", (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
@@ -456,7 +456,7 @@ def pictures():
     for v in range(4):   # small V1-V4 on FX 1
         skin_ui.text_png(os.path.join(OUT, f"dl_vbs{v}_on.png"), 56, 32, f"V{v + 1}", VOICE_C[v], (0x1e, 0x1d, 0x1e), 24)
         skin_ui.text_png(os.path.join(OUT, f"dl_vbs{v}_off.png"), 56, 32, f"V{v + 1}", (0x3a, 0x3a, 0x3c), VOICE_C[v], 24)
-    for page in FX_BUTTONS.values():   # FX On/Off buttons (user 2026-11-29)
+    for page in FX_BUTTONS.values():   # FX On/Off buttons
         for text, _, _, _ in page:
             skin_ui.text_png(os.path.join(OUT, f"dl_on_{text}.png"), 100, 32, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
             skin_ui.text_png(os.path.join(OUT, f"dl_off_{text}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
@@ -506,7 +506,7 @@ def component_def(head, name):
 
 
 def name_switch(head, tab, comp, param, words, mode_param, tag):
-    """A slot whose name changes with a mode (user 2026-11-29): a copy of the generator's component without its name
+    """A slot whose name changes with a mode: a copy of the generator's component without its name
     label, and one Name label per mode on top, shown by the mode parameter (no display update needed)."""
     base = component_def(head, comp)
     name = next(e for e in base["componentsData"] if e["componentData"]["name"] == "name")
@@ -530,7 +530,7 @@ def name_switch(head, tab, comp, param, words, mode_param, tag):
 
 
 def fx1_header():
-    """FX 1 (user 2026-11-29): RESO on/off above col 3 (x 706), a STEREO / MONO button above col 4 (reads STEREO amber in
+    """FX 1: RESO on/off above col 3 (x 706), a STEREO / MONO button above col 4 (reads STEREO amber in
     stereo, MONO grey in mono), and V1-V4 as 56 x 32 buttons between the DRIVE and RESO headers (x 464-700)."""
     x4, _ = skin_ui.slot_xy(3)
     out = [button("fxonRESO", prm("Reso On"), "dl_on_RESO.png", "dl_off_RESO.png", 1, 1, "706 1 100 32"),
@@ -540,7 +540,7 @@ def fx1_header():
 
 
 def speed_pitch_label(head, voice):
-    """User 2026-11-29: the Speed slot is called PITCH while the focused voice is in STRETCH. The slot uses a copy of
+    """the Speed slot is called PITCH while the focused voice is in STRETCH. The slot uses a copy of
     the bipolar fader without its name label; two Name labels on top switch with the Stretch mirror (no display
     update needed)."""
     fb = component_def(head, "faderBi")
@@ -581,7 +581,7 @@ def main():
             shutil.rmtree(OUT)
         os.makedirs(OUT)
         head, gtabs, tail = skin_ui.split_tabs(tui)
-        # function keys: PLAY 0, VOICE 1, AMP ENV 2, PAN ENV 3, EFFECTS 4 (sub-pages FX 1-3, user 2026-11-29), SETUP 5
+        # function keys: PLAY 0, VOICE 1, AMP ENV 2, PAN ENV 3, EFFECTS 4 (sub-pages FX 1-3), SETUP 5
         keys = {"VOICE": (1, 0), "FX 1": (4, 0), "FX 2": (4, 1), "FX 3": (4, 2), "SETUP": (5, 0)}
         for t in gtabs:
             t["fnKeyIndex"], t["fnKeySubIndex"] = keys[t["tabName"]]
@@ -622,9 +622,9 @@ def main():
             if m["Tab"] == 2:
                 m["Q-Links"][f"Q-Link {skin_ui.qlink_of_slot(6)}"] = P["Sample List"]
         # PLAY Q-Links (user numbering: knob k = column (k-1)//4, position (k-1)%4 from the top)
-        # user 2026-11-29 (proposal B): page 1 Start, Length, Level, Pan; page 2 Speed, Snap, Direction, Zoom;
+        # page 1 Start, Length, Level, Pan; page 2 Speed, Snap, Direction, Zoom;
         # page 3 Rand Pos, Sample, Pad, Re-entry; page 4 Master, Crossfade
-        # Stretch (user 2026-11-29): page 2 Speed/Pitch, Time, Snap, Stretch; Direction and Zoom to 15 and 16
+        # Stretch: page 2 Speed/Pitch, Time, Snap, Stretch; Direction and Zoom to 15 and 16
         user = {1: "Start", 2: "Length", 3: "Level", 4: "Pan", 5: "Speed", 6: "Time", 7: "Snap", 8: "Stretch",
                 9: "Rand Pos", 10: "Sample List", 11: "Pad", 12: "Re-entry", 13: "Master", 14: "Crossfade",
                 15: "Direction", 16: "Zoom"}
@@ -634,7 +634,7 @@ def main():
             q[f"Q-Link {13 + col - 4 * pos}"] = P[nm]
         ql["Screen Mode Q-Links"]["map"].insert(0, {"Tab": 1, "SubTab": 1, "Bank Direction": "Column", "Q-Links": q})
         ql["Program Mode Q-Links"] = dict(q)
-        for kind, x in ((0, "AE"), (1, "PE")):   # AMP ENV / PAN ENV (user 2026-11-29): 1 Rate/Time, 2 Pad Att, 3 Pad Rel, 4 Loop/Free
+        for kind, x in ((0, "AE"), (1, "PE")):   # AMP ENV / PAN ENV: 1 Rate/Time, 2 Pad Att, 3 Pad Rel, 4 Loop/Free
             qe = {f"Q-Link {n}": -1 for n in range(1, 17)}
             qe["Q-Link 13"] = P[f"{x} Rate/Time"]
             if kind == 0:

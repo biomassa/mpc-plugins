@@ -2,7 +2,7 @@
 
 driftLoop is a free-running looper instrument for Akai MPC standalone hardware (MPC OS 3.10.1 or later), by blackdingus. Its loops do not follow the tempo. It is made for live performance. It is loosely based on the Max patch `oual_qroccss` (Philip Meyer, 2024, after an anonymous 2007 original).
 
-**Status: 0.2.0.** Tested on the MPC One G2, in the unit tests and in the host simulator. The plan for later versions is in `PLAN.md`.
+**Status: 0.2.0.** Tested on the MPC One G2, in the unit tests and in the host simulator.
 
 ## What it does
 

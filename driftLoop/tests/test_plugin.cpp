@@ -104,7 +104,7 @@ int main()
         CHECK(p.cache_.size() == 4, "4 files loaded (%d)", (int)p.cache_.size());
         CHECK(p.scales_.size() == 4, "4 scales (%d)", (int)p.scales_.size());
 
-        // new instance: bottom of the field (silent), side by side in the middle (user 2026-11-29)
+        // new instance: bottom of the field (silent), side by side in the middle
         const float pans[4] = {-21, -7, 7, 21};
         for (int v = 0; v < 4; ++v) CHECK(p.get(vp(v, fLevel)) <= 0.0001f && std::fabs(p.get(vp(v, fPan)) - pans[v]) < 0.5f, "voice %d start position", v + 1);
         CHECK(std::fabs(p.get(kXfade) - 20.0f) < 0.01f, "crossfade default 20 ms");
@@ -545,7 +545,7 @@ int main()
         CHECK(p.getInt(kPStereo0) == 1, "stereo flag shown");
     }
     {
-        // crossfade must not leave a gap (user 2026-11-29: "it creates pauses"): the quietest 10 ms window around the
+        // crossfade must not leave a gap : the quietest 10 ms window around the
         // wraps / turns stays near the level of the drone, for Fwd, Rev and Ping on a loop at the start of the sample
         for (int dir = 0; dir < 3; ++dir)
         {
@@ -651,7 +651,7 @@ int main()
         for (int i = 0; i < 300; ++i) { block(p); const auto& vo = p.voices_[0]; CHECK(vo.pos >= vo.a - 1 && vo.pos < vo.b + 1, "off voice wraps inside its loop"); if (g_fail > 20) break; }
     }
     {
-        // envelope + crossfade must not click (user 2026-11-29): with a ramp envelope (0 at the start, 1 at the end of
+        // envelope + crossfade must not click: with a ramp envelope (0 at the start, 1 at the end of
         // each pass) the largest sample-to-sample step stays near the largest step of the flat envelope
         auto maxStep = [](int dir, bool ramp) {
             DriftLoop p;
@@ -706,7 +706,7 @@ int main()
         CHECK(soft < hard, "ping-pong crossfade smooths the turns (step %f with 50 ms, %f with 0)", soft, hard);
     }
     {
-        // ---- Stretch mode (user 2026-11-29) ----
+        // ---- Stretch mode ----
         DriftLoop p;
         p.prepare(44100, 512);
         p.reset();
@@ -769,7 +769,7 @@ int main()
         const double rv = zc(0, 1200) / zc(0, 0), rs = zc(1, 1200) / zc(1, 0), rd = zc(1, -1200) / zc(1, 0);
         CHECK(std::fabs(rs - rv) < 0.15 * rv, "Pitch +1200c: zero crossings x%.2f (varispeed +1200c x%.2f)", rs, rv);
         CHECK(rd > 0.4 && rd < 0.6, "Pitch -1200c: zero crossings x%.2f", rd);
-        // user 2026-11-29: Pitch +-2400 c
+        // Pitch +-2400 c
         const double rv2 = zc(0, 2400) / zc(0, 0), rs2 = zc(1, 2400) / zc(1, 0), rd2 = zc(1, -2400) / zc(1, 0);
         CHECK(std::fabs(rs2 - rv2) < 0.15 * rv2, "Pitch +2400c: zero crossings x%.2f (varispeed +2400c x%.2f)", rs2, rv2);
         CHECK(rd2 > 0.17 && rd2 < 0.33, "Pitch -2400c: zero crossings x%.2f", rd2);
@@ -872,7 +872,7 @@ int main()
         CHECK(q.str_[0].chans == 1 && q.str_[0].st == q.str_[0].st1.get(), "a mono sample uses the mono stretcher");
     }
     {
-        // AMP ENV / PAN ENV (user 2026-11-29): one page per envelope for the focused voice
+        // AMP ENV / PAN ENV: one page per envelope for the focused voice
         DriftLoop p;
         p.prepare(44100, 512);
         p.reset();
@@ -903,7 +903,7 @@ int main()
         CHECK(p.getInt(eCount(2)) == 2 && p.getInt(mClear(0)) == 0, "AMP ENV CLEAR resets voice 3 (%d)", p.getInt(eCount(2)));
     }
     {
-        // user 2026-11-29: at most one STRETCH start per block (4 pads together: voices start in 4 blocks)
+        // at most one STRETCH start per block (4 pads together: voices start in 4 blocks)
         DriftLoop p;
         p.prepare(44100, 512);
         p.reset();
@@ -972,7 +972,7 @@ int main()
         CHECK(st[0] == 5 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
     }
     {
-        // ---- effects (user 2026-11-29, PLAN.md "Effects") ----
+        // ---- effects ----
         DriftLoop p;
         p.prepare(44100, 512);
         p.reset();
@@ -1125,7 +1125,7 @@ int main()
                   "ping-pong alternates (L %.3f R %.3f | L %.3f R %.3f | L %.3f)", pk(L, e1), pk(R, e1), pk(L, e2), pk(R, e2), pk(L, e3));
         }
         {
-            // ping-pong starts on the voice's side (user 2026-11-29); Dly Width 0 = mono echoes
+            // ping-pong starts on the voice's side; Dly Width 0 = mono echoes
             auto echo = [](float gl, float gr, float width, std::vector<float>& L, std::vector<float>& R) {
                 dfx::Voice fx; fx.alloc(44100); fx.reset();
                 dfx::Settings st; st.on[dfx::kDly] = true; st.ping = true; st.dTime = 100; st.dFb = 0.5f; st.dMix = 1; st.wow = 0; st.flutter = 0; st.sat = 0; st.dWidth = width;
@@ -1179,7 +1179,7 @@ int main()
 #endif
     }
     {
-        // project load restores the playing voices (user 2026-11-29; state version 5): Latch voices on, Hold voices off
+        // project load restores the playing voices (state version 5): Latch voices on, Hold voices off
         DriftLoop p; p.prepare(44100, 512); p.reset(); waitWorker();
         p.set(vp(1, fMode), 1);   // voice 2: Hold
         block(p, {on(72), on(74), on(77)});
@@ -1200,7 +1200,7 @@ int main()
         CHECK(!r.voices_[0].gate && !r.voices_[3].gate && r.gest_[0].state == q.gest_[0].state, "version 4 state still loads; no voice starts");
     }
     {
-        // PLAY reset buttons (user 2026-11-29): a tap glides back over 1 s; the knob is ignored meanwhile
+        // PLAY reset buttons: a tap glides back over 1 s; the knob is ignored meanwhile
         DriftLoop p; p.prepare(44100, 512); p.reset(); waitWorker();
         p.set(vp(0, fSpeed), 1200.0f); waitWorker();
         CHECK(p.getInt(kAt1Speed) == 0, "Speed away from 0: the 1x button is not lit");
@@ -1233,7 +1233,7 @@ int main()
         std::this_thread::sleep_for(std::chrono::milliseconds(700));
     }
     {
-        // ---- resonator (Rings models, user 2026-11-29) ----
+        // ---- resonator (Rings models) ----
         DriftLoop p; p.prepare(44100, 512); p.reset(); waitWorker();
         CHECK(DriftLoop::noteText(48) == "C3" && DriftLoop::noteText(48.12f) == "C3 +12c" && DriftLoop::noteText(12) == "C0" && DriftLoop::noteText(108) == "C8",
               "Reso Pitch texts (%s %s)", DriftLoop::noteText(48).c_str(), DriftLoop::noteText(48.12f).c_str());

@@ -1,7 +1,7 @@
 // driftLoop - a free-running (not tempo-synced) 4-voice looper instrument for the MPC, by blackdingus.
 //
 // Loosely based on the Max patch oual_qroccss (Philip Meyer, 2024, after an anonymous 2007 original).
-// Decisions: see PLAN.md. MVP = barebones player (no live input, no effects yet).
+// MVP = barebones player (no live input, no effects yet).
 //
 // Signal flow (audio thread, per voice):
 //   sample (Content/Samples, loaded once at start) -> loop [start, start+length) with Rand Pos jitter per wrap
@@ -24,7 +24,7 @@
 #include "../../common/scala.h"
 
 #include <bungee/Bungee.h>   // Bungee Basic (MPL-2.0), third_party/bungee: the Stretch mode
-#include "DriftFx.h"          // per-voice effects (user 2026-11-29)
+#include "DriftFx.h"          // per-voice effects
 
 #include <algorithm>
 #include <array>
@@ -49,17 +49,17 @@ constexpr int kVoices = 4;
 constexpr int kCols = 240;            // waveform columns (skin: 5 px each)
 constexpr int kLevels = 40;           // heights per column film strip (per colour)
 constexpr int kListRows = 10;         // rows of the sample list panel
-constexpr float kMinLoopSec = 0.050f; // user: shortest loop 50 ms
+constexpr float kMinLoopSec = 0.050f; // shortest loop 50 ms
 constexpr float kGateSec = 0.010f;    // gate fade (no click on pad on/off)
-constexpr int kEnvPts = 16;           // user: envelope with 2-16 breakpoints
+constexpr int kEnvPts = 16;           // envelope with 2-16 breakpoints
 constexpr int kEnvCols = 150;         // envelope page columns (skin: 8 px each)
 constexpr int kEnvLevels = 80;        // heights per envelope column film strip
 const float kEnvRates[7] = {0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f};   // envelope cycles per loop
 
 // per-voice field order (the same for the mirrors)
 enum VField { fStart = 0, fLen, fSpeed, fLevel, fPan, fRand, fSnap, fDir, fSample, fMode, fEntry, kVF };
-// per-voice effect fields (user 2026-11-29, PLAN.md "Effects"); the same order for the mirrors
-// resonator fields (user 2026-11-29, PLAN.md "Resonator"); Reso Width shows Width (Stereo) or Balance (Mono)
+// per-voice effect fields; the same order for the mirrors
+// resonator fields; Reso Width shows Width (Stereo) or Balance (Mono)
 enum ResField { rOn = 0, rModel, rPitch, rStruct, rBright, rDamp, rPos, rWidth, rMix, rOut, rBal, kRF };
 enum FxField
 {
@@ -68,7 +68,7 @@ enum FxField
     xCrushOn, xCrush, xDither, xSrrOn, xSrr, xJitter,
     xAmOn, xAmDepth, xAmRate, xAmShape, xAmTrack,
     xDlyOn, xDTime, xDFb, xDlyTone, xDMix, xWow, xFlutter, xSat, xPing,
-    xDWidth,   // user 2026-11-29 (after the first MPC test)
+    xDWidth,
     kFXF
 };
 
@@ -77,7 +77,7 @@ enum ParamIndex
     kMaster = 0,       // parameter 0: harmless (the host nudges it on load)
     kFocus,            // focused voice 1-4 (the last touched pad or marker)
     kTuning,           // index into Content/Scales
-    kLearn,            // LEARN: the next 4 notes become the notes of voices 1-4 (user 2026-11-29)
+    kLearn,            // LEARN: the next 4 notes become the notes of voices 1-4
     kMidiCh,           // Omni, 1-16
     kZoom,             // waveform zoom around the loop
     kMirror0,                              // F Start ... F Entry (focused voice)
@@ -93,39 +93,39 @@ enum ParamIndex
     kListSel0 = kListRow0 + kListRows,     // display: row r is the voice's sample (amber)
     kListPos = kListSel0 + kListRows,      // display: list scroll position (bar)
     kWave0,                                // display: waveform columns (frame = colour * kLevels + height)
-    kStopKills = kWave0 + kCols,           // SETUP: Stop (all notes off) switches the voices off (user: default Off)
+    kStopKills = kWave0 + kCols,           // SETUP: Stop (all notes off) switches the voices off (default Off)
     kNote0,                                // SETUP: the note of voice 1-4 (measured pads 1-4 on a plugin track: 72 74 76 77)
-    kXfade = kNote0 + kVoices,             // crossfade at loop wraps and ping-pong turns, all voices (user: 0-200 ms, 20)
+    kXfade = kNote0 + kVoices,             // crossfade at loop wraps and ping-pong turns, all voices (0-200 ms, 20)
     kEnv0,                                 // per voice: envelope block (see ef*)
-    kEnvSync0 = kEnv0 + kVoices * (2 + 2 * kEnvPts + 3 + kEnvCols),   // per voice: Loop / Free (user 2026-11-29)
+    kEnvSync0 = kEnv0 + kVoices * (2 + 2 * kEnvPts + 3 + kEnvCols),   // per voice: Loop / Free
     kEnvTime0 = kEnvSync0 + kVoices,       // per voice: Free time per envelope pass, 0.05-30 s
-    kListQ = kEnvTime0 + kVoices,          // Q-Link 10: opens the sample list / scrolls it (user 2026-11-29)
-    kAtt0,                                 // per voice: pad attack 0-10 s (user 2026-11-29, default 100 ms)
+    kListQ = kEnvTime0 + kVoices,          // Q-Link 10: opens the sample list / scrolls it
+    kAtt0,                                 // per voice: pad attack 0-10 s (default 100 ms)
     kRel0 = kAtt0 + kVoices,               // per voice: pad release 0-10 s (default 500 ms)
-    kPEnv0 = kRel0 + kVoices,              // per voice: PAN envelope block (= amp block + sync + time) (user 2026-11-29)
+    kPEnv0 = kRel0 + kVoices,              // per voice: PAN envelope block (= amp block + sync + time)
     kPStereo0 = kPEnv0 + kVoices * (2 + 2 * kEnvPts + 3 + kEnvCols + 2),   // display: the voice's sample is stereo
     kRT0 = kPStereo0 + kVoices,            // per envelope and voice: RATE (Loop) / TIME (Free) on one knob (index e * 4 + v)
     kListTitle = kRT0 + 2 * kVoices,       // display: the list panel's folder (text)
     kGNote0,                               // SETUP: gesture pad note of voice 1-4 (measured pads 5-8: 79 81 83 84)
     kGState0 = kGNote0 + kVoices,          // display: gesture state of voice 1-4 (Off / Rec / Play)
     kClear0 = kGState0 + kVoices,          // ENV / PAN pages: CLEAR (a tap resets the shape), index e * 4 + v
-    // Stretch mode (user 2026-11-29, Bungee): appended, so the indices above stay the same
+    // Stretch mode (Bungee): appended, so the indices above stay the same
     kFStretch = kClear0 + 2 * kVoices,     // mirror: the focused voice's Stretch (VARI / STRETCH)
     kFTime,                                // mirror: the focused voice's Time
     kStr0,                                 // per voice: Stretch, Pitch, Time (index kStr0 + v * 3 + k)
     kHdrSpd = kStr0 + 3 * kVoices,         // display: PLAY header speed text (bumped when the text changes)
-    // AMP ENV / PAN ENV pages (user 2026-11-29: two pages for the focused voice instead of ENV1-4 / PAN1-4): a
+    // AMP ENV / PAN ENV pages (two pages for the focused voice instead of ENV1-4 / PAN1-4): a
     // mirror block per envelope (e = 0 amp, 1 pan), see mBase; then the focused voice's Pad Attack / Release
     kMEnv0,
     kMAtt = kMEnv0 + 2 * (2 + 2 * kEnvPts + 3 + kEnvCols + 5),
     kMRel,
-    // effects (user 2026-11-29): mirrors of the focused voice (not automatable), then voices 1-4
+    // effects: mirrors of the focused voice (not automatable), then voices 1-4
     kFx0,
     kFxV0 = kFx0 + kFXF,
-    // PLAY header reset buttons (user 2026-11-29): taps (1 = pressed) and "at 1x" displays of the focused voice
+    // PLAY header reset buttons: taps (1 = pressed) and "at 1x" displays of the focused voice
     kRstSpeed = kFxV0 + kVoices * kFXF, kRstPitch, kRstTime,
     kAt1Speed, kAt1Pitch, kAt1Time,
-    // resonator (Rings, user 2026-11-29): mirrors of the focused voice (not automatable), then voices 1-4
+    // resonator (Rings): mirrors of the focused voice (not automatable), then voices 1-4
     kRes0,
     kResV0 = kRes0 + 11,
     kNumParams = kResV0 + kVoices * 11
@@ -150,7 +150,7 @@ inline int mStereo(int e) { return mSync(e) + 4; }
 inline int sStretch(int v) { return kStr0 + v * 3; }
 inline int sPitch(int v) { return kStr0 + v * 3 + 1; }
 inline int sTime(int v) { return kStr0 + v * 3 + 2; }
-// Time knob (user 2026-11-29): 0..1, centre = 1x; left half 0..1x linear (0 = Freeze), right half 1x..4x, equal
+// Time knob: 0..1, centre = 1x; left half 0..1x linear (0 = Freeze), right half 1x..4x, equal
 // travel per doubling
 inline double timeOf(float p) { return p <= 0.5f ? 2.0 * std::max(0.0f, p) : std::pow(4.0, 2.0 * std::min(1.0f, p) - 1.0); }
 
@@ -250,7 +250,7 @@ class DriftLoop : public mpc::Plugin
 public:
     DriftLoop() : mpc::Plugin(makeInfo())
     {
-        // ---- content: scales; samples load when a voice picks them (user 2026-11-29: folder browser) ----
+        // ---- content: scales; samples load when a voice picks them (folder browser) ----
         const std::vector<FileEntry> builtIn = listContent("Samples", ".wav");
         scales_ = listContent("Scales", ".scl");
 
@@ -286,7 +286,7 @@ public:
         addDisp(mpc::floatParam("lpos", "List Pos", 0, 1, 0, "", 4));
         for (int c = 0; c < kCols; ++c) addDisp(mpc::intParam(("w" + std::to_string(c)).c_str(), ("W" + std::to_string(c)).c_str(), 0, kVoices * kLevels - 1, 0));
         addParam(mpc::choiceParam("stopkills", "Stop Kills", {"Off", "On"}, 0));
-        const int defNotes[kVoices] = {72, 74, 76, 77};   // user 2026-11-29: as measured on the plugin track's pads 1-4
+        const int defNotes[kVoices] = {72, 74, 76, 77};   // as measured on the plugin track's pads 1-4
         for (int v = 0; v < kVoices; ++v)
             addParam(mpc::intParam(("note" + std::to_string(v + 1)).c_str(), ("V" + std::to_string(v + 1) + " Note").c_str(), 0, 127, defNotes[v]));
         addParam(mpc::floatParam("xfade", "Crossfade", 0, 200, 20, "ms", 0));
@@ -335,7 +335,7 @@ public:
                 addParam(q);
             }
         addDisp(mpc::intParam("ltitle", "List Title", 0, 100000, 0));
-        const int defG[kVoices] = {79, 81, 83, 84};   // user 2026-11-29: as measured on the second pad row
+        const int defG[kVoices] = {79, 81, 83, 84};   // as measured on the second pad row
         for (int v = 0; v < kVoices; ++v)
             addParam(mpc::intParam(("gnote" + std::to_string(v + 1)).c_str(), ("G" + std::to_string(v + 1) + " Note").c_str(), 0, 127, defG[v]));
         for (int v = 0; v < kVoices; ++v)
@@ -343,7 +343,7 @@ public:
         for (int e = 0; e < 2; ++e)
             for (int v = 0; v < kVoices; ++v)
                 addDisp(mpc::choiceParam(((e ? "pclr" : "eclr") + std::to_string(v + 1)).c_str(), ((e ? "P" : "E") + std::to_string(v + 1) + " Clear").c_str(), {"Off", "On"}, 0));
-        // Stretch mode (user 2026-11-29): per voice VARI / STRETCH; Pitch +-2400 c (Stretch; was +-1200, user: "it's not a hifi
+        // Stretch mode: per voice VARI / STRETCH; Pitch +-2400 c (Stretch; was +-1200, "it's not a hifi
         // machine"), Time 0..4x (1x = centre)
         {
             mpc::Param q = mpc::choiceParam("fstretch", "Stretch", {"VARI", "STRETCH"}, 0);
@@ -382,7 +382,7 @@ public:
         addDisp(mpc::floatParam("mrel", "Pad Rel", 0, 10, 0.5f, "s", 2, 0.3f));
         addFxParams("x", "", -1);   // effect mirrors: plain names on the FX pages
         for (int v = 0; v < kVoices; ++v) addFxParams(("v" + std::to_string(v + 1)).c_str(), ("V" + std::to_string(v + 1) + " ").c_str(), v);
-        // PLAY header reset buttons (user 2026-11-29): a tap glides Speed / Pitch / Time of the focused voice back over 1 s
+        // PLAY header reset buttons: a tap glides Speed / Pitch / Time of the focused voice back over 1 s
         addDisp(mpc::choiceParam("rstspd", "Reset Speed", {"Off", "On"}, 0));
         addDisp(mpc::choiceParam("rstpitch", "Reset Pitch", {"Off", "On"}, 0));
         addDisp(mpc::choiceParam("rsttime", "Reset Time", {"Off", "On"}, 0));
@@ -460,7 +460,7 @@ public:
             for (int k = 0; k < kVoices; ++k) if (vnote[k] == ev.note()) { v = k; break; }
             if (v < 0)
             {
-                // gesture pads (user 2026-11-29): press / release go to the worker (recording, playback, double tap)
+                // gesture pads: press / release go to the worker (recording, playback, double tap)
                 for (int k = 0; k < kVoices; ++k)
                     if (getInt(kGNote0 + k) == ev.note())
                     {
@@ -482,7 +482,7 @@ public:
             else if (hold) voices_[v].gate = false;
         }
 
-        // project load (user 2026-11-29): voices that were playing start again (Latch only; a Hold pad is not held)
+        // project load: voices that were playing start again (Latch only; a Hold pad is not held)
         if (const int rg = restoreGates_.exchange(0); rg & 0x100)
             for (int v = 0; v < kVoices; ++v)
                 if ((rg >> v) & 1 && getInt(vp(v, fMode)) == 0 && !voices_[v].gate) { gateOn(v); voices_[v].gate = true; }
@@ -560,7 +560,7 @@ public:
         {
             std::snprintf(b, sizeof b, "%+.1fc x%.3f", plain, std::pow(2.0, plain / 1200.0)); out = b; return true;
         }
-        if (index >= kRes0 && index < kNumParams)   // resonator (user 2026-11-29)
+        if (index >= kRes0 && index < kNumParams)   // resonator
         {
             const int f = (index - kRes0) % kRF;
             const int v = index < kResV0 ? focus() : (index - kResV0) / kRF;
@@ -621,7 +621,7 @@ public:
         return false;
     }
 
-    // effect value texts (user 2026-11-29): '1.20 kHz', '350 ms', '8.0 bit', '11.0 kHz', '25%', Morph 'LP 100%',
+    // effect value texts: '1.20 kHz', '350 ms', '8.0 bit', '11.0 kHz', '25%', Morph 'LP 100%',
     // Drive Tone '+6.0 dB' / 'Flat', Dly Tone 'LP 4.20 kHz' / 'Flat' / 'HP 250 Hz', AM Rate '0.10 Hz' / '1.20 kHz'
     static bool fxText(int f, float plain, std::string& out)
     {
@@ -671,7 +671,7 @@ public:
             default: return false;   // On switches, Drive Type, AM Shape, AM Track, Ping-pong: their choice names
         }
     }
-    // Reso Pitch text (user 2026-11-29): 'C3 +12c' (C4 = 60)
+    // Reso Pitch text: 'C3 +12c' (C4 = 60)
     static std::string noteText(float n)
     {
         static const char* names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -682,7 +682,7 @@ public:
         else std::snprintf(b, sizeof b, "%s%d %+dc", names[((k % 12) + 12) % 12], k / 12 - 1, c);
         return b;
     }
-    // Reso Balance (Mono) text (user 2026-11-29): 'Odd 70%' / 'Even 70%' / 'Equal'
+    // Reso Balance (Mono) text: 'Odd 70%' / 'Even 70%' / 'Equal'
     static std::string balText(float p)
     {
         const int q = (int)std::lround(p);
@@ -692,20 +692,20 @@ public:
         else std::snprintf(b, sizeof b, "Even %d%%", q);
         return b;
     }
-    // user 2026-11-29: the Speed knob is called Pitch while the focused voice is in STRETCH
+    // the Speed knob is called Pitch while the focused voice is in STRETCH
     bool formatName(int index, std::string& out) override
     {
         if (index == mp(fSpeed) && getInt(sStretch(focus())) == 1) { out = "Pitch"; return true; }
         return false;
     }
-    static std::string timeText(float p)   // user: "0.50x", "Freeze" at 0
+    static std::string timeText(float p)   // "0.50x", "Freeze" at 0
     {
         const double t = timeOf(p);
         if (t <= 0.0) return "Freeze";
         char b[32]; std::snprintf(b, sizeof b, "%.2fx", t);
         return b;
     }
-    // PLAY header (user 2026-11-29): VARI as before ("+386.3c x1.250"); STRETCH "+386.3c  T 0.50x"
+    // PLAY header: VARI as before ("+386.3c x1.250"); STRETCH "+386.3c  T 0.50x"
     std::string headerText(int v) const
     {
         char b[64];
@@ -721,7 +721,7 @@ public:
 
     void saveExtraState(std::vector<uint8_t>& out) override
     {
-        // version 5 (user 2026-11-29): version 4 + one byte at the end: bit v = voice v was playing (restored on load)
+        // version 5: version 4 + one byte at the end: bit v = voice v was playing (restored on load)
         // version 4: the sample path of each voice ("content:<file>" = the plugin's own Content/Samples), then the
         // gestures (playing ones; per voice: u16 count, u8 flags (1 = speed, 2 = time), then count x (u16 pan,
         // u16 level [, u16 speed] [, u16 time])). Version 3 = the same with flags 0 / 1 only.
@@ -825,13 +825,13 @@ private:
     void addVoiceParams(const char* idp, const char* np, int v)
     {
         const std::string i = idp, n = np;
-        const float defLevel = 0.0f;   // user 2026-11-29: new voices at the bottom of the field (silent)
+        const float defLevel = 0.0f;   // new voices at the bottom of the field (silent)
         const float defPans[kVoices] = {-21.0f, -7.0f, 7.0f, 21.0f};   // side by side in the middle
         const int defSample = 0;   // the Sample parameter only refreshes the name text (the path is in the state)
         addParam(mpc::floatParam((i + "start").c_str(), (n + "Start").c_str(), 0, 1, 0, "", 4));
         addParam(mpc::floatParam((i + "len").c_str(), (n + "Length").c_str(), 0, 1, 1, "", 4));
         addParam(mpc::floatParam((i + "speed").c_str(), (n + "Speed").c_str(), -2400, 2400, 0, "c", 1));
-        // Level = field height 0..1, gain = level^2 (user 2026-11-29: fader law; middle = -12 dB). Was -60..0 dB
+        // Level = field height 0..1, gain = level^2 (fader law; middle = -12 dB). Was -60..0 dB
         // (id "level"); new id so old values are not read as heights.
         addParam(mpc::floatParam((i + "gain").c_str(), (n + "Level").c_str(), 0, 1, defLevel, "", 3));
         addParam(mpc::floatParam((i + "pan").c_str(), (n + "Pan").c_str(), -100, 100, v < 0 ? 0.0f : defPans[v], "", 0));
@@ -841,11 +841,11 @@ private:
         addParam(mpc::intParam((i + "sample").c_str(), (n + "Sample").c_str(), 0, 127, defSample));
         addParam(mpc::choiceParam((i + "mode").c_str(), (n + "Pad").c_str(), {"Latch", "Hold"}, 0));
         addParam(mpc::choiceParam((i + "entry").c_str(), (n + "Re-entry").c_str(), {"Ghost", "Restart"}, 0));
-        if (v < 0)   // mirrors: not automatable (user 2026-11-29: automation lives on the V1-V4 parameters)
+        if (v < 0)   // mirrors: not automatable (automation lives on the V1-V4 parameters)
             for (int k = numParams() - kVF; k < numParams(); ++k) params_[(size_t)k].automatable = false;
     }
     void addDisp(mpc::Param p) { p.automatable = false; addParam(p); }
-    // resonator (user 2026-11-29): names, ranges and defaults in PLAN.md "Resonator" (Rings' defaults; Off)
+    // resonator: names, ranges and defaults: Rings' defaults; Off
     void addResoParams(const char* idp, const char* np, int v)
     {
         const std::string i = idp, n = np;
@@ -863,7 +863,7 @@ private:
         add(mpc::choiceParam((i + "out").c_str(), (n + "Reso Out").c_str(), {"Stereo", "Mono"}, 0));
         add(mpc::floatParam((i + "bal").c_str(), (n + "Reso Bal").c_str(), 0, 100, 50, "", 0));   // 0 odd .. 50 equal .. 100 even
     }
-    // effects (user 2026-11-29): names, ranges and defaults in PLAN.md "Effects"; defaults = no effect, all Off
+    // effects: defaults = no effect, all Off
     void addFxParams(const char* idp, const char* np, int v)
     {
         const std::string i = idp, n = np;
@@ -888,7 +888,7 @@ private:
         pct("jitter", "SRR Jitter", 0);
         onoff("amon", "AM On");
         pct("amdepth", "AM Depth", 0);
-        add(mpc::logParam((i + "amrate").c_str(), (n + "AM Rate").c_str(), 0.1f, 12000, 12, "Hz", 2));   // user: default 12 Hz
+        add(mpc::logParam((i + "amrate").c_str(), (n + "AM Rate").c_str(), 0.1f, 12000, 12, "Hz", 2));   // default 12 Hz
         add(mpc::choiceParam((i + "amshape").c_str(), (n + "AM Shape").c_str(), {"Sine", "Square", "Random"}, 0));
         add(mpc::choiceParam((i + "amtrack").c_str(), (n + "AM Track").c_str(), {"Off", "On"}, 0));
         onoff("dlyon", "Delay On");
@@ -966,7 +966,7 @@ private:
         oa = a; ob = b;
         if (amt <= 0.0f) return;
         const double L = b - a;
-        oa = a + (rnd(vo) * 2.0f - 1.0f) * amt * L;   // user: start and end jitter separately, 100 % = +- loop length
+        oa = a + (rnd(vo) * 2.0f - 1.0f) * amt * L;   // start and end jitter separately, 100 % = +- loop length
         ob = b + (rnd(vo) * 2.0f - 1.0f) * amt * L;
         const double minLen = std::min((double)s.frames, kMinLoopSec * s.rate);
         oa = std::max(0.0, std::min(oa, (double)s.frames - minLen));
@@ -1081,7 +1081,7 @@ private:
     }
 
     // writes the voice before the effects into outL / outR (+=: pad gain and envelope applied) and its level x pan per
-    // frame into gainL / gainR (=); level, pan and master come after the effects (user 2026-11-29)
+    // frame into gainL / gainR (=); level, pan and master come after the effects
     void renderVoice(int v, float* outL, float* outR, float* gainL, float* gainR, int n, const SnapTable* snap, const float* pg, bool silent)
     {
         Voice& vo = voices_[v];
@@ -1114,16 +1114,16 @@ private:
         const float pLT = std::cos(th), pRT = std::sin(th);
         const float l0 = vo.lvl, pl0 = vo.panL, pr0 = vo.panR;
         const bool stereo = !s->r.empty();
-        const double xf = get(kXfade) * 0.001 * s->rate;   // crossfade length in sample frames (user: 0-200 ms)
+        const double xf = get(kXfade) * 0.001 * s->rate;   // crossfade length in sample frames (0-200 ms)
         const float inv = 1.0f / (float)n;
         // envelopes of this voice (amp, pan): points (sorted by x) copied once per block
         EnvBlk eb[2];
         for (int e = 0; e < 2; ++e) loadEnv(e, v, eb[e]);
-        const bool panEnv = !stereo;   // user 2026-11-29: the pan envelope is off for stereo samples
+        const bool panEnv = !stereo;   // the pan envelope is off for stereo samples
         float ephase = 0.0f, pphase = 0.0f;
         const float basePan = get(vp(v, fPan)) * 0.01f;
 
-        // a silent voice (gate closed, release done): only the position moves on (Ghost needs it, user 2026-11-29: no
+        // a silent voice (gate closed, release done): only the position moves on (Ghost needs it, no
         // audio work while off). Same wraps, Rand Pos and envelope phases as below, no sample reads, fades or gains.
         if (silent)
         {
@@ -1145,7 +1145,7 @@ private:
             float sl = s->at(s->l, vo.pos), sr = stereo ? s->at(s->r, vo.pos) : sl;
             float xl = 0, xr = 0, g0 = 1, g1 = 0, qfrac = 0;   // the incoming head of a crossfade, its gains, its loop position
             bool xin = false, qNext = false;                    // qNext: the incoming head is already in the next pass
-            // crossfade INSIDE the loops (user 2026-11-29: the old pre-roll read silence before the sample start and
+            // crossfade INSIDE the loops (the old pre-roll read silence before the sample start and
             // made pauses): over the last fx frames before an edge, fade in the head that the edge leads to:
             //   Fwd: the next loop from its start (play then continues at start + fx); Rev: mirrored;
             //   Ping: the other direction from the edge (play then continues at edge -/+ fx).
@@ -1171,7 +1171,7 @@ private:
                         g0 = std::sqrt(1.0f - w); g1 = std::sqrt(w);
                         xin = true;
                         // where the incoming head is in ITS pass (envelope phase), so each head gets its own envelope
-                        // value and the envelope does not jump at the wrap (user 2026-11-29: clicks)
+                        // value and the envelope does not jump at the wrap (clicks)
                         if (dmode == 2)
                         {
                             const double LL = vo.b - vo.a;
@@ -1284,7 +1284,7 @@ private:
         posFrames_[v].store(vo.pos);
     }
 
-    // ---- Stretch mode (user 2026-11-29: Bungee, per voice; pitch and time apart) ----
+    // ---- Stretch mode (Bungee, per voice; pitch and time apart) ----
     // Method (chosen by measurement, research/stretch/out-wrap): Bungee reads a VIRTUAL signal, the loop engine above
     // (crossfade inside the loop, Rand Pos, ping-pong, amp envelope per head in Loop mode) run at the original rate
     // into a ring. The grain position only moves forward through that signal, so Bungee never sees a jump; loops at
@@ -1294,16 +1294,16 @@ private:
     static constexpr int kMaxN = 1024;          // frames rendered per call (longer host blocks are split)
     static constexpr int kRingCap = 1 << 15;    // virtual signal ring (> Bungee's largest input chunk + a few hops)
     static constexpr int kFifoCap = 1 << 13;    // Bungee output FIFO
-    static constexpr double kModeFade = 0.020;  // user: VARI <-> STRETCH crossfade, fixed 20 ms
+    static constexpr double kModeFade = 0.020;  // VARI <-> STRETCH crossfade, fixed 20 ms
     // pre-fill before a start: Bungee's input chunk is 4096 frames and reaches at most 2048 frames before the start
     // position (measured 2026-11-29, pitch +-1200 c, speed 0-4, 1 and 2 channels); was maxInputFrameCount (16385)
     static constexpr int kPrefill = 4096;
-    // user 2026-11-29: at most one STRETCH start per block (measured on the MPC: 4 starts in one block = 87-95 % of a
+    // at most one STRETCH start per block (measured on the MPC: 4 starts in one block = 87-95 % of a
     // 128-frame block); the other voices start in the next blocks
     int startsLeft_ = 1;
     struct StrVoice
     {
-        // user 2026-11-29: a mono sample uses a mono stretcher (about half the work); st points to the one in use
+        // a mono sample uses a mono stretcher (about half the work); st points to the one in use
         std::unique_ptr<Bungee::Stretcher<Bungee::Basic>> st1, st2;
         Bungee::Stretcher<Bungee::Basic>* st = nullptr;
         int chans = 2;
@@ -1356,7 +1356,7 @@ private:
         if (it != c.begin() && std::fabs(*(it - 1) - cents) < std::fabs(best - cents)) best = *(it - 1);
         return best;
     }
-    // Reso Pitch (user 2026-11-29): snap a note (C4 = 60) to the tuning's degrees, degree 0 on C
+    // Reso Pitch: snap a note (C4 = 60) to the tuning's degrees, degree 0 on C
     static float snapNote(float note, const SnapTable* snap)
     {
         if (!snap || snap->degrees.empty() || snap->period <= 0.0f) return note;
@@ -1725,7 +1725,7 @@ private:
         }
         if (!silent)
         {
-            // pad attack / release (user 2026-11-29): a ramp 0..1, heard as ramp^3 (exponential-like: even in loudness)
+            // pad attack / release: a ramp 0..1, heard as ramp^3 (exponential-like: even in loudness)
             const float attS = get(kAtt0 + v), relS = get(kRel0 + v);
             const float attStep = attS <= 0.0005f ? 1.0f : (float)(1.0 / (attS * sr_));
             const float relStep = relS <= 0.0005f ? 1.0f : (float)(1.0 / (relS * sr_));
@@ -1793,7 +1793,7 @@ private:
         return !silent;
     }
 
-    // voice v: engines, then the effects, level / pan, delay and master into the output (user 2026-11-29)
+    // voice v: engines, then the effects, level / pan, delay and master into the output
     float srcL_[kMaxN] = {}, srcR_[kMaxN] = {}, gainL_[kMaxN] = {}, gainR_[kMaxN] = {}, gA_[2][kMaxN] = {}, gB_[2][kMaxN] = {};
     float lastGL_[kVoices] = {0.7071f, 0.7071f, 0.7071f, 0.7071f}, lastGR_[kVoices] = {0.7071f, 0.7071f, 0.7071f, 0.7071f};
     dfx::Voice fx_[kVoices];
@@ -1832,7 +1832,7 @@ private:
         st.dMix = get(xv(v, xDMix)) * 0.01f;
         st.wow = get(xv(v, xWow)) * 0.01f; st.flutter = get(xv(v, xFlutter)) * 0.01f; st.sat = get(xv(v, xSat)) * 0.01f;
         st.ping = getInt(xv(v, xPing)) == 1;
-        // resonator (user 2026-11-29)
+        // resonator
         st.on[dfx::kReso] = getInt(rv(v, rOn)) == 1;
         st.rs.model = getInt(rv(v, rModel));
         st.rs.note = getInt(vp(v, fSnap)) == 1 ? snapNote(get(rv(v, rPitch)), snap) : get(rv(v, rPitch));
@@ -1964,16 +1964,16 @@ private:
                 }
             }
     }
-    // ---- gesture recorder (user 2026-11-29): pads 5-8. Hold = record the circle (pan, level) every 10 ms, whole hold,
+    // ---- gesture recorder: pads 5-8. Hold = record the circle (pan, level) every 10 ms, whole hold,
     // max 60 s; release = loop playback; double tap (two presses within 350 ms) = clear. Saved in the project.
     static constexpr int kGestEv = 64, kGestMax = 6000;   // 60 s at 10 ms
     static constexpr double kGestStep = 10.0, kDoubleTap = 350.0;
     int8_t gestEv_[kGestEv] = {};
     std::atomic<uint32_t> gestW_{0};
     uint32_t gestR_ = 0;
-    // state 0 off, 1 rec, 2 play; x, y = pan, level; sp = speed (user 2026-11-29: speed changes are part of a gesture;
+    // state 0 off, 1 rec, 2 play; x, y = pan, level; sp = speed (speed changes are part of a gesture;
     // hasSpeed = it changed during the recording, so only then does playback drive Speed)
-    // tm = Time (user 2026-11-29: recorded too; hasTime = it changed). sp = the voice's Speed, or Pitch in STRETCH
+    // tm = Time (recorded too; hasTime = it changed). sp = the voice's Speed, or Pitch in STRETCH
     struct Gesture { int state = 0; std::vector<float> x, y, sp, tm; bool hasSpeed = false, hasTime = false; double t0 = 0, lastPress = -1e9; };
     Gesture gest_[kVoices];
     std::mutex gestM_;   // the data (worker writes, state save reads)
@@ -2043,7 +2043,7 @@ private:
         if (!on) return;
         const int n = learnNote_.exchange(0);
         if (n <= 0) return;
-        // user 2026-11-29: LEARN takes 8 pads: 4 voice pads, then 4 gesture pads
+        // LEARN takes 8 pads: 4 voice pads, then 4 gesture pads
         if (learnStep_ < kVoices) show(kNote0 + learnStep_, (float)(n - 1));
         else show(kGNote0 + learnStep_ - kVoices, (float)(n - 1));
         show(kFocus, (float)(learnStep_ % kVoices));   // the voice being learned has the focus (ring)
@@ -2054,11 +2054,11 @@ private:
         const int pf = padFocus_.exchange(0);
         if (pf > 0) show(kFocus, (float)(pf - 1));
         const int f = focus();
-        // Stretch (user 2026-11-29): the Speed mirror drives Speed (VARI) or Pitch (STRETCH: +-2400 c on the same knob
+        // Stretch: the Speed mirror drives Speed (VARI) or Pitch (STRETCH: +-2400 c on the same knob
         // travel, so the normalised values are the same); Stretch and Time have their own mirrors
         const int mode = getInt(sStretch(f));
         const bool modeChanged = mode != mirMode_;
-        // AMP ENV / PAN ENV (user 2026-11-29): the knobs and switches of the focused voice's envelopes
+        // AMP ENV / PAN ENV: the knobs and switches of the focused voice's envelopes
         int pm[kVF + 2 + 12 + kFXF + kRF], pv[kVF + 2 + 12 + kFXF + kRF];
         int np = 0;
         for (int k = 0; k < kVF; ++k) { pm[np] = mp(k); pv[np++] = (k == fSpeed && mode == 1) ? sPitch(f) : vp(f, k); }
@@ -2074,8 +2074,8 @@ private:
         }
         pm[np] = kMAtt; pv[np++] = kAtt0 + f;
         pm[np] = kMRel; pv[np++] = kRel0 + f;
-        for (int k = 0; k < kFXF; ++k) { pm[np] = xm(k); pv[np++] = xv(f, k); }   // effects (user 2026-11-29)
-        // resonator: the Reso Width knob drives Width (Stereo) or Balance (Mono), as Speed / Pitch (user 2026-11-29)
+        for (int k = 0; k < kFXF; ++k) { pm[np] = xm(k); pv[np++] = xv(f, k); }   // effects
+        // resonator: the Reso Width knob drives Width (Stereo) or Balance (Mono), as Speed / Pitch
         const int rout = getInt(rv(f, rOut));
         const bool routChanged = rout != mirROut_;
         const int kWidthPair = np + rWidth;
@@ -2086,7 +2086,7 @@ private:
             const int vpi = pv[k];
             const float mn = getNormalised(m), vn = getNormalised(vpi);
             if (f != mirFocus_ || (k == fSpeed && modeChanged) || (k == kWidthPair && routChanged)) { showN(m, vn); seen_[vpi] = vn; continue; }
-            // a reset glide on this value (user 2026-11-29: the glide finishes first): the knob is put back
+            // a reset glide on this value (the glide finishes first): the knob is put back
             const bool gl = (m == mp(fSpeed) && gliding(mode == 1 ? 1 : 0, f)) || (m == kFTime && gliding(2, f));
             if (gl) { if (mn != vn) showN(m, vn); seen_[m] = getNormalised(m); seen_[vpi] = vn; continue; }
             if (mn != seen_[m]) { seen_[m] = mn; if (vn != mn) showN(vpi, mn); }   // the mirror was turned
@@ -2099,7 +2099,7 @@ private:
     int mirMode_ = -1;
     int mirROut_ = -1;
 
-    // ---- PLAY header reset buttons (user 2026-11-29): 1x (VARI Speed), P 1x (STRETCH Pitch), T 1x (STRETCH Time) ----
+    // ---- PLAY header reset buttons: 1x (VARI Speed), P 1x (STRETCH Pitch), T 1x (STRETCH Time) ----
     // A tap glides the focused voice's value back over 1 s: evenly in cents (Speed, Pitch), evenly per doubling
     // (Time; from Freeze evenly on the knob). Knob / header moves meanwhile are ignored (the glide finishes first).
     // The glide writes the voice parameters, so a running gesture recording takes it like any change.
@@ -2194,7 +2194,7 @@ private:
             int best = -1; float bd = 1e9f;
             for (int v = 0; v < kVoices; ++v)
             {
-                if (gest_[v].state == 2) continue;   // under gesture control: ignored until cleared (user 2026-11-29)
+                if (gest_[v].state == 2) continue;   // under gesture control: ignored until cleared
                 const float d = std::hypot(px - mx(v), py - my(v));
                 if (d < bd) { bd = d; best = v; }
             }
@@ -2253,7 +2253,7 @@ private:
         }
     }
 
-    // ---- envelope pages (user 2026-11-29: like the MPC's envelope editor, with points added and removed) ----
+    // ---- envelope pages (like the MPC's envelope editor, with points added and removed) ----
     // e = 0: amp envelope (ENV pages), e = 1: pan envelope (PAN sub-pages, bipolar around the centre)
     static constexpr float kEnvW = 1200, kEnvH = 320, kEnvHit = 36;   // canvas (skin: ENV / PAN pages)
     int envTapK_[2][kVoices] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
@@ -2288,7 +2288,7 @@ private:
             for (int k = 0; k < n; ++k) { const float d = std::hypot(px - x[k] * kEnvW, py - y[k] * kEnvH); if (d < bd) { bd = d; best = k; } }
             if (best >= 0 && bd <= kEnvHit)
             {
-                // double tap on an inner point removes it (user: tap empty = add, drag = move, double-tap = remove)
+                // double tap on an inner point removes it (tap empty = add, drag = move, double-tap = remove)
                 if (best == envTapK_[e][v] && now - envTapT_[e][v] < 350.0 && best > 0 && best < n - 1 && n > 2)
                 {
                     for (int k = best; k < n - 1; ++k) { x[k] = x[k + 1]; y[k] = y[k + 1]; }
@@ -2327,7 +2327,7 @@ private:
         if (!t.moved && t.target >= 0 && t.s0 == 0) { envTapK_[e][v] = t.target; envTapT_[e][v] = now; }
         t.target = -1;
     }
-    // CLEAR (user 2026-11-29): the shape only (amp: flat at 100 %, pan: flat at the centre); timing stays
+    // CLEAR: the shape only (amp: flat at 100 %, pan: flat at the centre); timing stays
     void clearPass()
     {
         for (int e = 0; e < 2; ++e)
@@ -2388,7 +2388,7 @@ private:
         }
     }
 
-    // ---- folder browser (user 2026-11-29: all drives + the plugin's samples; load on pick, max 5 min, shared) ----
+    // ---- folder browser (all drives + the plugin's samples; load on pick, max 5 min, shared) ----
     struct BEntry { std::string name, path; int kind = 1; };   // kind 0 = up, 1 = folder (or drive), 2 = WAV
     static constexpr double kMaxSampleSec = 300.0;
     std::mutex browseM_;                       // entries_, title_, status_, vpath_ (worker writes, host reads)
@@ -2696,7 +2696,7 @@ private:
             show(mStereo(e), stereo_[f].load() ? 1.0f : 0.0f);
         }
 
-        // Sample List (Q-Link 10, user 2026-11-29): a turn opens the closed list; while it is open, it scrolls
+        // Sample List (Q-Link 10): a turn opens the closed list; while it is open, it scrolls
         {
             const int q = getInt(kListQ);
             if (q != lastListQ_)
@@ -2757,7 +2757,7 @@ private:
         if (statusShown_ && nowMs() > statusUntil_) { statusShown_ = false; bump(kListTitle); }
         if (!statusShown_ && statusUntil_ > nowMs()) statusShown_ = true;
     }
-    // playheads (PLAY waveform, ENV1-4, PAN1-4) at 15 per second, in their own pass (user 2026-11-29). Measured on the
+    // playheads (PLAY waveform, ENV1-4, PAN1-4) at 15 per second, in their own pass. Measured on the
     // MPC One G2: each value update costs the MPC's UI thread about 1.65 ms while driftLoop's page is shown; the
     // playheads were 270 updates per second (51 % of a core)
     static constexpr double kHeadsPeriod = 1000.0 / 15.0;
@@ -2769,7 +2769,7 @@ private:
         float ph = 0.0f;
         if (view(s, v0, v1, a, b)) ph = (float)std::max(0.0, std::min(1.0, (posFrames_[f].load() - v0) / (v1 - v0)));
         show(kPlayhead, ph);
-        // user 2026-11-29: only the focused voice's ENV / PAN playheads move (measured: the 8 playheads were 240 of
+        // only the focused voice's ENV / PAN playheads move (measured: the 8 playheads were 240 of
         // about 270 updates per second)
         for (int e = 0; e < 2; ++e) show(mHead(e), e == 0 ? envPhase_[f].load() : panPhase_[f].load());
         auto send = [&](int i) { if (dirty_[i]) { dirty_[i] = false; notifyHostParameterChanged(i); } };

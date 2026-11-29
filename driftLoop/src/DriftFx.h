@@ -1,4 +1,4 @@
-// driftLoop per-voice effects (user decisions 2026-11-29, PLAN.md "Effects").
+// driftLoop per-voice effects.
 //
 // Chain of one voice (after the engine: sample, amp envelope, pad attack / release):
 //   Resonator (Rings models, DriftReso.h; makes the voice stereo) -> Filter (saturating state variable filter, Morph LP-BP-HP) -> Drive -> Crush -> SRR -> AM (Dirt Mix = dry/wet of
@@ -55,7 +55,7 @@ enum { kFilt = 0, kDrv, kCrush, kSrr, kAm, kDly, kReso, kNumFx };
 class Voice
 {
 public:
-    static constexpr float kMaxDelayS = 2.0f;            // Dly Time range ends at 2 s (user)
+    static constexpr float kMaxDelayS = 2.0f;            // Dly Time range ends at 2 s
     static constexpr float kWowS = 0.008f, kFlutS = 0.0006f;
 
     // constructor / prepare (not the audio thread): the stereo delay line
@@ -220,7 +220,7 @@ public:
                         const float v2 = ic2_[c] + a2_ * ic1_[c] + a3_ * v3;
                         ic1_[c] = 2.0f * v1 - ic1_[c];
                         ic2_[c] = 2.0f * v2 - ic2_[c];
-                        ic1_[c] = 1.5f * fastTanh(ic1_[c] * (1.0f / 1.5f));   // saturating resonance path (user: saturating SVF)
+                        ic1_[c] = 1.5f * fastTanh(ic1_[c] * (1.0f / 1.5f));   // saturating resonance path (saturating SVF)
                         const float lp = v2, bp = v1 * std::max(0.5f, kSm_), hp = xi - kSm_ * v1 - v2;
                         const float f = m < 0.5f ? lp + (bp - lp) * (2.0f * m) : bp + (hp - bp) * (2.0f * m - 1.0f);
                         x += (f - x) * ramp_[kFilt];
@@ -278,7 +278,7 @@ public:
                 float inL, inR;
                 if (s.ping)
                 {
-                    // user 2026-11-29: the first echo starts on the voice's side (right of centre = right, else left)
+                    // the first echo starts on the voice's side (right of centre = right, else left)
                     side_ += ((gR[i] > gL[i] + 1e-4f ? 1.0f : 0.0f) - side_) * sideA;
                     const float mono = (yl + yr) * 0.70710678f * send;
                     inL = mono * (1.0f - side_); inR = mono * side_;
@@ -290,7 +290,7 @@ public:
                 if (++w_ >= len_) w_ = 0;
                 peakW = std::max(peakW, std::max(std::fabs(wL), std::fabs(wR)));
                 const float dry = 1.0f - mix * send;
-                // Dly Width (user 2026-11-29): mid / side of the echoes, 0 = mono, 1 = as they are
+                // Dly Width: mid / side of the echoes, 0 = mono, 1 = as they are
                 const float mid = 0.5f * (rd[0] + rd[1]), sd = 0.5f * (rd[0] - rd[1]) * s.dWidth;
                 oL = yl * dry + (mid + sd) * mix;
                 oR = yr * dry + (mid - sd) * mix;

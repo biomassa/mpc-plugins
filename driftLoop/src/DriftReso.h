@@ -1,4 +1,4 @@
-// driftLoop resonator (user decisions 2026-11-29, PLAN.md "Resonator"): Mutable Instruments Rings' three main models
+// driftLoop resonator: Mutable Instruments Rings' three main models
 // (MIT, third_party/mi-rings), one resonator per voice, excited by the voice's own sound (like Rings' audio input).
 //   Modal: 60 band-pass modes (Rings with polyphony 1). Sympathetic: 8 strings tuned by Structure (Rings' chord logic).
 //   String: one Karplus-Strong string with dispersion (Structure = stiffness / inharmonicity).

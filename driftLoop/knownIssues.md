@@ -11,7 +11,7 @@
 - Not known: how the Q-Link sidebar of the MPC covers the right part of the waveform and the field.
 - CPU measured on the MPC One G2 (2026-11-29, MPC audio threads over 10 s, 4 voices playing): about 20 % of one core with driftLoop, 13.9 % with driftLoop removed, so driftLoop takes about 6 % of one core (the G2 has 8 cores). Measured with the voices still computing while off (19.0 % when stopped); since then a voice that is off only moves its position (not measured on the MPC yet).
 
-- Measured on the MPC One G2 (2026-11-29): the pads send polyphonic aftertouch (pressure per pad) while held. driftLoop does not use it yet (see PLAN.md).
+- Measured on the MPC One G2 (2026-11-29): the pads send polyphonic aftertouch (pressure per pad) while held. driftLoop does not use it yet.
 
 - The envelope line is drawn from 150 columns of 8 px, so slopes show small steps (the MPC's own envelope draws a smooth line). Finer columns need more parameters (now about 1,090).
 - Not known on the MPC: the double tap timing (350 ms) on envelope points.
