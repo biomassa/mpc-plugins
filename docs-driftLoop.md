@@ -177,7 +177,7 @@ Each voice has LFO 1, LFO 2, ENV 1 and ENV 2. Push MOD, then push it again for t
 - INPUT: IN 1, IN 2 or STEREO. BUF LEN: the buffer size (1-60 s). FADE: a short dip where the play head crosses the write head.
 - A LOOP take becomes a WAV file in Internal > driftLoop Recordings. The next take on the voice overwrites it.
 - CLEAR: the voice is empty after it.
-- RELOAD: the voice plays its original file again (the file before REC). A running take stops and is saved first.
+- RELOAD: the voice plays its original file again (the file before REC). A running take is not saved, and the voice's take file is deleted (not when another voice plays it).
 - NO INPUT (red): driftLoop In does not run.
 - MONITOR and MON LEVEL: the voice plays the live input through its effects. driftLoop In is silent while driftLoop runs, so you hear the input only here.
 
@@ -206,9 +206,11 @@ PLAY page and VOICE page (MPC numbers: Q-Link page x 4 + knob):
 | Q-Links | Controls |
 |---|---|
 | 1-4 | Start, Length, Level, Pan |
-| 5-8 | Speed (Pitch in STRETCH), Time, Snap, Stretch |
+| 5-8 | Speed (Pitch in STRETCH), Time, Direction, Zoom |
 | 9-12 | Rand Pos, Sample List, Pad, Re-entry |
-| 13-16 | Master, Crossfade, Direction, Zoom |
+| 13-16 | Master, Crossfade, Snap, Stretch |
+
+When you zoom in on the waveform, Start and Length move in smaller steps (1 / Zoom).
 
 AMP ENV: 1 Rate / Time, 2 Pad Attack, 3 Pad Release, 4 Loop / Free. PAN ENV: 1 Rate / Time, 4 Loop / Free.
 

@@ -966,12 +966,11 @@ def main():
             if m["Tab"] == 2:
                 m["Q-Links"][f"Q-Link {skin_ui.qlink_of_slot(6)}"] = P["Sample List"]
         # PLAY Q-Links (user numbering: knob k = column (k-1)//4, position (k-1)%4 from the top)
-        # page 1 Start, Length, Level, Pan; page 2 Speed, Snap, Direction, Zoom;
-        # page 3 Rand Pos, Sample, Pad, Re-entry; page 4 Master, Crossfade
-        # Stretch: page 2 Speed/Pitch, Time, Snap, Stretch; Direction and Zoom to 15 and 16
-        user = {1: "Start", 2: "Length", 3: "Level", 4: "Pan", 5: "Speed", 6: "Time", 7: "Snap", 8: "Stretch",
+        # page 1 Start, Length, Level, Pan; page 2 Speed (Pitch in STRETCH), Time, Direction, Zoom;
+        # page 3 Rand Pos, Sample List, Pad, Re-entry; page 4 Master, Crossfade, Snap, Stretch (as the VOICE page)
+        user = {1: "Start", 2: "Length", 3: "Level", 4: "Pan", 5: "Speed", 6: "Time", 7: "Direction", 8: "Zoom",
                 9: "Rand Pos", 10: "Sample List", 11: "Pad", 12: "Re-entry", 13: "Master", 14: "Crossfade",
-                15: "Direction", 16: "Zoom"}
+                15: "Snap", 16: "Stretch"}
         q = {f"Q-Link {n}": -1 for n in range(1, 17)}
         for k, nm in user.items():
             col, pos = (k - 1) // 4, (k - 1) % 4

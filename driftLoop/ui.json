@@ -41,7 +41,7 @@
           "widget": "fader"
         },
         {
-          "param": "Snap",
+          "param": "Direction",
           "widget": "switch"
         },
         {
@@ -49,7 +49,7 @@
           "widget": "switch"
         },
         {
-          "param": "Direction",
+          "param": "Snap",
           "widget": "switch"
         },
         {
@@ -58,16 +58,16 @@
           "polarity": "bipolar"
         },
         {
-          "param": "Stretch",
-          "widget": "switch"
+          "param": "Zoom",
+          "widget": "knob"
         },
         {
           "param": "Re-entry",
           "widget": "switch"
         },
         {
-          "param": "Zoom",
-          "widget": "knob"
+          "param": "Stretch",
+          "widget": "switch"
         }
       ]
     },

@@ -101,7 +101,7 @@ driftLoop records live audio into a voice while the voice plays. driftLoop is an
 - LENGTH on the REC page is the voice's Length.
 - Files: when a LOOP take stops, driftLoop writes it as a 32-bit float WAV in `/storage/driftLoop Recordings` (Internal > driftLoop Recordings in the sample list). The name is `LiveLoop-YYYYMMDD-HHMMSS-VoiceN.wav` (the date and time of the MPC). IN 1 and IN 2 takes are mono. The file becomes the voice's file, and the next take on the voice overwrites it. driftLoop does not save a ROLLING buffer. When you load another file on the voice during a take, the take stops and driftLoop saves it.
 - CLEAR (header): the voice has no file and no audio after it. Files are not deleted. The voice keeps its original file for RELOAD; when it played a normal file (not a take), that file becomes the original.
-- RELOAD (header, left of CLEAR): the voice plays again the file it played before its REC (a file that is not in `driftLoop Recordings`). A running take stops first (its fade, also with SYNC On) and is saved. The original is saved with the project. RELOAD is grey when the voice has no original. driftLoop keeps the original in memory, so RELOAD is instant.
+- RELOAD (header, left of CLEAR): the voice plays again the file it played before its REC (a file that is not in `driftLoop Recordings`). A running take stops (its fade, also with SYNC On) and is not saved. The voice's take file (the LiveLoop file it played) is deleted, unless another voice plays it; older takes stay in the folder. The original is saved with the project. RELOAD is grey when the voice has no original. driftLoop keeps the original in memory, so RELOAD is instant.
 - Waveform: the same as on PLAY. While the voice records, a red square under the waveform shows the write head. In ROLLING the waveform shows the whole buffer and does not move. A bar in the voice's colour under it shows the region. The start and end lines are hidden in ROLLING (also on PLAY), and a drag on the waveform does nothing.
 - MONITOR (per voice, default Off) and MON LEVEL (-inf to +6 dB, default -12 dB): the voice plays its live INPUT through its effects, its level and its pan, also while the voice is off. The input is about 6 ms late. While driftLoop runs, driftLoop In is silent, so you hear the input only through MONITOR (the audio track can stay on its normal output).
 - Layout: the header, the waveform, then three rows: MONITOR, MON LEVEL; REC, MODE, SYNC, FEEDBACK; INPUT, LENGTH, BUF LEN, FADE.
@@ -159,11 +159,11 @@ A project also keeps which voices were playing: after a load, the Latch voices t
 | Q-Link | Control |
 |---|---|
 | 1-4 | Start, Length, Level, Pan |
-| 5-8 | Speed (Pitch in STRETCH), Time, Snap, Stretch |
+| 5-8 | Speed (Pitch in STRETCH), Time, Direction, Zoom |
 | 9-12 | Rand Pos, Sample List, Pad (Latch / Hold), Re-entry |
-| 13-16 | Master, Crossfade, Direction, Zoom |
+| 13-16 | Master, Crossfade, Snap, Stretch |
 
-The Q-Links edit the focused voice. The VOICE page has the same knobs in the same places.
+The Q-Links edit the focused voice. The VOICE page has the same knobs in the same places. With the waveform zoomed in (Zoom above 1x), a turn of Start or Length moves them 1 / Zoom as far, so the steps match the view.
 
 ## Samples and tunings
 

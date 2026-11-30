@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+
+- RELOAD discards: a running take is not saved, and the voice's take file (its LiveLoop file) is deleted, unless another voice plays it. Older takes stay.
+
+- PLAY Q-Links and VOICE page: column 2 is Speed (Pitch in STRETCH), Time, Direction, Zoom; Snap and Stretch moved to column 4 (Master, Crossfade, Snap, Stretch).
+- Start and Length knobs (Q-Links, VOICE page): with the waveform zoomed in, a turn moves them 1 / Zoom as far (the steps match the view).
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

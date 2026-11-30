@@ -184,6 +184,27 @@ static void recTests()
         CHECK(!p.recRun_[0].load() && p.sampleOf(0) && !p.sampleOf(0)->live && p.vpath_[0] == p.origPath_[0], "RELOAD: the take stops, the voice plays its original (%s; run %d, sample %d, live %d)", p.vpath_[0].c_str(), (int)p.recRun_[0].load(), (int)(p.sampleOf(0) != nullptr), p.sampleOf(0) ? (int)p.sampleOf(0)->live : -1);
         DriftLoop q; q.loadExtraState(st.data(), st.size());
         CHECK(st[0] == 7 && q.origPath_[0] == p.origPath_[0], "the original is saved with the project (%s)", q.origPath_[0].c_str());
+        // RELOAD deletes the voice's take file (a finished take), but not while another voice plays it
+        {
+            run(1, 330, {on(93)}); waitWorker(); run(30, 330); run(1, 330, {on(93)}); run(10, 330);   // a take: saved
+            waitWorker(); std::this_thread::sleep_for(std::chrono::milliseconds(300)); waitWorker();
+            const std::string take = p.vpath_[0];
+            struct stat sb;
+            CHECK(take.find("LiveLoop-") != std::string::npos && stat(take.c_str(), &sb) == 0, "a take file exists (%s)", take.c_str());
+            p.assignVoice(3, take, true, true); waitWorker();   // voice 4 plays the same file
+            p.set(kReload, 1); waitWorker(); run(2, 330); waitWorker(); waitWorker(); std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            CHECK(p.vpath_[0] == p.origPath_[0] && stat(take.c_str(), &sb) == 0, "RELOAD: the take file stays while voice 4 plays it");
+            p.assignVoice(3, p.origPath_[0], true, true); waitWorker();
+            run(1, 330, {on(93)}); waitWorker(); run(30, 330); run(1, 330, {on(93)}); run(10, 330);
+            waitWorker(); std::this_thread::sleep_for(std::chrono::milliseconds(300)); waitWorker();
+            const std::string take2 = p.vpath_[0];
+            run(1, 330, {on(93)}); waitWorker(); run(20, 330);   // a new take runs: RELOAD discards it and deletes take2
+            p.set(kReload, 1); waitWorker(); run(4, 330); waitWorker(); waitWorker(); std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            CHECK(p.vpath_[0] == p.origPath_[0] && stat(take2.c_str(), &sb) != 0 && take2 != take, "RELOAD during a take: not saved, the voice's take file deleted (%s)", take2.c_str());
+            int n = 0;
+            if (DIR* d = opendir(dir.c_str())) { while (dirent* e = readdir(d)) if (std::strncmp(e->d_name, "LiveLoop-", 9) == 0) ++n; closedir(d); }
+            CHECK(n >= 1, "older takes stay (%d files)", n);
+        }
         // CLEAR keeps the original: RELOAD brings it back afterwards
         const std::string orig = p.origPath_[0];
         p.set(kRecClr, 1); waitWorker(); run(2, 330); waitWorker();
@@ -393,6 +414,22 @@ static void envPolarityTest()
     CHECK(p.get(qv(0, 0, qY0)) == 0.5f && std::fabs(p.dOffOf(vp(0, fStart))) < 0.01f, "CLEAR in Bipolar: the centre line, no change (%.3f)", p.dOffOf(vp(0, fStart)));
     p.set(qv(0, 0, qY0), 0.0f); p.set(qv(0, 0, qY0 + 1), 0.0f); waitWorker(); blocks(p, 4); waitWorker();
     CHECK(std::fabs(p.dOffOf(vp(0, fStart)) + 0.5f) < 0.01f, "Bipolar bottom: - half the range (%.3f)", p.dOffOf(vp(0, fStart)));
+}
+
+// Start / Length knobs with the waveform zoomed in: a turn moves 1 / Zoom as far
+static void zoomKnobTest()
+{
+    DriftLoop p;
+    p.prepare(44100, 512); p.reset(); waitWorker();
+    p.set(kFocus, 0); p.set(vp(0, fStart), 0.30f); p.set(vp(0, fLen), 0.20f); waitWorker(); waitWorker();
+    p.setNormalised(mp(fStart), p.getNormalised(mp(fStart)) + 0.04f); waitWorker();
+    CHECK(std::fabs(p.get(vp(0, fStart)) - 0.34f) < 1e-3f, "Zoom 1x: a Start step of 0.04 moves Start 0.04 (%.4f)", p.get(vp(0, fStart)));
+    p.set(kZoom, 4.0f); waitWorker();
+    p.setNormalised(mp(fStart), p.getNormalised(mp(fStart)) + 0.04f); waitWorker();
+    CHECK(std::fabs(p.get(vp(0, fStart)) - 0.35f) < 1e-3f && std::fabs(p.getNormalised(mp(fStart)) - p.getNormalised(vp(0, fStart))) < 1e-4f,
+          "Zoom 4x: the same step moves Start 0.01, the knob shows the value (%.4f, knob %.4f)", p.get(vp(0, fStart)), p.getNormalised(mp(fStart)));
+    p.setNormalised(mp(fLen), p.getNormalised(mp(fLen)) - 0.08f); waitWorker();
+    CHECK(std::fabs(p.get(vp(0, fLen)) - 0.18f) < 1e-3f, "Zoom 4x: a Length step of -0.08 moves Length -0.02 (%.4f)", p.get(vp(0, fLen)));
 }
 
 int main()
@@ -913,12 +950,16 @@ int main()
         CHECK(smx - smn > 600.0f, "playback moves the speed (%f .. %f)", smn, smx);
         // a tap on the playing circle selects its voice (no drag: the gesture keeps moving it)
         p.set(kFocus, 1); waitWorker();
-        {
-            const float px = p.getNormalised(kFPan0) * (DriftLoop::kFieldW - DriftLoop::kMarker) + DriftLoop::kMarker * 0.5f;
-            const float py = p.getNormalised(kFLvl0) * (DriftLoop::kFieldH - DriftLoop::kMarker) + DriftLoop::kMarker * 0.5f;
-            touch(p, kFTouchX, kFTouchY, fpx(px), fpy(py)); waitWorker();
-            const int tg = p.ft_.target;
-            touch(p, kFTouchX, kFTouchY, 0, 0); waitWorker();
+        {   // (the shown circle moves; its display is updated 15 times a second: up to 3 tries)
+            int tg = 0;
+            for (int tr = 0; tr < 3 && p.getInt(kFocus) != 0; ++tr)
+            {
+                const float px = p.getNormalised(kFPan0) * (DriftLoop::kFieldW - DriftLoop::kMarker) + DriftLoop::kMarker * 0.5f;
+                const float py = p.getNormalised(kFLvl0) * (DriftLoop::kFieldH - DriftLoop::kMarker) + DriftLoop::kMarker * 0.5f;
+                touch(p, kFTouchX, kFTouchY, fpx(px), fpy(py)); waitWorker();
+                tg = p.ft_.target;
+                touch(p, kFTouchX, kFTouchY, 0, 0); waitWorker();
+            }
             CHECK(p.getInt(kFocus) == 0 && tg < 0, "a tap on a gesture-playing circle selects voice 1 (focus %d), no drag (target %d)", p.getInt(kFocus), tg);
         }
         CHECK(p.gest_[0].state == 2, "still playing");
@@ -1991,6 +2032,7 @@ int main()
     speedStopTest();
     padTest();
     envPolarityTest();
+    zoomKnobTest();
     zipTest(true);
     std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);
     return g_fail ? 1 : 0;

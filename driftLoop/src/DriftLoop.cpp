@@ -351,6 +351,9 @@ public:
         const std::vector<FileEntry> builtIn = listContent("Samples", ".wav");
         scales_ = listContent("Scales", ".scl");
 
+#ifdef DL_MEASURE
+        mCt_[0] = nowMs();   // load timing: constructor start
+#endif
         // ---- parameters (order = ParamIndex; ids never change) ----
         addParam(mpc::floatParam("master", "Master", -60, 6, 0, "dB", 1));
         addParam(mpc::choiceParam("focus", "Voice", {"1", "2", "3", "4"}, 0));
@@ -562,6 +565,9 @@ public:
                                           ("V" + std::to_string(v + 1) + " ME" + std::to_string(k + 1) + " Polarity").c_str(), {"Bipolar", "Unipolar"}, 1));
         for (int k = 0; k < 2; ++k)
             addDisp(mpc::choiceParam(("mme" + std::to_string(k + 1) + "clr").c_str(), ("ME" + std::to_string(k + 1) + " Clear").c_str(), {"Off", "On"}, 0));
+#ifdef DL_MEASURE
+        mCt_[1] = nowMs();   // parameters added
+#endif
         buildDests();
         for (int v = 0; v < kVoices; ++v)   // each LFO its own random sequence (Step / Smooth Rnd)
             for (int k = 0; k < 2; ++k) mod_[v].lfo[k].rng = 0x9E3779B9u * (uint32_t)(v * 2 + k + 1) | 1u;
@@ -571,17 +577,31 @@ public:
         // a new instance: voices 1-4 get the plugin's samples 1-4 (constructor: file I/O allowed here)
         for (int v = 0; v < kVoices && v < (int)builtIn.size(); ++v) assignVoice(v, "content:" + builtIn[(size_t)v].name + ".wav", false);
         browseTo(builtIn.empty() ? std::string() : mpc::contentPath("Samples"));
+#ifdef DL_MEASURE
+        mCt_[2] = nowMs();   // samples loaded
+#endif
         loadScale(getInt(kTuning));
         allocStretch();
+#ifdef DL_MEASURE
+        mCt_[3] = nowMs();   // STRETCH engines
+#endif
         for (dfx::Voice& fx : fx_) fx.alloc(44100.0);   // the delay lines (prepare re-allocates for another rate)
+#ifdef DL_MEASURE
+        mCt_[4] = nowMs();   // effects
+#endif
         for (int v = 0; v < kVoices; ++v) { str_[v].mode = getInt(sStretch(v)); str_[v].mix = (float)str_[v].mode; }
         for (std::atomic<int>& r : lenReq_) r.store(-1);
+        { std::lock_guard<std::mutex> g(regM()); reg().push_back(this); }
         saver_ = std::thread([this] { saverLoop(); });
         worker_ = std::thread([this] { workerLoop(); });
+#ifdef DL_MEASURE
+        mCt_[5] = nowMs();   // constructor end
+#endif
     }
 
     ~DriftLoop() override
     {
+        { std::lock_guard<std::mutex> g(regM()); reg().erase(std::remove(reg().begin(), reg().end(), this), reg().end()); }
         quit_.store(true);
         if (worker_.joinable()) worker_.join();
         { std::lock_guard<std::mutex> l(saveM_); saveQuit_ = true; }
@@ -595,6 +615,9 @@ public:
     // ------------------------------------------------------------------------------------------------
     void prepare(double sr, int) override
     {
+#ifdef DL_MEASURE
+        if (mPrep_.load() == 0) { mPrep_.store(nowMs()); mFmtAtPrep_.store(mFmtW_.load()); }
+#endif
         sr_ = sr > 0 ? sr : 44100.0;
         gateStep_ = (float)(1.0 / (kGateSec * sr_));
         for (dfx::Voice& fx : fx_) fx.alloc(sr_);   // no-op at the same rate
@@ -623,6 +646,7 @@ public:
         const int chSel = getInt(kMidiCh);
 #ifdef DL_MEASURE
         const double mT0 = nowMs();
+        if (mFirstBlock_.load() == 0) { mFirstBlock_.store(mT0); mFmtAtBlock_.store(mFmtW_.load()); }
         {
             const double last = mLastStart_.exchange(mT0);
             if (last > 0) { const double g = mT0 - last; if (g > mGapMax_.load()) mGapMax_.store(g); if (g > 2.5 * n / 44.1) mGaps_.fetch_add(1); }
@@ -2777,6 +2801,15 @@ private:
             if (gl) { const float t = mirN(m, vpi, vn); if (mn != t) showN(m, t); seen_[m] = getNormalised(m); seen_[vpi] = vn; continue; }
             // REC: BUF LEN and INPUT do not change while the voice records (the knob goes back)
             if (mn != seen_[m] && (m == cm(cBuf) || m == cm(cIn)) && recLocked(f)) { showN(m, vn); seen_[m] = getNormalised(m); continue; }
+            if (mn != seen_[m] && (m == mp(fStart) || m == mp(fLen)) && get(kZoom) > 1.0f)
+            {   // Start / Length with the waveform zoomed in: a turn moves 1 / Zoom as far (the step matches the view); the knob then
+                // shows the voice's value again, so the next step goes on from there
+                const float c = std::max(0.0f, std::min(1.0f, vn + (mn - seen_[m]) / get(kZoom)));
+                if (vn != c) showN(vpi, c);
+                showN(m, mirN(m, vpi, gdN(vpi) + (c - vn)));
+                seen_[m] = getNormalised(m); seen_[vpi] = getNormalised(vpi);
+                continue;
+            }
             if (mn != seen_[m]) { seen_[m] = mn; const float c = std::max(0.0f, std::min(1.0f, voiceN(m, vpi, mn) - dOffOf(vpi))); if (vn != c) showN(vpi, c); }   // turned
             else if (vn != seen_[vpi]) { seen_[vpi] = vn; showN(m, mirN(m, vpi, gdN(vpi))); }   // the voice changed (automation)
         }
@@ -3804,6 +3837,14 @@ private:
     uint32_t mMidiR_ = 0; int mJumpsSeen_ = 0; double mLastLog_ = 0; FILE* mLog_ = nullptr;
     void measurePass(double t)
     {
+        if (mLog_ && !mLoadLogged_ && mFirstBlock_.load() > 0)   // load timing, once: constructor phases, prepare, first audio block
+        {
+            mLoadLogged_ = true;
+            std::fprintf(mLog_, "%.3f LOAD constructor %.0f ms (params %.0f, samples %.0f, stretch %.0f, effects %.0f, rest %.0f); constructor end -> prepare %.0f ms; prepare -> first block %.0f ms; texts asked before prepare %u, before first block %u\n",
+                         t / 1000.0, mCt_[5] - mCt_[0], mCt_[1] - mCt_[0], mCt_[2] - mCt_[1], mCt_[3] - mCt_[2], mCt_[4] - mCt_[3], mCt_[5] - mCt_[4],
+                         mPrep_.load() - mCt_[5], mFirstBlock_.load() - mPrep_.load(), mFmtAtPrep_.load(), mFmtAtBlock_.load());
+            std::fflush(mLog_);
+        }
         if (!mLog_)   // one file per instance (several driftLoops run at once)
         {
             static std::atomic<int> instances{0};
@@ -3872,6 +3913,10 @@ private:
     std::atomic<uint32_t> mFmtW_{0};
     uint32_t mFmtR_ = 0;
     int mFmtCount_ = 0, mFmtLast_ = 0, mSeenN_ = 0;
+    double mCt_[6] = {};
+    std::atomic<double> mPrep_{0}, mFirstBlock_{0};
+    std::atomic<uint32_t> mFmtAtPrep_{0}, mFmtAtBlock_{0};
+    bool mLoadLogged_ = false;
     double mSeenBump_ = 0, mSeenLog_ = 0;
     double mFmtLog_ = 0;
 #endif
@@ -4123,6 +4168,7 @@ private:
     std::atomic<int> clearReq_[kVoices] = {};          // CLEAR: 1 = the worker asks, 2 = the audio thread stopped the take
     std::atomic<double> swapScale_[kVoices] = {};      // worker -> audio: the file became the buffer (position scale)
     std::atomic<int> forceStop_[kVoices] = {};         // worker -> audio: stop the take now (its fade, no SYNC wait): RELOAD
+    std::atomic<int> discard_[kVoices] = {};           // worker -> audio: the take that stops now is not saved (RELOAD)
     std::string origPath_[kVoices];                    // the file (not a take) the voice played before REC; "" = none (browseM_)
     std::shared_ptr<Sample> origKeep_[kVoices];        // worker: that file kept in memory, so RELOAD is instant
     std::string origKeepPath_[kVoices];                // worker: the path origKeep_ belongs to
@@ -4200,6 +4246,7 @@ private:
     {
         Rec& R = rec_[v];
         R.on = R.stopping = false;
+        if (discard_[v].exchange(0, std::memory_order_acq_rel)) return;   // RELOAD: the take is not saved
         snapBusy_[v].store(true, std::memory_order_relaxed);
         takeEnd_[v].store(1, std::memory_order_release);
     }
@@ -4250,7 +4297,7 @@ private:
     }
 
     // ---- worker side ----
-    struct SaveJob { int v = 0; std::string path; std::vector<float> l, r; };
+    struct SaveJob { int v = 0; std::string path; std::vector<float> l, r; bool del = false; };   // del: delete the file instead
     struct SaveDone { int v; std::string path; bool ok; };
     std::thread saver_;
     std::mutex saveM_;
@@ -4274,6 +4321,7 @@ private:
                 j = std::move(jobs_.front());
                 jobs_.pop_front();
             }
+            if (j.del) { std::remove(j.path.c_str()); std::remove((j.path + ".tmp").c_str()); continue; }   // RELOAD: the discarded take's file
             ::mkdir(recDir_.c_str(), 0777);
             const bool ok = drec::writeWav(j.path, j.l.data(), j.r.empty() ? nullptr : j.r.data(), (uint32_t)j.l.size(), 44100);
             std::lock_guard<std::mutex> l(saveM_);
@@ -4461,7 +4509,11 @@ private:
             show(kReload, 0.0f);
             bool has;
             { std::lock_guard<std::mutex> l(browseM_); has = !origPath_[f].empty(); }
-            if (has) { recWant_[f].store(0); forceStop_[f].store(1, std::memory_order_release); reloadPending_[f] = true; }
+            if (has)
+            {
+                if (recLocked(f)) discard_[f].store(1, std::memory_order_release);   // a running take is not saved
+                recWant_[f].store(0); forceStop_[f].store(1, std::memory_order_release); reloadPending_[f] = true;
+            }
         }
         for (int v = 0; v < kVoices; ++v)
             if (reloadPending_[v] && !recRun_[v].load(std::memory_order_relaxed) && recState_[v].load(std::memory_order_relaxed) == 0)
@@ -4470,6 +4522,21 @@ private:
                 std::string op;
                 { std::lock_guard<std::mutex> l(browseM_); op = origPath_[v]; }
                 if (op.empty()) continue;
+                discard_[v].store(0, std::memory_order_relaxed);
+                {   // the voice's take file is discarded: deleted (after any write still queued), unless another voice plays it
+                    std::string cur;
+                    { std::lock_guard<std::mutex> l(browseM_); cur = vpath_[v]; }
+                    const std::string dir = recDir_ + "/";
+                    if (cur.compare(0, dir.size(), dir) == 0 && displayName(cur).compare(0, 9, "LiveLoop-") == 0 && !pathInUse(cur, v))
+                    {
+                        auto it = cache_.find(cur);
+                        if (it != cache_.end()) { cache_["\x01old" + std::to_string(++oldN_)] = it->second; cache_.erase(it); }
+                        SaveJob j; j.v = v; j.path = cur; j.del = true;
+                        std::lock_guard<std::mutex> l(saveM_);
+                        jobs_.push_back(std::move(j));
+                        saveCv_.notify_one();
+                    }
+                }
                 if (origKeep_[v] && origKeepPath_[v] == op && cache_.find(resolve(op)) == cache_.end()) cache_[resolve(op)] = origKeep_[v];   // instant
                 assignVoice(v, op, true, true);
             }
@@ -4498,6 +4565,20 @@ private:
     // buffer. Brightest channel 76 (as the MPC's own pads).
     std::atomic<double> seenAt_{-1e9};
     std::atomic<uint32_t> padHeld_{0}, padTouched_{0};
+    // all driftLoop instances of this process (a take file another voice plays is not deleted)
+    static std::mutex& regM() { static std::mutex m; return m; }
+    static std::vector<DriftLoop*>& reg() { static std::vector<DriftLoop*> r; return r; }
+    bool pathInUse(const std::string& path, int exceptVoice)
+    {
+        std::lock_guard<std::mutex> g(regM());
+        for (DriftLoop* d : reg())
+        {
+            std::lock_guard<std::mutex> l(d->browseM_);
+            for (int v = 0; v < kVoices; ++v)
+                if ((d != this || v != exceptVoice) && d->vpath_[v] == path) return true;
+        }
+        return false;
+    }
     static std::atomic<void*>& padOwner() { static std::atomic<void*> o{nullptr}; return o; }   // shared by all instances
     static std::atomic<double>& padOwnerSeen() { static std::atomic<double> t{-1e9}; return t; }   // the owner's last heartbeat
     int padFd_ = -1;
