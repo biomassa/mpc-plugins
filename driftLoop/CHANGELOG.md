@@ -7,13 +7,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
-### Changed
-
-- RELOAD discards: a running take is not saved, and the voice's take file (its LiveLoop file) is deleted, unless another voice plays it. Older takes stay.
-
-- PLAY Q-Links and VOICE page: column 2 is Speed (Pitch in STRETCH), Time, Direction, Zoom; Snap and Stretch moved to column 4 (Master, Crossfade, Snap, Stretch).
-- Start and Length knobs (Q-Links, VOICE page): with the waveform zoomed in, a turn moves them 1 / Zoom as far (the steps match the view).
-
 ## [0.3.0] - 2026-12-01
 
 ### Added
@@ -23,7 +16,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - LEARN takes 16 pads: the voice pads, the gesture pads, then row 3 (E1-E4 Note, MOD envelope triggers) and row 4 (R1-R4 Note, REC). New defaults E1-E4 Note 86, 88, 89, 91 and R1-R4 Note 93, 95, 96, 98, measured on the MPC One G2 (plugin track).
 - Live recording per voice (REC page, the second page of PLAY). The input comes from the new effect driftLoop In on an audio track (shared memory). REC button and pads 13-16. MODE LOOP (the write head runs through the whole buffer; FEEDBACK 0-100 %, default 75 %) and ROLLING (the region trails the write head; Start = how far back, Length = the region). SYNC (next bar while the MPC plays), INPUT (IN 1, IN 2, STEREO; default IN 1), BUF LEN (1-60 s, default 30 s), FADE (1-50 ms, default 5 ms: the dip where a play head crosses the write head lasts 2 x FADE; no dip without a crossing), CLEAR. A LOOP take is saved as a 32-bit float WAV in /storage/driftLoop Recordings (LiveLoop-YYYYMMDD-HHMMSS-VoiceN.wav) and becomes the voice's file; the next take overwrites it. Buffers (60 s, 21 MB per voice) are reserved at a voice's first REC.
 - MONITOR and MON LEVEL per voice (REC page, MON LEVEL default -12 dB): the voice plays its live input through its effects, level and pan (also while the voice is off). driftLoop In is silent while driftLoop runs.
-- RELOAD (REC page header): the voice plays again the file it played before REC (not a take). A running take stops and is saved first. The original is saved with the project; CLEAR keeps it (and makes a played normal file the original).
+- RELOAD (REC page header): the voice plays again the file it played before REC (not a take). A running take is not saved, and the voice's take file is deleted (unless another voice plays it; older takes stay). The original is saved with the project; CLEAR keeps it (and makes a played normal file the original).
 - Pad colours: row 1 the voice colour while the voice plays, row 2 orange (gesture recording) / green (gesture playback), row 3 the voice colour while a MOD envelope runs (LOOP: while On; ONCE: after a trigger), row 4 red (recording), blinking (waiting), dim red (live recording held). Only the driftLoop whose window is on screen paints (a hidden heartbeat label on every page). Unofficial: the MPC's own pad colour message, measured on the MPC One G2.
 - A tap on a circle whose gesture plays back selects its voice (it still cannot be dragged).
 - MOD ENV 1 / 2: BIPOLAR / UNIPOLAR (default UNIPOLAR; Bipolar works like PAN ENV around the centre line) and CLEAR (back to the default line) in the top bar. A new envelope is a flat line at 100 % (was a rise-fall).
@@ -31,6 +24,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- PLAY Q-Links and VOICE page: column 2 is Speed (Pitch in STRETCH), Time, Direction, Zoom; Snap and Stretch moved to column 4 (Master, Crossfade, Snap, Stretch).
+- Start and Length knobs (Q-Links, VOICE page): with the waveform zoomed in, a turn moves them 1 / Zoom as far (the steps match the view).
 - REC page Q-Links work in rows (top row first); the other pages stay in columns.
 - Function keys: PLAY (sub-pages PLAY and REC), VOICE, ENV (sub-pages AMP ENV and PAN ENV), MOD (LFO 1, LFO 2, ENV 1, ENV 2), EFFECTS (FX 1-4), SETUP (sub-pages SETUP and LEARN). At most 6 keys at the top level, so the function keys do not scroll. The key shows the name of the open sub-page.
 - Control names on all pages except PLAY: 34 px, bright white (were 24-26 px, grey); value texts 4 px larger.
