@@ -236,6 +236,291 @@
       ]
     },
     {
+      "name": "FX 4",
+      "controls": [
+        {
+          "param": "Grain Time",
+          "widget": "fader"
+        },
+        {
+          "param": "Grain Shape",
+          "widget": "fader"
+        },
+        {
+          "param": "Density",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Media",
+          "widget": "switch"
+        },
+        {
+          "param": "Time Rnd",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Shape Rnd",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Feedback",
+          "widget": "fader"
+        },
+        {
+          "param": "Beads Out",
+          "widget": "switch"
+        },
+        {
+          "param": "Grain Size",
+          "widget": "fader"
+        },
+        {
+          "param": "Grain Pitch",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Beads Mix",
+          "widget": "fader"
+        },
+        {
+          "param": "Freeze",
+          "widget": "switch"
+        },
+        {
+          "param": "Size Rnd",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Pitch Rnd",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Reverb",
+          "widget": "fader"
+        },
+        {
+          "param": "Seed",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
+      "name": "LFO 1",
+      "controls": [
+        {
+          "param": "L1 Rate",
+          "widget": "knob"
+        },
+        {
+          "param": "L1 Sync",
+          "widget": "switch"
+        },
+        "empty",
+        {
+          "param": "L1 Amt 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "L1 Shape",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "L1 Reset",
+          "widget": "switch"
+        },
+        "empty",
+        {
+          "param": "L1 Amt 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "L1 PW",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "L1 Amt 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "L1 Phase",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "L1 Amt 4",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
+      "name": "LFO 2",
+      "controls": [
+        {
+          "param": "L2 Rate",
+          "widget": "knob"
+        },
+        {
+          "param": "L2 Sync",
+          "widget": "switch"
+        },
+        "empty",
+        {
+          "param": "L2 Amt 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "L2 Shape",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "L2 Reset",
+          "widget": "switch"
+        },
+        "empty",
+        {
+          "param": "L2 Amt 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "L2 PW",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "L2 Amt 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "L2 Phase",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "L2 Amt 4",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
+      "name": "ENV 1",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "ME1 Time",
+          "widget": "knob"
+        },
+        {
+          "param": "ME1 Mode",
+          "widget": "switch"
+        },
+        {
+          "param": "ME1 Sync",
+          "widget": "switch"
+        },
+        {
+          "param": "ME1 Pad Trig",
+          "widget": "switch"
+        },
+        {
+          "param": "ME1 Amt 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "ME1 Amt 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "ME1 Amt 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "ME1 Amt 4",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
+      "name": "ENV 2",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "ME2 Time",
+          "widget": "knob"
+        },
+        {
+          "param": "ME2 Mode",
+          "widget": "switch"
+        },
+        {
+          "param": "ME2 Sync",
+          "widget": "switch"
+        },
+        {
+          "param": "ME2 Pad Trig",
+          "widget": "switch"
+        },
+        {
+          "param": "ME2 Amt 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "ME2 Amt 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "ME2 Amt 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "ME2 Amt 4",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
       "name": "SETUP",
       "controls": [
         {
@@ -246,6 +531,34 @@
           "param": "Stop Kills",
           "widget": "switch"
         },
+        "empty",
+        "empty",
+        {
+          "param": "MIDI Ch",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Master",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Crossfade",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty"
+      ]
+    },
+    {
+      "name": "LEARN",
+      "controls": [
         {
           "param": "V1 Note",
           "widget": "knob"
@@ -255,11 +568,11 @@
           "widget": "knob"
         },
         {
-          "param": "Learn",
-          "widget": "switch"
+          "param": "E1 Note",
+          "widget": "knob"
         },
         {
-          "param": "Crossfade",
+          "param": "R1 Note",
           "widget": "knob"
         },
         {
@@ -271,10 +584,13 @@
           "widget": "knob"
         },
         {
-          "param": "MIDI Ch",
+          "param": "E2 Note",
           "widget": "knob"
         },
-        "empty",
+        {
+          "param": "R2 Note",
+          "widget": "knob"
+        },
         {
           "param": "V3 Note",
           "widget": "knob"
@@ -284,10 +600,13 @@
           "widget": "knob"
         },
         {
-          "param": "Master",
-          "widget": "fader"
+          "param": "E3 Note",
+          "widget": "knob"
         },
-        "empty",
+        {
+          "param": "R3 Note",
+          "widget": "knob"
+        },
         {
           "param": "V4 Note",
           "widget": "knob"
@@ -295,7 +614,63 @@
         {
           "param": "G4 Note",
           "widget": "knob"
+        },
+        {
+          "param": "E4 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "R4 Note",
+          "widget": "knob"
         }
+      ]
+    },
+    {
+      "name": "REC",
+      "controls": [
+        {
+          "param": "Monitor",
+          "widget": "switch"
+        },
+        {
+          "param": "Mon Level",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Rec Mode",
+          "widget": "switch"
+        },
+        {
+          "param": "Rec Sync",
+          "widget": "switch"
+        },
+        {
+          "param": "Rec Feedback",
+          "widget": "knob"
+        },
+        {
+          "param": "Rec Input",
+          "widget": "switch"
+        },
+        {
+          "param": "Length",
+          "widget": "fader"
+        },
+        {
+          "param": "Buf Len",
+          "widget": "knob"
+        },
+        {
+          "param": "Rec Fade",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty"
       ]
     }
   ],

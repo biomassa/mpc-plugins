@@ -1,0 +1,17 @@
+{
+  "name": "driftLoop In",
+  "manufacturer": "blackdingus",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "BxDi",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "file32": "VST/driftloop-in-arm32.so",
+  "file64": "VST/driftloop-in-arm64.so",
+  "description": "Live input for driftLoop.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}

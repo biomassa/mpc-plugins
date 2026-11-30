@@ -25,6 +25,8 @@
 
 #include <bungee/Bungee.h>   // Bungee Basic (MPL-2.0), third_party/bungee: the Stretch mode
 #include "DriftFx.h"          // per-voice effects
+#include "DriftMod.h"         // MOD sources and destinations
+#include "DriftRec.h"         // live recording: input reader (driftLoop In), crossing fade, WAV writer
 
 #include <algorithm>
 #include <array>
@@ -32,7 +34,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <condition_variable>
 #include <cstring>
+#include <ctime>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -40,6 +45,12 @@
 #include <vector>
 
 #include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sys/ioctl.h>
+#include <sound/asound.h>   // pad colours: find the MPC panel's raw MIDI output (see padPass)
+#endif
 #include <map>
 #include <sys/stat.h>
 
@@ -61,6 +72,16 @@ enum VField { fStart = 0, fLen, fSpeed, fLevel, fPan, fRand, fSnap, fDir, fSampl
 // per-voice effect fields; the same order for the mirrors
 // resonator fields; Reso Width shows Width (Stereo) or Balance (Mono)
 enum ResField { rOn = 0, rModel, rPitch, rStruct, rBright, rDamp, rPos, rWidth, rMix, rOut, rBal, kRF };
+// Beads (granular) fields; the same order for the mirrors
+enum BeadsField { bOn = 0, bTime, bTimeRnd, bSize, bSizeRnd, bShape, bShapeRnd, bPitch, bPitchRnd, bDensity, bFeedback, bMix,
+                  bReverb, bMedia, bOut, bFreeze, bSeed, kBF };
+// MOD (per voice): LFO 1-2 fields, ENV 1-2 fields (with the drawn shape); the same order for the mirrors
+enum LfoField { lOn = 0, lRate, lDiv, lShape, lPW, lPhase, lSync, lReset, lDest0, lAmt0 = lDest0 + 4, kLF = lAmt0 + 4 };
+enum MEnvField { qOn = 0, qTime, qDiv, qMode, qSync, qPad, qDest0, qAmt0 = qDest0 + 4, qCount = qAmt0 + 4, qX0, qY0 = qX0 + kEnvPts,
+                 kQF = qY0 + kEnvPts };
+constexpr int kModBlk = 2 * kLF + 2 * kQF;   // one voice: LFO 1, LFO 2, ENV 1, ENV 2
+constexpr int kQCanvas = 3 + kEnvCols;       // MOD ENV canvas mirror: head, touch x, touch y, columns
+constexpr int kLfoCols = 62, kLfoLevels = 41;   // LFO picture: 4 px columns, levels -1..+1 (centre = 20)
 enum FxField
 {
     xFiltOn = 0, xMorph, xCutoff, xReso, xFDrive,
@@ -128,8 +149,54 @@ enum ParamIndex
     // resonator (Rings): mirrors of the focused voice (not automatable), then voices 1-4
     kRes0,
     kResV0 = kRes0 + 11,
-    kNumParams = kResV0 + kVoices * 11
+    // pad rows 3 and 4 (measured on the MPC One G2: 86 88 89 91 / 93 95 96 98): envelope triggers, Beads Freeze
+    kENote0 = kResV0 + kVoices * 11,
+    kFNote0 = kENote0 + kVoices,
+    // Beads (granular, FX 4): mirrors of the focused voice (not automatable), then voices 1-4
+    kBds0 = kFNote0 + kVoices,
+    kBdsV0 = kBds0 + kBF,
+    // MOD: mirrors of the focused voice (LFO 1, LFO 2, ENV 1, ENV 2; not automatable), the two ENV canvases, voices 1-4,
+    // the PLAY field's modulation marks, and the DEST field taps (0 = none, 1-16 = source x 4 + slot + 1)
+    kModM0 = kBdsV0 + kVoices * kBF,
+    kModC0 = kModM0 + kModBlk,
+    kModV0 = kModC0 + 2 * kQCanvas,
+    kModMark0 = kModV0 + kVoices * kModBlk,
+    kPickSlot = kModMark0 + kVoices,
+    // MOD display: the PLAY field circles (pan, level with the modulation), the LFO pictures (columns, dot x / y)
+    kFPan0 = kPickSlot + 1,
+    kFLvl0 = kFPan0 + kVoices,
+    kLfoCol0 = kFLvl0 + kVoices,                 // LFO k column c: kLfoCol0 + k * kLfoCols + c
+    // LFO Polarity (Bipolar / Unipolar): mirrors of LFO 1-2 (focused voice), then voice v LFO k at kLfoPolV0 + v * 2 + k
+    kLfoPolM0 = kLfoCol0 + 2 * 62,
+    kLfoPolV0 = kLfoPolM0 + 2,
+    // page probes (display only): one invisible Value label per page (14) + 2 TabLimited tests on LFO 1; used to find out
+    // whether the MPC tells the plugin which page is shown (measurement build)
+    kProbe0 = kLfoPolV0 + kVoices * 2,
+    // live recording (REC page, input from the 'driftLoop In' effect): mirrors of the focused voice (not automatable),
+    // then voices 1-4 (MODE ... FADE; REC itself is not saved), then the display
+    kRecM0 = kProbe0 + 16,
+    kRecV0 = kRecM0 + 7,
+    kRecLamp = kRecV0 + kVoices * 7,   // display: the REC button lit (blinks while SYNC waits for the bar)
+    kWHead,                            // display: write head position in the waveform view (0..1)
+    kWShow,                            // display: the write head square shown (the focused voice records)
+    kNoInput,                          // display: no live input (driftLoop In not running)
+    kRecClr,                           // REC header CLEAR (a tap empties the focused voice)
+    kRgA, kRgB, kRgWrap, kRgShow,      // display: ROLLING region bar under the waveform (start, end, wrapped, shown)
+    // input monitor (REC page): mirrors of the focused voice (Monitor, Mon Level), then voice v at kMonV0 + v * 2
+    kMonM0,
+    kMonV0 = kMonM0 + 2,
+    kReload = kMonV0 + 2 * kVoices,    // REC header RELOAD (a tap: the focused voice plays its original file again)
+    kHasOrig,                          // display: the focused voice has an original file (RELOAD lit)
+    kSeen,                             // display: heartbeat, a hidden label on every page (is a page of this instance on screen?)
+    // MOD ENV polarity (Bipolar: like PAN ENV, centre = no change; Unipolar: 0..+1): mirrors of ENV 1-2, then voice v ENV k
+    // at kQPolV0 + v * 2 + k; then the ENV 1 / 2 page CLEAR taps (the focused voice)
+    kQPolM0,
+    kQPolV0 = kQPolM0 + 2,
+    kQClr0 = kQPolV0 + 2 * kVoices,
+    kNumParams = kQClr0 + 2
 };
+// REC fields: the mirror block and each voice block (the voice block's cRec is unused: REC is not saved)
+enum RecField { cRec = 0, cMode, cSync, cFb, cIn, cBuf, cFade, kCF };
 // mirror envelope block e: count, rate, x[16], y[16], head, touch x, touch y, columns[150] (frame = voice colour x
 // kEnvLevels + level), sync, time, rate/time knob, clear, stereo
 constexpr int kMBlock = 2 + 2 * kEnvPts + 3 + kEnvCols + 5;
@@ -154,6 +221,9 @@ inline int sTime(int v) { return kStr0 + v * 3 + 2; }
 // travel per doubling
 inline double timeOf(float p) { return p <= 0.5f ? 2.0 * std::max(0.0f, p) : std::pow(4.0, 2.0 * std::min(1.0f, p) - 1.0); }
 
+// Speed (VARI): cents from -2400 (0.25x) to +2400 (4x) on 90 % of the knob; the leftmost 10 % slows from 0.25x to 0 (stop)
+constexpr float kSpeedStop = -2400.0f - 4800.0f / 9.0f;   // the knob's left end (a plain value, not cents)
+inline double stopZoneRatio(float c) { return 0.25 * std::max(0.0, (double)(c - kSpeedStop)) / (-2400.0 - kSpeedStop); }
 inline int vp(int v, int f) { return kVoice0 + v * kVF + f; }
 // envelope block of voice v: count, rate, x[16], y[16], playhead, touch x, touch y, columns[150]
 constexpr int kEnvBlock = 2 + 2 * kEnvPts + 3 + kEnvCols;
@@ -166,13 +236,26 @@ inline int eHead(int v) { return ep(v) + 2 + 2 * kEnvPts; }
 [[maybe_unused]] inline int eTX(int v) { return eHead(v) + 1; }
 [[maybe_unused]] inline int eTY(int v) { return eHead(v) + 2; }
 [[maybe_unused]] inline int eCol(int v, int c) { return eHead(v) + 3 + c; }
-// generic: envelope e (0 = amp, 1 = pan) of voice v
+// MOD parameters
+inline int lm(int k, int f) { return kModM0 + k * kLF + f; }                    // LFO k mirror
+inline int qm(int k, int f) { return kModM0 + 2 * kLF + k * kQF + f; }         // ENV k mirror
+inline int lv(int v, int k, int f) { return kModV0 + v * kModBlk + k * kLF + f; }
+inline int qv(int v, int k, int f) { return kModV0 + v * kModBlk + 2 * kLF + k * kQF + f; }
+inline int qcHead(int k) { return kModC0 + k * kQCanvas; }
+inline int qcTX(int k) { return qcHead(k) + 1; }
+inline int qcTY(int k) { return qcHead(k) + 2; }
+inline int qcCol(int k, int c) { return qcHead(k) + 3 + c; }
+// source s (0-1 LFO 1-2, 2-3 ENV 1-2) of voice v
+inline int srcOn(int v, int s) { return s < 2 ? lv(v, s, lOn) : qv(v, s - 2, qOn); }
+inline int srcDest(int v, int s, int j) { return s < 2 ? lv(v, s, lDest0 + j) : qv(v, s - 2, qDest0 + j); }
+inline int srcAmt(int v, int s, int j) { return s < 2 ? lv(v, s, lAmt0 + j) : qv(v, s - 2, qAmt0 + j); }
+// generic: envelope e (0 = amp, 1 = pan, 2-3 = MOD ENV 1-2: points only) of voice v
 constexpr int kPEnvBlock = kEnvBlock + 2;
 inline int eBase(int e, int v) { return e == 0 ? ep(v) : kPEnv0 + v * kPEnvBlock; }
-inline int gCount(int e, int v) { return eBase(e, v); }
+inline int gCount(int e, int v) { return e >= 2 ? qv(v, e - 2, qCount) : eBase(e, v); }
 inline int gRate(int e, int v) { return eBase(e, v) + 1; }
-inline int gX(int e, int v, int k) { return eBase(e, v) + 2 + k; }
-inline int gY(int e, int v, int k) { return eBase(e, v) + 2 + kEnvPts + k; }
+inline int gX(int e, int v, int k) { return e >= 2 ? qv(v, e - 2, qX0 + k) : eBase(e, v) + 2 + k; }
+inline int gY(int e, int v, int k) { return e >= 2 ? qv(v, e - 2, qY0 + k) : eBase(e, v) + 2 + kEnvPts + k; }
 inline int gHead(int e, int v) { return eBase(e, v) + 2 + 2 * kEnvPts; }
 inline int gTX(int e, int v) { return gHead(e, v) + 1; }
 inline int gTY(int e, int v) { return gHead(e, v) + 2; }
@@ -184,6 +267,10 @@ inline int xm(int f) { return kFx0 + f; }                    // effect mirror
 inline int xv(int v, int f) { return kFxV0 + v * kFXF + f; }   // effect parameter of voice v
 inline int rm(int f) { return kRes0 + f; }                     // resonator mirror
 inline int rv(int v, int f) { return kResV0 + v * kRF + f; }    // resonator parameter of voice v
+inline int bm(int f) { return kBds0 + f; }                      // Beads mirror
+inline int bv(int v, int f) { return kBdsV0 + v * kBF + f; }    // Beads parameter of voice v
+inline int cm(int f) { return kRecM0 + f; }                     // REC mirror
+inline int cv(int v, int f) { return kRecV0 + v * kCF + f; }    // REC parameter of voice v
 
 const char* kBuiltin12 = "! built-in\n12-EDO\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n";
 
@@ -223,17 +310,27 @@ std::vector<FileEntry> listContent(const char* sub, const char* ext)
 }
 
 // One loaded sample (immutable after loading: the audio thread reads it without locks).
+// A live (REC) buffer is a Sample too: the audio thread writes its data, length and stereo flag while the worker reads
+// them for the display and the WAV file, so those go through relaxed atomic accesses (plain loads / stores on the G2).
+inline float ldf(const float* p) { float r; __atomic_load(p, &r, __ATOMIC_RELAXED); return r; }
+inline void stf(float* p, float v) { __atomic_store(p, &v, __ATOMIC_RELAXED); }
 struct Sample
 {
     std::string name;
-    std::vector<float> l, r;     // r empty = mono
+    std::vector<float> l, r;     // r empty = mono (a live buffer has both; st says what it holds)
     double rate = 44100.0;
-    int frames = 0;
+    int frames_ = 0;
+    bool st_ = false;            // stereo
+    bool live = false;           // a REC buffer (its data changes while it plays)
     std::vector<float> peak;     // max |x| per block of kPeakBlock frames (for the waveform)
     static constexpr int kPeakBlock = 256;
+    int len() const { return __atomic_load_n(&frames_, __ATOMIC_RELAXED); }
+    void setLen(int n) { __atomic_store_n(&frames_, n, __ATOMIC_RELAXED); }
+    bool stereo() const { return __atomic_load_n(&st_, __ATOMIC_RELAXED); }
+    void setStereo(bool b) { __atomic_store_n(&st_, b, __ATOMIC_RELAXED); }
     inline float at(const std::vector<float>& ch, double pos) const
     {
-        if (pos < 0.0 || pos >= frames - 1) return 0.0f;
+        if (pos < 0.0 || pos >= frames_ - 1) return 0.0f;
         const int i = (int)pos;
         const float f = (float)(pos - i);
         return ch[(size_t)i] + (ch[(size_t)i + 1] - ch[(size_t)i]) * f;
@@ -343,8 +440,7 @@ public:
         for (int e = 0; e < 2; ++e)
             for (int v = 0; v < kVoices; ++v)
                 addDisp(mpc::choiceParam(((e ? "pclr" : "eclr") + std::to_string(v + 1)).c_str(), ((e ? "P" : "E") + std::to_string(v + 1) + " Clear").c_str(), {"Off", "On"}, 0));
-        // Stretch mode: per voice VARI / STRETCH; Pitch +-2400 c (Stretch; was +-1200, "it's not a hifi
-        // machine"), Time 0..4x (1x = centre)
+        // Stretch mode: per voice VARI / STRETCH; Pitch +-2400 c, Time 0..4x (1x = centre)
         {
             mpc::Param q = mpc::choiceParam("fstretch", "Stretch", {"VARI", "STRETCH"}, 0);
             q.automatable = false;
@@ -392,6 +488,83 @@ public:
         static_assert(kRF == 11, "kRes0 block size");
         addResoParams("r", "", -1);   // resonator mirrors: plain names on FX 1
         for (int v = 0; v < kVoices; ++v) addResoParams(("v" + std::to_string(v + 1) + "r").c_str(), ("V" + std::to_string(v + 1) + " ").c_str(), v);
+        {
+            const int defE[kVoices] = {86, 88, 89, 91}, defF[kVoices] = {93, 95, 96, 98};   // measured rows 3 and 4
+            for (int v = 0; v < kVoices; ++v)
+                addParam(mpc::intParam(("enote" + std::to_string(v + 1)).c_str(), ("E" + std::to_string(v + 1) + " Note").c_str(), 0, 127, defE[v]));
+            for (int v = 0; v < kVoices; ++v)
+                addParam(mpc::intParam(("fnote" + std::to_string(v + 1)).c_str(), ("R" + std::to_string(v + 1) + " Note").c_str(), 0, 127, defF[v]));   // REC pads (id kept from the old Freeze pads)
+        }
+        static_assert(kBF == 17, "kBds0 block size");
+        addBeadsParams("b", "", -1);   // Beads mirrors: plain names on FX 4
+        for (int v = 0; v < kVoices; ++v) addBeadsParams(("v" + std::to_string(v + 1) + "b").c_str(), ("V" + std::to_string(v + 1) + " ").c_str(), v);
+        static_assert(kLF == 16 && kQF == 47, "MOD block sizes");
+        addModParams(-1);   // MOD mirrors: plain names (the pages show plain labels)
+        for (int k = 0; k < 2; ++k)   // MOD ENV canvases of the focused voice
+        {
+            const std::string id = "mc" + std::to_string(k + 1), nm = "ME" + std::to_string(k + 1) + " ";
+            addDisp(mpc::floatParam((id + "head").c_str(), (nm + "Head").c_str(), 0, 1, 0, "", 4));
+            addDisp(mpc::floatParam((id + "tx").c_str(), (nm + "Touch X").c_str(), 0, 1, 0, "", 4));
+            addDisp(mpc::floatParam((id + "ty").c_str(), (nm + "Touch Y").c_str(), 0, 1, 0, "", 4));
+            for (int c = 0; c < kEnvCols; ++c) addDisp(mpc::intParam((id + "c" + std::to_string(c)).c_str(), (nm + "C" + std::to_string(c)).c_str(), 0, 2 * kVoices * kEnvLevels - 1, 0));   // Bipolar frames after the Unipolar ones
+        }
+        for (int v = 0; v < kVoices; ++v) addModParams(v);
+        for (int v = 0; v < kVoices; ++v) addDisp(mpc::choiceParam(("mmark" + std::to_string(v + 1)).c_str(), ("Mod Mark " + std::to_string(v + 1)).c_str(), {"Off", "On"}, 0));
+        addDisp(mpc::intParam("pickslot", "Pick Slot", 0, 16, 0));
+        for (int v = 0; v < kVoices; ++v)   // field circles: same ranges as Pan / Level
+        {
+            mpc::Param q = param(vp(v, fPan)); q.id = "fpan" + std::to_string(v + 1); q.name = "Field Pan " + std::to_string(v + 1);
+            addDisp(q);
+        }
+        for (int v = 0; v < kVoices; ++v)
+        {
+            mpc::Param q = param(vp(v, fLevel)); q.id = "flvl" + std::to_string(v + 1); q.name = "Field Level " + std::to_string(v + 1);
+            addDisp(q);
+        }
+        for (int k = 0; k < 2; ++k)
+            for (int c = 0; c < kLfoCols; ++c)
+                addDisp(mpc::intParam(("lp" + std::to_string(k + 1) + "c" + std::to_string(c)).c_str(), ("L" + std::to_string(k + 1) + " P" + std::to_string(c)).c_str(), 0, 2 * kVoices * kLfoLevels - 1, kLfoLevels / 2));
+        for (int k = 0; k < 2; ++k)   // LFO Polarity: Bipolar (-1..+1 around the knob) or Unipolar (0..+1)
+            addDisp(mpc::choiceParam(("ml" + std::to_string(k + 1) + "pol").c_str(), ("L" + std::to_string(k + 1) + " Polarity").c_str(), {"Bipolar", "Unipolar"}, 0));
+        for (int v = 0; v < kVoices; ++v)
+            for (int k = 0; k < 2; ++k)
+                addParam(mpc::choiceParam(("v" + std::to_string(v + 1) + "ml" + std::to_string(k + 1) + "pol").c_str(), ("V" + std::to_string(v + 1) + " L" + std::to_string(k + 1) + " Polarity").c_str(), {"Bipolar", "Unipolar"}, 0));
+        for (int k = 0; k < 16; ++k) addDisp(mpc::intParam(("probe" + std::to_string(k + 1)).c_str(), ("Page Probe " + std::to_string(k + 1)).c_str(), 0, 1000, 0));
+        static_assert(kCF == 7, "REC block size");
+        addRecParams(-1);   // REC mirrors (focused voice)
+        for (int v = 0; v < kVoices; ++v) addRecParams(v);
+        addDisp(mpc::choiceParam("reclamp", "Rec Lamp", {"Off", "On"}, 0));
+        addDisp(mpc::floatParam("whead", "Write Head", 0, 1, 0, "", 4));
+        addDisp(mpc::choiceParam("wshow", "Write Shown", {"Off", "On"}, 0));
+        addDisp(mpc::choiceParam("noinput", "No Input", {"Off", "On"}, 1));
+        addDisp(mpc::choiceParam("recclr", "Rec Clear", {"Off", "On"}, 0));
+        addDisp(mpc::floatParam("rga", "Region A", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("rgb", "Region B", 0, 1, 1, "", 4));
+        addDisp(mpc::choiceParam("rgwrap", "Region Wrap", {"Off", "On"}, 0));
+        addDisp(mpc::choiceParam("rgshow", "Region Shown", {"Off", "On"}, 0));
+        // MONITOR: the voice plays its live INPUT through its effects, level and pan (also while the voice is off)
+        addDisp(mpc::choiceParam("mon", "Monitor", {"Off", "On"}, 0));
+        addDisp(mpc::floatParam("monlvl", "Mon Level", -60, 6, -12, "dB", 1));
+        for (int v = 0; v < kVoices; ++v)
+        {
+            const std::string id = "v" + std::to_string(v + 1), nm = "V" + std::to_string(v + 1) + " ";
+            addParam(mpc::choiceParam((id + "mon").c_str(), (nm + "Monitor").c_str(), {"Off", "On"}, 0));
+            addParam(mpc::floatParam((id + "monlvl").c_str(), (nm + "Mon Level").c_str(), -60, 6, -12, "dB", 1));
+        }
+        addDisp(mpc::choiceParam("reload", "Reload", {"Off", "On"}, 0));
+        addDisp(mpc::choiceParam("hasorig", "Has Original", {"Off", "On"}, 0));
+        addDisp(mpc::intParam("seen", "Seen Probe", 0, 1000, 0));
+        for (int k = 0; k < 2; ++k)
+            addDisp(mpc::choiceParam(("mme" + std::to_string(k + 1) + "pol").c_str(), ("ME" + std::to_string(k + 1) + " Polarity").c_str(), {"Bipolar", "Unipolar"}, 1));
+        for (int v = 0; v < kVoices; ++v)
+            for (int k = 0; k < 2; ++k)
+                addParam(mpc::choiceParam(("v" + std::to_string(v + 1) + "me" + std::to_string(k + 1) + "pol").c_str(),
+                                          ("V" + std::to_string(v + 1) + " ME" + std::to_string(k + 1) + " Polarity").c_str(), {"Bipolar", "Unipolar"}, 1));
+        for (int k = 0; k < 2; ++k)
+            addDisp(mpc::choiceParam(("mme" + std::to_string(k + 1) + "clr").c_str(), ("ME" + std::to_string(k + 1) + " Clear").c_str(), {"Off", "On"}, 0));
+        buildDests();
+        for (int v = 0; v < kVoices; ++v)   // each LFO its own random sequence (Step / Smooth Rnd)
+            for (int k = 0; k < 2; ++k) mod_[v].lfo[k].rng = 0x9E3779B9u * (uint32_t)(v * 2 + k + 1) | 1u;
         if (numParams() != kNumParams) std::abort();
 
         for (int i = 0; i < kNumParams; ++i) seen_[i] = getNormalised(i);
@@ -402,6 +575,8 @@ public:
         allocStretch();
         for (dfx::Voice& fx : fx_) fx.alloc(44100.0);   // the delay lines (prepare re-allocates for another rate)
         for (int v = 0; v < kVoices; ++v) { str_[v].mode = getInt(sStretch(v)); str_[v].mix = (float)str_[v].mode; }
+        for (std::atomic<int>& r : lenReq_) r.store(-1);
+        saver_ = std::thread([this] { saverLoop(); });
         worker_ = std::thread([this] { workerLoop(); });
     }
 
@@ -409,6 +584,10 @@ public:
     {
         quit_.store(true);
         if (worker_.joinable()) worker_.join();
+        { std::lock_guard<std::mutex> l(saveM_); saveQuit_ = true; }
+        saveCv_.notify_one();
+        if (saver_.joinable()) saver_.join();   // a take's file is finished first
+        livein::closeSegment(seg_.load(), false);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -442,15 +621,71 @@ public:
 
         // pads (MIDI): voice gates; the block is short, so events act at the block start
         const int chSel = getInt(kMidiCh);
+#ifdef DL_MEASURE
+        const double mT0 = nowMs();
+        {
+            const double last = mLastStart_.exchange(mT0);
+            if (last > 0) { const double g = mT0 - last; if (g > mGapMax_.load()) mGapMax_.store(g); if (g > 2.5 * n / 44.1) mGaps_.fetch_add(1); }
+            mFrames_.store(n);
+        }
+        struct ProcTimer { DriftLoop* p; double t0; ~ProcTimer() { const double d = nowMs() - t0; if (d > p->mProcMax_.load()) p->mProcMax_.store(d); } } mTimer{this, mT0};
+        if (const livein::Segment* sg = mSeg_.load(std::memory_order_acquire))   // live input test: what driftLoop In wrote
+        {
+            const int64_t nowN = livein::nowNs();
+            const uint64_t w = sg->h.writePos.load(std::memory_order_acquire);
+            const double since = (double)(nowN - sg->h.lastProcessNs.load(std::memory_order_relaxed)) * 1e-6;
+            if (mSegLastW_ > 0 || w > 0)
+            {
+                const int64_t adv = (int64_t)(w - mSegLastW_);
+                mSegAdvMin_ = std::min(mSegAdvMin_, adv); mSegAdvMax_ = std::max(mSegAdvMax_, adv);
+                mSegSinceMin_ = std::min(mSegSinceMin_, since); mSegSinceMax_ = std::max(mSegSinceMax_, since);
+                const uint64_t from = w - (uint64_t)std::min<int64_t>(std::max<int64_t>(adv, 0), 4096);
+                for (uint64_t k = from; k < w; ++k)
+                {
+                    const uint32_t i = (uint32_t)(k % livein::kCapacity);
+                    mSegPeak_ = std::max(mSegPeak_, std::max(std::fabs(sg->l[i]), std::fabs(sg->r[i])));
+                }
+                ++mSegBlocks_;
+            }
+            mSegLastW_ = w;
+        }
+#endif
         const bool learning = getInt(kLearn) == 1;
         int vnote[kVoices];
         for (int v = 0; v < kVoices; ++v) vnote[v] = getInt(kNote0 + v);
+#ifdef DL_MEASURE   // measurement build only (2026-11-30): pad notes and transport fields, logged by the worker
+        {
+            const mpc::Transport& tr = ctx.transport;
+            mTr_[0].store(tr.valid); mTr_[1].store(tr.playing); mTr_[2].store(tr.cycling); mTr_[3].store(tr.tempoValid); mTr_[4].store(tr.ppqValid);
+            mBpm_.store(tr.bpm); mPpq_.store(tr.ppqPos); mBar_.store(tr.barStartPpq); mCs_.store(tr.cycleStartPpq); mCe_.store(tr.cycleEndPpq);
+            if (tr.ppqValid && mLastPpq_ >= 0 && tr.ppqPos < mLastPpq_ - 1e-6) { mJumpFrom_.store(mLastPpq_); mJumpTo_.store(tr.ppqPos); mJumps_.fetch_add(1); }
+            mLastPpq_ = tr.ppqValid ? tr.ppqPos : -1;
+            for (int e = 0; e < ctx.numMidiEvents; ++e)
+            {
+                const mpc::MidiEvent& ev = ctx.midi[e];
+                const uint32_t w = mMidiW_.load(std::memory_order_relaxed);
+                mMidi_[w & 255] = {ev.data[0], ev.data[1], ev.data[2]};
+                mMidiW_.store(w + 1, std::memory_order_release);
+            }
+        }
+#endif
         for (int e = 0; e < ctx.numMidiEvents; ++e)
         {
             const mpc::MidiEvent& ev = ctx.midi[e];
             if (chSel > 0 && ev.channel() != chSel - 1) continue;
             if (ev.isAllNotesOff()) { if (getInt(kStopKills) == 1) for (Voice& vo : voices_) vo.gate = false; continue; }
             if (!ev.isNoteOn() && !ev.isNoteOff()) continue;
+            {   // pad colours: which of driftLoop's 16 pads are held (the MPC flashes a hit pad; driftLoop paints over it)
+                const int rows[4] = {kNote0, kGNote0, kENote0, kFNote0};
+                for (int r = 0; r < 4; ++r)
+                    for (int k = 0; k < kVoices; ++k)
+                        if (getInt(rows[r] + k) == ev.note())
+                        {
+                            const uint32_t bit = 1u << (r * 4 + k);
+                            if (ev.isNoteOn()) padHeld_.fetch_or(bit, std::memory_order_relaxed);
+                            else { padHeld_.fetch_and(~bit, std::memory_order_relaxed); padTouched_.fetch_or(bit, std::memory_order_relaxed); }
+                        }
+            }
             if (learning)   // LEARN: the worker assigns the note to the next voice; pads do not play meanwhile
             {
                 if (ev.isNoteOn()) learnNote_.store(ev.note() + 1);
@@ -469,6 +704,15 @@ public:
                         gestW_.store(w + 1, std::memory_order_release);
                         break;
                     }
+                // envelope trigger pads (row 3): a ONCE MOD envelope with Pad Trig On starts again
+                if (ev.isNoteOn())
+                    for (int k = 0; k < kVoices; ++k)
+                        if (getInt(kENote0 + k) == ev.note())
+                            for (int e = 0; e < 2; ++e) if (getInt(qv(k, e, qPad)) == 1) mod_[k].trig[e] = true;
+                // REC pads (row 4, pads 13-16): a press starts / stops recording on the voice
+                if (ev.isNoteOn())
+                    for (int k = 0; k < kVoices; ++k)
+                        if (getInt(kFNote0 + k) == ev.note()) { recWant_[k].fetch_xor(1); break; }
                 continue;
             }
             const bool hold = getInt(vp(v, fMode)) == 1;
@@ -491,9 +735,39 @@ public:
         const SnapTable* snap = snap_.load(std::memory_order_acquire);
         startsLeft_ = 1;
         ++blockNo_;
+        {   // MOD: transport (LFO Reset: the MPC starts playing or its loop wraps; jumps while stopped are ignored)
+            const mpc::Transport& tr = ctx.transport;
+            const bool playing = tr.valid && tr.playing;
+            bool resetEvt = false;
+            if (playing) resetEvt = !wasPlaying_ || (tr.ppqValid && lastPpq_ >= 0.0 && tr.ppqPos < lastPpq_ - 1e-6);
+            wasPlaying_ = playing;
+            lastPpq_ = tr.ppqValid ? tr.ppqPos : -1.0;
+            const double bpm = tr.tempoValid && tr.bpm > 1.0 ? tr.bpm : 120.0;
+            const double barBeats = tr.timeSigDenominator > 0 ? tr.timeSigNumerator * 4.0 / tr.timeSigDenominator : 4.0;
+            bpm_.store(bpm, std::memory_order_relaxed); barBeats_.store(barBeats, std::memory_order_relaxed);
+            for (int v = 0; v < kVoices; ++v) computeMod(v, n, bpm, barBeats, resetEvt);
+        }
+        {   // live recording: this block's input (read for all voices at once), then each voice's REC state
+            const int ni = std::min(n, kInMax);
+            const livein::Segment* sgr = seg_.load(std::memory_order_acquire);
+            if (sgr) sgr->h.readerNs.store(livein::nowNs(), std::memory_order_relaxed);   // driftLoop In mutes its own output
+            reader_.read(sgr, inL_, inR_, ni);
+            for (int i = ni; i < n && i < kInMax; ++i) inL_[i] = inR_[i] = 0.0f;
+            const mpc::Transport& tr = ctx.transport;
+            const bool playing = tr.valid && tr.playing && tr.ppqValid;
+            bool barNow = false;   // a bar started during the last block (SYNC acts in this block)
+            if (playing && tr.tempoValid)
+            {
+                const double bb = tr.timeSigDenominator > 0 ? tr.timeSigNumerator * 4.0 / tr.timeSigDenominator : 4.0;
+                const double into = std::fmod(std::max(0.0, tr.ppqPos - tr.barStartPpq), bb);
+                barNow = into < n * tr.bpm / (60.0 * sr_) + 1e-9;
+            }
+            for (int v = 0; v < kVoices; ++v) recBlock(v, n, playing, barNow);
+        }
         for (int off = 0; off < n; off += kMaxN)
         {
             const int m = std::min(kMaxN, n - off);
+            chunkOff_ = off;
             for (int v = 0; v < kVoices; ++v) renderAll(v, outL + off, outR ? outR + off : nullptr, m, master, snap);
         }
     }
@@ -507,6 +781,15 @@ public:
         bool envTouchParam = false;
         for (int e = 0; e < 2; ++e) for (int v = 0; v < kVoices; ++v) if (index == gTX(e, v) || index == gTY(e, v)) envTouchParam = true;
         for (int e = 0; e < 2; ++e) if (index == mTX(e) || index == mTY(e)) envTouchParam = true;   // AMP ENV / PAN ENV
+        for (int k = 0; k < 2; ++k) if (index == qcTX(k) || index == qcTY(k)) envTouchParam = true;   // MOD ENV 1 / 2
+#ifdef DL_MEASURE
+        if (index >= kProbe0 && index < kProbe0 + 16)
+        {
+            const uint32_t w = mFmtW_.load(std::memory_order_relaxed);
+            mFmt_[w & 4095] = {-1000 - index, plain};   // a write to a probe: index < 0, the value in place of the time
+            mFmtW_.store(w + 1, std::memory_order_release);
+        }
+#endif
         if (!envTouchParam && index != kFTouchX && index != kFTouchY && index != kWTouchX && index != kWTouchY && index != kLTouchX && index != kLTouchY) return;
         const uint32_t w = ringW_.load(std::memory_order_relaxed);
         ring_[w & (kRing - 1)] = {index, plain};
@@ -515,6 +798,16 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        // the MPC asks for a page's probe text when it shows the page (measured on the G2): the page now shown
+        if (index >= kProbe0 && index < kProbe0 + kPages) page_.store(index - kProbe0 + 1, std::memory_order_relaxed);
+        if (index == kSeen) seenAt_.store(nowMs(), std::memory_order_relaxed);   // a page of this instance is on screen
+#ifdef DL_MEASURE   // which texts the MPC asks for, and when (page detection test)
+        {
+            const uint32_t w = mFmtW_.load(std::memory_order_relaxed);
+            mFmt_[w & 4095] = {index, nowMs()};
+            mFmtW_.store(w + 1, std::memory_order_release);
+        }
+#endif
         char b[96];
         int v = -1, f = -1;
         if (index >= kMirror0 && index < kVoice0) { f = index - kMirror0; v = focus(); }
@@ -529,8 +822,7 @@ public:
                 case fSpeed:
                 {
                     // the mirror shows Pitch while the focused voice is in STRETCH (same +-2400 c range as Speed)
-                    const float c = plain;
-                    std::snprintf(b, sizeof b, "%+.1fc x%.3f", c, std::pow(2.0, c / 1200.0)); out = b; return true;
+                    out = speedText(plain); return true;
                 }
                 case fLevel:   // height 0..1, gain = height^2: dB = 40 log10(height)
                     if (plain <= 0.001f) { out = "-inf dB"; return true; }
@@ -560,7 +852,70 @@ public:
         {
             std::snprintf(b, sizeof b, "%+.1fc x%.3f", plain, std::pow(2.0, plain / 1200.0)); out = b; return true;
         }
-        if (index >= kRes0 && index < kNumParams)   // resonator
+        if ((index >= kModM0 && index < kModC0) || (index >= kModV0 && index < kModMark0))   // MOD
+        {
+            const bool mirror = index < kModC0;
+            const int v = mirror ? focus() : (index - kModV0) / kModBlk;
+            const int o = mirror ? index - kModM0 : (index - kModV0) % kModBlk;
+            const bool lfo = o < 2 * kLF;
+            const int k = lfo ? o / kLF : (o - 2 * kLF) / kQF, fld = lfo ? o % kLF : (o - 2 * kLF) % kQF;
+            char b2[24];
+            auto amtText = [&]() { const int r = (int)std::lround(plain); if (r == 0) out = "0%"; else { std::snprintf(b2, sizeof b2, "%+d%%", r); out = b2; } return true; };
+            auto divText = [&]() { out = dmod::divName((int)std::lround(param(index).toNormalised(plain) * (dmod::kDivs - 1))); return true; };
+            if (lfo)
+            {
+                if (fld == lRate)
+                {
+                    if (mirror && getInt(lv(v, k, lSync)) == 1) return divText();
+                    std::snprintf(b2, sizeof b2, plain < 10.0f ? "%.2f Hz" : "%.1f Hz", plain); out = b2; return true;
+                }
+                if (fld == lPW) { std::snprintf(b2, sizeof b2, "%d%%", (int)std::lround(plain)); out = b2; return true; }
+                if (fld == lPhase) { std::snprintf(b2, sizeof b2, "%d\xC2\xB0", (int)std::lround(plain)); out = b2; return true; }
+                if (fld >= lDest0 && fld < lDest0 + 4) { out = dmod::dest((int)std::lround(plain)).name; return true; }
+                if (fld >= lAmt0 && fld < lAmt0 + 4) return amtText();
+                return false;
+            }
+            if (fld == qTime)
+            {
+                if (mirror && getInt(qv(v, k, qSync)) == 1) return divText();
+                std::snprintf(b2, sizeof b2, "%.2f s", plain); out = b2; return true;
+            }
+            if (fld >= qDest0 && fld < qDest0 + 4) { out = dmod::dest((int)std::lround(plain)).name; return true; }
+            if (fld >= qAmt0 && fld < qAmt0 + 4) return amtText();
+            return false;
+        }
+        if (index >= kBds0 && index < kBdsV0 + kVoices * kBF)   // Beads
+        {
+            const int f = (index - kBds0) % kBF;
+            const int v = index < kBdsV0 ? focus() : (index - kBdsV0) / kBF;
+            char b2[24];
+            switch (f)
+            {
+                case bTime: case bSize: case bShape: case bFeedback: case bMix: case bReverb:
+                    std::snprintf(b2, sizeof b2, "%d%%", (int)std::lround(plain)); out = b2; return true;
+                case bTimeRnd: case bSizeRnd: case bShapeRnd: case bPitchRnd:
+                {
+                    const int r = (int)std::lround(plain);
+                    if (r == 0) out = "0%"; else { std::snprintf(b2, sizeof b2, "%+d%%", r); out = b2; }
+                    return true;
+                }
+                case bPitch:
+                {
+                    const float st = beadsPitch(plain, getInt(vp(v, fSnap)) == 1, snap_.load(std::memory_order_acquire));
+                    std::snprintf(b2, sizeof b2, "%+.1f st", st); out = b2; return true;
+                }
+                case bDensity:   // Beads: left of the centre = regular (clock), right = random; 48-52 % = no grains
+                {
+                    const float d = plain * 0.01f;
+                    if (d < 0.48f) std::snprintf(b2, sizeof b2, "Clock %d%%", (int)std::lround((0.48f - d) / 0.48f * 100.0f));
+                    else if (d > 0.52f) std::snprintf(b2, sizeof b2, "Random %d%%", (int)std::lround((d - 0.52f) / 0.48f * 100.0f));
+                    else std::snprintf(b2, sizeof b2, "Off");
+                    out = b2; return true;
+                }
+                default: return false;
+            }
+        }
+        if (index >= kRes0 && index < kResV0 + kVoices * kRF)   // resonator
         {
             const int f = (index - kRes0) % kRF;
             const int v = index < kResV0 ? focus() : (index - kResV0) / kRF;
@@ -574,6 +929,7 @@ public:
         }
         if (index >= kFx0 && index < kFxV0 + kVoices * kFXF) return fxText((index - kFx0) % kFXF, plain, out);
         if (index == kHdrSpd) { out = headerText(focus()); return true; }
+        if ((index == kMonM0 + 1 || (index >= kMonV0 && index < kMonV0 + 2 * kVoices && (index - kMonV0) % 2 == 1)) && plain <= -59.9f) { out = "-inf dB"; return true; }
         if (index == kMaster && plain <= -59.9f) { out = "-inf dB"; return true; }
         if (index == kZoom) { std::snprintf(b, sizeof b, "x%.1f", plain); out = b; return true; }
         if (index == mRT(0) || index == mRT(1))   // AMP ENV / PAN ENV: the focused voice's Rate (Loop) or Time (Free)
@@ -609,7 +965,7 @@ public:
             const int i = listScroll_.load() + (index - kListRow0);
             if (i < 0 || i >= (int)entries_.size()) { out.clear(); return true; }
             const BEntry& e = entries_[(size_t)i];
-            out = e.kind == 0 ? std::string("..") : e.kind == 1 ? e.name + "/" : displayName(e.path);
+            out = e.kind == 0 ? std::string("..") : (e.kind == 1 || e.kind == 4) ? e.name + "/" : e.kind == 3 ? e.name : displayName(e.path);
             return true;
         }
         if (index == kListTitle)
@@ -711,22 +1067,22 @@ public:
         char b[64];
         if (getInt(sStretch(v)) == 1)
         {
-            std::snprintf(b, sizeof b, "%+.1fc  T %s", get(sPitch(v)), timeText(get(sTime(v))).c_str());
+            std::snprintf(b, sizeof b, "%+.1fc  T %s", gd(sPitch(v)), timeText(gd(sTime(v))).c_str());
             return b;
         }
-        const float c = get(vp(v, fSpeed));
-        std::snprintf(b, sizeof b, "%+.1fc x%.3f", c, std::pow(2.0, c / 1200.0));
-        return b;
+        return speedText(gd(vp(v, fSpeed)));
     }
 
     void saveExtraState(std::vector<uint8_t>& out) override
     {
+        // version 7: version 6 + per voice the original file of RELOAD (u16 length + path) after the playing-voices byte
+        // version 6: as version 5; a gesture's VARI Speed values use the Speed range with the stop zone (older: -2400..+2400 c)
         // version 5: version 4 + one byte at the end: bit v = voice v was playing (restored on load)
         // version 4: the sample path of each voice ("content:<file>" = the plugin's own Content/Samples), then the
         // gestures (playing ones; per voice: u16 count, u8 flags (1 = speed, 2 = time), then count x (u16 pan,
         // u16 level [, u16 speed] [, u16 time])). Version 3 = the same with flags 0 / 1 only.
         loadedAt_.store(nowMs());   // a save: the display stays still for a moment (the host may restore this state next)
-        out.push_back(5);
+        out.push_back(7);
         {
             std::lock_guard<std::mutex> l(browseM_);
             for (int v = 0; v < kVoices; ++v)
@@ -752,12 +1108,22 @@ public:
         uint8_t on = 0;
         for (int v = 0; v < kVoices; ++v) if (playing_[v].load()) on |= (uint8_t)(1u << v);
         out.push_back(on);
+        std::lock_guard<std::mutex> lo(browseM_);
+        for (int v = 0; v < kVoices; ++v)
+        {
+            const std::string& o = origPath_[v];
+            const size_t len = std::min<size_t>(65535, o.size());
+            out.push_back((uint8_t)(len & 0xFF)); out.push_back((uint8_t)(len >> 8));
+            out.insert(out.end(), o.begin(), o.begin() + (long)len);
+        }
     }
 
     void loadExtraState(const uint8_t* d, size_t n) override
     {
-        if (n < 1 || d[0] < 1 || d[0] > 5) return;
+        if (n < 1 || d[0] < 1 || d[0] > 7) return;
         restoredAt_.store(nowMs()); loadedAt_.store(nowMs());   // hold the worker from the start of the load (not after the parse)
+        setNormalised(kRecClr, 0.0f); setNormalised(cm(cRec), 0.0f); setNormalised(kReload, 0.0f);
+        setNormalised(kQClr0, 0.0f); setNormalised(kQClr0 + 1, 0.0f);   // taps, not settings (REC never starts from a project)
         size_t p = 1;
         std::string staged[kVoices];
         for (int v = 0; v < kVoices; ++v)
@@ -790,6 +1156,8 @@ public:
                     if (hs) g.sp[i] = rd(p + 4);
                     if (ht) g.tm[i] = rd(p + (hs ? 6 : 4));
                 }
+                if (hs && d[0] < 6 && getInt(sStretch(v)) == 0)   // VARI Speed saved on the old range (-2400..+2400 c): the same cents
+                    for (float& x : g.sp) x = param(vp(v, fSpeed)).toNormalised(-2400.0f + 4800.0f * x);
                 g.hasSpeed = hs;
                 g.hasTime = ht;
                 g.state = c >= 2 ? 2 : 0;
@@ -798,6 +1166,18 @@ public:
         }
         // version 5: the voices that were playing; the audio thread switches them on (Latch voices only)
         restoreGates_.store(d[0] >= 5 && p < n ? (0x100 | d[p]) : 0);
+        {   // version 7: the originals of RELOAD
+            std::string orig[kVoices];
+            size_t q = p + 1;
+            for (int v = 0; d[0] >= 7 && v < kVoices && q + 2 <= n; ++v)
+            {
+                const size_t len = d[q] | (d[q + 1] << 8); q += 2;
+                if (q + len > n) break;
+                orig[v].assign((const char*)d + q, len); q += len;
+            }
+            std::lock_guard<std::mutex> l(browseM_);
+            for (int v = 0; v < kVoices; ++v) origPath_[v] = orig[v];
+        }
         {
             std::lock_guard<std::mutex> l(stageM_);
             for (int v = 0; v < kVoices; ++v) stagedPaths_[v] = staged[v];
@@ -814,7 +1194,7 @@ private:
         info.name = "driftLoop";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'D', 'l');
-        info.version = 200;   // 0.2.0
+        info.version = 300;   // 0.3.0
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -830,7 +1210,7 @@ private:
         const int defSample = 0;   // the Sample parameter only refreshes the name text (the path is in the state)
         addParam(mpc::floatParam((i + "start").c_str(), (n + "Start").c_str(), 0, 1, 0, "", 4));
         addParam(mpc::floatParam((i + "len").c_str(), (n + "Length").c_str(), 0, 1, 1, "", 4));
-        addParam(mpc::floatParam((i + "speed").c_str(), (n + "Speed").c_str(), -2400, 2400, 0, "c", 1));
+        addParam(mpc::floatParam((i + "speed").c_str(), (n + "Speed").c_str(), kSpeedStop, 2400, 0, "c", 1));   // below -2400: the stop zone
         // Level = field height 0..1, gain = level^2 (fader law; middle = -12 dB). Was -60..0 dB
         // (id "level"); new id so old values are not read as heights.
         addParam(mpc::floatParam((i + "gain").c_str(), (n + "Level").c_str(), 0, 1, defLevel, "", 3));
@@ -845,6 +1225,22 @@ private:
             for (int k = numParams() - kVF; k < numParams(); ++k) params_[(size_t)k].automatable = false;
     }
     void addDisp(mpc::Param p) { p.automatable = false; addParam(p); }
+    // REC parameters of voice v (v < 0: the mirrors, plain names). MODE LOOP / ROLLING, SYNC (bar), FEEDBACK (how much of
+    // the old audio stays where the write head passes), INPUT (In 1 = left of the driftLoop In track, In 2 = right),
+    // BUF LEN (the voice's buffer size), FADE (the dip where a play head crosses the write head lasts 2 x FADE)
+    void addRecParams(int v)
+    {
+        const std::string i = v < 0 ? "rc" : "v" + std::to_string(v + 1) + "rc", n = v < 0 ? "" : "V" + std::to_string(v + 1) + " ";
+        auto add = [&](mpc::Param p) { if (v < 0) addDisp(p); else addParam(p); };
+        if (v < 0) addDisp(mpc::choiceParam((i + "rec").c_str(), "Rec", {"Off", "On"}, 0));
+        else addDisp(mpc::choiceParam((i + "rec").c_str(), (n + "Rec").c_str(), {"Off", "On"}, 0));   // unused (block layout)
+        add(mpc::choiceParam((i + "mode").c_str(), (n + "Rec Mode").c_str(), {"LOOP", "ROLLING"}, 0));
+        add(mpc::choiceParam((i + "sync").c_str(), (n + "Rec Sync").c_str(), {"Off", "On"}, 0));
+        add(mpc::floatParam((i + "fb").c_str(), (n + "Rec Feedback").c_str(), 0, 100, 75, "%", 0));
+        add(mpc::choiceParam((i + "in").c_str(), (n + "Rec Input").c_str(), {"IN 1", "IN 2", "STEREO"}, 0));
+        add(mpc::floatParam((i + "buf").c_str(), (n + "Buf Len").c_str(), 1, 60, 30, "s", 1));
+        add(mpc::logParam((i + "fade").c_str(), (n + "Rec Fade").c_str(), 1, 50, 5, "ms", 1));
+    }
     // resonator: names, ranges and defaults: Rings' defaults; Off
     void addResoParams(const char* idp, const char* np, int v)
     {
@@ -863,6 +1259,97 @@ private:
         add(mpc::choiceParam((i + "out").c_str(), (n + "Reso Out").c_str(), {"Stereo", "Mono"}, 0));
         add(mpc::floatParam((i + "bal").c_str(), (n + "Reso Bal").c_str(), 0, 100, 50, "", 0));   // 0 odd .. 50 equal .. 100 even
     }
+    // Beads: defaults = Off, Clean tape, Stereo, Seed Locked, Grain Time 0 % (grains at once), Size / Shape 50 %, Density 75 %, Beads Mix 50 %
+    void addBeadsParams(const char* idp, const char* np, int v)
+    {
+        const std::string i = idp, n = np;
+        auto add = [&](mpc::Param q) { if (v < 0) q.automatable = false; addParam(q); };
+        auto pct = [&](const char* id, const char* nm, float def) { add(mpc::floatParam((i + id).c_str(), (n + nm).c_str(), 0, 100, def, "%", 0)); };
+        auto rnd = [&](const char* id, const char* nm) { add(mpc::floatParam((i + id).c_str(), (n + nm).c_str(), -100, 100, 0, "%", 0)); };
+        add(mpc::choiceParam((i + "on").c_str(), (n + "Beads On").c_str(), {"Off", "On"}, 0));
+        pct("time", "Grain Time", 0); rnd("timernd", "Time Rnd");
+        pct("size", "Grain Size", 50); rnd("sizernd", "Size Rnd");
+        pct("shape", "Grain Shape", 50); rnd("shapernd", "Shape Rnd");
+        add(mpc::floatParam((i + "pitch").c_str(), (n + "Grain Pitch").c_str(), -24, 24, 0, "st", 1)); rnd("pitchrnd", "Pitch Rnd");
+        pct("density", "Density", 75);
+        pct("feedback", "Feedback", 0);
+        pct("mix", "Beads Mix", 50);
+        pct("reverb", "Reverb", 0);
+        add(mpc::choiceParam((i + "media").c_str(), (n + "Media").c_str(), {"Digital", "Vintage", "Clean tape", "Dirty tape"}, 2));
+        add(mpc::choiceParam((i + "out").c_str(), (n + "Beads Out").c_str(), {"Stereo", "Mono"}, 0));
+        add(mpc::boolParam((i + "freeze").c_str(), (n + "Freeze").c_str(), false));   // a toggle on FX 4
+        add(mpc::choiceParam((i + "seed").c_str(), (n + "Seed").c_str(), {"Off", "On", "Locked"}, 2));
+    }
+    // MOD: LFO 1-2 and ENV 1-2 of voice v (v < 0: the mirrors of the focused voice). All Off; LFO 1 Hz Sine;
+    // ENV ONCE 2 s, Pad Trig On, a flat line at 100 % (Unipolar; Bipolar CLEAR: the centre line)
+    void addModParams(int v)
+    {
+        const std::string i = v < 0 ? "m" : "v" + std::to_string(v + 1) + "m", n = v < 0 ? "" : "V" + std::to_string(v + 1) + " ";
+        auto add = [&](mpc::Param q) { if (v < 0) q.automatable = false; addParam(q); };
+        auto onoff = [&](const std::string& id, const std::string& nm, int def) { add(mpc::choiceParam(id.c_str(), nm.c_str(), {"Off", "On"}, def)); };
+        std::vector<std::string> divs;
+        for (int d = 0; d < dmod::kDivs; ++d) divs.push_back(dmod::divName(d));
+        auto slots = [&](const std::string& p, const std::string& P) {
+            for (int j = 0; j < 4; ++j) add(mpc::intParam((p + "dest" + std::to_string(j + 1)).c_str(), (P + "Dest " + std::to_string(j + 1)).c_str(), 0, dmod::kDests - 1, 0));
+            for (int j = 0; j < 4; ++j) add(mpc::floatParam((p + "amt" + std::to_string(j + 1)).c_str(), (P + "Amt " + std::to_string(j + 1)).c_str(), -100, 100, 0, "%", 0));
+        };
+        for (int k = 0; k < 2; ++k)
+        {
+            const std::string p = i + "l" + std::to_string(k + 1), P = n + "L" + std::to_string(k + 1) + " ";
+            onoff(p + "on", P + "On", 0);
+            add(mpc::logParam((p + "rate").c_str(), (P + "Rate").c_str(), 0.01f, 50.0f, 1.0f, "Hz", 2));
+            add(mpc::choiceParam((p + "div").c_str(), (P + "Div").c_str(), divs, dmod::kDivDefault));
+            add(mpc::choiceParam((p + "shape").c_str(), (P + "Shape").c_str(), {"Sine", "Triangle", "Saw", "Inv Saw", "Square", "Step Rnd", "Smooth Rnd"}, 0));
+            add(mpc::floatParam((p + "pw").c_str(), (P + "PW").c_str(), 5, 95, 50, "%", 0));
+            add(mpc::floatParam((p + "phase").c_str(), (P + "Phase").c_str(), 0, 360, 0, "", 0));
+            onoff(p + "sync", P + "Sync", 0);
+            onoff(p + "reset", P + "Reset", 0);
+            slots(p, P);
+        }
+        for (int k = 0; k < 2; ++k)
+        {
+            const std::string p = i + "e" + std::to_string(k + 1), P = n + "ME" + std::to_string(k + 1) + " ";
+            onoff(p + "on", P + "On", 0);
+            add(mpc::logParam((p + "time").c_str(), (P + "Time").c_str(), 0.01f, 30.0f, 2.0f, "s", 2));
+            add(mpc::choiceParam((p + "div").c_str(), (P + "Div").c_str(), divs, dmod::kDivDefault));
+            add(mpc::choiceParam((p + "mode").c_str(), (P + "Mode").c_str(), {"ONCE", "LOOP"}, 0));
+            onoff(p + "sync", P + "Sync", 0);
+            onoff(p + "pad", P + "Pad Trig", 1);
+            slots(p, P);
+            add(mpc::intParam((p + "count").c_str(), (P + "Points").c_str(), 2, kEnvPts, 2));
+            for (int q = 0; q < kEnvPts; ++q) add(mpc::floatParam((p + "x" + std::to_string(q)).c_str(), (P + "X" + std::to_string(q)).c_str(), 0, 1, q == 0 ? 0.0f : 1.0f, "", 4));
+            for (int q = 0; q < kEnvPts; ++q) add(mpc::floatParam((p + "y" + std::to_string(q)).c_str(), (P + "Y" + std::to_string(q)).c_str(), 0, 1, 1.0f, "", 4));
+        }
+    }
+    // destination d of voice v -> its parameter(s): the second one where one knob shows two values (Reso Width / Bal,
+    // Rate / Div, Time / Div)
+    void buildDests()
+    {
+        for (int16_t& x : destOf_) x = -1;
+        for (int v = 0; v < kVoices; ++v)
+            for (int d = 0; d < dmod::kDests; ++d)
+            {
+                int a = -1, b = -1;
+                static const int pb[8] = {fStart, fLen, fSpeed, -1, -1, fRand, fLevel, fPan};
+                static const int rs[7] = {rPitch, rStruct, rBright, rDamp, rPos, rWidth, rMix};
+                static const int fx[13] = {xMorph, xCutoff, xReso, xFDrive, xDrive, xDTone, xDirtMix, xCrush, xDither, xSrr, xJitter, xAmDepth, xAmRate};
+                static const int bd[12] = {bTime, bTimeRnd, bSize, bSizeRnd, bShape, bShapeRnd, bPitch, bPitchRnd, bDensity, bFeedback, bMix, bReverb};
+                static const int dl[8] = {xDTime, xDFb, xDlyTone, xDMix, xWow, xFlutter, xSat, xDWidth};
+                if (d >= 1 && d <= 8) a = d == 4 ? sPitch(v) : d == 5 ? sTime(v) : vp(v, pb[d - 1]);
+                else if (d <= 15) { a = rv(v, rs[d - 9]); if (d == 14) b = rv(v, rBal); }
+                else if (d <= 28) a = xv(v, fx[d - 16]);
+                else if (d <= 40) a = bv(v, bd[d - 29]);
+                else if (d <= 48) a = xv(v, dl[d - 41]);
+                else if (d <= 50) { a = lv(v, d - 49, lRate); b = lv(v, d - 49, lDiv); }
+                else if (d <= 52) a = lv(v, d - 51, lPW);
+                else if (d <= 54) { a = qv(v, d - 53, qTime); b = qv(v, d - 53, qDiv); }
+                else { const int s2 = (d - dmod::kDestAmt0) / 4, j = (d - dmod::kDestAmt0) % 4; a = srcAmt(v, s2, j); }
+                if (a >= 0) destOf_[a] = (int16_t)(v * dmod::kDests + d);
+                if (b >= 0) destOf_[b] = (int16_t)(v * dmod::kDests + d);
+            }
+    }
+    // Grain Pitch with the voice's Snap: the nearest degree of the tuning (semitones)
+    static float beadsPitch(float st, bool snapOn, const SnapTable* snap) { return snapOn ? snapCents(st * 100.0f, snap) * 0.01f : st; }
     // effects: defaults = no effect, all Off
     void addFxParams(const char* idp, const char* np, int v)
     {
@@ -905,12 +1392,12 @@ private:
 
     static void buildPeaks(Sample& s)
     {
-        const int nb = (s.frames + Sample::kPeakBlock - 1) / Sample::kPeakBlock;
+        const int nb = (s.len() + Sample::kPeakBlock - 1) / Sample::kPeakBlock;
         s.peak.assign((size_t)nb, 0.0f);
-        for (int i = 0; i < s.frames; ++i)
+        for (int i = 0; i < s.len(); ++i)
         {
             float a = std::fabs(s.l[(size_t)i]);
-            if (!s.r.empty()) a = std::max(a, std::fabs(s.r[(size_t)i]));
+            if (s.stereo()) a = std::max(a, std::fabs(s.r[(size_t)i]));
             float& p = s.peak[(size_t)(i / Sample::kPeakBlock)];
             if (a > p) p = a;
         }
@@ -922,13 +1409,16 @@ private:
     const Sample* sampleOf(int v) const { return (v < 0 || v >= kVoices) ? nullptr : vsmp_[v].load(std::memory_order_acquire); }
 
     // loop bounds of voice v in frames (Start keeps the length: start is limited to 1 - length)
-    void loopFrames(int v, const Sample& s, double& a, double& b) const
+    // mode 1: with MOD (audio thread), 0: the knob values, 2: with the last block's MOD (worker display)
+    void loopFrames(int v, const Sample& s, double& a, double& b, int mode = 1) const
     {
-        const double minLen = std::min((double)s.frames, kMinLoopSec * s.rate);
-        double len = std::max(minLen, (double)get(vp(v, fLen)) * s.frames);
-        len = std::min(len, (double)s.frames);
-        double st = (double)get(vp(v, fStart)) * s.frames;
-        st = std::max(0.0, std::min(st, s.frames - len));
+        if (rollingOf(v, s)) { rollRegion(v, s, mode == 1 ? rec_[v].wAbs : recWAbs_[v].load(std::memory_order_relaxed), a, b, mode); return; }
+        auto rd = [&](int i) { return mode == 1 ? gm(i) : mode == 2 ? gd(i) : get(i); };
+        const double minLen = std::min((double)s.len(), kMinLoopSec * s.rate);
+        double len = std::max(minLen, (double)rd(vp(v, fLen)) * s.len());
+        len = std::min(len, (double)s.len());
+        double st = (double)rd(vp(v, fStart)) * s.len();
+        st = std::max(0.0, std::min(st, s.len() - len));
         a = st; b = st + len;
     }
 
@@ -951,7 +1441,52 @@ private:
         uint32_t cycles = 0;         // loop passes (envelope phase with rates below 1)
         double efree[2] = {0.0, 0.0};   // Free envelope phases 0..1 (amp, pan)
         float panL2 = 0.7071f, panR2 = 0.7071f, dPanL = 0.0f, dPanR = 0.0f;   // control-rate pan (pan envelope)
+        bool rollMode = false;       // ROLLING: pos is in unwrapped frames (ring index = pos mod the buffer length)
+        double rq = 0;               // ROLLING crossfade: the incoming head, its direction, its length and progress (frames)
+        int rdir = 1, rfx = 0, rdone = 0;
+        // loop-change jumps: the head fades in (power pm 0 -> 1) while the old heads fade out as tails (power tp), so
+        // jumps that come faster than the Crossfade (a deep MOD sweep) stay smooth
+        static constexpr int kTails = 3;
+        float pm = 1.0f, jstep = 0.0f;
+        double tq[kTails] = {};
+        int tdir[kTails] = {1, 1, 1};
+        float tp[kTails] = {};
     };
+    // a Start / Length change (a knob, MOD) left the head outside the loop. A head before the loop (in its direction)
+    // within one loop length plays on into it (no jump). Otherwise it goes to the loop edge it moves from; the old head
+    // becomes a tail that fades out over xfOut frames (0: a plain jump, as for a silent voice)
+    static void outOfLoop(Voice& vo, int xfOut)
+    {
+        if (vo.pos >= vo.a && vo.pos < vo.b) return;
+        const double L = vo.b - vo.a;
+        if ((vo.dir > 0 && vo.pos < vo.a && vo.a - vo.pos <= L) || (vo.dir < 0 && vo.pos >= vo.b && vo.pos - vo.b < L)) return;
+        if (xfOut >= 1)
+        {
+            int k = 0;   // a free tail, or the quietest one
+            for (int i = 1; i < Voice::kTails; ++i) if (vo.tp[i] < vo.tp[k]) k = i;
+            vo.tq[k] = vo.pos; vo.tdir[k] = vo.dir; vo.tp[k] = vo.pm;
+            vo.pm = 0.0f; vo.jstep = 1.0f / (float)xfOut;
+        }
+        vo.pos = vo.dir > 0 ? vo.a : vo.b - 1;
+        vo.fading = false;
+    }
+    // the head's gain and the fading tails mixed into this frame (equal power); once per frame of the head's own clock
+    static void jumpMix(Voice& vo, const Sample& s, bool stereo, double ratio, float& sl, float& sr)
+    {
+        if (vo.pm >= 1.0f) return;
+        const float gm_ = std::sqrt(vo.pm);
+        sl *= gm_; sr *= gm_;
+        for (int i = 0; i < Voice::kTails; ++i)
+        {
+            if (vo.tp[i] <= 0.0f) continue;
+            const float g = std::sqrt(vo.tp[i]);
+            const float jl = s.at(s.l, vo.tq[i]);
+            sl += jl * g; sr += (stereo ? s.at(s.r, vo.tq[i]) : jl) * g;
+            vo.tq[i] += ratio * vo.tdir[i];
+            vo.tp[i] = std::max(0.0f, vo.tp[i] - vo.jstep);
+        }
+        vo.pm = std::min(1.0f, vo.pm + vo.jstep);
+    }
     Voice voices_[kVoices];
 
     float rnd(Voice& vo)   // 0..1
@@ -962,19 +1497,20 @@ private:
 
     void jitter(Voice& vo, int v, const Sample& s, double a, double b, double& oa, double& ob)
     {
-        const float amt = get(vp(v, fRand)) * 0.01f;
+        const float amt = gm(vp(v, fRand)) * 0.01f;
         oa = a; ob = b;
         if (amt <= 0.0f) return;
         const double L = b - a;
         oa = a + (rnd(vo) * 2.0f - 1.0f) * amt * L;   // start and end jitter separately, 100 % = +- loop length
         ob = b + (rnd(vo) * 2.0f - 1.0f) * amt * L;
-        const double minLen = std::min((double)s.frames, kMinLoopSec * s.rate);
-        oa = std::max(0.0, std::min(oa, (double)s.frames - minLen));
-        ob = std::max(oa + minLen, std::min(ob, (double)s.frames));
+        const double minLen = std::min((double)s.len(), kMinLoopSec * s.rate);
+        oa = std::max(0.0, std::min(oa, (double)s.len() - minLen));
+        ob = std::max(oa + minLen, std::min(ob, (double)s.len()));
     }
 
     void gateOn(int v)
     {
+        mod_[v].trig[0] = mod_[v].trig[1] = true;   // a voice start starts its ONCE MOD envelopes
         Voice& vo = voices_[v];
         if (getInt(vp(v, fEntry)) == 1 && vo.smp)   // Restart: from the loop start (the end when reversed)
         {
@@ -1026,24 +1562,24 @@ private:
     void ghostAdvance(Voice& vo, int v, const Sample& s, double a, double b, int dmode, int n, double ratio, EnvBlk* eb)
     {
         vo.fading = false;
-        const double minLen = std::min((double)s.frames, kMinLoopSec * s.rate);
+        const double minLen = std::min((double)s.len(), kMinLoopSec * s.rate);
         for (int i = 0; i < n; ++i)
         {
             vo.pos += ratio * vo.dir;
             if (dmode == 2)
             {
-                if (vo.pos >= vo.b)
+                if (vo.dir > 0 && vo.pos >= vo.b)
                 {
                     vo.pos = vo.b - (vo.pos - vo.b); vo.dir = -1;
                     double na, nb; jitter(vo, v, s, a, b, na, nb);
                     vo.a = std::max(0.0, std::min(na, vo.pos - minLen * 0.5));
                     if (vo.pos < vo.a) vo.pos = vo.a;
                 }
-                else if (vo.pos < vo.a)
+                else if (vo.dir < 0 && vo.pos < vo.a)
                 {
                     vo.pos = vo.a + (vo.a - vo.pos); vo.dir = 1; ++vo.cycles;
                     double na, nb; jitter(vo, v, s, a, b, na, nb);
-                    vo.b = std::min((double)s.frames, std::max(nb, vo.pos + minLen * 0.5));
+                    vo.b = std::min((double)s.len(), std::max(nb, vo.pos + minLen * 0.5));
                     if (vo.pos >= vo.b) vo.pos = vo.a;
                 }
             }
@@ -1086,8 +1622,10 @@ private:
     {
         Voice& vo = voices_[v];
         const Sample* s = sampleOf(v);
-        if (s != vo.smp) { vo.smp = s; vo.init = false; }
+        if (s != vo.smp) { if (!swapKeep(v, vo, s)) vo.init = false; vo.smp = s; }
         if (!s) { vo.gain = 0.0f; vo.ramp = 0.0f; playing_[v].store(false); return; }
+        if (rollingOf(v, *s)) { renderRolling(v, vo, s, outL, outR, gainL, gainR, n, snap, pg, silent); return; }
+        if (vo.rollMode) { vo.rollMode = false; vo.fading = false; vo.pos = ringIdx(vo.pos, s->len()); }   // back to LOOP
         double a, b;
         loopFrames(v, *s, a, b);
         const int dmode = getInt(vp(v, fDir));
@@ -1099,21 +1637,20 @@ private:
             vo.rng = 0x9E3779B9u * (uint32_t)(v + 1);
         }
         // a loop edit takes effect at once when it moves the loop away from the play position
-        if (!vo.fading && (std::fabs(vo.a - a) > 0.5 || std::fabs(vo.b - b) > 0.5) && get(vp(v, fRand)) <= 0.0f) { vo.a = a; vo.b = b; }
+        if (!vo.fading && (std::fabs(vo.a - a) > 0.5 || std::fabs(vo.b - b) > 0.5) && gm(vp(v, fRand)) <= 0.0f) { vo.a = a; vo.b = b; }
         if (dmode != 2) vo.dir = dmode == 1 ? -1 : 1;
-        if (vo.pos < vo.a || vo.pos >= vo.b) { vo.pos = vo.dir > 0 ? vo.a : vo.b - 1; vo.fading = false; }
+        outOfLoop(vo, silent ? 0 : (int)(get(kXfade) * 0.001 * sr_));
 
-        const float cents = snapCents(get(vp(v, fSpeed)), getInt(vp(v, fSnap)) == 1 ? snap : nullptr);
-        const double target = std::pow(2.0, cents / 1200.0) * (s->rate / sr_);
+        const double target = speedRatio(gm(vp(v, fSpeed)), getInt(vp(v, fSnap)) == 1 ? snap : nullptr) * (s->rate / sr_);
         const double r0 = vo.ratio, r1 = target;
         vo.ratio = target;
-        const float lvy = get(vp(v, fLevel));
+        const float lvy = gm(vp(v, fLevel));
         const float lvlT = lvy * lvy;   // fader law
-        const float pan = get(vp(v, fPan)) * 0.01f;
+        const float pan = gm(vp(v, fPan)) * 0.01f;
         const float th = (pan + 1.0f) * 0.25f * 3.14159265f;
         const float pLT = std::cos(th), pRT = std::sin(th);
         const float l0 = vo.lvl, pl0 = vo.panL, pr0 = vo.panR;
-        const bool stereo = !s->r.empty();
+        const bool stereo = s->stereo();
         const double xf = get(kXfade) * 0.001 * s->rate;   // crossfade length in sample frames (0-200 ms)
         const float inv = 1.0f / (float)n;
         // envelopes of this voice (amp, pan): points (sorted by x) copied once per block
@@ -1121,7 +1658,8 @@ private:
         for (int e = 0; e < 2; ++e) loadEnv(e, v, eb[e]);
         const bool panEnv = !stereo;   // the pan envelope is off for stereo samples
         float ephase = 0.0f, pphase = 0.0f;
-        const float basePan = get(vp(v, fPan)) * 0.01f;
+        const bool recOn = s->live && rec_[v].on;   // this voice records into the buffer it plays
+        const float basePan = gm(vp(v, fPan)) * 0.01f;
 
         // a silent voice (gate closed, release done): only the position moves on (Ghost needs it, no
         // audio work while off). Same wraps, Rand Pos and envelope phases as below, no sample reads, fades or gains.
@@ -1142,7 +1680,10 @@ private:
 
             const double L = vo.b - vo.a;
             const double fx0 = std::min(xf, L * 0.5);
+            if (recOn) recWrite(v, chunkOff_ + i);   // live recording: this frame is written before it can be read
             float sl = s->at(s->l, vo.pos), sr = stereo ? s->at(s->r, vo.pos) : sl;
+            if (recOn) { const float g = recGain(v, vo.pos, ratio * vo.dir); sl *= g; sr *= g; }
+            jumpMix(vo, *s, stereo, ratio, sl, sr);
             float xl = 0, xr = 0, g0 = 1, g1 = 0, qfrac = 0;   // the incoming head of a crossfade, its gains, its loop position
             bool xin = false, qNext = false;                    // qNext: the incoming head is already in the next pass
             // crossfade INSIDE the loops (the old pre-roll read silence before the sample start and
@@ -1159,6 +1700,7 @@ private:
                         vo.fading = true;
                         if (dmode != 2) jitter(vo, v, *s, a, b, vo.na, vo.nb); else { vo.na = vo.a; vo.nb = vo.b; }
                         vo.fx = std::min(fx0, dmode != 2 ? (vo.nb - vo.na) * 0.5 : fx0);
+                        vo.fx = std::min(vo.fx, toEdge);   // the edge moved toward the head: a shorter crossfade, from its start
                     }
                     if (toEdge <= vo.fx && vo.fx > 1.0)
                     {
@@ -1168,6 +1710,7 @@ private:
                         else q = vo.dir > 0 ? vo.na + done : vo.nb - done;
                         const float w = (float)(done / vo.fx);
                         xl = s->at(s->l, q); xr = stereo ? s->at(s->r, q) : xl;
+                        if (recOn) { const float gq = recGain(v, q, ratio * (dmode == 2 ? -vo.dir : vo.dir)); xl *= gq; xr *= gq; }
                         g0 = std::sqrt(1.0f - w); g1 = std::sqrt(w);
                         xin = true;
                         // where the incoming head is in ITS pass (envelope phase), so each head gets its own envelope
@@ -1236,24 +1779,24 @@ private:
 
             // advance (Ghost: the loop keeps running while the gate is closed)
             vo.pos += ratio * vo.dir;
-            const double minLen = std::min((double)s->frames, kMinLoopSec * s->rate);
+            const double minLen = std::min((double)s->len(), kMinLoopSec * s->rate);
             const double skip = vo.fading ? vo.fx : 0.0;   // the part already heard during the crossfade
             if (dmode == 2)
             {
                 // jitter changes the far end only (new start at the end turn, new end at the start turn): no jump
-                if (vo.pos >= vo.b)
+                if (vo.dir > 0 && vo.pos >= vo.b)
                 {
                     vo.pos = vo.b - skip - (vo.pos - vo.b); vo.dir = -1; vo.fading = false;
                     double na, nb; jitter(vo, v, *s, a, b, na, nb);
                     vo.a = std::max(0.0, std::min(na, vo.pos - minLen * 0.5));
                     if (vo.pos < vo.a) vo.pos = vo.a;
                 }
-                else if (vo.pos < vo.a)
+                else if (vo.dir < 0 && vo.pos < vo.a)
                 {
                     vo.pos = vo.a + skip + (vo.a - vo.pos); vo.dir = 1; vo.fading = false;
                     ++vo.cycles;   // one ping-pong cycle done
                     double na, nb; jitter(vo, v, *s, a, b, na, nb);
-                    vo.b = std::min((double)s->frames, std::max(nb, vo.pos + minLen * 0.5));
+                    vo.b = std::min((double)s->len(), std::max(nb, vo.pos + minLen * 0.5));
                     if (vo.pos >= vo.b) vo.pos = vo.a;
                 }
             }
@@ -1367,6 +1910,18 @@ private:
             for (float d : snap->degrees) { const float x = kk * snap->period + d; if (std::fabs(x - c) < bd) { bd = std::fabs(x - c); best = x; } }
         return 60.0f + best * 0.01f;
     }
+    // VARI playback ratio of a Speed value: cents (snapped with Snap), or the stop zone below -2400 c (no snap there)
+    double speedRatio(float c, const SnapTable* snap) const
+    {
+        return c < -2400.0f ? stopZoneRatio(c) : std::pow(2.0, snapCents(c, snap) / 1200.0);
+    }
+    static std::string speedText(float c)
+    {
+        char b[48];
+        if (c < -2400.0f) std::snprintf(b, sizeof b, "x%.3f", stopZoneRatio(c));
+        else std::snprintf(b, sizeof b, "%+.1fc x%.3f", c, std::pow(2.0, c / 1200.0));
+        return b;
+    }
     static float loopPhase(const EnvBlk& b, uint32_t cycles, float frac)   // Loop mode envelope phase
     {
         const float ph = ((float)(cycles % b.cycMod) + frac) * b.rate;
@@ -1378,10 +1933,24 @@ private:
     void genFrame(Voice& vo, int v, const Sample& s, double a, double b, int dmode, double xf, const EnvBlk* eb,
                   double ratio, float& outl, float& outr, float& opos, float& oeph, float& opph, int8_t& odir)
     {
-        const bool stereo = !s.r.empty();
+        if (vo.rollMode && rollingOf(v, s))
+        {
+            // ROLLING: the virtual signal is made ahead, in bursts. Its region moves 1 / Time per virtual frame while REC
+            // writes (counted from the frame heard at the block start), so a head at Time 1x stays in place
+            const bool rw = rec_[v].on;
+            const double tmv = std::max(1e-3, rollTm_[v]), off = rw ? rollVk_[v] / tmv : 0.0;
+            rollStep(vo, v, s, a + off, b + off, rw ? 1.0 / tmv : 0.0, ratio, xf, dmode, s.live && rw, &outl, &outr);
+            rollVk_[v] += 1.0;
+            opos = (float)ringIdx(vo.pos, s.len()); oeph = (float)vo.efree[0]; opph = (float)vo.efree[1]; odir = (int8_t)vo.dir;
+            return;
+        }
+        const bool stereo = s.stereo();
         const double L = vo.b - vo.a;
         const double fx0 = std::min(xf, L * 0.5);
         float sl = s.at(s.l, vo.pos), sr = stereo ? s.at(s.r, vo.pos) : sl;
+        const bool recOn = s.live && rec_[v].on;   // STRETCH: the virtual signal is made ahead; the fade uses the write head now
+        if (recOn) { const float g = recGain(v, vo.pos, ratio * vo.dir); sl *= g; sr *= g; }
+        jumpMix(vo, s, stereo, ratio, sl, sr);
         float xl = 0, xr = 0, g0 = 1, g1 = 0, qfrac = 0;
         bool xin = false, qNext = false;
         if (fx0 > 1.0)
@@ -1394,6 +1963,7 @@ private:
                     vo.fading = true;
                     if (dmode != 2) jitter(vo, v, s, a, b, vo.na, vo.nb); else { vo.na = vo.a; vo.nb = vo.b; }
                     vo.fx = std::min(fx0, dmode != 2 ? (vo.nb - vo.na) * 0.5 : fx0);
+                        vo.fx = std::min(vo.fx, toEdge);   // the edge moved toward the head: a shorter crossfade, from its start
                 }
                 if (toEdge <= vo.fx && vo.fx > 1.0)
                 {
@@ -1403,6 +1973,7 @@ private:
                     else q = vo.dir > 0 ? vo.na + done : vo.nb - done;
                     const float w = (float)(done / vo.fx);
                     xl = s.at(s.l, q); xr = stereo ? s.at(s.r, q) : xl;
+                    if (recOn) { const float gq = recGain(v, q, ratio * (dmode == 2 ? -vo.dir : vo.dir)); xl *= gq; xr *= gq; }
                     g0 = std::sqrt(1.0f - w); g1 = std::sqrt(w);
                     xin = true;
                     if (dmode == 2)
@@ -1440,23 +2011,23 @@ private:
 
         // advance (the same edge rules as renderVoice)
         vo.pos += ratio * vo.dir;
-        const double minLen = std::min((double)s.frames, kMinLoopSec * s.rate);
+        const double minLen = std::min((double)s.len(), kMinLoopSec * s.rate);
         const double skip = vo.fading ? vo.fx : 0.0;
         if (dmode == 2)
         {
-            if (vo.pos >= vo.b)
+            if (vo.dir > 0 && vo.pos >= vo.b)
             {
                 vo.pos = vo.b - skip - (vo.pos - vo.b); vo.dir = -1; vo.fading = false;
                 double na, nb; jitter(vo, v, s, a, b, na, nb);
                 vo.a = std::max(0.0, std::min(na, vo.pos - minLen * 0.5));
                 if (vo.pos < vo.a) vo.pos = vo.a;
             }
-            else if (vo.pos < vo.a)
+            else if (vo.dir < 0 && vo.pos < vo.a)
             {
                 vo.pos = vo.a + skip + (vo.a - vo.pos); vo.dir = 1; vo.fading = false;
                 ++vo.cycles;
                 double na, nb; jitter(vo, v, s, a, b, na, nb);
-                vo.b = std::min((double)s.frames, std::max(nb, vo.pos + minLen * 0.5));
+                vo.b = std::min((double)s.len(), std::max(nb, vo.pos + minLen * 0.5));
                 if (vo.pos >= vo.b) vo.pos = vo.a;
             }
         }
@@ -1518,14 +2089,15 @@ private:
     void startStretch(StrVoice& S, int v, const Sample& s, double a, double b, int dmode, double xf, const EnvBlk* eb,
                       double r, double tm, double pitch)
     {
-        S.chans = s.r.empty() ? 1 : 2;
+        S.chans = s.stereo() ? 2 : 1;
         S.st = S.chans == 1 ? S.st1.get() : S.st2.get();
         // Bungee looks back 2048 + 512 x Time / pitch ratio frames before the start (measured 2026-11-29, research/fx/
         // reach.cpp): 4096 frames cover Pitch >= 0 c; low Pitch with high Time needs more (Pitch -2400 c, Time 4x: 10240)
         const int need = (int)std::ceil(2048.0 + 512.0 * tm / std::max(0.25, pitch)) + 512;
         const int H = std::min(kRingCap / 2, std::max(kPrefill, need));
         const uint32_t c0 = S.sv.cycles;
-        stepBack(S.sv, dmode, H * r);
+        if (S.sv.rollMode) { S.sv.pos -= H * r; rollVk_[v] = -H; rollTm_[v] = tm; }   // ROLLING: unwrapped; the pre-fill is the past
+        else stepBack(S.sv, dmode, H * r);
         S.rw = 0;
         fillRing(S, v, s, a, b, dmode, xf, eb, r, H);
         S.sv.cycles = c0;
@@ -1580,7 +2152,7 @@ private:
         StrVoice& S = str_[v];
         Voice& sv = S.sv;
         const Sample* s = sampleOf(v);
-        if (s != S.smp) { S.smp = s; sv.init = false; S.active = false; }
+        if (s != S.smp) { if (!swapKeep(v, sv, s)) sv.init = false; S.smp = s; S.active = false; }
         if (!s) { playing_[v].store(false); return; }
         double a, b;
         loopFrames(v, *s, a, b);
@@ -1592,25 +2164,35 @@ private:
             sv.pos = sv.dir > 0 ? a : b - 1;
             sv.rng = 0x9E3779B9u * (uint32_t)(v + 1);
         }
-        if (!sv.fading && (std::fabs(sv.a - a) > 0.5 || std::fabs(sv.b - b) > 0.5) && get(vp(v, fRand)) <= 0.0f) { sv.a = a; sv.b = b; }
+        const bool roll = rollingOf(v, *s);
+        if (roll && (!sv.rollMode || !sv.init)) { sv.pos = unwrapBefore(sv.init ? sv.pos : a, b, s->len()); sv.init = sv.rollMode = true; sv.fading = false; S.active = false; }
+        if (!roll && sv.rollMode) { sv.rollMode = false; sv.fading = false; sv.pos = ringIdx(sv.pos, s->len()); S.active = false; }
+        if (roll) { sv.a = a; sv.b = b; }
+        else if (!sv.fading && (std::fabs(sv.a - a) > 0.5 || std::fabs(sv.b - b) > 0.5) && gm(vp(v, fRand)) <= 0.0f) { sv.a = a; sv.b = b; }
         if (dmode != 2) sv.dir = dmode == 1 ? -1 : 1;
-        if (sv.pos < sv.a || sv.pos >= sv.b) { sv.pos = sv.dir > 0 ? sv.a : sv.b - 1; sv.fading = false; }
+        if (!roll) outOfLoop(sv, silent ? 0 : (int)(get(kXfade) * 0.001 * s->rate));   // (virtual frames)
 
         const double r = s->rate / sr_;
-        const double pitch = std::pow(2.0, snapCents(get(sPitch(v)), getInt(vp(v, fSnap)) == 1 ? snap : nullptr) / 1200.0);
-        const double tm = timeOf(get(sTime(v)));
+        const double pitch = std::pow(2.0, snapCents(gm(sPitch(v)), getInt(vp(v, fSnap)) == 1 ? snap : nullptr) / 1200.0);
+        const double tm = timeOf(gm(sTime(v)));
         EnvBlk eb[2];
-        for (int e = 0; e < 2; ++e) loadEnv(e, v, eb[e]);
-        const float lvy = get(vp(v, fLevel));
+        for (int e = 0; e < 2; ++e) { loadEnv(e, v, eb[e]); if (roll) eb[e].free = true; }
+        const float lvy = gm(vp(v, fLevel));
         const float lvlT = lvy * lvy;
-        const float pan = get(vp(v, fPan)) * 0.01f;
+        const float pan = gm(vp(v, fPan)) * 0.01f;
         const float th = (pan + 1.0f) * 0.25f * 3.14159265f;
         const float pLT = std::cos(th), pRT = std::sin(th);
-        const bool stereo = !s->r.empty();
+        const bool stereo = s->stereo();
         stereo_[v].store(stereo);
         if (silent)   // gate closed, release done: the virtual loop moves on at the Time rate; Bungee stops
         {
-            ghostAdvance(sv, v, *s, a, b, dmode, n, r * tm, eb);
+            if (roll)
+            {
+                const Rec& R = rec_[v];
+                for (int i = 0; i < n; ++i) rollStep(sv, v, *s, a + (R.on ? i : 0), b + (R.on ? i : 0), R.on ? 1.0 : 0.0, r * tm, get(kXfade) * 0.001 * sr_, dmode, false, nullptr, nullptr);
+                for (int e = 0; e < 2; ++e) { sv.efree[e] += eb[e].step * n; sv.efree[e] -= std::floor(sv.efree[e]); }
+            }
+            else ghostAdvance(sv, v, *s, a, b, dmode, n, r * tm, eb);
             S.active = false;
             S.lvl = lvlT; S.panL = S.panL2 = pLT; S.panR = S.panR2 = pRT; S.dPanL = S.dPanR = 0.0f;
             playing_[v].store(false);
@@ -1620,6 +2202,7 @@ private:
         const double xf = get(kXfade) * 0.001 * s->rate;
         if (!S.active) startStretch(S, v, *s, a, b, dmode, xf, eb, r, tm, pitch);
         S.req.speed = tm; S.req.pitch = pitch;   // from the next grain on
+        if (roll) { rollVk_[v] = (double)(S.rw - (long)std::floor(std::max(0.0, S.heard))); rollTm_[v] = tm; }   // ROLLING: virtual frames ahead of the heard one
         // grains of the 4 voices fall in different blocks (measured: otherwise all 4 compute in the same block): voice
         // v computes in every 4th block (block number % 4 == v) enough for this block and the next 3; in other blocks
         // only when its FIFO would run empty (after a start, a Time change)
@@ -1793,6 +2376,34 @@ private:
         return !silent;
     }
 
+    // MONITOR: the voice's live INPUT added before its effects (gain ramps over the block: no clicks). While the voice is
+    // off, its level and pan are set here (the engine wrote none). True when the monitor sounds in this block.
+    float monG_[kVoices] = {};
+    bool monitor(int v, int n, bool active)
+    {
+        const float lv = get(kMonV0 + v * 2 + 1);
+        const float tgt = getInt(kMonV0 + v * 2) == 1 && lv > -59.9f ? mpc::dsp::dbToGain(lv) : 0.0f;
+        const float g0 = monG_[v];
+        if (tgt <= 0.0f && g0 <= 0.0f) return false;
+        monG_[v] = tgt;
+        const int in = getInt(cv(v, cIn));
+        const float* L = in == 1 ? inR_ : inL_;
+        const float* R = in == 2 ? inR_ : L;
+        const float inv = 1.0f / (float)n;
+        for (int i = 0; i < n; ++i)
+        {
+            const int k = std::min(kInMax - 1, chunkOff_ + i);
+            const float g = g0 + (tgt - g0) * (i + 1) * inv;
+            srcL_[i] += L[k] * g; srcR_[i] += R[k] * g;
+        }
+        if (!active)   // the voice is off: its level and pan
+        {
+            const float lvy = gm(vp(v, fLevel)), th = (gm(vp(v, fPan)) * 0.01f + 1.0f) * 0.25f * 3.14159265f;
+            const float gl = lvy * lvy * std::cos(th), gr = lvy * lvy * std::sin(th);
+            for (int i = 0; i < n; ++i) { gainL_[i] = gl; gainR_[i] = gr; }
+        }
+        return true;
+    }
     // voice v: engines, then the effects, level / pan, delay and master into the output
     float srcL_[kMaxN] = {}, srcR_[kMaxN] = {}, gainL_[kMaxN] = {}, gainR_[kMaxN] = {}, gA_[2][kMaxN] = {}, gB_[2][kMaxN] = {};
     float lastGL_[kVoices] = {0.7071f, 0.7071f, 0.7071f, 0.7071f}, lastGR_[kVoices] = {0.7071f, 0.7071f, 0.7071f, 0.7071f};
@@ -1801,11 +2412,14 @@ private:
     {
         for (int i = 0; i < n; ++i) { srcL_[i] = srcR_[i] = 0.0f; gainL_[i] = lastGL_[v]; gainR_[i] = lastGR_[v]; }
         const bool active = renderEngines(v, n, snap);
+        recFinish(v, n);   // the frames the voice's render did not write (silent, STRETCH)
+        const bool mon = monitor(v, n, active);
         lastGL_[v] = gainL_[n - 1]; lastGR_[v] = gainR_[n - 1];
         const Sample* s = sampleOf(v);
         dfx::Settings st;
         fxSettings(v, st, snap);
-        fx_[v].process(srcL_, srcR_, gainL_, gainR_, s && !s->r.empty(), active, n, st, sr_, master, outL, outR);
+        const bool monSt = mon && getInt(cv(v, cIn)) == 2;   // a STEREO input keeps the effects stereo
+        fx_[v].process(srcL_, srcR_, gainL_, gainR_, (s && s->stereo()) || monSt, active || mon, n, st, sr_, master, outL, outR);
     }
     // the voice's effect parameters for this block (AM Track: rate x the voice's playback ratio; STRETCH = Pitch)
     void fxSettings(int v, dfx::Settings& st, const SnapTable* snap) const
@@ -1815,33 +2429,45 @@ private:
             static const int ons[6] = {xFiltOn, xDriveOn, xCrushOn, xSrrOn, xAmOn, xDlyOn};
             st.on[k] = getInt(xv(v, ons[k])) == 1;
         }
-        st.morph = get(xv(v, xMorph)); st.cutoff = get(xv(v, xCutoff)); st.reso = get(xv(v, xReso)) * 0.01f;
-        st.fdrive = get(xv(v, xFDrive)) * 0.01f;
-        st.drive = get(xv(v, xDrive)) * 0.01f; st.dtype = getInt(xv(v, xDType)); st.dtone = get(xv(v, xDTone)) * 0.01f;
-        st.dirtMix = get(xv(v, xDirtMix)) * 0.01f;
-        st.crush = get(xv(v, xCrush)) * 0.01f; st.dither = get(xv(v, xDither)) * 0.01f;
-        st.srr = get(xv(v, xSrr)); st.jitter = get(xv(v, xJitter)) * 0.01f;
-        st.amDepth = get(xv(v, xAmDepth)) * 0.01f; st.amShape = getInt(xv(v, xAmShape));
-        st.amRate = get(xv(v, xAmRate));
+        st.morph = gm(xv(v, xMorph)); st.cutoff = gm(xv(v, xCutoff)); st.reso = gm(xv(v, xReso)) * 0.01f;
+        st.fdrive = gm(xv(v, xFDrive)) * 0.01f;
+        st.drive = gm(xv(v, xDrive)) * 0.01f; st.dtype = getInt(xv(v, xDType)); st.dtone = gm(xv(v, xDTone)) * 0.01f;
+        st.dirtMix = gm(xv(v, xDirtMix)) * 0.01f;
+        st.crush = gm(xv(v, xCrush)) * 0.01f; st.dither = gm(xv(v, xDither)) * 0.01f;
+        st.srr = gm(xv(v, xSrr)); st.jitter = gm(xv(v, xJitter)) * 0.01f;
+        st.amDepth = gm(xv(v, xAmDepth)) * 0.01f; st.amShape = getInt(xv(v, xAmShape));
+        st.amRate = gm(xv(v, xAmRate));
         if (getInt(xv(v, xAmTrack)) == 1 && st.on[dfx::kAm])
         {
-            const float c = getInt(sStretch(v)) == 1 ? get(sPitch(v)) : get(vp(v, fSpeed));
-            st.amRate *= (float)std::pow(2.0, snapCents(c, getInt(vp(v, fSnap)) == 1 ? snap : nullptr) / 1200.0);
+            const SnapTable* sn = getInt(vp(v, fSnap)) == 1 ? snap : nullptr;
+            st.amRate *= (float)(getInt(sStretch(v)) == 1 ? std::pow(2.0, snapCents(gm(sPitch(v)), sn) / 1200.0) : speedRatio(gm(vp(v, fSpeed)), sn));
         }
-        st.dTime = get(xv(v, xDTime)); st.dFb = get(xv(v, xDFb)) * 0.01f; st.dTone = get(xv(v, xDlyTone)) * 0.01f;
-        st.dMix = get(xv(v, xDMix)) * 0.01f;
-        st.wow = get(xv(v, xWow)) * 0.01f; st.flutter = get(xv(v, xFlutter)) * 0.01f; st.sat = get(xv(v, xSat)) * 0.01f;
+        st.dTime = gm(xv(v, xDTime)); st.dFb = gm(xv(v, xDFb)) * 0.01f; st.dTone = gm(xv(v, xDlyTone)) * 0.01f;
+        st.dMix = gm(xv(v, xDMix)) * 0.01f;
+        st.wow = gm(xv(v, xWow)) * 0.01f; st.flutter = gm(xv(v, xFlutter)) * 0.01f; st.sat = gm(xv(v, xSat)) * 0.01f;
         st.ping = getInt(xv(v, xPing)) == 1;
         // resonator
         st.on[dfx::kReso] = getInt(rv(v, rOn)) == 1;
         st.rs.model = getInt(rv(v, rModel));
-        st.rs.note = getInt(vp(v, fSnap)) == 1 ? snapNote(get(rv(v, rPitch)), snap) : get(rv(v, rPitch));
-        st.rs.structure = get(rv(v, rStruct)) * 0.01f; st.rs.brightness = get(rv(v, rBright)) * 0.01f;
-        st.rs.damping = get(rv(v, rDamp)) * 0.01f; st.rs.position = get(rv(v, rPos)) * 0.01f;
-        st.rs.width = get(rv(v, rWidth)) * 0.01f; st.rs.balance = get(rv(v, rBal)) * 0.01f;
+        st.rs.note = getInt(vp(v, fSnap)) == 1 ? snapNote(gm(rv(v, rPitch)), snap) : gm(rv(v, rPitch));
+        st.rs.structure = gm(rv(v, rStruct)) * 0.01f; st.rs.brightness = gm(rv(v, rBright)) * 0.01f;
+        st.rs.damping = gm(rv(v, rDamp)) * 0.01f; st.rs.position = gm(rv(v, rPos)) * 0.01f;
+        st.rs.width = gm(rv(v, rWidth)) * 0.01f; st.rs.balance = gm(rv(v, rBal)) * 0.01f;
         st.rs.mono = getInt(rv(v, rOut)) == 1;
-        st.resoMix = get(rv(v, rMix)) * 0.01f;
-        st.dWidth = get(xv(v, xDWidth)) * 0.01f;
+        st.resoMix = gm(rv(v, rMix)) * 0.01f;
+        st.dWidth = gm(xv(v, xDWidth)) * 0.01f;
+        // Beads
+        dfx::BeadsSettings& b = st.bs;
+        b.on = getInt(bv(v, bOn)) == 1;
+        if (!b.on && !fx_[v].beadsBusy()) return;   // the Off fade (10 ms) still uses the voice's values
+        b.time = gm(bv(v, bTime)) * 0.01f; b.size = gm(bv(v, bSize)) * 0.01f; b.shape = gm(bv(v, bShape)) * 0.01f;
+        auto att = [&](int f) { return dfx::beadsAttenuverter((gm(bv(v, f)) + 100.0f) * 0.005f); };
+        b.timeRnd = att(bTimeRnd); b.sizeRnd = att(bSizeRnd); b.shapeRnd = att(bShapeRnd); b.pitchRnd = att(bPitchRnd);
+        b.pitch = beadsPitch(gm(bv(v, bPitch)), getInt(vp(v, fSnap)) == 1, snap);
+        b.density = gm(bv(v, bDensity)) * 0.01f; b.feedback = gm(bv(v, bFeedback)) * 0.01f;
+        b.mix = gm(bv(v, bMix)) * 0.01f; b.reverb = gm(bv(v, bReverb)) * 0.01f;
+        b.media = getInt(bv(v, bMedia)); b.mono = getInt(bv(v, bOut)) == 1; b.seed = getInt(bv(v, bSeed));
+        b.freeze = getInt(bv(v, bFreeze)) == 1;
     }
 
     // ---- tuning (snap table) ----
@@ -1892,7 +2518,21 @@ private:
     void setVoice(int v, int f, float plain) { setVoiceN(v, f, param(vp(v, f)).toNormalised(plain)); }
     // the voice's Speed (VARI) or Pitch (STRETCH) and its mirror; same normalised scale for the knob
     int speedSlot(int v) const { return getInt(sStretch(v)) == 1 ? sPitch(v) : vp(v, fSpeed); }
-    void setSpeedSlot(int v, float n) { showN(speedSlot(v), n); if (v == focus()) showN(mp(fSpeed), n); }
+    void setSpeedSlot(int v, float n) { showN(speedSlot(v), n); if (v == focus()) showN(mp(fSpeed), mirN(mp(fSpeed), speedSlot(v), n)); }
+    // a voice value (normalised) as its mirror shows it, and back: the same plain value (the Speed mirror has the Speed
+    // range with its stop zone; in STRETCH it drives Pitch, -2400..+2400 c)
+    float mirN(int m, int vpi, float vn) const
+    {
+        const mpc::Param &a = param(m), &b = param(vpi);
+        if (m != mp(fSpeed) || (a.min == b.min && a.max == b.max)) return vn;   // other pairs share the knob position on purpose
+        return a.toNormalised(std::max(a.min, std::min(a.max, b.toPlain(vn))));
+    }
+    float voiceN(int m, int vpi, float mn) const
+    {
+        const mpc::Param &a = param(m), &b = param(vpi);
+        if (m != mp(fSpeed) || (a.min == b.min && a.max == b.max)) return mn;
+        return b.toNormalised(std::max(b.min, std::min(b.max, a.toPlain(mn))));
+    }
     void setTimeN(int v, float n) { showN(sTime(v), n); if (v == focus()) showN(kFTime, n); }
     // Reports to the host per pass: everything except the waveform columns, then at most kWaveReports columns
     // (rotating). Precaution after percSeq 1.0.0 (crackles with 51-252 reports per action; not proven to be the
@@ -1908,30 +2548,53 @@ private:
         for (int e = 0; e < 2; ++e) if (i >= mCol(e, 0) && i < mCol(e, 0) + kEnvCols) return true;
         return false;
     }
+    int colReports_ = 0, maxColReports_ = 0, otherReports_ = 0, maxOtherReports_ = 0;   // column pictures reported in one pass (tests: the burst size)
+    static bool isColumn(int i) { return (i >= kWave0 && i < kWave0 + kCols) || isEnvCol(i) || (i >= kModC0 && i < kModV0 && (i - kModC0) % kQCanvas >= 3) || (i >= kLfoCol0 && i < kLfoPolM0); }
+    // the page shown (1 PLAY, 2 VOICE, 3 AMP ENV, 4 PAN ENV, 5-8 LFO 1 / LFO 2 / ENV 1 / ENV 2, 9-12 FX 1-4, 13 SETUP,
+    // 14 LEARN; 0 = not known yet): the column pictures are computed only while their page is shown
+    static constexpr int kPages = 15;   // 14 tabs + REC (probe 15)
+    std::atomic<int> page_{0};
+    bool shown(int pg) const { const int p = page_.load(std::memory_order_relaxed); return p == 0 || p == pg; }
+    void notifyH(int i)
+    {
+#ifdef DL_MEASURE
+        ++mNotPass_; ++mNotSec_;
+#endif
+        notifyHostParameterChanged(i);
+    }
     void flush()
     {
+#ifdef DL_MEASURE
+        mNotPassMax_ = std::max(mNotPassMax_, mNotPass_); mNotPass_ = 0;
+#endif
+        colReports_ = 0; maxOtherReports_ = std::max(maxOtherReports_, otherReports_); otherReports_ = 0;
         for (int i = 0; i < kNumParams; ++i)
-            if (dirty_[i] && !(i >= kWave0 && i < kWave0 + kCols) && !isEnvCol(i)) { dirty_[i] = false; notifyHostParameterChanged(i); }
+            if (dirty_[i] && !isColumn(i)) { dirty_[i] = false; notifyH(i); ++otherReports_; }
         int sent = 0;
         for (int k = 0; k < kCols && sent < kWaveReports; ++k)
         {
             const int i = kWave0 + (waveCursor_ + k) % kCols;
-            if (dirty_[i]) { dirty_[i] = false; notifyHostParameterChanged(i); ++sent; waveCursor_ = (i - kWave0 + 1) % kCols; }
+            if (dirty_[i]) { dirty_[i] = false; notifyH(i); ++sent; waveCursor_ = (i - kWave0 + 1) % kCols; }
         }
+        colReports_ += sent;
         sent = 0;
-        // the shown envelope columns (AMP ENV / PAN ENV mirrors) first, then the voices' own columns (not shown)
-        for (int k = 0; k < 2 * kEnvCols && sent < kEnvReports; ++k)
+        // the shown envelope columns (AMP ENV / PAN ENV, MOD ENV 1 / 2, the LFO pictures) first, then the voices' own
+        // columns (not shown); all within kEnvReports per pass
+        for (int k = 0; k < 4 * kEnvCols + 2 * kLfoCols && sent < kEnvReports; ++k)
         {
-            const int i = mCol(k / kEnvCols, k % kEnvCols);
-            if (dirty_[i]) { dirty_[i] = false; notifyHostParameterChanged(i); ++sent; }
+            const int i = k < 2 * kEnvCols ? mCol(k / kEnvCols, k % kEnvCols) : k < 4 * kEnvCols ? qcCol((k - 2 * kEnvCols) / kEnvCols, k % kEnvCols)
+                                                                                                    : kLfoCol0 + (k - 4 * kEnvCols);
+            if (dirty_[i]) { dirty_[i] = false; notifyH(i); ++sent; }
         }
         const int total = 2 * kVoices * kEnvCols;
         for (int k = 0; k < total && sent < kEnvReports; ++k)
         {
             const int j = (envCursor_ + k) % total;
             const int i = gCol(j / (kVoices * kEnvCols), (j / kEnvCols) % kVoices, j % kEnvCols);
-            if (dirty_[i]) { dirty_[i] = false; notifyHostParameterChanged(i); ++sent; envCursor_ = (j + 1) % total; }
+            if (dirty_[i]) { dirty_[i] = false; notifyH(i); ++sent; envCursor_ = (j + 1) % total; }
         }
+        colReports_ += sent;
+        maxColReports_ = std::max(maxColReports_, colReports_);
     }
 
     // mirrors <-> the focused voice
@@ -2031,6 +2694,7 @@ private:
                 if (g.hasTime && g.tm.size() == g.x.size()) setTimeN(v, g.tm[i0] + (g.tm[i1] - g.tm[i0]) * f);
             }
             if (display) show(kGState0 + v, (float)g.state);
+            gestMask_[v].store(g.state == 2 ? (1 | (g.hasSpeed ? 2 : 0) | (g.hasTime ? 4 : 0)) : 0, std::memory_order_relaxed);
         }
     }
     int learnStep_ = 0;
@@ -2043,11 +2707,11 @@ private:
         if (!on) return;
         const int n = learnNote_.exchange(0);
         if (n <= 0) return;
-        // LEARN takes 8 pads: 4 voice pads, then 4 gesture pads
-        if (learnStep_ < kVoices) show(kNote0 + learnStep_, (float)(n - 1));
-        else show(kGNote0 + learnStep_ - kVoices, (float)(n - 1));
+        // LEARN takes 16 pads: voice pads, gesture pads, envelope trigger pads (row 3), Freeze pads (row 4)
+        const int rows[4] = {kNote0, kGNote0, kENote0, kFNote0};
+        show(rows[learnStep_ / kVoices] + learnStep_ % kVoices, (float)(n - 1));
         show(kFocus, (float)(learnStep_ % kVoices));   // the voice being learned has the focus (ring)
-        if (++learnStep_ >= 2 * kVoices) { learnStep_ = 0; show(kLearn, 0.0f); wasLearning_ = false; }
+        if (++learnStep_ >= 4 * kVoices) { learnStep_ = 0; show(kLearn, 0.0f); wasLearning_ = false; }
     }
     void syncMirrors()
     {
@@ -2059,7 +2723,7 @@ private:
         const int mode = getInt(sStretch(f));
         const bool modeChanged = mode != mirMode_;
         // AMP ENV / PAN ENV: the knobs and switches of the focused voice's envelopes
-        int pm[kVF + 2 + 12 + kFXF + kRF], pv[kVF + 2 + 12 + kFXF + kRF];
+        int pm[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2], pv[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2];
         int np = 0;
         for (int k = 0; k < kVF; ++k) { pm[np] = mp(k); pv[np++] = (k == fSpeed && mode == 1) ? sPitch(f) : vp(f, k); }
         pm[np] = kFStretch; pv[np++] = sStretch(f);
@@ -2080,23 +2744,235 @@ private:
         const bool routChanged = rout != mirROut_;
         const int kWidthPair = np + rWidth;
         for (int k = 0; k < kRF; ++k) { pm[np] = rm(k); pv[np++] = (k == rWidth && rout == 1) ? rv(f, rBal) : rv(f, k); }
+        for (int k = 0; k < kBF; ++k) { pm[np] = bm(k); pv[np++] = bv(f, k); }   // Beads
+        // MOD: the Rate (LFO) / Time (ENV) knob drives the rate / time, or the division with Sync On (as Width / Bal)
+        int syncPair[4];
+        bool syncChanged[4];
+        for (int k = 0; k < 2; ++k)
+        {
+            const int sy = getInt(lv(f, k, lSync));
+            syncChanged[k] = sy != mirSync_[k]; mirSync_[k] = sy; syncPair[k] = np + lRate;
+            for (int q = 0; q < kLF; ++q) { pm[np] = lm(k, q); pv[np++] = (q == lRate && sy == 1) ? lv(f, k, lDiv) : lv(f, k, q); }
+        }
+        for (int k = 0; k < 2; ++k)   // the drawn points are shown by the display pass, not paired
+        {
+            const int sy = getInt(qv(f, k, qSync));
+            syncChanged[2 + k] = sy != mirSync_[2 + k]; mirSync_[2 + k] = sy; syncPair[2 + k] = np + qTime;
+            for (int q = 0; q < qCount; ++q) { pm[np] = qm(k, q); pv[np++] = (q == qTime && sy == 1) ? qv(f, k, qDiv) : qv(f, k, q); }
+        }
+        for (int k = 0; k < 2; ++k) { pm[np] = kLfoPolM0 + k; pv[np++] = kLfoPolV0 + f * 2 + k; }   // LFO Polarity
+        for (int k = cMode; k < kCF; ++k) { pm[np] = cm(k); pv[np++] = cv(f, k); }   // REC page
+        for (int k = 0; k < 2; ++k) { pm[np] = kMonM0 + k; pv[np++] = kMonV0 + f * 2 + k; }   // MONITOR
+        for (int k = 0; k < 2; ++k) { pm[np] = kQPolM0 + k; pv[np++] = kQPolV0 + f * 2 + k; }   // MOD ENV polarity
+        auto syncForced = [&](int k) { for (int q = 0; q < 4; ++q) if (k == syncPair[q] && syncChanged[q]) return true; return false; };
         for (int k = 0; k < np; ++k)
         {
             const int m = pm[k];
             const int vpi = pv[k];
             const float mn = getNormalised(m), vn = getNormalised(vpi);
-            if (f != mirFocus_ || (k == fSpeed && modeChanged) || (k == kWidthPair && routChanged)) { showN(m, vn); seen_[vpi] = vn; continue; }
+            // the knobs show the value with the modulation; a turn sets the centre (the voice's own value)
+            if (f != mirFocus_ || (k == fSpeed && modeChanged) || (k == kWidthPair && routChanged) || syncForced(k)) { showN(m, mirN(m, vpi, gdN(vpi))); seen_[vpi] = vn; continue; }
             // a reset glide on this value (the glide finishes first): the knob is put back
             const bool gl = (m == mp(fSpeed) && gliding(mode == 1 ? 1 : 0, f)) || (m == kFTime && gliding(2, f));
-            if (gl) { if (mn != vn) showN(m, vn); seen_[m] = getNormalised(m); seen_[vpi] = vn; continue; }
-            if (mn != seen_[m]) { seen_[m] = mn; if (vn != mn) showN(vpi, mn); }   // the mirror was turned
-            else if (vn != seen_[vpi]) { seen_[vpi] = vn; showN(m, vn); }          // the voice changed (automation)
+            if (gl) { const float t = mirN(m, vpi, vn); if (mn != t) showN(m, t); seen_[m] = getNormalised(m); seen_[vpi] = vn; continue; }
+            // REC: BUF LEN and INPUT do not change while the voice records (the knob goes back)
+            if (mn != seen_[m] && (m == cm(cBuf) || m == cm(cIn)) && recLocked(f)) { showN(m, vn); seen_[m] = getNormalised(m); continue; }
+            if (mn != seen_[m]) { seen_[m] = mn; const float c = std::max(0.0f, std::min(1.0f, voiceN(m, vpi, mn) - dOffOf(vpi))); if (vn != c) showN(vpi, c); }   // turned
+            else if (vn != seen_[vpi]) { seen_[vpi] = vn; showN(m, mirN(m, vpi, gdN(vpi))); }   // the voice changed (automation)
         }
+        for (int k = 0; k < np; ++k) { pm_[k] = pm[k]; pv_[k] = pv[k]; }
+        np_ = np;
         mirFocus_ = f;
         mirMode_ = mode;
         mirROut_ = rout;
     }
     int mirMode_ = -1;
+    int mirSync_[4] = {-1, -1, -1, -1};
+    int pm_[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2] = {}, pv_[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2] = {}, np_ = 0;
+    int lfoDrawn_[2] = {-1, -1};          // LFO picture: the drawn voice x shape (-1 = redraw)
+    float lfoDrawC_[2] = {0, 0}, lfoDrawPw_[2] = {0, 0}, lfoDrawPh_[2] = {0, 0};
+    int lfoCursor_[2] = {-1, -1};
+    // 15 per second: the modulated values on the pages (focused voice), the PLAY markers, header and the modulated
+    // circles, and the LFO pictures (the knob values move with MOD, as the MPC's own LFOs)
+    void modDisplayPass()
+    {
+        const int f = focus();
+        for (int k = 0; k < np_; ++k)
+            if (destOf_[pv_[k]] >= 0)
+            {
+                const float t = mirN(pm_[k], pv_[k], gdN(pv_[k]));
+                if (getNormalised(pm_[k]) != t) showN(pm_[k], t);
+            }
+        for (int v = 0; v < kVoices; ++v)
+            if (dOffOf(vp(v, fPan)) != 0.0f || dOffOf(vp(v, fLevel)) != 0.0f) { showN(kFPan0 + v, gdN(vp(v, fPan))); showN(kFLvl0 + v, gdN(vp(v, fLevel))); }
+        {   // PLAY header text and loop markers (the waveform view stays on the knob loop)
+            const std::string h = headerText(f);
+            if (h != lastHdr_) { lastHdr_ = h; bump(kHdrSpd); }
+            const Sample* sm; double v0, v1, a, b;
+            bool rg = false;
+            if (view(sm, v0, v1, a, b))
+            {
+                loopFrames(f, *sm, a, b, 2);
+                const double w = v1 - v0;
+                if (rollingOf(f, *sm))   // ROLLING: the region bar under the waveform (the ring view does not move)
+                {
+                    rg = true;
+                    const double Lb = sm->len(), ra = ringIdx(a, Lb) / Lb, rb = ringIdx(b, Lb) / Lb;
+                    show(kRgA, (float)ra); show(kRgB, (float)(rb <= 0.0 ? 1.0 : rb)); show(kRgWrap, rb > 0.0 && rb < ra ? 1.0f : 0.0f);
+                }
+                else
+                {
+                    show(kMkStart, (float)std::max(0.0, std::min(1.0, (a - v0) / w)));
+                    show(kMkEnd, (float)std::max(0.0, std::min(1.0, (b - v0) / w)));
+                }
+            }
+            show(kRgShow, rg ? 1.0f : 0.0f);
+        }
+        // LFO pictures: the shape over 2 s (Sync: 1 bar); random shapes are drawn as they run (a sweep). Unipolar: from the
+        // bottom line (frames kVoices * kLfoLevels and up)
+        for (int k = 0; k < 2; ++k)
+        {
+            if (!shown(5 + k)) { lfoDrawn_[k] = -1; lfoCursor_[k] = -1; continue; }   // drawn again when its page opens
+            const bool on = getInt(lv(f, k, lOn)) == 1;
+            const int sh = getInt(lv(f, k, lShape));
+            const bool uni = getInt(kLfoPolV0 + f * 2 + k) == 1;
+            const double win = getInt(lv(f, k, lSync)) == 1 ? barBeats_.load() * 60.0 / std::max(1.0, bpm_.load()) : 2.0;
+            const float hz = on ? lfoHz_[f][k].load() : (float)get(lv(f, k, lRate));
+            const float pw = on ? lfoPw_[f][k].load() : get(lv(f, k, lPW)) * 0.01f;
+            const float phOff = get(lv(f, k, lPhase)) / 360.0f;
+            const float C = (float)(hz * win);
+            const int base = (uni ? kVoices : 0) * kLfoLevels + f * kLfoLevels;
+            auto lvl = [&](float x) { x = std::max(-1.0f, std::min(1.0f, x)); return (int)std::lround((x + 1.0f) * 0.5f * (kLfoLevels - 1)); };
+            if (sh <= dmod::kSquare)
+            {
+                const int id = (uni ? 64 : 0) + f * 8 + sh;
+                if (id != lfoDrawn_[k] || std::fabs(C - lfoDrawC_[k]) > 0.02f * std::max(0.05f, lfoDrawC_[k]) || pw != lfoDrawPw_[k] || phOff != lfoDrawPh_[k])
+                {
+                    lfoDrawn_[k] = id; lfoDrawC_[k] = C; lfoDrawPw_[k] = pw; lfoDrawPh_[k] = phOff;
+                    for (int c = 0; c < kLfoCols; ++c)
+                        show(kLfoCol0 + k * kLfoCols + c, (float)(base + lvl(dmod::shapeValue(sh, (c + 0.5f) / kLfoCols * C + phOff, pw))));
+                }
+            }
+            else
+            {
+                lfoDrawn_[k] = -1;
+                const double t = nowMs() * 0.001 / win;
+                const float x = (float)(t - std::floor(t));
+                const int cur = std::min(kLfoCols - 1, (int)(x * kLfoCols));
+                float val = on ? lfoVal_[f][k].load() : 0.0f;
+                if (uni) val = val * 2.0f - 1.0f;   // the published value is 0..1 in Unipolar
+                if (lfoCursor_[k] < 0) lfoCursor_[k] = cur;
+                for (int c = lfoCursor_[k]; c != cur; c = (c + 1) % kLfoCols) show(kLfoCol0 + k * kLfoCols + c, (float)(base + lvl(val)));
+                show(kLfoCol0 + k * kLfoCols + cur, (float)(base + lvl(val)));
+                lfoCursor_[k] = cur;
+    }
+        }
+    }
+
+    // ---- MOD (audio thread; computed once per audio block for each voice with a source On) ----
+    struct ModRt { dmod::Lfo lfo[2]; dmod::Env env[2]; bool trig[2] = {}; float mute[3] = {1.0f, 1.0f, 1.0f}; bool any = false; };
+    ModRt mod_[kVoices];
+    float modOff_[kVoices][dmod::kDests] = {};   // normalised offset of each destination for this block
+    int16_t destOf_[kNumParams];                 // parameter -> voice x kDests + destination, or -1 (constructor)
+    bool wasPlaying_ = false;
+    double lastPpq_ = -1.0;
+    std::atomic<int> gestMask_[kVoices] = {};    // worker -> audio: a playing gesture's parameters (1 pan / level, 2 Speed / Pitch, 4 Time)
+    std::atomic<float> modEnvPh_[kVoices][2] = {};   // display: MOD ENV positions
+    std::atomic<bool> modEnvRun_[kVoices][2] = {};   // pads: a MOD envelope runs (LOOP: always while On; ONCE: after a trigger)
+    std::atomic<float> dOff_[kVoices][dmod::kDests] = {};   // display: the offsets of the last block (audio -> worker)
+    std::atomic<double> lfoCyc_[kVoices][2] = {};    // display: LFO cycles run, modulated rate (Hz), PW, value
+    std::atomic<float> lfoHz_[kVoices][2] = {}, lfoPw_[kVoices][2] = {}, lfoVal_[kVoices][2] = {};   // value: after Polarity
+    std::atomic<double> bpm_{120.0}, barBeats_{4.0};
+    // a parameter's plain value with the voice's modulation (audio thread only; the pages show the knob value)
+    float gm(int i) const
+    {
+        const int d = destOf_[i];
+        if (d < 0) return get(i);
+        const float o = modOff_[d / dmod::kDests][d % dmod::kDests];
+        if (o == 0.0f) return get(i);
+        return param(i).toPlain(std::max(0.0f, std::min(1.0f, getNormalised(i) + o)));
+    }
+    // worker: a parameter's offset / plain value with the last block's modulation (display)
+    float dOffOf(int i) const
+    {
+        const int d = destOf_[i];
+        return d < 0 ? 0.0f : dOff_[d / dmod::kDests][d % dmod::kDests].load(std::memory_order_relaxed);
+    }
+    float gdN(int i) const { return std::max(0.0f, std::min(1.0f, getNormalised(i) + dOffOf(i))); }
+    float gd(int i) const { return param(i).toPlain(gdN(i)); }
+    void computeMod(int v, int n, double bpm, double barBeats, bool resetEvt)
+    {
+        ModRt& m = mod_[v];
+        bool on[dmod::kSources];
+        bool anyOn = false;
+        for (int s2 = 0; s2 < dmod::kSources; ++s2) { on[s2] = getInt(srcOn(v, s2)) == 1; anyOn = anyOn || on[s2]; }
+        if (!anyOn)   // no MOD source On: nothing to compute
+        {
+            if (m.any) { for (float& o : modOff_[v]) o = 0.0f; for (auto& o : dOff_[v]) o.store(0.0f, std::memory_order_relaxed); m.any = false; }
+            m.trig[0] = m.trig[1] = false;
+            return;
+        }
+        const float* prev = modOff_[v];   // modulation of rates, times and amounts: the previous block's values
+        auto modN = [&](int idx, int d) { return std::max(0.0f, std::min(1.0f, getNormalised(idx) + prev[d])); };
+        const double dt = (double)n / sr_;
+        float val[dmod::kSources] = {};
+        for (int k = 0; k < 2; ++k)
+        {
+            if (!on[k]) continue;
+            double hz;
+            if (getInt(lv(v, k, lSync)) == 1)
+            {
+                const int di = (int)std::lround(modN(lv(v, k, lDiv), dmod::kDestRate0 + k) * (dmod::kDivs - 1));
+                hz = bpm / 60.0 / dmod::divBeats(di, barBeats);
+            }
+            else hz = param(lv(v, k, lRate)).toPlain(modN(lv(v, k, lRate), dmod::kDestRate0 + k));
+            if (resetEvt && getInt(lv(v, k, lReset)) == 1) m.lfo[k].reset();
+            m.lfo[k].advance(hz * dt);
+            const float pw = param(lv(v, k, lPW)).toPlain(modN(lv(v, k, lPW), dmod::kDestPW0 + k)) * 0.01f;
+            val[k] = m.lfo[k].value(getInt(lv(v, k, lShape)), get(lv(v, k, lPhase)) / 360.0f, pw);
+            if (getInt(kLfoPolV0 + v * 2 + k) == 1) val[k] = (val[k] + 1.0f) * 0.5f;   // Unipolar: 0..+1
+            lfoCyc_[v][k].store(m.lfo[k].cycles, std::memory_order_relaxed); lfoHz_[v][k].store((float)hz, std::memory_order_relaxed);
+            lfoPw_[v][k].store(pw, std::memory_order_relaxed); lfoVal_[v][k].store(val[k], std::memory_order_relaxed);
+        }
+        for (int k = 0; k < 2; ++k)
+        {
+            if (!on[2 + k]) { m.trig[k] = false; modEnvRun_[v][k].store(false, std::memory_order_relaxed); continue; }
+            double secs;
+            if (getInt(qv(v, k, qSync)) == 1)
+            {
+                const int di = (int)std::lround(modN(qv(v, k, qDiv), dmod::kDestTime0 + k) * (dmod::kDivs - 1));
+                secs = dmod::divBeats(di, barBeats) * 60.0 / bpm;
+            }
+            else secs = param(qv(v, k, qTime)).toPlain(modN(qv(v, k, qTime), dmod::kDestTime0 + k));
+            const bool loop = getInt(qv(v, k, qMode)) == 1;
+            if (m.trig[k] && !loop) m.env[k].trigger();
+            m.trig[k] = false;
+            m.env[k].advance(dt / std::max(1e-3, secs), loop);
+            const int np = std::max(2, std::min(kEnvPts, getInt(qv(v, k, qCount))));
+            float x[kEnvPts], y[kEnvPts];
+            for (int q = 0; q < np; ++q) { x[q] = get(qv(v, k, qX0 + q)); y[q] = get(qv(v, k, qY0 + q)); }
+            val[2 + k] = dmod::envAt(np, x, y, (float)m.env[k].ph);
+            if (getInt(kQPolV0 + v * 2 + k) == 0) val[2 + k] = (val[2 + k] - 0.5f) * 2.0f;   // Bipolar: centre = no change, -1..+1
+            modEnvPh_[v][k].store((float)m.env[k].ph, std::memory_order_relaxed);
+            modEnvRun_[v][k].store(loop || m.env[k].running, std::memory_order_relaxed);   // LOOP runs all the time
+        }
+        // a playing gesture sets the centre of Pan, Level, Speed and Time (as the finger did); MOD adds on top of it
+        float off[dmod::kDests] = {};
+        for (int s2 = 0; s2 < dmod::kSources; ++s2)
+        {
+            if (!on[s2]) continue;
+            for (int j = 0; j < dmod::kSlots; ++j)
+            {
+                const int d = getInt(srcDest(v, s2, j));
+                if (d <= 0 || d >= dmod::kDests || !dmod::allowed(s2, d)) continue;
+                // Amount 100 % = half the destination's range
+                const float amt = param(srcAmt(v, s2, j)).toPlain(modN(srcAmt(v, s2, j), dmod::amtDest(s2, j))) * 0.005f;
+                off[d] += val[s2] * amt;
+            }
+        }
+        for (int d = 0; d < dmod::kDests; ++d) { modOff_[v][d] = off[d]; dOff_[v][d].store(off[d], std::memory_order_relaxed); }
+        m.any = true;
+    }
     int mirROut_ = -1;
 
     // ---- PLAY header reset buttons: 1x (VARI Speed), P 1x (STRETCH Pitch), T 1x (STRETCH Time) ----
@@ -2116,7 +2992,7 @@ private:
         if (v != focus()) return;
         const bool str = getInt(sStretch(v)) == 1;
         if (k == 2) showN(kFTime, n);
-        else if ((k == 1) == str) showN(mp(fSpeed), n);   // the Speed mirror shows Pitch in STRETCH (same knob scale)
+        else if ((k == 1) == str) showN(mp(fSpeed), mirN(mp(fSpeed), pi, n));   // the Speed mirror shows Pitch in STRETCH
     }
     void glidePass()
     {
@@ -2158,20 +3034,21 @@ private:
         const int f = focus();
         s = sampleOf(f);
         if (!s) return false;
-        loopFrames(f, *s, a, b);
+        loopFrames(f, *s, a, b, 0);
+        if (rollingOf(f, *s)) { v0 = 0.0; v1 = s->len(); return true; }   // ROLLING: the whole ring, standing still
         if (viewFrozen_ && viewFrozenFor_ == s) { v0 = frozenV0_; v1 = frozenV1_; return true; }   // during a waveform drag
         const double z = std::max(1.0f, get(kZoom));
-        const double w = s->frames / z;
+        const double w = s->len() / z;
         double c = (a + b) * 0.5;
-        v0 = std::max(0.0, std::min(c - w * 0.5, s->frames - w));
+        v0 = std::max(0.0, std::min(c - w * 0.5, s->len() - w));
         v1 = v0 + w;
         return true;
     }
 
     // ---- touch gestures ----
     struct Touch { bool down = false; float x = 0, y = 0; int target = -1; float ox = 0, oy = 0; double t0 = 0; float sx = 0, sy = 0; bool moved = false; int s0 = 0; };
-    Touch ft_, wt_, lt_, et_[2][kVoices], mt_[2];
-    int mtVoice_[2] = {0, 0};
+    Touch ft_, wt_, lt_, et_[4][kVoices], mt_[4];
+    int mtVoice_[4] = {0, 0, 0, 0};
     bool viewFrozen_ = false;
     const Sample* viewFrozenFor_ = nullptr;
     double frozenV0_ = 0, frozenV1_ = 1;
@@ -2186,28 +3063,30 @@ private:
     void fieldTouch(float x, float y, bool down, bool pressed)
     {
         // x, y: 0..1 over the touch pad (which is the field). Markers: centre = (pan, level) mapped to the pad.
-        auto mx = [&](int v) { return (get(vp(v, fPan)) + 100.0f) / 200.0f * (kFieldW - kMarker) + kMarker * 0.5f; };
-        auto my = [&](int v) { return param(vp(v, fLevel)).toNormalised(get(vp(v, fLevel))) * (kFieldH - kMarker) + kMarker * 0.5f; };
+        // the circles as shown (with the modulation); a drag sets the centre so that the circle stays under the finger
+        auto mx = [&](int v) { return getNormalised(kFPan0 + v) * (kFieldW - kMarker) + kMarker * 0.5f; };
+        auto my = [&](int v) { return getNormalised(kFLvl0 + v) * (kFieldH - kMarker) + kMarker * 0.5f; };
         const float px = x * (kFieldW + 2 * kPadM) - kPadM, py = y * (kFieldH + 2 * kPadM) - kPadM;
         if (pressed)
         {
             int best = -1; float bd = 1e9f;
             for (int v = 0; v < kVoices; ++v)
             {
-                if (gest_[v].state == 2) continue;   // under gesture control: ignored until cleared
                 const float d = std::hypot(px - mx(v), py - my(v));
                 if (d < bd) { bd = d; best = v; }
             }
             ft_.target = bd <= kMarker ? best : -1;   // within one marker size of its centre
             if (ft_.target >= 0) { ft_.ox = px - mx(best); ft_.oy = py - my(best); show(kFocus, (float)best); }
+            if (ft_.target >= 0 && gest_[best].state == 2) ft_.target = -1;   // a playing gesture: the tap selects, no drag
         }
         if (down && ft_.target >= 0)
         {
             const int v = ft_.target;
             const float cx = std::max(0.0f, std::min(1.0f, (px - ft_.ox - kMarker * 0.5f) / (kFieldW - kMarker)));
             const float cy = std::max(0.0f, std::min(1.0f, (py - ft_.oy - kMarker * 0.5f) / (kFieldH - kMarker)));
-            setVoiceN(v, fPan, cx);
-            setVoiceN(v, fLevel, cy);
+            setVoiceN(v, fPan, std::max(0.0f, std::min(1.0f, cx - dOffOf(vp(v, fPan)))));
+            setVoiceN(v, fLevel, std::max(0.0f, std::min(1.0f, cy - dOffOf(vp(v, fLevel)))));
+            showN(kFPan0 + v, cx); showN(kFLvl0 + v, cy);
         }
         if (!down) ft_.target = -1;
     }
@@ -2216,6 +3095,7 @@ private:
     {
         const Sample* s; double v0, v1, a, b;
         if (!view(s, v0, v1, a, b)) return;
+        if (rollingOf(focus(), *s)) return;   // ROLLING: no markers to drag (the region moves; Start / Length set it)
         const int f = focus();
         const double w = v1 - v0;
         const float px = std::max(0.0f, std::min(kWaveW, x * (kWaveW + 2 * kPadM) - kPadM));
@@ -2232,7 +3112,7 @@ private:
         }
         if (!down) { wt_.target = -1; viewFrozen_ = false; return; }
         const double pos = v0 + (double)px / kWaveW * w;   // frames under the finger
-        const double N = s->frames;
+        const double N = s->len();
         const double minLen = std::min(N, kMinLoopSec * s->rate);
         if (wt_.target == 0)        // start: the end stays
         {
@@ -2256,8 +3136,9 @@ private:
     // ---- envelope pages (like the MPC's envelope editor, with points added and removed) ----
     // e = 0: amp envelope (ENV pages), e = 1: pan envelope (PAN sub-pages, bipolar around the centre)
     static constexpr float kEnvW = 1200, kEnvH = 320, kEnvHit = 36;   // canvas (skin: ENV / PAN pages)
-    int envTapK_[2][kVoices] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
-    double envTapT_[2][kVoices] = {};
+    static constexpr float kQEnvH = 256;                                // MOD ENV canvas height (skin: ENV 1 / ENV 2 pages)
+    int envTapK_[4][kVoices] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}, {-1, -1, -1, -1}, {-1, -1, -1, -1}};
+    double envTapT_[4][kVoices] = {};
     void envRead(int e, int v, int& n, float* x, float* y) const
     {
         n = std::max(2, std::min(kEnvPts, getInt(gCount(e, v))));
@@ -2276,6 +3157,7 @@ private:
     void envTouch(int e, int v, float tx, float ty, bool down, bool pressed)
     {
         Touch& t = et_[e][v];
+        const float kEnvH = e >= 2 ? kQEnvH : DriftLoop::kEnvH;   // MOD ENV canvases are lower
         int n; float x[kEnvPts], y[kEnvPts];
         envRead(e, v, n, x, y);
         const float px = std::max(0.0f, std::min(kEnvW, tx * (kEnvW + 2 * kPadM) - kPadM));
@@ -2330,6 +3212,15 @@ private:
     // CLEAR: the shape only (amp: flat at 100 %, pan: flat at the centre); timing stays
     void clearPass()
     {
+        for (int k = 0; k < 2; ++k)   // ENV 1 / 2 page CLEAR: the focused voice's shape back to the default line of its polarity
+            if (getInt(kQClr0 + k) == 1)
+            {
+                const int f = focus();
+                const float yv = getInt(kQPolV0 + f * 2 + k) == 0 ? 0.5f : 1.0f;
+                const float x[2] = {0.0f, 1.0f}, y[2] = {yv, yv};
+                envWrite(2 + k, f, 2, x, y);
+                show(kQClr0 + k, 0.0f);
+            }
         for (int e = 0; e < 2; ++e)
             for (int v = 0; v < kVoices; ++v)
                 if (getInt(kClear0 + e * kVoices + v) == 1)
@@ -2380,6 +3271,13 @@ private:
             if (r < 0 || r >= kListRows || i >= count) return;
             BEntry e;
             { std::lock_guard<std::mutex> l(browseM_); e = entries_[(size_t)i]; }
+            if (pickSlot_ > 0)   // destinations: a group opens, '..' goes back, a parameter is picked (closes the panel)
+            {
+                if (e.kind == 3) { setDest(focus(), (pickSlot_ - 1) / 4, (pickSlot_ - 1) % 4, std::atoi(e.path.c_str())); show(kListOpen, 0.0f); }
+                else if (e.kind == 4) destBrowse(std::atoi(e.path.c_str()));
+                else destBrowse(0);
+                return;
+            }
             if (e.kind == 2)
             {
                 if (assignVoice(focus(), storedOf(e.path), true, true)) show(kListOpen, 0.0f);   // a pick closes the panel
@@ -2389,7 +3287,45 @@ private:
     }
 
     // ---- folder browser (all drives + the plugin's samples; load on pick, max 5 min, shared) ----
-    struct BEntry { std::string name, path; int kind = 1; };   // kind 0 = up, 1 = folder (or drive), 2 = WAV
+    struct BEntry { std::string name, path; int kind = 1; };   // kind 0 = up, 1 = folder (or drive), 2 = WAV, 3 = destination, 4 = destination group
+    int pickSlot_ = 0;              // worker: the list shows destinations for slot pickSlot_ - 1 (source x 4 + slot); 0 = samples
+    std::string samplesDir_;        // the sample folder to go back to
+    int lastDest_[dmod::kSources][dmod::kSlots] = {};
+    // the worker sets a slot's destination: the voice's value and, for the focused voice, the page's mirror (show() also
+    // marks the value as seen, so the mirror sync would not copy it)
+    void setDest(int v, int s2, int j, int d)
+    {
+        show(srcDest(v, s2, j), (float)d);
+        if (v == focus()) show(s2 < 2 ? lm(s2, lDest0 + j) : qm(s2 - 2, qDest0 + j), (float)d);
+    }
+    // the destination list for the picked slot: group 0 = the groups ('none' on top), else the group's parameters
+    void destBrowse(int g)
+    {
+        const int s2 = (pickSlot_ - 1) / 4, j = (pickSlot_ - 1) % 4;
+        std::vector<BEntry> out;
+        std::string title;
+        if (g == 0)
+        {
+            out.push_back({"none", "0", 3});
+            for (int gg = 1; gg < dmod::kGroups; ++gg) out.push_back({dmod::groupName(gg), std::to_string(gg), 4});
+            static const char* src[4] = {"LFO 1", "LFO 2", "ENV 1", "ENV 2"};
+            title = std::string(src[s2]) + " DEST " + std::to_string(j + 1);
+        }
+        else
+        {
+            out.push_back({"..", "", 0});
+            for (int d = 1; d < dmod::kDests; ++d)
+                if (dmod::dest(d).group == g && dmod::allowed(s2, d)) out.push_back({dmod::dest(d).name, std::to_string(d), 3});
+            title = dmod::groupName(g);
+        }
+        {
+            std::lock_guard<std::mutex> l(browseM_);
+            entries_ = std::move(out); curDir_ = "\x01"; title_ = title;
+        }
+        listScroll_.store(0);
+        lastListScroll_ = -1;
+        bump(kListTitle);
+    }
     static constexpr double kMaxSampleSec = 300.0;
     std::mutex browseM_;                       // entries_, title_, status_, vpath_ (worker writes, host reads)
     std::vector<BEntry> entries_;
@@ -2536,7 +3472,8 @@ private:
         s->l = std::move(w.channels[0]);
         if (w.channels.size() > 1) s->r = std::move(w.channels[1]);
         s->rate = w.sampleRate > 0 ? w.sampleRate : 44100.0;
-        s->frames = (int)s->l.size();
+        s->setLen((int)s->l.size());
+        s->setStereo(!s->r.empty());
         buildPeaks(*s);
         cache_[abs] = s;
         return s;
@@ -2558,7 +3495,7 @@ private:
         }
         missing_[v].store(!s);
         vsmp_[v].store(s.get(), std::memory_order_release);
-        vsecs_[v].store(s ? s->frames / s->rate : 0.0);
+        vsecs_[v].store(s ? s->len() / s->rate : 0.0);
         if (!s && notify) setStatus(err);
         if (old && old != s.get()) retire(old);
         if (notify)   // the name text changes: new value for the voice's Sample and (focused voice) its mirror, so the MPC re-reads it
@@ -2604,12 +3541,14 @@ private:
             const Ev& e = ring_[ringR_ & (kRing - 1)];
             int ev = -1, ee = 0;
             for (int g = 0; g < 2; ++g) for (int v = 0; v < kVoices; ++v) if (e.idx == gTX(g, v) || e.idx == gTY(g, v)) { ev = v; ee = g; }
-            int me = -1;   // AMP ENV / PAN ENV canvas: edits the voice that has the focus when the finger goes down
-            for (int g = 0; g < 2; ++g) if (e.idx == mTX(g) || e.idx == mTY(g)) me = g;
+            int me = -1;   // AMP ENV / PAN ENV / MOD ENV canvas: edits the voice that has the focus when the finger goes down
+            auto mtx = [](int g) { return g < 2 ? mTX(g) : qcTX(g - 2); };
+            auto mty = [](int g) { return g < 2 ? mTY(g) : qcTY(g - 2); };
+            for (int g = 0; g < 4; ++g) if (e.idx == mtx(g) || e.idx == mty(g)) me = g;
             if (me >= 0)
             {
                 Touch& m = mt_[me];
-                if (e.idx == mTX(me)) m.x = e.v; else m.y = e.v;
+                if (e.idx == mtx(me)) m.x = e.v; else m.y = e.v;
                 const bool rest = m.x == 0.0f && m.y == 0.0f, bothM = m.x != 0.0f && m.y != 0.0f;
                 bool pr = false;
                 if (!m.down && bothM) { m.down = true; pr = true; mtVoice_[me] = focus(); }
@@ -2646,19 +3585,17 @@ private:
         if (sc != lastScale_) { lastScale_ = sc; loadScale(sc); }
         for (int v = 0; v < kVoices; ++v) show(kOn0 + v, playing_[v].load() ? 1.0f : 0.0f);
         const int f = focus();
-        {   // PLAY header speed text: the MPC re-reads a Value label only when the value changes
-            const std::string h = headerText(f);
-            if (h != lastHdr_) { lastHdr_ = h; bump(kHdrSpd); }
-        }
         show(kFocusOn, playing_[f].load() ? 1.0f : 0.0f);
+        for (int v = 0; v < kVoices; ++v)   // field circles without MOD on Level / Pan (with MOD: modDisplayPass, 15 per second)
+            if (dOffOf(vp(v, fPan)) == 0.0f && dOffOf(vp(v, fLevel)) == 0.0f) { showN(kFPan0 + v, getNormalised(vp(v, fPan))); showN(kFLvl0 + v, getNormalised(vp(v, fLevel))); }
 
         const Sample* s; double v0, v1, a, b;
+        // the waveform is always drawn: the MPC asks for the PLAY probe only once, at load (measured), so a return to PLAY
+        // cannot be seen
         if (view(s, v0, v1, a, b))
         {
             const double w = v1 - v0;
-            auto vx = [&](double fr) { return (float)std::max(0.0, std::min(1.0, (fr - v0) / w)); };
-            show(kMkStart, vx(a));
-            show(kMkEnd, vx(b));
+            // the start / end markers: modDisplayPass (with the modulation)
             // waveform columns: max |x| per column, colour of the focused voice
             for (int c = 0; c < kCols; ++c)
             {
@@ -2667,14 +3604,14 @@ private:
                 const int i0 = (int)c0, i1 = std::max(i0 + 1, (int)c1);
                 if (i1 - i0 >= 2 * Sample::kPeakBlock)
                 {
-                    for (int k = i0 / Sample::kPeakBlock; k <= (i1 - 1) / Sample::kPeakBlock && k < (int)s->peak.size(); ++k) pk = std::max(pk, s->peak[(size_t)k]);
+                    for (int k = i0 / Sample::kPeakBlock; k <= (i1 - 1) / Sample::kPeakBlock && k < (int)s->peak.size(); ++k) pk = std::max(pk, ldf(&s->peak[(size_t)k]));
                 }
                 else
                 {
-                    for (int k = std::max(0, i0); k < std::min(s->frames, i1); ++k)
+                    for (int k = std::max(0, i0); k < std::min(s->len(), i1); ++k)
                     {
-                        float x = std::fabs(s->l[(size_t)k]);
-                        if (!s->r.empty()) x = std::max(x, std::fabs(s->r[(size_t)k]));
+                        float x = std::fabs(ldf(&s->l[(size_t)k]));
+                        if (s->stereo()) x = std::max(x, std::fabs(ldf(&s->r[(size_t)k])));
                         pk = std::max(pk, x);
                     }
                 }
@@ -2692,10 +3629,62 @@ private:
         {
             show(mCount(e), (float)getInt(gCount(e, f)));
             for (int k = 0; k < kEnvPts; ++k) { show(mX(e, k), get(gX(e, f, k))); show(mY(e, k), get(gY(e, f, k))); }
-            for (int c = 0; c < kEnvCols; ++c) show(mCol(e, c), (float)(f * kEnvLevels + getInt(gCol(e, f, c))));
+            if (shown(3 + e)) for (int c = 0; c < kEnvCols; ++c) show(mCol(e, c), (float)(f * kEnvLevels + getInt(gCol(e, f, c))));
             show(mStereo(e), stereo_[f].load() ? 1.0f : 0.0f);
         }
 
+        // MOD ENV 1 / 2: the focused voice's shapes (columns carry its colour)
+        for (int k = 0; k < 2; ++k)
+        {
+            int np; float x[kEnvPts], y[kEnvPts];
+            envRead(2 + k, f, np, x, y);
+            show(qm(k, qCount), (float)np);
+            for (int q = 0; q < kEnvPts; ++q) { show(qm(k, qX0 + q), get(qv(f, k, qX0 + q))); show(qm(k, qY0 + q), get(qv(f, k, qY0 + q))); }
+            if (shown(7 + k))
+            for (int c = 0; c < kEnvCols; ++c)
+            {
+                const float val = dmod::envAt(np, x, y, (c + 0.5f) / kEnvCols);
+                const int bip = getInt(kQPolV0 + f * 2 + k) == 0 ? 1 : 0;
+                show(qcCol(k, c), (float)((bip * kVoices + f) * kEnvLevels + std::lround(std::max(0.0f, std::min(1.0f, val)) * (kEnvLevels - 1))));
+            }
+        }
+        // MOD: a DEST knob skips the source's own Amounts (in the direction it was turned); PLAY field marks
+        for (int s2 = 0; s2 < dmod::kSources; ++s2)
+            for (int j = 0; j < dmod::kSlots; ++j)
+            {
+                int d = getInt(srcDest(f, s2, j));
+                if (!dmod::allowed(s2, d))
+                {
+                    const int dir = d >= lastDest_[s2][j] ? 1 : -1;
+                    while (!dmod::allowed(s2, d) && d > 0 && d < dmod::kDests - 1) d += dir;
+                    if (!dmod::allowed(s2, d)) { d = lastDest_[s2][j]; if (!dmod::allowed(s2, d)) d = 0; }
+                    setDest(f, s2, j, d);
+                }
+                lastDest_[s2][j] = d;
+            }
+        for (int v = 0; v < kVoices; ++v)
+        {
+            bool mk = false;
+            for (int s2 = 0; s2 < dmod::kSources; ++s2)
+                if (getInt(srcOn(v, s2)) == 1)
+                    for (int j = 0; j < dmod::kSlots; ++j) { const int d = getInt(srcDest(v, s2, j)); if (d == 7 || d == 8) mk = true; }
+            show(kModMark0 + v, mk ? 1.0f : 0.0f);
+        }
+        // DEST field tap: the list panel shows the destinations (groups, then parameters)
+        if (const int ps = getInt(kPickSlot); ps > 0)
+        {
+            show(kPickSlot, 0.0f);
+            if (pickSlot_ == 0) { std::lock_guard<std::mutex> l(browseM_); samplesDir_ = curDir_; }
+            pickSlot_ = ps;
+            destBrowse(0);
+            show(kListOpen, 1.0f);
+            listWasOpen_ = true;
+        }
+        if (pickSlot_ > 0 && getInt(kListOpen) == 0)   // closed: back to the samples
+        {
+            pickSlot_ = 0;
+            browseTo(samplesDir_);
+        }
         // Sample List (Q-Link 10): a turn opens the closed list; while it is open, it scrolls
         {
             const int q = getInt(kListQ);
@@ -2718,7 +3707,7 @@ private:
         const bool open = getInt(kListOpen) == 1;
         std::string curPath;
         { std::lock_guard<std::mutex> l(browseM_); curPath = vpath_[f].empty() ? std::string() : resolve(vpath_[f]); }
-        if (open && !listWasOpen_ && !curPath.empty())
+        if (open && !listWasOpen_ && !curPath.empty() && pickSlot_ == 0)
         {
             const std::string dir = curPath.substr(0, curPath.find_last_of('/'));
             struct stat st;
@@ -2745,6 +3734,12 @@ private:
             count = (int)entries_.size();
             for (int r = 0; r < kListRows; ++r)
                 if (ls + r < count && entries_[(size_t)(ls + r)].kind == 2 && entries_[(size_t)(ls + r)].path == curPath) hi[(size_t)r] = 1;
+            if (pickSlot_ > 0)   // the destination that the slot has now
+            {
+                const std::string cur = std::to_string(getInt(srcDest(f, (pickSlot_ - 1) / 4, (pickSlot_ - 1) % 4)));
+                for (int r = 0; r < kListRows; ++r)
+                    if (ls + r < count && entries_[(size_t)(ls + r)].kind == 3 && entries_[(size_t)(ls + r)].path == cur) hi[(size_t)r] = 1;
+            }
         }
         if (getInt(kListQ) != ls) { show(kListQ, (float)ls); lastListQ_ = ls; }   // the knob follows the list
         if (ls != lastListScroll_)
@@ -2769,12 +3764,28 @@ private:
         float ph = 0.0f;
         if (view(s, v0, v1, a, b)) ph = (float)std::max(0.0, std::min(1.0, (posFrames_[f].load() - v0) / (v1 - v0)));
         show(kPlayhead, ph);
+        {   // REC: the write head square of the focused voice while it records
+            const Sample* B = recMem_[f].get();
+            bool ws = false;
+            if (B && s == B && recRun_[f].load(std::memory_order_relaxed))
+            {
+                const double x = (recW_[f].load(std::memory_order_relaxed) - v0) / (v1 - v0);
+                ws = x >= 0.0 && x <= 1.0;
+                if (ws) show(kWHead, (float)x);
+            }
+            show(kWShow, ws ? 1.0f : 0.0f);
+        }
         // only the focused voice's ENV / PAN playheads move (measured: the 8 playheads were 240 of
         // about 270 updates per second)
         for (int e = 0; e < 2; ++e) show(mHead(e), e == 0 ? envPhase_[f].load() : panPhase_[f].load());
-        auto send = [&](int i) { if (dirty_[i]) { dirty_[i] = false; notifyHostParameterChanged(i); } };
+        for (int k = 0; k < 2; ++k) show(qcHead(k), modEnvPh_[f][k].load(std::memory_order_relaxed));
+        modDisplayPass();
+        auto send = [&](int i) { if (dirty_[i]) { dirty_[i] = false; notifyH(i); } };
         send(kPlayhead);
+        send(kWHead);
+        send(kWShow);
         for (int e = 0; e < 2; ++e) send(mHead(e));
+        for (int k = 0; k < 2; ++k) send(qcHead(k));
     }
     bool listWasOpen_ = false;
     std::string lastHdr_;
@@ -2782,6 +3793,88 @@ private:
     int lastListQ_ = -1;
 
     std::atomic<uint32_t> blocks_{0};
+#ifdef DL_MEASURE
+    std::atomic<bool> mTr_[5] = {};
+    std::atomic<double> mBpm_{0}, mPpq_{0}, mBar_{0}, mCs_{0}, mCe_{0}, mJumpFrom_{0}, mJumpTo_{0};
+    std::atomic<int> mJumps_{0};
+    double mLastPpq_ = -1;
+    struct MRec { uint8_t a, b, c; };
+    MRec mMidi_[256] = {};
+    std::atomic<uint32_t> mMidiW_{0};
+    uint32_t mMidiR_ = 0; int mJumpsSeen_ = 0; double mLastLog_ = 0; FILE* mLog_ = nullptr;
+    void measurePass(double t)
+    {
+        if (!mLog_)   // one file per instance (several driftLoops run at once)
+        {
+            static std::atomic<int> instances{0};
+            const int k = ++instances;
+            char fn[64]; std::snprintf(fn, sizeof fn, "/tmp/driftloop-measure-%d.log", k);
+            mLog_ = std::fopen(fn, "a"); if (!mLog_) return; std::fprintf(mLog_, "%.3f start (instance %d)\n", t / 1000.0, k);
+        }
+        const uint32_t w = mMidiW_.load(std::memory_order_acquire);
+        for (; mMidiR_ != w; ++mMidiR_) { const MRec& m = mMidi_[mMidiR_ & 255]; std::fprintf(mLog_, "%.3f midi %02x %d %d\n", t / 1000.0, m.a, m.b, m.c); }
+        const int j = mJumps_.load();
+        if (j != mJumpsSeen_) { mJumpsSeen_ = j; std::fprintf(mLog_, "%.3f JUMP %d ppq %.4f -> %.4f\n", t / 1000.0, j, mJumpFrom_.load(), mJumpTo_.load()); }
+        if (t - mLastLog_ >= 1000)
+        {
+            mLastLog_ = t;
+            std::fprintf(mLog_, "%.3f tr valid=%d play=%d cyc=%d tv=%d pv=%d bpm=%.3f ppq=%.4f bar=%.4f cs=%.4f ce=%.4f\n", t / 1000.0,
+                         (int)mTr_[0].load(), (int)mTr_[1].load(), (int)mTr_[2].load(), (int)mTr_[3].load(), (int)mTr_[4].load(),
+                         mBpm_.load(), mPpq_.load(), mBar_.load(), mCs_.load(), mCe_.load());
+        }
+        // formatValue calls: probes one by one, everything else as counts per second
+        const uint32_t fw = mFmtW_.load(std::memory_order_acquire);
+        for (; mFmtR_ != fw; ++mFmtR_)
+        {
+            const FRec& r = mFmt_[mFmtR_ & 4095];
+            if (r.idx <= -1000) std::fprintf(mLog_, "%.3f WRITE probe %d = %.3f\n", t / 1000.0, -1000 - r.idx - kProbe0 + 1, r.t);
+            else if (r.idx >= kProbe0 && r.idx < kProbe0 + 16) std::fprintf(mLog_, "%.3f text probe %d (at %.3f)\n", t / 1000.0, r.idx - kProbe0 + 1, r.t / 1000.0);
+            else if (r.idx == kSeen) ++mSeenN_;
+            else { ++mFmtCount_; if (r.idx >= 0 && r.idx < kNumParams) mFmtLast_ = r.idx; }
+        }
+        if (!mSeg_.load() && t - mSegTry_ >= 1000)   // live input test: the segment of driftLoop In, once it exists
+        {
+            mSegTry_ = t;
+            if (const livein::Segment* sg = livein::openReader(0)) { mSeg_.store(sg, std::memory_order_release); std::fprintf(mLog_, "%.3f LIVE segment found (writers %u)\n", t / 1000.0, sg->h.writers.load()); }
+        }
+        if (mSeg_.load() && t - mSegLog_ >= 1000)
+        {
+            mSegLog_ = t;
+            const livein::Segment* sg = mSeg_.load();
+            std::fprintf(mLog_, "%.3f LIVE blocks %d advance/block %lld..%lld frames, effect ran %.2f..%.2f ms before driftLoop, input peak %.4f, writers %u, writePos %llu\n",
+                         t / 1000.0, mSegBlocks_, (long long)mSegAdvMin_, (long long)mSegAdvMax_, mSegSinceMin_, mSegSinceMax_, mSegPeak_, sg->h.writers.load(),
+                         (unsigned long long)sg->h.writePos.load());
+            mSegBlocks_ = 0; mSegAdvMin_ = 1 << 30; mSegAdvMax_ = -(1 << 30); mSegSinceMin_ = 1e9; mSegSinceMax_ = -1e9; mSegPeak_ = 0.0f;   // (a race with the audio thread: test log only)
+        }
+        if (t - mSeenLog_ >= 1000) { mSeenLog_ = t; std::fprintf(mLog_, "%.3f SEEN %d\n", t / 1000.0, mSeenN_); mSeenN_ = 0; }
+        if (focus() != mFocusSeen_) { mFocusSeen_ = focus(); std::fprintf(mLog_, "%.3f FOCUS voice %d\n", t / 1000.0, mFocusSeen_ + 1); }
+        if (page_.load() != mPageSeen_) { mPageSeen_ = page_.load(); std::fprintf(mLog_, "%.3f PAGE %d\n", t / 1000.0, mPageSeen_); }
+        if (t - mFmtLog_ >= 1000)
+        {
+            std::fprintf(mLog_, "%.3f audio frames %d proc max %.2f ms gap max %.2f ms late calls %d | updates %d/s max/pass %d\n", t / 1000.0, mFrames_.load(),
+                         mProcMax_.exchange(0.0), mGapMax_.exchange(0.0), mGaps_.exchange(0), mNotSec_, mNotPassMax_);
+            mNotSec_ = 0; mNotPassMax_ = 0;
+        }
+        if (t - mFmtLog_ >= 1000) { mFmtLog_ = t; if (mFmtCount_) std::fprintf(mLog_, "%.3f texts %d (last %d %s)\n", t / 1000.0, mFmtCount_, mFmtLast_, param(mFmtLast_).name.c_str()); mFmtCount_ = 0; }
+        std::fflush(mLog_);
+    }
+    struct FRec { int idx; double t; };
+    std::atomic<double> mProcMax_{0}, mGapMax_{0}, mLastStart_{0};
+    std::atomic<int> mFrames_{0}, mGaps_{0};
+    int mNotPass_ = 0, mNotPassMax_ = 0, mNotSec_ = 0, mFocusSeen_ = -1, mPageSeen_ = -1;
+    std::atomic<const livein::Segment*> mSeg_{nullptr};
+    uint64_t mSegLastW_ = 0;
+    int64_t mSegAdvMin_ = 1 << 30, mSegAdvMax_ = -(1 << 30);
+    double mSegSinceMin_ = 1e9, mSegSinceMax_ = -1e9, mSegTry_ = 0, mSegLog_ = 0;
+    float mSegPeak_ = 0.0f;
+    int mSegBlocks_ = 0;
+    FRec mFmt_[4096];
+    std::atomic<uint32_t> mFmtW_{0};
+    uint32_t mFmtR_ = 0;
+    int mFmtCount_ = 0, mFmtLast_ = 0, mSeenN_ = 0;
+    double mSeenBump_ = 0, mSeenLog_ = 0;
+    double mFmtLog_ = 0;
+#endif
 
     void workerLoop()
     {
@@ -2798,7 +3891,13 @@ private:
                 gesturePass(nowMs() - restoredAt_.load() >= 300.0);   // gesture pads never wait (a recording keeps its timing); touches are handled after the hold
                 continue;
             }
-            if (tl > 0) { loadedAt_.store(0); mirFocus_ = -1; for (int i = 0; i < kNumParams; ++i) seen_[i] = getNormalised(i); }
+            if (tl > 0)
+            {
+                loadedAt_.store(0); mirFocus_ = -1;
+                recMirF_ = -1;
+                if (nowMs() - restoredAt_.load() < 2000.0) { show(kRecClr, 0.0f); show(kReload, 0.0f); show(kQClr0, 0.0f); show(kQClr0 + 1, 0.0f); }   // after a load: REC, CLEAR and RELOAD are taps: a project saved with them on must not act on load
+                for (int i = 0; i < kNumParams; ++i) seen_[i] = getNormalised(i);
+            }
             stagedPass();
             freeRetired();
             touchPass();
@@ -2808,7 +3907,12 @@ private:
             learnPass();
             syncMirrors();
             syncRateTime();
+            recPass();
+            padPass();
             const double t = nowMs();
+#ifdef DL_MEASURE
+            measurePass(t);
+#endif
             if (t >= nextHeads_)
             {
                 nextHeads_ = (t - nextHeads_ > 200.0) ? t + kHeadsPeriod : nextHeads_ + kHeadsPeriod;
@@ -2820,6 +3924,667 @@ private:
                 displayPass();
                 flush();
             }
+        }
+    }
+
+    // ---- ROLLING: the region trails the write head. Positions are unwrapped frames (ring index = position mod the
+    // buffer length), so the region can run across the buffer's end. A head that leaves the region jumps one region
+    // length (Ping: turns where it runs into an edge), crossfaded over the SETUP Crossfade in time. Rand Pos is ignored;
+    // Loop-synced envelopes run on their Free TIME. ----
+    bool rollingOf(int v, const Sample& s) const { return s.live && s.len() > 0 && getInt(cv(v, cMode)) == 1; }
+    // the region [A, E): E = the write head - Start x (buffer - region), A = E - Length x buffer (at least 50 ms)
+    void rollRegion(int v, const Sample& s, double wAbs, double& A, double& E, int mode) const
+    {
+        auto rd = [&](int i) { return mode == 1 ? gm(i) : mode == 2 ? gd(i) : get(i); };
+        const double Lb = s.len();
+        const double len = std::max(std::min(Lb, kMinLoopSec * s.rate), std::min(Lb, (double)rd(vp(v, fLen)) * Lb));
+        E = wAbs - (double)rd(vp(v, fStart)) * (Lb - len);
+        A = E - len;
+    }
+    static double ringIdx(double u, double Lb) { double x = std::fmod(u, Lb); if (x < 0) x += Lb; return x; }
+    static float atRing(const std::vector<float>& ch, double u, double Lb)
+    {
+        const double x = ringIdx(u, Lb);
+        const int i = std::min((int)x, (int)Lb - 1);
+        const int j = i + 1 >= (int)Lb ? 0 : i + 1;
+        return ch[(size_t)i] + (ch[(size_t)j] - ch[(size_t)i]) * (float)(x - i);
+    }
+    // a head enters ROLLING: its ring position becomes the unwrapped position within one buffer length before E
+    static double unwrapBefore(double ringPos, double E, double Lb) { return E - ringIdx(E - ringPos, Lb); }
+    // one frame of a ROLLING head: the sample (out != nullptr) and the move. regionVel: frames the region moves per frame
+    // (1 while REC writes, 0 frozen; the STRETCH virtual signal: 0 within a block)
+    void rollStep(Voice& vo, int v, const Sample& s, double A, double E, double regionVel, double ratio, double fxF, int dmode, bool rec,
+                  float* ol, float* orr)
+    {
+        const double Lb = s.len(), len = std::max(1.0, E - A);
+        if (vo.pos < A - len || vo.pos > E + len) { vo.pos = vo.dir > 0 ? A : E - 1; vo.fading = false; }   // far out (a knob moved the region)
+        const double vel = ratio * vo.dir;
+        if (ol)
+        {
+            const bool st = s.stereo();
+            float l = atRing(s.l, vo.pos, Lb), r = st ? atRing(s.r, vo.pos, Lb) : l;
+            if (rec) { const float g = recGain(v, ringIdx(vo.pos, Lb), vel); l *= g; r *= g; }
+            if (vo.fading)
+            {
+                const float w = (float)vo.rdone / (float)std::max(1, vo.rfx);
+                float ql = atRing(s.l, vo.rq, Lb), qr = st ? atRing(s.r, vo.rq, Lb) : ql;
+                if (rec) { const float g = recGain(v, ringIdx(vo.rq, Lb), ratio * vo.rdir); ql *= g; qr *= g; }
+                const float g0 = std::sqrt(1.0f - w), g1 = std::sqrt(w);
+                l = l * g0 + ql * g1; r = r * g0 + qr * g1;
+            }
+            *ol = l; *orr = r;
+        }
+        vo.pos += vel;
+        if (vo.fading)
+        {
+            vo.rq += ratio * vo.rdir;
+            if (++vo.rdone >= vo.rfx) { vo.pos = vo.rq; vo.dir = vo.rdir; vo.fading = false; ++vo.cycles; }
+            return;
+        }
+        const double rel = vel - regionVel;
+        double t = 1e300;   // output frames until the head leaves the region
+        if (rel > 1e-9) t = (E - vo.pos) / rel;
+        else if (rel < -1e-9) t = (vo.pos - A) / -rel;
+        const bool turn = dmode == 2 && ((rel > 0 && vo.dir > 0) || (rel < 0 && vo.dir < 0));   // Ping: it runs into the edge
+        if (t <= fxF && fxF >= 1.0)
+        {
+            vo.fading = true; vo.rfx = std::max(1, (int)std::floor(t)); vo.rdone = 0;
+            if (turn) { vo.rq = vo.pos; vo.rdir = -vo.dir; }
+            else { vo.rq = rel > 0 ? vo.pos - len : vo.pos + len; vo.rdir = vo.dir; }
+        }
+        else if (t <= 0.0)
+        {
+            if (turn) vo.dir = -vo.dir; else vo.pos += rel > 0 ? -len : len;
+            ++vo.cycles;
+        }
+    }
+    // the VARI voice in ROLLING (renderVoice's job: writes before reads, envelopes on their Free TIME, level, pan)
+    void renderRolling(int v, Voice& vo, const Sample* s, float* outL, float* outR, float* gainL, float* gainR, int n, const SnapTable* snap,
+                       const float* pg, bool silent)
+    {
+        Rec& R = rec_[v];
+        const double Lb = s->len();
+        const int dmode = getInt(vp(v, fDir));
+        if (!vo.rollMode || !vo.init)
+        {
+            double A, E; rollRegion(v, *s, R.wAbs, A, E, 1);
+            vo.pos = unwrapBefore(vo.init ? vo.pos : A, E, Lb);
+            vo.init = vo.rollMode = true; vo.fading = false;
+            vo.dir = dmode == 1 ? -1 : 1;
+            vo.rng = 0x9E3779B9u * (uint32_t)(v + 1);
+        }
+        if (dmode != 2) { if (vo.dir != (dmode == 1 ? -1 : 1)) vo.fading = false; vo.dir = dmode == 1 ? -1 : 1; }
+        const double target = speedRatio(gm(vp(v, fSpeed)), getInt(vp(v, fSnap)) == 1 ? snap : nullptr) * (s->rate / sr_);
+        const double r0 = vo.ratio, r1 = target;
+        vo.ratio = target;
+        const float lvy = gm(vp(v, fLevel));
+        const float lvlT = lvy * lvy;
+        const float pan = gm(vp(v, fPan)) * 0.01f;
+        const float th = (pan + 1.0f) * 0.25f * 3.14159265f;
+        const float pLT = std::cos(th), pRT = std::sin(th);
+        const float l0 = vo.lvl, pl0 = vo.panL, pr0 = vo.panR;
+        const bool stereo = s->stereo();
+        EnvBlk eb[2];
+        for (int e = 0; e < 2; ++e) { loadEnv(e, v, eb[e]); eb[e].free = true; }
+        const bool panEnv = !stereo;
+        const double fxF = get(kXfade) * 0.001 * sr_;
+        const bool rec = s->live && R.on;
+        const float inv = 1.0f / (float)n;
+        float ephase = 0.0f, pphase = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float t = (i + 1) * inv;
+            const double ratio = r0 + (r1 - r0) * t;
+            if (rec) recWrite(v, chunkOff_ + i);
+            double A, E; rollRegion(v, *s, R.wAbs, A, E, 1);
+            const double rv = R.on ? 1.0 : 0.0;
+            if (silent) { rollStep(vo, v, *s, A, E, rv, ratio, fxF, dmode, false, nullptr, nullptr); continue; }
+            float sl, sr;
+            rollStep(vo, v, *s, A, E, rv, ratio, fxF, dmode, rec, &sl, &sr);
+            ephase = envPhase(eb[0], vo, 0, 0.0f);
+            const float env = envValue(eb[0], ephase);
+            float gl, gr;
+            if (panEnv)
+            {
+                pphase = envPhase(eb[1], vo, 1, 0.0f);
+                if ((i & 15) == 0)
+                {
+                    const float off = (envValue(eb[1], pphase) - 0.5f) * 2.0f;
+                    const float pt = std::max(-1.0f, std::min(1.0f, pan + off));
+                    const float th2 = (pt + 1.0f) * 0.25f * 3.14159265f;
+                    vo.dPanL = (std::cos(th2) - vo.panL2) * (1.0f / 16.0f);
+                    vo.dPanR = (std::sin(th2) - vo.panR2) * (1.0f / 16.0f);
+                }
+                vo.panL2 += vo.dPanL; vo.panR2 += vo.dPanR;
+                gl = vo.panL2; gr = vo.panR2;
+            }
+            else { gl = pl0 + (pLT - pl0) * t; gr = pr0 + (pRT - pr0) * t; vo.panL2 = gl; vo.panR2 = gr; vo.dPanL = vo.dPanR = 0.0f; }
+            const float lv = l0 + (lvlT - l0) * t;
+            const float g = pg[i] * env;
+            outL[i] += sl * g;
+            outR[i] += sr * g;
+            gainL[i] = lv * gl; gainR[i] = lv * gr;
+        }
+        if (silent)
+        {
+            for (int e = 0; e < 2; ++e) { vo.efree[e] += eb[e].step * n; vo.efree[e] -= std::floor(vo.efree[e]); }
+            ephase = (float)vo.efree[0]; pphase = (float)vo.efree[1];
+            vo.panL2 = pLT; vo.panR2 = pRT; vo.dPanL = vo.dPanR = 0.0f;
+        }
+        envPhase_[v].store(ephase);
+        panPhase_[v].store(pphase);
+        stereo_[v].store(stereo);
+        vo.lvl = lvlT; vo.panL = pLT; vo.panR = pRT;
+        playing_[v].store(vo.gate && !silent);
+        posFrames_[v].store(ringIdx(vo.pos, Lb));
+    }
+
+    // ---- live recording (REC page; the input comes from the 'driftLoop In' effect through common/live_in.h) ----
+    // Each voice gets a 60 s buffer at its first REC: a Sample marked live. The worker allocates and fills it; from then on
+    // the audio thread is the only writer of its data, length and write head. REC makes the buffer the voice's sample: a
+    // copy of the voice's file (resampled to 44.1 kHz, cut to BUF LEN) or empty (the first take grows up to BUF LEN, then
+    // the write head wraps). LOOP: the write head runs at 1x through the whole buffer from the loop start and wraps at the
+    // buffer end; new = old x FEEDBACK + input. The start and the end of a take fade over FADE (no seam in the buffer).
+    // A play head that crosses the write head dips for 2 x FADE (drec::crossGain). A take ends with a WAV file.
+    static constexpr int kRecCap = 60 * 44100;
+    static constexpr int kInMax = 4096;
+    std::string recDir_ = "/storage/driftLoop Recordings";   // the takes (internal storage; the tests use a temporary folder)
+    struct Rec
+    {
+        bool on = false;          // the write head runs (also during the stop fade)
+        bool stopping = false;    // the stop fade runs; then the take ends
+        bool growing = false;     // the first take of an empty buffer: the length grows with the write head
+        double w = 0;             // write head (frame)
+        double wAbs = 0;          // write head in unwrapped frames (ROLLING: wAbs mod the length = w)
+        float g = 0, gStep = 0;   // write gain (the seam fades in at the start, out at the stop)
+        float fb = 0.75f;         // FEEDBACK
+        float fadeF = 220;        // FADE in frames
+        int in = 0;               // INPUT at the take start (0 IN 1, 1 IN 2, 2 STEREO)
+        int maxLen = 0;           // BUF LEN in frames at the take start
+        int done = 0, n = 0;      // frames of this block written / in this block
+    };
+    Rec rec_[kVoices];
+    float inL_[kInMax] = {}, inR_[kInMax] = {};
+    drec::Reader reader_;
+    int chunkOff_ = 0;
+    std::atomic<const livein::Segment*> seg_{nullptr};
+    std::unique_ptr<Sample> recMem_[kVoices];          // worker: the buffers (kept while the plugin lives)
+    std::atomic<Sample*> recBuf_[kVoices] = {};        // the buffers, for the audio thread
+    std::atomic<int> recWant_[kVoices] = {};           // REC wanted (button: worker; pads 13-16: audio thread)
+    std::atomic<int> recPrep_[kVoices] = {};           // audio -> worker: make the buffer the voice's sample
+    std::atomic<int> recState_[kVoices] = {};          // audio -> display: 0 off, 1 recording, 2 waiting (bar, buffer)
+    std::atomic<double> recW_[kVoices] = {};           // audio -> display: write head (frame)
+    std::atomic<bool> recRun_[kVoices] = {};           // audio -> worker: the write head runs
+    std::atomic<double> recWAbs_[kVoices] = {};        // audio -> worker: the write head in unwrapped frames (ROLLING)
+    std::atomic<int> extendReq_[kVoices] = {};         // audio -> worker: ROLLING needs the buffer at BUF LEN first
+    std::atomic<int> lenReq_[kVoices];                  // worker -> audio: new length (BUF LEN) while REC is off; -1 none
+    std::atomic<int> takeEnd_[kVoices] = {};           // audio -> worker: a take ended (its file is written)
+    std::atomic<bool> snapBusy_[kVoices] = {};         // the worker copies the buffer for the file: a new take waits
+    std::atomic<int> clearReq_[kVoices] = {};          // CLEAR: 1 = the worker asks, 2 = the audio thread stopped the take
+    std::atomic<double> swapScale_[kVoices] = {};      // worker -> audio: the file became the buffer (position scale)
+    std::atomic<int> forceStop_[kVoices] = {};         // worker -> audio: stop the take now (its fade, no SYNC wait): RELOAD
+    std::string origPath_[kVoices];                    // the file (not a take) the voice played before REC; "" = none (browseM_)
+    std::shared_ptr<Sample> origKeep_[kVoices];        // worker: that file kept in memory, so RELOAD is instant
+    std::string origKeepPath_[kVoices];                // worker: the path origKeep_ belongs to
+    bool reloadPending_[kVoices] = {};
+    float lastBuf_[kVoices] = {-1, -1, -1, -1};        // worker: BUF LEN when the buffer length was last set
+    double rollVk_[kVoices] = {}, rollTm_[kVoices] = {1, 1, 1, 1};   // audio: STRETCH in ROLLING, the virtual clock
+
+    // the voice's sample became its REC buffer (a copy of the file it played): the play position stays (scaled)
+    bool swapKeep(int v, Voice& vo, const Sample* s)
+    {
+        const double k = swapScale_[v].load(std::memory_order_acquire);
+        if (!s || !s->live || k <= 0.0 || !vo.init) return false;
+        vo.pos *= k; vo.a *= k; vo.b *= k; vo.na *= k; vo.nb *= k; vo.fx *= k;
+        return true;
+    }
+
+    // audio thread, block start: REC requests (button, pads, SYNC), BUF LEN, CLEAR
+    void recBlock(int v, int n, bool playing, bool barNow)
+    {
+        Rec& R = rec_[v];
+        R.n = std::min(n, kInMax); R.done = 0;
+        Sample* B = recBuf_[v].load(std::memory_order_acquire);
+        const bool live = B && sampleOf(v) == B;
+        if (clearReq_[v].load(std::memory_order_acquire) == 1) { R.on = R.stopping = false; recWant_[v].store(0); clearReq_[v].store(2, std::memory_order_release); }
+        if (R.on && !live) endTake(v);   // the voice got another file during a take: the take ends here (and is saved)
+        const int want = recWant_[v].load(std::memory_order_relaxed);
+        if (!live)
+        {
+            if (want) recPrep_[v].store(1, std::memory_order_release);
+            recState_[v].store(want ? 2 : 0, std::memory_order_relaxed);
+            R.done = R.n;
+            return;
+        }
+        if (!R.on)
+        {
+            const int lr = lenReq_[v].exchange(-1);
+            if (lr >= 0) { B->setLen(lr); if (R.w >= lr) R.w = 0; R.wAbs = R.w; }
+        }
+        const bool sync = playing && getInt(cv(v, cSync)) == 1;
+        if (want && !R.on)
+        {
+            const bool rolling = getInt(cv(v, cMode)) == 1;
+            const int maxLen = std::max(44100, std::min(kRecCap, (int)std::lround(get(cv(v, cBuf)) * 44100.0)));
+            if (rolling && B->len() < maxLen) extendReq_[v].store(1, std::memory_order_release);   // the worker makes the ring
+            else if (!snapBusy_[v].load(std::memory_order_acquire) && (!sync || barNow)) startTake(v, *B);
+        }
+        else if (!want && R.on && !R.stopping && (!sync || barNow || forceStop_[v].load(std::memory_order_relaxed))) { R.stopping = true; R.gStep = -1.0f / R.fadeF; }
+        if (!R.on) forceStop_[v].store(0, std::memory_order_relaxed);
+        if (R.on && !R.stopping) { R.fb = get(cv(v, cFb)) * 0.01f; R.fadeF = std::max(1.0f, get(cv(v, cFade)) * 44.1f); }
+        recState_[v].store(R.on && !R.stopping ? (want ? 1 : 2) : (want ? 2 : 0), std::memory_order_relaxed);
+    }
+    void startTake(int v, Sample& B)
+    {
+        Rec& R = rec_[v];
+        R.fb = get(cv(v, cFb)) * 0.01f;
+        R.fadeF = std::max(1.0f, get(cv(v, cFade)) * 44.1f);
+        R.in = getInt(cv(v, cIn));
+        R.maxLen = std::max(44100, std::min(kRecCap, (int)std::lround(get(cv(v, cBuf)) * 44100.0)));
+        const int len = B.len();
+        if (getInt(cv(v, cMode)) == 1)   // ROLLING: the write head goes on where it stopped (the ring keeps its history)
+        {
+            R.growing = false;
+            if (R.w >= len) R.w = 0;
+        }
+        else
+        {
+            R.growing = len < 2;
+            if (R.growing) { B.setLen(0); R.w = 0; R.wAbs = 0; }
+            else { double a, b; loopFrames(v, B, a, b); R.w = std::floor(std::max(0.0, std::min(a, (double)len - 1))); R.wAbs = R.w; }
+        }
+        if (R.in == 2 && !B.stereo()) B.setStereo(true);   // a mono buffer holds r = l: a STEREO take makes it stereo
+        R.on = true; R.stopping = false; R.g = 0.0f; R.gStep = 1.0f / R.fadeF;
+    }
+    void endTake(int v)
+    {
+        Rec& R = rec_[v];
+        R.on = R.stopping = false;
+        snapBusy_[v].store(true, std::memory_order_relaxed);
+        takeEnd_[v].store(1, std::memory_order_release);
+    }
+    // audio thread: frame i of the block (i = the next frame to write)
+    void recWrite(int v, int i)
+    {
+        Rec& R = rec_[v];
+        if (!R.on || i != R.done || i >= R.n) return;
+        Sample& B = *recBuf_[v].load(std::memory_order_relaxed);
+        int len = B.len();
+        if (R.growing)
+        {
+            if (len < R.maxLen) { B.setLen(++len); R.w = len - 1; }
+            else { R.growing = false; R.w = 0; }
+        }
+        const int k = std::max(0, std::min((int)R.w, len - 1));
+        const float il = R.in == 1 ? inR_[i] : inL_[i];
+        const float ir = R.in == 2 ? inR_[i] : il;
+        R.g = std::max(0.0f, std::min(1.0f, R.g + R.gStep));
+        const float keep = 1.0f - R.g + R.g * R.fb;   // g 0: the old audio stays; g 1: x FEEDBACK
+        const float nl = B.l[(size_t)k] * keep + il * R.g, nr = B.r[(size_t)k] * keep + ir * R.g;
+        stf(&B.l[(size_t)k], nl); stf(&B.r[(size_t)k], nr);
+        const size_t pb = (size_t)k / Sample::kPeakBlock;   // waveform: a peak block starts again when the write head enters it
+        const float a = std::max(std::fabs(nl), std::fabs(nr));
+        stf(&B.peak[pb], k % Sample::kPeakBlock == 0 ? a : std::max(ldf(&B.peak[pb]), a));
+        R.w = k + 1;
+        R.wAbs += 1.0;
+        if (!R.growing && R.w >= len) R.w = 0;
+        ++R.done;
+        if (R.stopping && R.g <= 0.0f) endTake(v);
+    }
+    // audio thread, after the voice's render: the frames of this chunk it did not write
+    void recFinish(int v, int m)
+    {
+        Rec& R = rec_[v];
+        while (R.on && R.done < chunkOff_ + m && R.done < R.n) recWrite(v, R.done);
+        if (R.done < chunkOff_ + m) R.done = std::min(R.n, chunkOff_ + m);
+        recW_[v].store(R.w, std::memory_order_relaxed);
+        recRun_[v].store(R.on, std::memory_order_relaxed);
+        recWAbs_[v].store(R.wAbs, std::memory_order_relaxed);
+    }
+    float recGain(int v, double pos, double vel) const
+    {
+        const Rec& R = rec_[v];
+        const Sample* B = recBuf_[v].load(std::memory_order_relaxed);
+        if (!R.on || !B) return 1.0f;
+        return drec::crossGain(drec::ringDist(pos - R.w, (double)B->len()), vel, R.fadeF);
+    }
+
+    // ---- worker side ----
+    struct SaveJob { int v = 0; std::string path; std::vector<float> l, r; };
+    struct SaveDone { int v; std::string path; bool ok; };
+    std::thread saver_;
+    std::mutex saveM_;
+    std::condition_variable saveCv_;
+    std::deque<SaveJob> jobs_;
+    std::vector<SaveDone> saved_;
+    bool saveQuit_ = false;
+    double segTry_ = -1e9;
+    int recMirF_ = -1, recMirSeen_ = -1;
+    int oldN_ = 0;
+
+    void saverLoop()   // its own thread: a 60 s stereo file is 21 MB (the worker keeps the display and touches going)
+    {
+        for (;;)
+        {
+            SaveJob j;
+            {
+                std::unique_lock<std::mutex> l(saveM_);
+                saveCv_.wait(l, [&] { return saveQuit_ || !jobs_.empty(); });
+                if (jobs_.empty()) return;
+                j = std::move(jobs_.front());
+                jobs_.pop_front();
+            }
+            ::mkdir(recDir_.c_str(), 0777);
+            const bool ok = drec::writeWav(j.path, j.l.data(), j.r.empty() ? nullptr : j.r.data(), (uint32_t)j.l.size(), 44100);
+            std::lock_guard<std::mutex> l(saveM_);
+            saved_.push_back({j.v, j.path, ok});
+        }
+    }
+    // a take ended: copy the buffer (a new take waits for this), then the saver writes the file
+    void recSnapshot(int v)
+    {
+        Sample* B = recMem_[v].get();
+        if (!B) { snapBusy_[v].store(false); return; }
+        SaveJob j;
+        j.v = v;
+        const int len = B->len();
+        j.l.resize((size_t)len);
+        for (int i = 0; i < len; ++i) j.l[(size_t)i] = ldf(&B->l[(size_t)i]);
+        if (B->stereo()) { j.r.resize((size_t)len); for (int i = 0; i < len; ++i) j.r[(size_t)i] = ldf(&B->r[(size_t)i]); }
+        snapBusy_[v].store(false, std::memory_order_release);
+        if (len < 2) return;
+        std::string cur;
+        { std::lock_guard<std::mutex> l(browseM_); cur = vpath_[v]; }
+        const std::string dir = recDir_ + "/";
+        if (cur.compare(0, dir.size(), dir) == 0 && displayName(cur).compare(0, 9, "LiveLoop-") == 0) j.path = cur;   // overwrite
+        else
+        {
+            const std::time_t now = std::time(nullptr);
+            std::tm lt{};
+            localtime_r(&now, &lt);
+            char b[48];
+            std::strftime(b, sizeof b, "LiveLoop-%Y%m%d-%H%M%S", &lt);
+            j.path = dir + b + "-Voice" + std::to_string(v + 1) + ".wav";
+        }
+        std::lock_guard<std::mutex> l(saveM_);
+        jobs_.push_back(std::move(j));
+        saveCv_.notify_one();
+    }
+    // REC asked on a voice whose sample is not its buffer yet: allocate (first time), copy the file in, swap
+    void recPrepare(int v)
+    {
+        if (!recMem_[v])
+        {
+            auto b = std::make_unique<Sample>();
+            b->l.assign(kRecCap, 0.0f); b->r.assign(kRecCap, 0.0f);   // zero-filled here, so the audio thread never touches new pages
+            b->peak.assign(kRecCap / Sample::kPeakBlock + 1, 0.0f);
+            b->rate = 44100.0; b->live = true;
+            recMem_[v] = std::move(b);
+        }
+        Sample* B = recMem_[v].get();
+        const Sample* src = sampleOf(v);
+        if (src && src != B)   // the file the voice plays now is the original for RELOAD unless it is a take
+        {
+            std::string cur;
+            { std::lock_guard<std::mutex> l(browseM_); cur = vpath_[v]; }
+            if (!cur.empty() && resolve(cur).compare(0, recDir_.size() + 1, recDir_ + "/") != 0)
+            {
+                { std::lock_guard<std::mutex> l(browseM_); origPath_[v] = cur; }
+                origKeep_[v].reset(); origKeepPath_[v] = cur;
+                for (auto& e : cache_) if (e.second.get() == src) origKeep_[v] = e.second;
+            }
+        }
+        const float bufS = get(cv(v, cBuf));
+        const int maxLen = std::max(44100, std::min(kRecCap, (int)std::lround(bufS * 44100.0)));
+        int len = 0;
+        double scale = 0.0;
+        if (src && src != B)
+        {
+            const double k = 44100.0 / src->rate;
+            len = std::min(maxLen, (int)std::floor(src->len() * k));
+            const bool st = src->stereo();
+            for (int i = 0; i < len; ++i)
+            {
+                const double pos = i / k;
+                const float l = src->at(src->l, pos);
+                B->l[(size_t)i] = l; B->r[(size_t)i] = st ? src->at(src->r, pos) : l;
+            }
+            B->setStereo(st);
+            scale = k;
+        }
+        else B->setStereo(false);
+        for (int pb = 0; pb * Sample::kPeakBlock < std::max(len, 1); ++pb)
+        {
+            float pk = 0.0f;
+            for (int i = pb * Sample::kPeakBlock; i < std::min(len, (pb + 1) * Sample::kPeakBlock); ++i)
+                pk = std::max(pk, std::max(std::fabs(B->l[(size_t)i]), std::fabs(B->r[(size_t)i])));
+            B->peak[(size_t)pb] = pk;
+        }
+        B->setLen(len);
+        lastBuf_[v] = bufS;
+        swapScale_[v].store(scale, std::memory_order_release);
+        recBuf_[v].store(B, std::memory_order_release);
+        const Sample* old = vsmp_[v].load();
+        vsmp_[v].store(B, std::memory_order_release);   // the voice plays the buffer; its path stays until the take's file exists
+        vsecs_[v].store(len / 44100.0);
+        missing_[v].store(false);
+        if (old && old != B) retire(old);
+        recPrep_[v].store(0, std::memory_order_release);
+    }
+    void emptyVoice(int v)   // CLEAR: no file, no audio (the next take grows from 0); RELOAD still brings back the original
+    {
+        {   // a plain file (not a take) that the voice plays now becomes the original
+            std::string cur;
+            { std::lock_guard<std::mutex> l(browseM_); cur = vpath_[v]; }
+            const Sample* src = sampleOf(v);
+            if (!cur.empty() && src && !src->live && resolve(cur).compare(0, recDir_.size() + 1, recDir_ + "/") != 0)
+            {
+                { std::lock_guard<std::mutex> l(browseM_); origPath_[v] = cur; }
+                origKeep_[v].reset(); origKeepPath_[v] = cur;
+                for (auto& e : cache_) if (e.second.get() == src) origKeep_[v] = e.second;
+            }
+        }
+        const Sample* old = vsmp_[v].load();
+        vsmp_[v].store(nullptr, std::memory_order_release);
+        { std::lock_guard<std::mutex> l(browseM_); vpath_[v].clear(); }
+        vsecs_[v].store(0.0);
+        missing_[v].store(false);
+        if (old && !old->live) retire(old);
+        setVoiceN(v, fSample, param(vp(v, fSample)).toNormalised((float)((getInt(vp(v, fSample)) + 1) % 128)));
+    }
+    bool recLocked(int v) const { return recState_[v].load(std::memory_order_relaxed) != 0 || recRun_[v].load(std::memory_order_relaxed); }
+    void recPass()
+    {
+        const double t = nowMs();
+        if (!seg_.load() && t - segTry_ >= 1000.0)
+        {
+            segTry_ = t;
+            if (const livein::Segment* sg = livein::openReader(0)) seg_.store(sg, std::memory_order_release);
+        }
+        for (int v = 0; v < kVoices; ++v)
+        {
+            if (recPrep_[v].load(std::memory_order_acquire) == 1) recPrepare(v);
+            if (takeEnd_[v].exchange(0, std::memory_order_acquire)) recSnapshot(v);
+            if (clearReq_[v].load(std::memory_order_acquire) == 2) { emptyVoice(v); clearReq_[v].store(0); }
+            if (extendReq_[v].load(std::memory_order_acquire) == 1 && recMem_[v] && lenReq_[v].load() < 0)
+            {   // ROLLING on a buffer shorter than BUF LEN: silence up to BUF LEN, then the take starts
+                Sample* E = recMem_[v].get();
+                const float bufS = get(cv(v, cBuf));
+                const int nl = std::max(44100, std::min(kRecCap, (int)std::lround(bufS * 44100.0))), ol = E->len();
+                for (int i = ol; i < nl; ++i) { stf(&E->l[(size_t)i], 0.0f); stf(&E->r[(size_t)i], 0.0f); }
+                for (int pb = ol / Sample::kPeakBlock; pb * Sample::kPeakBlock < nl; ++pb) if (pb * Sample::kPeakBlock >= ol) stf(&E->peak[(size_t)pb], 0.0f);
+                lastBuf_[v] = bufS;
+                lenReq_[v].store(nl, std::memory_order_release);
+                extendReq_[v].store(0);
+            }
+            Sample* B = recMem_[v].get();
+            if (B && sampleOf(v) == B)
+            {
+                vsecs_[v].store(B->len() / 44100.0);
+                // BUF LEN turned (REC off): the buffer is cut, or gets silence at its end
+                const float bufS = get(cv(v, cBuf));
+                if (bufS != lastBuf_[v] && !recLocked(v) && B->len() > 0 && lenReq_[v].load() < 0)
+                {
+                    lastBuf_[v] = bufS;
+                    const int nl = std::max(44100, std::min(kRecCap, (int)std::lround(bufS * 44100.0))), ol = B->len();
+                    for (int i = ol; i < nl; ++i) { stf(&B->l[(size_t)i], 0.0f); stf(&B->r[(size_t)i], 0.0f); }
+                    for (int pb = ol / Sample::kPeakBlock + (ol % Sample::kPeakBlock ? 1 : 0); pb * Sample::kPeakBlock < nl; ++pb) stf(&B->peak[(size_t)pb], 0.0f);
+                    lenReq_[v].store(nl, std::memory_order_release);
+                }
+            }
+        }
+        {   // files written: the voice's file is now the take (if it still plays the buffer)
+            std::vector<SaveDone> done;
+            { std::lock_guard<std::mutex> l(saveM_); done.swap(saved_); }
+            for (const SaveDone& d : done)
+            {
+                if (!d.ok) { setStatus("cannot write " + displayName(d.path)); continue; }
+                auto it = cache_.find(d.path);   // an older copy of an overwritten file must not be loaded again
+                if (it != cache_.end()) { cache_["\x01old" + std::to_string(++oldN_)] = it->second; cache_.erase(it); }
+                if (sampleOf(d.v) == recMem_[d.v].get())
+                {
+                    { std::lock_guard<std::mutex> l(browseM_); vpath_[d.v] = d.path; }
+                    setVoiceN(d.v, fSample, param(vp(d.v, fSample)).toNormalised((float)((getInt(vp(d.v, fSample)) + 1) % 128)));
+                }
+            }
+        }
+        const int f = focus();
+        {   // REC button (the focused voice's mirror): a tap sets REC; the pads change it from the audio thread
+            const int mv = getInt(cm(cRec)), w = recWant_[f].load();
+            const bool hostBusy = foreign_.load(std::memory_order_relaxed) > 0;   // the host writes parameters now (a load?): taps wait
+            if (f != recMirF_) { recMirF_ = f; show(cm(cRec), (float)w); recMirSeen_ = w; }
+            else if (mv != recMirSeen_) { if (!hostBusy) { recWant_[f].store(mv); recMirSeen_ = mv; } }
+            else if (w != mv) { show(cm(cRec), (float)w); recMirSeen_ = w; }
+        }
+        if (getInt(kReload) == 1 && foreign_.load(std::memory_order_relaxed) == 0)
+        {   // RELOAD: a running take stops now (its fade) and is saved; then the voice plays its original file
+            show(kReload, 0.0f);
+            bool has;
+            { std::lock_guard<std::mutex> l(browseM_); has = !origPath_[f].empty(); }
+            if (has) { recWant_[f].store(0); forceStop_[f].store(1, std::memory_order_release); reloadPending_[f] = true; }
+        }
+        for (int v = 0; v < kVoices; ++v)
+            if (reloadPending_[v] && !recRun_[v].load(std::memory_order_relaxed) && recState_[v].load(std::memory_order_relaxed) == 0)
+            {
+                reloadPending_[v] = false;
+                std::string op;
+                { std::lock_guard<std::mutex> l(browseM_); op = origPath_[v]; }
+                if (op.empty()) continue;
+                if (origKeep_[v] && origKeepPath_[v] == op && cache_.find(resolve(op)) == cache_.end()) cache_[resolve(op)] = origKeep_[v];   // instant
+                assignVoice(v, op, true, true);
+            }
+        {
+            bool has;
+            { std::lock_guard<std::mutex> l(browseM_); has = !origPath_[f].empty(); }
+            show(kHasOrig, has ? 1.0f : 0.0f);
+        }
+        if (getInt(kRecClr) == 1 && foreign_.load(std::memory_order_relaxed) == 0) { show(kRecClr, 0.0f); recWant_[f].store(0); clearReq_[f].store(1, std::memory_order_release); }
+        const int st = recState_[f].load(std::memory_order_relaxed);
+        show(kRecLamp, st == 1 || (st == 2 && std::fmod(t, 500.0) < 250.0) ? 1.0f : 0.0f);
+        const livein::Segment* sg = seg_.load();
+        const bool noIn = !sg || (double)(livein::nowNs() - sg->h.lastProcessNs.load(std::memory_order_relaxed)) > 200e6;
+        show(kNoInput, noIn ? 1.0f : 0.0f);
+    }
+
+    // ---- pad colours (unofficial: measured on the MPC One G2, OS 3.10.1) ----
+    // The MPC app sets each pad's colour with F0 47 7F 00 65 00 04 <pad 0-15> <R> <G> <B> F7 (7-bit) on the panel's raw
+    // MIDI output, subdevice 0; it writes only on its own events (a hit, a track or mode change), and repaints all 16
+    // pads at a track change. driftLoop runs in the same process and writes the same message on the app's open handle.
+    // Only the instance whose page is on screen paints: a hidden label on every page (Seen Probe) is changed twice a second;
+    // the MPC asks for its text only while the page is shown (measured: 2 per second shown, 0 otherwise). When the window
+    // closes, the pads keep their last colours until the MPC repaints them.
+    // Rows: 1 voice colour while the voice plays; 2 orange while a gesture records, green while it plays back; 3 voice
+    // colour while a MOD envelope runs (LOOP: while On; ONCE: after a trigger until its end); 4 red while REC writes, blinking while it waits, dim red when the voice holds a live
+    // buffer. Brightest channel 76 (as the MPC's own pads).
+    std::atomic<double> seenAt_{-1e9};
+    std::atomic<uint32_t> padHeld_{0}, padTouched_{0};
+    static std::atomic<void*>& padOwner() { static std::atomic<void*> o{nullptr}; return o; }   // shared by all instances
+    static std::atomic<double>& padOwnerSeen() { static std::atomic<double> t{-1e9}; return t; }   // the owner's last heartbeat
+    int padFd_ = -1;
+    double padFdCheck_ = -1e9, padFull_ = 0, padSeenBump_ = 0;
+    uint32_t padSent_[16] = {};
+    bool padValid_[16] = {};
+    double padTouchUntil_[16] = {}, padLastWrite_[16] = {};
+    // the app's open handle to the panel's output subdevice 0 (a raw MIDI device whose name has "MPC"); -1 = none
+    static int findPadFd()
+    {
+#ifdef __linux__
+        for (int fd = 3; fd < 1024; ++fd)
+        {
+            char link[48], path[128];
+            std::snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+            const ssize_t n = readlink(link, path, sizeof path - 1);
+            if (n <= 0) continue;
+            path[n] = 0;
+            if (std::strncmp(path, "/dev/snd/midiC", 14) != 0) continue;
+            const int fl = fcntl(fd, F_GETFL);
+            if (fl < 0 || (fl & O_ACCMODE) == O_RDONLY) continue;
+            snd_rawmidi_info inf;
+            std::memset(&inf, 0, sizeof inf);
+            if (ioctl(fd, SNDRV_RAWMIDI_IOCTL_INFO, &inf) != 0) continue;
+            if (inf.stream == SNDRV_RAWMIDI_STREAM_OUTPUT && inf.subdevice == 0 && std::strstr((const char*)inf.name, "MPC")) return fd;
+        }
+#endif
+        return -1;
+    }
+    static uint32_t rgb(int r, int g, int b) { return (uint32_t)(r << 16 | g << 8 | b); }
+    uint32_t padColour(int pad, double t) const
+    {
+        // the screen's voice colours, saturated (LEDs mix a grey part to white): the smallest channel removed, the largest at 76
+        static const uint32_t voiceC[kVoices] = {rgb(76, 48, 0), rgb(0, 67, 76), rgb(76, 0, 58), rgb(43, 76, 0)};   // amber, cyan, magenta, lime
+        const int r = pad / 4, v = pad % 4;
+        switch (r)
+        {
+            case 0: return playing_[v].load(std::memory_order_relaxed) ? voiceC[v] : 0;
+            case 1: { const int st = gest_[v].state; return st == 1 ? rgb(76, 30, 0) : st == 2 ? rgb(0, 76, 0) : 0; }
+            case 2: return modEnvRun_[v][0].load(std::memory_order_relaxed) || modEnvRun_[v][1].load(std::memory_order_relaxed) ? voiceC[v] : 0;
+            default:
+            {
+                const int st = recState_[v].load(std::memory_order_relaxed);
+                if (st == 1) return rgb(76, 0, 0);
+                if (st == 2) return std::fmod(t, 500.0) < 250.0 ? rgb(76, 0, 0) : 0;
+                return recMem_[v] && sampleOf(v) == recMem_[v].get() ? rgb(10, 0, 0) : 0;
+            }
+        }
+    }
+    void padPass()
+    {
+        const double t = nowMs();
+        if (t - padSeenBump_ >= 500.0) { padSeenBump_ = t; bump(kSeen); }   // the heartbeat
+        const bool visible = t - seenAt_.load(std::memory_order_relaxed) < 1200.0;
+        std::atomic<void*>& owner = padOwner();
+        if (!visible) { void* me = this; owner.compare_exchange_strong(me, nullptr); for (bool& b : padValid_) b = false; return; }
+        // after a page switch both instances look shown for up to 1.2 s: the newer heartbeat wins (no back and forth)
+        const double mine = seenAt_.load(std::memory_order_relaxed);
+        if (owner.load() != this)
+        {
+            if (owner.load() != nullptr && mine <= padOwnerSeen().load() + 1.0) return;
+            owner.store(this);
+            for (bool& b : padValid_) b = false;   // newly shown: paint all 16
+        }
+        padOwnerSeen().store(mine);
+        if (t - padFdCheck_ >= 2000.0 || padFd_ < 0)   // the handle can change (the app reopens its devices)
+        {
+            if (t - padFdCheck_ >= 2000.0) { padFdCheck_ = t; padFd_ = findPadFd(); }
+            if (padFd_ < 0) return;
+        }
+        if (t - padFull_ >= 1000.0) { padFull_ = t; for (bool& b : padValid_) b = false; }   // once a second: all 16 again
+        const uint32_t held = padHeld_.load(std::memory_order_relaxed), touched = padTouched_.exchange(0, std::memory_order_relaxed);
+        if (touched) padTouchUntil_[0] = t + 400.0;   // the MPC's flash fades for a while after the release
+        // a hit makes the MPC paint the hit pad and other pads too (measured: pad 12 and pad 5 for one hit): while any pad
+        // is held, and 0.4 s after a release, all 16 are painted every 30 ms
+        const bool hot = held != 0 || t < padTouchUntil_[0];
+        for (int p = 0; p < 16; ++p)
+        {
+            const uint32_t c = padColour(p, t);
+            if (padValid_[p] && padSent_[p] == c && (!hot || t - padLastWrite_[p] < 30.0)) continue;   // a held pad: every 30 ms
+            const uint8_t m[12] = {0xF0, 0x47, 0x7F, 0x00, 0x65, 0x00, 0x04, (uint8_t)p, (uint8_t)(c >> 16 & 0x7F), (uint8_t)(c >> 8 & 0x7F), (uint8_t)(c & 0x7F), 0xF7};
+#ifdef __linux__
+            if (::write(padFd_, m, sizeof m) != (ssize_t)sizeof m) { padFd_ = -1; return; }
+#else
+            (void)m;
+#endif
+            padSent_[p] = c; padValid_[p] = true; padLastWrite_[p] = t;
         }
     }
 

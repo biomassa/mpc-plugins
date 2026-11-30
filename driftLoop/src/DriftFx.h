@@ -2,7 +2,7 @@
 //
 // Chain of one voice (after the engine: sample, amp envelope, pad attack / release):
 //   Resonator (Rings models, DriftReso.h; makes the voice stereo) -> Filter (saturating state variable filter, Morph LP-BP-HP) -> Drive -> Crush -> SRR -> AM (Dirt Mix = dry/wet of
-//   Drive..AM) -> level / pan -> tape delay (stereo, dry/wet) -> master -> the plugin's output.
+//   Drive..AM) -> Beads (granular, DriftBeads.h; rings out after the voice stops) -> level / pan -> tape delay (stereo, dry/wet) -> master -> the plugin's output.
 // Each effect has an On switch; switching crossfades over 10 ms, and an effect that is Off costs nothing. When the
 // voice turns off (release done) the effects fade out over 10 ms and stop; the delay's echoes ring out on their own
 // (with Delay Off the loop gain is capped at 90 %, so the tail always dies; then the delay stops computing).
@@ -13,6 +13,7 @@
 
 #include "dsp/math.h"
 #include "DriftReso.h"
+#include "DriftBeads.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,6 +50,7 @@ struct Settings
     float wow = 0.15f, flutter = 0.1f, sat = 0.3f; bool ping = false;
     float dWidth = 1.0f;             // stereo width of the echoes, 0 = mono .. 1 = as they are
     ResoSettings rs; float resoMix = 1.0f;      // resonator (the filter's Resonance is 'reso')
+    BeadsSettings bs;                           // granular (Beads); its On is bs.on
 };
 enum { kFilt = 0, kDrv, kCrush, kSrr, kAm, kDly, kReso, kNumFx };
 
@@ -67,6 +69,7 @@ public:
         dl_[1].assign((size_t)len, 0.0f);
         len_ = len; w_ = 0; clearPos_ = len_; running_ = false; quiet_ = len_;
         reso_.init();
+        beads_.alloc();
     }
 
     // audio thread (reset): states to zero; the delay line is cleared in pieces over the next blocks
@@ -78,9 +81,11 @@ public:
         reso_.init();
         if (dirty_) { clearPos_ = 0; dirty_ = false; }
         running_ = false; quiet_ = len_;
+        beads_.reset();
     }
 
     bool delayRunning() const { return running_; }
+    bool beadsBusy() const { return beads_.busy(); }
 
     // srcL/srcR: the voice before the effects (pad gain and envelope applied); gL/gR: level x pan per frame.
     // active: the engine made sound in this block. Adds the result x master to outL/outR.
@@ -108,8 +113,10 @@ public:
         const bool dlyWanted = s.on[kDly] || ramp_[kDly] > 0.0f;
         if (dlyWanted && clearPos_ >= len_ && !running_) { running_ = true; quiet_ = 0; tSm_ = s.dTime; }
         const bool dlyRun = running_ && clearPos_ >= len_;
+        // Beads (after AM, before level / pan): block based, so the frame loop splits around it while it is needed
+        const bool beadsCall = beads_.busy() || (s.bs.on && active);
 
-        if (!fxRun && !dlyRun)
+        if (!fxRun && !dlyRun && !beadsCall)
         {
             if (!active) { if (live_) { resetChain(); live_ = false; } return; }
             for (int i = 0; i < n; ++i)
@@ -163,7 +170,8 @@ public:
 
         float peakW = 0.0f;
         ctl_ = 0;   // filter coefficients at the first frame of every block (a filter just switched On is right at once)
-        for (int i = 0; i < n; ++i)
+        // pre: resonator .. AM of frame i into y[2]
+        auto pre = [&](int i, float* y)
         {
             for (int k = 0; k < kNumFx; ++k)
             {
@@ -173,7 +181,8 @@ public:
             }
             if (!active && fxRun) fade_ = std::max(0.0f, fade_ - rstep);
 
-            float y[2] = {srcL[i], stereo ? srcR[i] : srcL[i]};
+            y[0] = srcL[i]; y[1] = stereo ? srcR[i] : srcL[i];
+            dsend_[i] = ramp_[kDly];
             if (resoRun)
             {
                 const float r = ramp_[kReso];
@@ -253,7 +262,11 @@ public:
                 }
                 if (nch == 1) y[1] = y[0];
             }
-            const float yl = y[0] * gL[i], yr = y[1] * gR[i];
+        };
+        // post: level / pan, tape delay, output of frame i
+        auto post = [&](int i, float y0, float y1)
+        {
+            const float yl = y0 * gL[i], yr = y1 * gR[i];
             float oL = yl, oR = yr;
             if (dlyRun)
             {
@@ -273,7 +286,7 @@ public:
                     ddc_[c] += dcA * (r - ddc_[c]);
                     rd[c] = r - ddc_[c];
                 }
-                const float send = ramp_[kDly];
+                const float send = dsend_[i];
                 const float fb = fbOff + (fbOn - fbOff) * send;
                 float inL, inR;
                 if (s.ping)
@@ -297,6 +310,14 @@ public:
             }
             outL[i] += oL * master;
             if (outR) outR[i] += oR * master;
+        };
+        if (!beadsCall)
+            for (int i = 0; i < n; ++i) { float y[2]; pre(i, y); post(i, y[0], y[1]); }
+        else
+        {
+            for (int i = 0; i < n; ++i) { float y[2]; pre(i, y); bL_[i] = y[0]; bR_[i] = y[1]; }
+            beads_.process(bL_, bR_, n, active, s.bs);
+            for (int i = 0; i < n; ++i) post(i, bL_[i], bR_[i]);
         }
         if (fxRun && !active && fade_ <= 0.0f) { resetChain(); live_ = false; }
         if (dlyRun)
@@ -353,6 +374,8 @@ private:
     float ramp_[kNumFx] = {};
     Reso reso_;
     float exc_[Reso::kMaxN] = {}, resL_[Reso::kMaxN] = {}, resR_[Reso::kMaxN] = {};
+    Beads beads_;
+    float bL_[Reso::kMaxN] = {}, bR_[Reso::kMaxN] = {}, dsend_[Reso::kMaxN] = {};
     bool init_ = false, live_ = false;
     float fade_ = 0.0f;
     uint32_t ctl_ = 0, rng_ = 0x2545F491u;

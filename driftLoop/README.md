@@ -2,15 +2,15 @@
 
 driftLoop is a free-running looper instrument for Akai MPC standalone hardware (MPC OS 3.10.1 or later), by blackdingus. Its loops do not follow the tempo. It is made for live performance. It is loosely based on the Max patch `oual_qroccss` (Philip Meyer, 2024, after an anonymous 2007 original).
 
-**Status: 0.2.0.** Tested on the MPC One G2, in the unit tests and in the host simulator.
+**Status: 0.3.0.** Tested on the MPC One G2, in the unit tests and in the host simulator.
 
 ## What it does
 
 - 4 voices. Each voice loops a part of a WAV sample.
-- Pads switch voices 1-4 on and off. Each voice has its own note (SETUP: V1 Note - V4 Note, default 72, 74, 76, 77: the notes of pads 1-4 on a plugin track, measured on the MPC One G2). LEARN (SETUP): set it On, then hit 8 pads (or keys): the first 4 become the notes of voices 1-4, the next 4 the gesture pads of voices 1-4, and Learn goes Off. While Learn is On, the pads do not play.
+- Pads switch voices 1-4 on and off. Each voice has its own note (SETUP: V1 Note - V4 Note, default 72, 74, 76, 77: the notes of pads 1-4 on a plugin track, measured on the MPC One G2). LEARN (SETUP, second sub-page): tap LEARN, then hit 16 pads (or keys): voices 1-4, the gesture pads of voices 1-4, the envelope trigger pads (row 3: E1-E4 Note) and the REC pads (row 4: R1-R4 Note); then Learn goes Off. While Learn is On, the pads do not play.
 - Pad (per voice): Latch (tap on, tap off) or Hold (the voice sounds while you hold the pad).
 - Re-entry (per voice): Ghost (the loop keeps running when the voice is off, so you come back in where it is now) or Restart (the loop starts again from its start, or from its end when reversed).
-- Speed: -2400 to +2400 cents (1/4x to 4x). Snap (per voice) pulls the speed to the degrees of the tuning. Speed 0 is the original speed.
+- Speed: -2400 to +2400 cents (1/4x to 4x) on the right 90 % of the knob. The left 10 % slows down from 1/4x to 0 (the loop stops at the left end; the text shows only the factor, for example `x0.120`). Snap (per voice) pulls the speed to the degrees of the tuning (not in the slow-down part). Speed 0 c is the original speed.
 - Direction: Fwd, Rev or Ping (ping-pong).
 - Rand Pos: at each wrap the start and the end of the loop move by a random amount (start and end separately). 100 % = up to one loop length.
 - Crossfade (one setting for all voices, 0-200 ms, default 20 ms): at each wrap the end fades into the next start; at each ping-pong turn the turn is rounded.
@@ -26,9 +26,9 @@ driftLoop is a free-running looper instrument for Akai MPC standalone hardware (
 
 ## Effects (per voice)
 
-Each voice has its own effects. The order is: amp envelope and pad attack / release -> Resonator (see below) -> Filter -> Drive -> Crush -> SRR -> AM -> level and pan -> tape delay -> Master.
+Each voice has its own effects. The order is: amp envelope and pad attack / release -> Resonator (see below) -> Filter -> Drive -> Crush -> SRR -> AM -> Beads (granular, see below) -> level and pan -> tape delay -> Master.
 
-- Each effect has an On / Off button (RESO, FILTER, DRIVE, CRUSH, SRR, AM, DELAY). Off = no effect and no CPU. A switch fades over 10 ms. All effects are Off in a new instance.
+- Each effect has an On / Off button (RESO, FILTER, DRIVE, CRUSH, SRR, AM, BEADS, DELAY). Off = no effect and no CPU. A switch fades over 10 ms. All effects are Off in a new instance.
 - **Filter** (a saturating state variable filter: the resonance gets thick and compresses when it is loud): Morph (LP at the left, BP at the centre, HP at the right; between them a mix), Cutoff (20 Hz - 20 kHz), Resonance (at the top it self-oscillates: a tone without input), Filt Drive (gain 1-8x into the filter).
 - **Drive**: Drive (gain 1-40x), Drive Type (Soft = round clipping, Hard = hard clipping, Fold = wave folding), Drive Tone (tilt around 1 kHz: right = brighter, left = darker, up to 12 dB between highs and lows), Dirt Mix (dry / wet of Drive, Crush, SRR and AM together).
 - **Crush**: Crush (16 bit to 1 bit), Dither (noise before the rounding, 0-1 step).
@@ -49,11 +49,87 @@ From Mutable Instruments Rings (MIT, Emilie Gillet). The voice's sound excites t
 - STEREO / MONO (button above column 4): STEREO puts the odd modes / strings left and the even ones right; Reso Width sets how wide. MONO mixes them; the same fader is then Reso Bal (Odd / Equal / Even), with its own value.
 - The output goes through the limiter of Rings, so the resonance cannot grow without limit.
 
+## Beads (per voice, FX 4)
+
+The granular processor of Mutable Instruments Beads (MIT, Emilie Gillet). It records the voice into its buffer and plays grains from it. It comes after AM and before level / pan, so the delay gets the grains too.
+
+- BEADS (button at the top left) switches it On / Off.
+- Grain Time: where in the buffer the grains start (left = the newest sound, right = up to the whole buffer back). Grain Size: the grain length (left of one third = reversed grains). At the top (above 99 %), Beads changes to its delay / beat-repeat mode. Grain Shape: the grain envelope. Grain Pitch: -24 to +24 semitones; with the voice's Snap On, it snaps to the degrees of the tuning.
+- Time Rnd, Size Rnd, Shape Rnd, Pitch Rnd: Beads' attenuverters, with Beads' knob curve (a small dead zone at the centre). Right of the centre: each grain gets a random value; the knob sets how far it can go. Left of the centre: each grain gets a random part of that randomness (some grains change little, some up to the full range). In the delay mode (Grain Size at the top), Pitch Rnd moves the pitch in a random walk: slow on the left, fast on the right.
+- Density: left of the centre = grains at regular intervals (Clock), right = grains at random times (Random). Further from the centre = more grains. At the centre (48-52 %) Beads makes no grains by itself.
+- Feedback, Beads Mix (dry / wet with Beads' law, but without its lower dry level: 0 % = the dry as with BEADS Off, 50 % = the dry at 0.75 and the grains at 1.125, 100 % = grains only), Reverb (Beads' reverb, on the dry and the grains).
+- Media: DIGI (Digital, 48 kHz 16 bit), VINT (Vintage, 32 kHz 12 bit), CLEAN (Clean tape, 48 kHz with 24 kHz 12-bit storage), DIRTY (Dirty tape, 24 kHz mu-law, wow and flutter). Each mode runs at its own rate, as on the module; driftLoop converts the sample rate in and out. The buffer is 4 s (Digital), 8 s (Vintage), 11 s (Clean tape) or 16 s (Dirty tape); Beads Out Mono doubles it.
+- Beads Out: Stereo or Mono (Beads' mono mode: one channel in the buffer, the grains are still panned).
+- Freeze: the buffer stops recording; the grains play what is in it. Freeze is On while the Freeze toggle is On. (Pads 13-16 are the REC pads.)
+- Seed: Off = no grains. On = grains (each change from Off to On fires one grain at once; at the Density centre that is the only grain). Locked = grains (at the Density centre, none). Default Locked, as the module at power-on.
+- The dry sound stays clean: only the grains go through the low rates and the media colour. The grains are about 3 ms later than the dry sound (the rate conversion and Beads' 32-frame blocks); the dry is not delayed.
+- Beads uses the voice signal as it is (no automatic input gain as on the module).
+- When the voice stops, Beads rings out. It stops when the input and the output were quiet (below -90 dB) for the whole buffer length. Freeze keeps it running.
+- A Media or Beads Out change: Beads fades to the dry sound (10 ms), clears its buffer (12 audio blocks: about 35 ms at 128 frames per block), and starts again in the new mode.
+
+## MOD (per voice)
+
+Each voice has 4 modulation sources: LFO 1, LFO 2, ENV 1, ENV 2. Each has an On / Off button (the button with its name at the top left of its page). All are Off in a new instance. A source that is Off costs nothing.
+
+- Each source has 4 slots: DEST (the destination) and AMOUNT (-100 % to +100 %). 100 % = half the range of the destination's knob. As with the MPC's own LFOs, the knobs, faders, value texts, PLAY markers and circles show the modulated value (15 updates per second, focused voice; PLAY circles all voices). Turning a knob sets the centre that the modulation moves around; the project saves the centre.
+- LFO: BIPOLAR (default) = -1 to +1 around the knob, UNIPOLAR = 0 to +1 (the button above the LFO picture). ENV: 0 to +1. A negative Amount pushes the other way.
+- The modulation is computed once per audio block (2.9 ms at 128 frames).
+- DEST: touch the DEST field (LFO pages) or the name line of an AMOUNT knob (ENV pages). The list opens with the groups (Playback, Resonator, Filter / Dirt, Beads, Delay, Modulation) and 'none'. Touch a group, then a parameter. '..' goes back. The DEST Q-Link steps through all destinations.
+- Destinations: Start, Length, Speed, Pitch, Time, Rand Pos, Level, Pan; Reso Pitch, Structure, Brightness, Damping, Position, Reso Width (or Reso Bal in Mono), Reso Mix; Morph, Cutoff, Resonance, Filt Drive, Drive, Drive Tone, Dirt Mix, Crush, Dither, SRR, SRR Jitter, AM Depth, AM Rate; the 12 Beads controls Grain Time to Reverb; Dly Time, Dly Feedback, Dly Tone, Dly Mix, Wow, Flutter, Saturation, Dly Width; L1 Rate, L2 Rate, L1 PW, L2 PW, ME1 Time, ME2 Time, and the Amounts of the other sources' slots (a source cannot change its own Amounts).
+- LFO (LFO 1, LFO 2 pages): RATE (0.01-50 Hz; with SYNC On the knob steps through the divisions 1/64 to 8 bars, each triplet, straight and dotted, at the MPC tempo), SHAPE (Sine, Triangle, Saw, Inv Saw, Square, Step Rnd, Smooth Rnd), PW (Square, 5-95 %), PHASE (0-360°), SYNC, RESET (On: the LFO starts again at PHASE when the MPC starts playing and when its loop wraps). The LFOs run free; a voice start does not restart them. Defaults: 1 Hz, Sine, PW 50 %, Phase 0, Sync Off (1 bar), Reset Off.
+- ENV (ENV 1, ENV 2 pages): a drawn shape (tap = add a point, drag = move, double tap = remove; default: a flat line at 100 %). BIPOLAR / UNIPOLAR (top bar, default UNIPOLAR): Unipolar = 0 to +1 (the bottom = no change); Bipolar = like PAN ENV, the centre line = no change, up = +, down = -. A change keeps the shape. CLEAR (top bar) sets the shape to the default line of the polarity (Unipolar: 100 %, Bipolar: the centre); TIME, MODE and SYNC stay. TIME (0.01-30 s, or a division with SYNC On), MODE (ONCE: plays one time when triggered, then holds its last point; before the first trigger it holds its first point. LOOP: repeats, runs free), SYNC, PAD TRIG. A ONCE envelope starts when its voice starts from its pad, and on the voice's row-3 pad (E1-E4 Note, pads 9-12) while PAD TRIG is On (default On). Default Time 2 s.
+- Gestures: a playing gesture sets the centre of the parameters it plays (pan and level; Speed / Pitch and Time if the gesture changed them), as your finger did. MOD moves around that centre, also while the gesture plays.
+- PLAY field: a thin violet ring around a voice's circle shows that an On source of that voice has a slot on Level or Pan. A drag on a modulated circle sets the centre so that the circle stays under the finger.
+- LFO pages, column 2 below SYNC / RESET: a picture of the LFO: the shape (with PW and PHASE) over 2 s (with SYNC: 1 bar) in the voice's colour, from the centre line (Bipolar) or from the bottom (Unipolar). Step Rnd and Smooth Rnd are drawn as they run (a sweep from left to right). The BIPOLAR / UNIPOLAR button is above the picture.
+- Parameter names: mirrors 'L1 Rate', 'ME1 Time', 'L2 Amt 3'; per voice 'V2 L1 Rate'. ME = MOD envelope ('E1' is the AMP ENV of voice 1).
+
+## Live recording (REC page)
+
+driftLoop records live audio into a voice while the voice plays. driftLoop is an instrument, and the MPC gives no audio input to instruments. The input comes from the effect **driftLoop In** (`../driftLoopIn`). Put it as an insert on an audio track that has the live sound, for example a track with the input In 1/2 and Monitor In (or a record-armed track). With Monitor Auto and the track not armed, the insert gets no sound (measured). driftLoop In does not change the sound.
+
+- REC page: push PLAY again. The header shows the voice's file, NO INPUT (red, when driftLoop In does not run), RELOAD, CLEAR and the V1-V4 buttons.
+- REC (the button, or pads 13-16 for voices 1-4): starts and stops recording on the voice. The button is red while the voice records. It blinks while REC waits (for the bar with SYNC On, or for the buffer). REC does not start or stop the voice.
+- Each voice has its own buffer of up to 60 s (21 MB). driftLoop reserves it at the voice's first REC.
+- MODE LOOP (default): the write head moves at normal speed through the whole buffer. It starts at the loop start and goes back to the buffer start at the end. FEEDBACK (default 75 %) sets how much of the old audio stays: 0 % = the new input replaces the old audio, 100 % = the layers do not fade.
+  - A voice with a WAV file: REC copies the file into the buffer (cut to BUF LEN) and records onto the copy. The original file does not change.
+  - An empty voice (after CLEAR, or with no file): the first take starts at 0 and grows until you stop it or until it reaches BUF LEN. Then the length stays and the write head goes back to the start. REC stays on.
+- MODE ROLLING: while REC is on, the voice records all the time and plays a region behind the write head. Start = how far back from now, Length = the region size. REC off stops the writing: the region stays on the last audio. A play head that leaves the region (Speed not 1x) jumps one region length, with a crossfade (Crossfade, SETUP). PING turns at the region edges. Rand Pos has no effect. The AMP / PAN envelopes in Loop sync run on their Free TIME. FEEDBACK also applies. STRETCH works in ROLLING.
+- SYNC On: REC starts and stops at the next bar while the MPC plays. When the MPC is stopped, REC starts and stops at once.
+- INPUT: IN 1 (left channel of the driftLoop In track), IN 2 (right channel) or STEREO. Default IN 1. A STEREO take on a mono buffer makes the buffer stereo.
+- BUF LEN (1-60 s, default 30 s): the size of the voice's buffer. A change while REC is off cuts the buffer or adds silence at its end. BUF LEN and INPUT do not change while REC is on (they are dimmed).
+- FADE (1-50 ms, default 5 ms): where a play head crosses the write head, the level dips for 2 x FADE. A play head that moves with the write head (1x, no crossing) gets no dip. The start and the end of a take also fade over FADE in the buffer.
+- LENGTH on the REC page is the voice's Length.
+- Files: when a LOOP take stops, driftLoop writes it as a 32-bit float WAV in `/storage/driftLoop Recordings` (Internal > driftLoop Recordings in the sample list). The name is `LiveLoop-YYYYMMDD-HHMMSS-VoiceN.wav` (the date and time of the MPC). IN 1 and IN 2 takes are mono. The file becomes the voice's file, and the next take on the voice overwrites it. driftLoop does not save a ROLLING buffer. When you load another file on the voice during a take, the take stops and driftLoop saves it.
+- CLEAR (header): the voice has no file and no audio after it. Files are not deleted. The voice keeps its original file for RELOAD; when it played a normal file (not a take), that file becomes the original.
+- RELOAD (header, left of CLEAR): the voice plays again the file it played before its REC (a file that is not in `driftLoop Recordings`). A running take stops first (its fade, also with SYNC On) and is saved. The original is saved with the project. RELOAD is grey when the voice has no original. driftLoop keeps the original in memory, so RELOAD is instant.
+- Waveform: the same as on PLAY. While the voice records, a red square under the waveform shows the write head. In ROLLING the waveform shows the whole buffer and does not move. A bar in the voice's colour under it shows the region. The start and end lines are hidden in ROLLING (also on PLAY), and a drag on the waveform does nothing.
+- MONITOR (per voice, default Off) and MON LEVEL (-inf to +6 dB, default -12 dB): the voice plays its live INPUT through its effects, its level and its pan, also while the voice is off. The input is about 6 ms late. While driftLoop runs, driftLoop In is silent, so you hear the input only through MONITOR (the audio track can stay on its normal output).
+- Layout: the header, the waveform, then three rows: MONITOR, MON LEVEL; REC, MODE, SYNC, FEEDBACK; INPUT, LENGTH, BUF LEN, FADE.
+- Q-Links on the REC page work in rows (the other pages in columns), top row first: bank 1 MONITOR, MON LEVEL; bank 2 (REC has no knob), MODE, SYNC, FEEDBACK; bank 3 INPUT, LENGTH, BUF LEN, FADE. The frame on the screen shows the active row.
+
+## Pad colours
+
+driftLoop lights the 16 pads to show what its voices do:
+
+| Row | Pads | Colour |
+|---|---|---|
+| 1 | 1-4 (voices) | the voice's colour while the voice plays |
+| 2 | 5-8 (gestures) | orange while a gesture records (pad held), green while it plays back |
+| 3 | 9-12 (envelope triggers) | the voice's colour while a MOD envelope runs (LOOP: while the envelope is On; ONCE: from a trigger to its end) |
+| 4 | 13-16 (REC) | red while the voice records, blinking while REC waits, dim red when the voice holds a live recording |
+
+- Other pads are dark. The colours show the current state, also right after a project load.
+- Only the driftLoop whose window is on screen paints the pads. With several driftLoops, the one you look at paints. driftLoop knows this from a hidden label on each of its pages: the MPC asks for its text only while the page is shown (measured).
+- When you close driftLoop's window, the pads keep their last colours until the MPC repaints them (a pad hit, a track or mode change). At a track change the MPC repaints all pads itself.
+- When you hit a pad, the MPC flashes it (and sometimes another pad). While a pad is held, and 0.4 s after you let go, driftLoop paints all 16 pads every 30 ms.
+- The colours are the voice colours of the screen, saturated for the LEDs; recording is pure red.
+- This is not part of the SDK. driftLoop sends the MPC's own pad colour message (measured on the MPC One G2, OS 3.10.1) to the MPC's panel. A firmware update can change this.
+
 ## Gesture recorder
 
 - Pads 5-8 (the second row; notes G1 Note - G4 Note, default 79, 81, 83, 84) belong to voices 1-4.
 - Hold a pad: driftLoop records the movement of that voice's circle (pan and level), its Speed (Pitch in STRETCH) and its Time, for as long as you hold the pad (up to 60 s). A red ring shows the recording.
-- Release the pad: the movement plays back in a loop and the circle moves by itself (dashed ring). Touches on that circle are ignored. Speed (or Pitch) and Time are played back only if they changed during the recording.
+- Release the pad: the movement plays back in a loop and the circle moves by itself (dashed ring). A tap on that circle selects its voice, but you cannot drag it. Speed (or Pitch) and Time are played back only if they changed during the recording.
 - Touch the pad two times quickly: the gesture is cleared and the circle follows your finger again.
 - The project keeps the gestures.
 
@@ -67,12 +143,15 @@ A project also keeps which voices were playing: after a load, the Latch voices t
   - Field: one circle for each voice. Left-right is the pan, up-down is the level like a mixer fader (bottom = silent, middle = -12 dB, top = 0 dB). Drag a circle to move it. A bright circle plays, a dim circle is off. The focused voice has a white ring.
   - The edit focus is the last voice you touched (its pad or its circle).
   - Sample list: a list of the WAV files. Drag it with the finger to scroll. Touch a row to load the file on the focused voice. X closes the list.
+- **REC** (push PLAY again): live recording of the focused voice. See "Live recording (REC page)".
 - **VOICE**: all settings of the focused voice, in the same places as the Q-Links. The V1-V4 buttons at the top left change the focused voice. Touch the SAMPLE field to open the sample list. The Speed field is called PITCH while the voice is in STRETCH. Stretch has two buttons, VARI and STRETCH. The segment buttons show their words in the pictures.
 - Sample List (Q-Link 10): a turn opens the list; while it is open, a turn scrolls it. Touch a row to load the file.
+- **ENV** (press again for the next sub-page): AMP ENV and PAN ENV.
 - **AMP ENV**: the amplitude envelope of the focused voice, in its colour, like the MPC's own envelope editor. The V1-V4 buttons at the top left change the focused voice. A small white square under the envelope moves with the envelope position (white while the voice plays, grey while it is off). Touch an empty place to add a point, drag a point to move it, touch a point two times quickly to remove it. The first and the last point move up and down only. Under the envelope: LOOP / FREE and the Rate pads, then controls that you touch to select (Q-Link, data wheel, double tap for the big editor): RATE (LOOP) or TIME (FREE), PAD ATTACK, PAD RELEASE. Q-Links: 1 Rate / Time, 2 Pad Attack, 3 Pad Release, 4 Loop / Free. CLEAR (4th place of the bottom row) resets the shape: flat at 100 % (PAN: flat at the centre); the timing stays.
 - **PAN ENV**: the pan envelope of the focused voice, through the centre (bipolar): up = more right, down = more left, added to the voice's pan in the field. Same editing, V1-V4 buttons, square and LOOP / FREE / Rate / Time as AMP ENV. Q-Links: 1 Rate / Time, 4 Loop / Free. For a stereo sample it is off (the page shows STEREO SAMPLE: PAN ENV OFF; you can still edit it).
-- **EFFECTS**: the effects of the focused voice, on 3 sub-pages (press EFFECTS again for the next one). FX 1: Filter (Q-Links 1-4: Morph, Cutoff, Resonance, Filt Drive) and Drive (5-8: Drive, Drive Type, Drive Tone, Dirt Mix). FX 2: Crush / SRR (1-4: Crush, Dither, SRR, SRR Jitter) and AM (5-8: AM Depth, AM Rate, AM Shape, AM Track). FX 3: Delay (1-4: Dly Time, Dly Feedback, Dly Tone, Dly Mix; 5-8: Wow, Flutter, Saturation, Ping-pong; 9: Dly Width). The function key shows the name of the open sub-page (FX 1, FX 2, FX 3). The On / Off buttons are above the blocks. The V1-V4 buttons are at the top right.
-- **SETUP**: Tuning, Stop Kills, Crossfade, Learn, MIDI Ch (Omni or 1-16), Master, V1 Note - V4 Note, G1 Note - G4 Note.
+- **MOD** (between ENV and EFFECTS; press again for the next sub-page): LFO 1, LFO 2, ENV 1, ENV 2 of the focused voice. LFO pages: column 1 RATE, SHAPE, PW, PHASE; column 2 SYNC, RESET and the LFO picture; column 3 DEST 1-4; column 4 AMOUNT 1-4 (the Q-Links beside them). ENV pages: the shape on the top half; row 3 TIME, MODE, SYNC, PAD TRIG; row 4 AMOUNT 1-4, each named by its destination. The V1-V4 buttons are at the top right.
+- **EFFECTS**: the effects of the focused voice, on 4 sub-pages (press EFFECTS again for the next one). FX 1: Filter (Q-Links 1-4: Morph, Cutoff, Resonance, Filt Drive) and Drive (5-8: Drive, Drive Type, Drive Tone, Dirt Mix). FX 2: Crush / SRR (1-4: Crush, Dither, SRR, SRR Jitter) and AM (5-8: AM Depth, AM Rate, AM Shape, AM Track). FX 3: Delay (1-4: Dly Time, Dly Feedback, Dly Tone, Dly Mix; 5-8: Wow, Flutter, Saturation, Ping-pong; 9: Dly Width). FX 4: Beads (1-4: Grain Time, Time Rnd, Grain Size, Size Rnd; 5-8: Grain Shape, Shape Rnd, Grain Pitch, Pitch Rnd; 9-12: Density, Feedback, Beads Mix, Reverb; 13-16: Media, Beads Out, Freeze, Seed). The function key shows the name of the open sub-page (FX 1 to FX 4). The On / Off buttons are above the blocks. The V1-V4 buttons are at the top right.
+- **SETUP** (press again for LEARN): SETUP has Tuning, MIDI Ch (Omni or 1-16), Master, Crossfade and Stop Kills. LEARN has the LEARN button and the 16 pad notes: V1-V4 Note (pads 1-4, voices), G1-G4 Note (pads 5-8, gestures), E1-E4 Note (pads 9-12, envelope triggers, default 86, 88, 89, 91), R1-R4 Note (pads 13-16, REC, default 93, 95, 96, 98).
 - A new instance puts the 4 voices side by side in the middle, at the bottom of the field (silent). Drag a voice up to hear it. Stop Kills Off (default): the loops keep running when you press Stop. On: Stop switches every voice off.
 
 ## Q-Links on PLAY (MPC numbering: column page x 4 + knob)
@@ -132,6 +211,18 @@ Resonator (Rings), measured on the MPC One G2 (2026-11-29, same test program, 4 
 | + Reso String | 12.3 % | 15.9 % |
 | Pitch +2400 c + Reso Modal | 18.2 % | 21.5 % |
 
+Beads, measured on the MPC One G2 (driftLoop's Beads code with the rate conversion in a test program, grains on, 128-frame blocks):
+
+| Case | Average | Worst block |
+|---|---|---|
+| 1 voice, Density 75 %, Reverb 0 | 0.9-1.2 % | 2.2-2.7 % |
+| 2 voices, Density 75 %, Reverb 0 | 1.8-2.3 % | 3.2-3.9 % |
+| 1 voice, worst settings | 2.0-3.3 % | 4.7-5.8 % |
+| 2 voices, worst settings | 4.1-6.8 % | 7.3-10.8 % |
+| Start (buffer clear), 2 voices | | 4.6 % |
+
+The ranges are over the 4 Media modes (Digital costs the most, Dirty tape the least). Worst settings: Density 100 %, Grain Size 90 %, Feedback 100 %, Reverb 100 %, all Rnd at the maximum, Grain Pitch +24. The rate conversion alone is 0.1-0.3 %. Beads Off costs nothing.
+
 Each STRETCH voice computes its grains in its own block (voice 1 in block 1, voice 2 in block 2 ...), so the 4 voices do not add up in one block. A voice in VARI uses no Bungee work. The test program ran beside the MPC app; the cost inside the MPC app is not measured yet.
 
 ## Build and test
@@ -165,10 +256,10 @@ Copy the folder `build/blackdingus - VST - driftLoop` into `VST2 Plugins` on the
 
 driftLoop is inspired by the Max patch `oual_qroccss` from Philip Meyer's Max tutorials ([github.com/pdmeyer/philip-meyer-max-tutorials](https://github.com/pdmeyer/philip-meyer-max-tutorials), YouTube [@p__meyer](https://www.youtube.com/@p__meyer), MIT licence), which updates an original patch by an unknown author (2007). Philip Meyer describes it in the video [Overhauling a 15-year-old Max patch for Oneohtrix Point Never](https://www.youtube.com/watch?v=eOrdwyW28uc). driftLoop is a new implementation; it contains no code from the patch. The Drive, Crush, SRR and AM effects follow the idea of the patch's effects; the filter and the tape delay are new.
 
-The resonator uses code from [Mutable Instruments Rings](https://github.com/pichenettes/eurorack) and [stmlib](https://github.com/pichenettes/stmlib) by Emilie Gillet, MIT licence (`third_party/mi-rings`: the files it needs, the sample rate changed to 44.1 kHz, see its README). The Drive, Crush, SRR and AM effects follow the ideas of the effects in `oual_qroccss`.
+The resonator uses code from [Mutable Instruments Rings](https://github.com/pichenettes/eurorack), the granular effect uses code from Mutable Instruments Beads (same repository), both with [stmlib](https://github.com/pichenettes/stmlib), by Emilie Gillet, MIT licence (`third_party/mutable-instruments`: the files they need, with small changes listed in its README). The Drive, Crush, SRR and AM effects follow the ideas of the effects in `oual_qroccss`.
 
 STRETCH uses [Bungee](https://github.com/kupix/bungee) (Basic edition) by Parabola Research, MPL-2.0. driftLoop contains the Bungee files that it needs in `third_party/bungee`, without changes, at commit 61f52bf: Bungee itself, parts of [Eigen](https://eigen.tuxfamily.org) (MPL-2.0, built with EIGEN_MPL2_ONLY) and [pffft](https://bitbucket.org/jpommier/pffft) (FFTPACK licence, BSD-like). Their licence files are in that folder.
 
 ## Licence
 
-MIT. The test samples are made by the plugin's own script. The files in `third_party/bungee` keep their own licences (MPL-2.0 and the FFTPACK licence) and the files in `third_party/mi-rings` theirs (MIT), see above. The plugin folder has `Content/THIRD-PARTY-NOTICES.txt` with these notices, so every copy of the plugin carries them.
+MIT. The test samples are made by the plugin's own script. The files in `third_party/bungee` keep their own licences (MPL-2.0 and the FFTPACK licence) and the files in `third_party/mutable-instruments` theirs (MIT), see above. The plugin folder has `Content/THIRD-PARTY-NOTICES.txt` with these notices, so every copy of the plugin carries them.

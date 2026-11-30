@@ -36,6 +36,7 @@ WX, WY, WW, WH = 40, 52, 1200, 160         # waveform
 COLS, COLW, LEVELS = 240, 5, 40
 FX, FY, FW, FH = 40, 232, 1200, 380        # field
 MARK, RING = 64, 80
+MR = RING + 32                              # MOD ring (outside the focus ring and the gesture rings)
 PADM = 16                                  # touch pads reach this far past the edges (kPadM)
 LX, LY, LW = 300, 64, 680                  # list panel
 LIST_ROWS, LPITCH, LROWH = 10, 46, 42
@@ -156,6 +157,96 @@ def reset_buttons():
     return out
 
 
+def wave_parts(tag, wy=WY):
+    """the waveform of the focused voice (PLAY and REC): film-strip columns, the out-of-loop shade, the start / end lines
+    (hidden while the focused voice is ROLLING: they would move all the time over the film strips) and the playhead."""
+    c = [image(f"wbg{tag}", "ff141414", f"{WX} {wy} {WW} {WH}")]
+    for k in range(COLS):
+        c.append(entry(f"w{tag}{k}", "Image", {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": "dl_wave.png",
+                                               "numFrames": 4 * LEVELS, "handleName": prm(f"W{k}")},
+                       f"{WX + k * COLW} {wy} {COLW} {WH}"))
+    loop = [f"IndexedEnabling/0/2/{prm('Rec Mode')}"]
+    # out-of-loop shade: a 1200 px picture whose right (left) edge sits on the start (end) marker
+    c.append(xypad(f"shadel{tag}", prm("Mark Start"), FIXED_MID, "dl_shade.png", f"{WX - WW} {wy} {2 * WW} {WH}", loop))
+    c.append(xypad(f"shader{tag}", prm("Mark End"), FIXED_MID, "dl_shade.png", f"{WX} {wy} {2 * WW} {WH}", loop))
+    c.append(image(f"wmaskl{tag}", BG, f"0 {wy} {WX} {WH}"))
+    c.append(image(f"wmaskr{tag}", BG, f"{WX + WW} {wy} {1280 - WX - WW} {WH}"))
+    # start / end lines (3 px: pad width WW + 3 puts the left edge at value * WW)
+    c.append(xypad(f"mks{tag}", prm("Mark Start"), FIXED_MID, "dl_mark.png", f"{WX - 1} {wy} {WW + 3} {WH}", loop))
+    c.append(xypad(f"mke{tag}", prm("Mark End"), FIXED_MID, "dl_mark.png", f"{WX - 2} {wy} {WW + 3} {WH}", loop))
+    # playhead of the focused voice: a square under the waveform
+    # (measured: a playhead over the waveform made the MPC redraw its 240 film strips, 40 % of a core)
+    c += head_bars("p" + tag, prm("Playhead"), WX, wy + WH + 4, WW)
+    return c
+
+
+# REC page: header 0-40, waveform from RWY (the PLAY film strips at their own height), the playhead squares, the write head
+# strip (8 px), the ROLLING region bar (6 px), then three rows of controls (Q-Link banks, top row first)
+RWY = 44
+RY = RWY + WH + 14
+RGY = RY + 10
+REC_ROW_Y = (236, 346, 497)
+
+
+def rec_tab_extras():
+    """REC page (PLAY key, second page): header (file name, NO INPUT, CLEAR, V1-V4), the PLAY waveform with the red write
+    head square and the ROLLING region bar under it, and the REC button (row 3, column 1). The kit controls come from
+    ui.json."""
+    c = []
+    for v in range(4):
+        c.append(label(f"rhs{v}", "Value", prm("Sample"), f"{HX} 0 330 40", 30, hexa(VOICE_C[v]), vis=[focus_is(v)]))
+    c.append(label("rnoin", "Name", f"WithName[NO INPUT]/{prm('No Input')}", f"{HX + 336} 0 140 40", 30, "ffe83a3a",
+                   vis=[f"IndexedEnabling/1/2/{prm('No Input')}"], style="SemiBold"))
+    # RELOAD: the voice's original file again (grey text when there is none)
+    c.append(image("rrldoff", "0", "522 4 140 32", vis=[f"IndexedEnabling/0/2/{prm('Has Original')}"], img="dl_rreload_dim.png"))
+    c.append(image("rrldon", "0", "522 4 140 32", vis=[f"IndexedEnabling/1/2/{prm('Has Original')}"], img="dl_rreload.png"))
+    c.append(button("rrld", prm("Reload"), "dl_none.png", "dl_none.png", 1, 1, "522 4 140 32"))
+    c.append(button("rclr", prm("Rec Clear"), "dl_rclear.png", "dl_rclear.png", 1, 1, "668 4 140 32"))
+    c += voice_buttons("r", 4, 816)
+    c += wave_parts("r", RWY)
+    # the write head: a red square on its own strip (shown while the focused voice records)
+    c.append(xypad("rwh", prm("Write Head"), FIXED_MID, "dl_wsq.png", f"{WX - 4} {RY} {WW + 8} 8",
+                   vis=[f"IndexedEnabling/1/2/{prm('Write Shown')}"]))
+    # ROLLING region bar: not wrapped = a full bar with the outside masked; wrapped = the two parts from the edges
+    rs = f"IndexedEnabling/1/2/{prm('Region Shown')}"
+    plain, wrap = [rs, f"IndexedEnabling/0/2/{prm('Region Wrap')}"], [rs, f"IndexedEnabling/1/2/{prm('Region Wrap')}"]
+    for v in range(4):
+        c.append(image(f"rgf{v}", "0", f"{WX} {RGY} {WW} 6", vis=plain + [focus_is(v)], img=f"dl_rg{v}.png"))
+        c.append(xypad(f"rgwa{v}", prm("Region A"), FIXED_MID, f"dl_rg{v}.png", f"{WX} {RGY} {2 * WW} 6", vis=wrap + [focus_is(v)]))
+        c.append(xypad(f"rgwb{v}", prm("Region B"), FIXED_MID, f"dl_rg{v}.png", f"{WX - WW} {RGY} {2 * WW} 6", vis=wrap + [focus_is(v)]))
+    c.append(xypad("rgml", prm("Region A"), FIXED_MID, "dl_rgbg.png", f"{WX - WW} {RGY} {2 * WW} 6", vis=plain))
+    c.append(xypad("rgmr", prm("Region B"), FIXED_MID, "dl_rgbg.png", f"{WX} {RGY} {2 * WW} 6", vis=plain))
+    c.append(image("rgcl", BG, f"0 {RGY} {WX} 6"))
+    c.append(image("rgcr", BG, f"{WX + WW} {RGY} {1280 - WX - WW} 6"))
+    # touch: the waveform as on PLAY (a guard keeps touches off the bars)
+    c.append(xypad("rguard", GUARD, GUARD, "dl_none.png", f"0 {RWY} 1280 {RGY + 6 - RWY}"))
+    c.append(xypad("rtwave", f"ResetOnGestureEnd/{prm('Wave X')}", f"ResetOnGestureEnd/{prm('Wave Y')}", "dl_none.png",
+                   f"{WX - PADM} {RWY - 4} {WW + 2 * PADM} {WH + 4 + PADM}"))
+    # REC button: grey, red while recording (blinks while SYNC waits for the bar); a tap sets REC of the focused voice
+    x, y = skin_ui.SLOT_X[0] + 15, REC_ROW_Y[1] + 8
+    c.append(image("rbtoff", "0", f"{x} {y} 248 92", vis=[f"IndexedEnabling/0/2/{prm('Rec Lamp')}"], img="dl_rec_off.png"))
+    c.append(image("rbton", "0", f"{x} {y} 248 92", vis=[f"IndexedEnabling/1/2/{prm('Rec Lamp')}"], img="dl_rec_on.png"))
+    c.append(button("rbt", prm("Rec"), "dl_none.png", "dl_none.png", 1, 1, f"{x} {y} 248 92"))
+    # BUF LEN and INPUT do not change while REC is on: dimmed
+    for col in (2, 0):
+        c.append(image(f"rdim{col}", "b01e1d1e", f"{skin_ui.SLOT_X[col]} {REC_ROW_Y[2]} {skin_ui.SLOT_W} {skin_ui.SLOT_H}",
+                       vis=[f"IndexedEnabling/1/2/{prm('Rec')}"]))
+    return c
+
+
+REC_WORDS = {"Monitor": "MONITOR", "Mon Level": "MON LEVEL", "Rec Mode": "MODE", "Rec Sync": "SYNC", "Rec Feedback": "FEEDBACK", "Rec Input": "INPUT", "Length": "LENGTH",
+             "Buf Len": "BUF LEN", "Rec Fade": "FADE"}
+
+
+def rec_labels(tab):
+    """REC page: the control names in capitals (MODE, FEEDBACK ...) instead of the parameter names."""
+    for e in tab["componentDefinition"]["componentsData"]:
+        for m in e.get("handle remapping", {}).get("map", []):
+            v = m["value"]
+            if v.startswith("Parameter ") and PNAME.get(int(v.split()[-1]), "") in REC_WORDS:
+                m["value"] = f"WithName[{REC_WORDS[PNAME[int(v.split()[-1])]]}]/{v}"
+
+
 def play_tab():
     c = []
     lopen = f"IndexedEnabling/1/2/{prm('List Open')}"
@@ -168,29 +259,14 @@ def play_tab():
         # speed text: VARI "+386.3c x1.250", STRETCH "+386.3c  T 0.50x" (own display parameter)
         c.append(label(f"hp{v}", "Value", prm("Header Speed"), f"{HX + 520} {HY} 330 {HH}", 30, col, vis=[focus_is(v)]))
     # ---- waveform
-    c.append(image("wbg", "ff141414", f"{WX} {WY} {WW} {WH}"))
-    for k in range(COLS):
-        c.append(entry(f"w{k}", "Image", {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": "dl_wave.png",
-                                          "numFrames": 4 * LEVELS, "handleName": prm(f"W{k}")},
-                       f"{WX + k * COLW} {WY} {COLW} {WH}"))
-    # out-of-loop shade: a 1200 px picture whose right (left) edge sits on the start (end) marker
-    c.append(xypad("shadel", prm("Mark Start"), FIXED_MID, "dl_shade.png", f"{WX - WW} {WY} {2 * WW} {WH}"))
-    c.append(xypad("shader", prm("Mark End"), FIXED_MID, "dl_shade.png", f"{WX} {WY} {2 * WW} {WH}"))
-    c.append(image("wmaskl", BG, f"0 {WY} {WX} {WH}"))
-    c.append(image("wmaskr", BG, f"{WX + WW} {WY} {1280 - WX - WW} {WH}"))
-    # start / end lines (3 px: pad width WW + 3 puts the left edge at value * WW) and the playhead (2 px)
-    c.append(xypad("mks", prm("Mark Start"), FIXED_MID, "dl_mark.png", f"{WX - 1} {WY} {WW + 3} {WH}"))
-    c.append(xypad("mke", prm("Mark End"), FIXED_MID, "dl_mark.png", f"{WX - 2} {WY} {WW + 3} {WH}"))
-    # playhead of the focused voice: a line under the waveform that grows from the left edge
-    # (measured: a playhead over the waveform made the MPC redraw its 240 film strips, 40 % of a core)
-    c += head_bars("p", prm("Playhead"), WX, WY + WH + 4, WW)
+    c += wave_parts("")
     # ---- field
     c.append(image("fbg", "ff242426", f"{FX} {FY} {FW} {FH}"))
     c.append(image("fcentre", "ff2e2e30", f"{FX + FW // 2} {FY} 1 {FH}"))
     c.append(label("fl", "Name", f"WithName[L]/{prm('Voice')}", f"{FX + 6} {FY + FH - 30} 30 28", 22, GREY))
     c.append(label("fr", "Name", f"WithName[R]/{prm('Voice')}", f"{FX + FW - 30} {FY + FH - 30} 30 28", 22, GREY))
     for v in range(4):
-        x, y = prm(f"V{v + 1} Pan"), prm(f"V{v + 1} Level")
+        x, y = prm(f"Field Pan {v + 1}"), prm(f"Field Level {v + 1}")   # with the modulation (the knob values move with MOD)
         c.append(xypad(f"ring{v}", x, y, f"dl_ring{v}.png", f"{FX - 8} {FY - 8} {FW + 16} {FH + 16}", vis=[focus_is(v)]))
         c.append(xypad(f"dim{v}", x, y, f"dl_dim{v}.png", f"{FX} {FY} {FW} {FH}", vis=[f"IndexedEnabling/0/2/{prm(f'On {v + 1}')}"]))
         c.append(xypad(f"lit{v}", x, y, f"dl_lit{v}.png", f"{FX} {FY} {FW} {FH}", vis=[f"IndexedEnabling/1/2/{prm(f'On {v + 1}')}"]))
@@ -198,6 +274,7 @@ def play_tab():
         gs = prm(f"G{v + 1} State")
         c.append(xypad(f"grec{v}", x, y, "dl_grec.png", f"{FX - 16} {FY - 16} {FW + 32} {FH + 32}", vis=[f"IndexedEnabling/1/3/{gs}"]))
         c.append(xypad(f"gply{v}", x, y, "dl_gplay.png", f"{FX - 16} {FY - 16} {FW + 32} {FH + 32}", vis=[f"IndexedEnabling/2/3/{gs}"]))
+        c.append(xypad(f"mmark{v}", x, y, "dl_modring.png", f"{FX - 24} {FY - 24} {FW + 48} {FH + 48}", vis=[f"IndexedEnabling/1/2/{prm(f'Mod Mark {v + 1}')}"]))
     # ---- touch: a guard over the page, then the touch surfaces (values back to 0 when the finger lifts)
     c.append(xypad("guard", GUARD, GUARD, "dl_none.png", "0 0 1280 628"))
     c.append(xypad("tfield", f"ResetOnGestureEnd/{prm('Field X')}", f"ResetOnGestureEnd/{prm('Field Y')}", "dl_none.png",
@@ -252,7 +329,12 @@ def voice_buttons(tag, y=8, x0=None):
 # Off = dark grey, grey text), 100 x 32 at y 1. Blocks in Q-Link columns 1-2.
 FX_BUTTONS = {"FX 1": [("FILTER", "Filter On", 0, 0), ("DRIVE", "Drive On", 1, 0)],
               "FX 2": [("CRUSH", "Crush On", 0, 0), ("SRR", "SRR On", 0, 1), ("AM", "AM On", 1, 0)],
-              "FX 3": [("DELAY", "Delay On", 0, 0)]}
+              "FX 3": [("DELAY", "Delay On", 0, 0)],
+              "FX 4": [("BEADS", "Beads On", 0, 0)],
+              "LFO 1": [("LFO 1", "L1 On", 0, 0)], "LFO 2": [("LFO 2", "L2 On", 0, 0)],
+              "ENV 1": [("ENV 1", "ME1 On", 0, 0)], "ENV 2": [("ENV 2", "ME2 On", 0, 0)]}
+# segment words that differ from the choice names (the full names do not fit 58 px segments)
+SEG_WORDS = {"Media": ["DIGI", "VINT", "CLEAN", "DIRTY"]}
 
 
 SEG_PICS = []   # (file, width, height, text, on) made by pictures()
@@ -271,8 +353,10 @@ def segments_with_text(head, tab):
             caps.setdefault(nm, {})[int(k)] = d["data"]["text"]
     for e in cd:
         d = e["componentData"]
-        if d["type"] not in ("radio2", "radio3") or d["name"] not in caps:
+        if d["type"] not in ("radio2", "radio3", "radio4") or d["name"] not in caps:
             continue
+        for k, w in enumerate(SEG_WORDS.get(d["name"], [])):
+            caps[d["name"]][k] = w
         idx = int(e["handle remapping"]["map"][0]["value"].split()[-1])
         rd = json.loads(json.dumps(component_def(head, d["type"])))
         bw = next(int(float(b["bounds"]["bounds"].split()[2])) for b in rd["componentsData"] if b["componentData"]["type"] == "Button")
@@ -300,7 +384,8 @@ def fx_buttons(page):
     out = []
     for text, param, col, k in FX_BUTTONS[page]:
         x, _ = skin_ui.slot_xy(col)
-        out.append(button(f"fxon{text}", prm(param), f"dl_on_{text}.png", f"dl_off_{text}.png", 1, 1, f"{x + 15 + k * 108} 1 100 32"))
+        t = text.replace(" ", "")
+        out.append(button(f"fxon{t}", prm(param), f"dl_on_{t}.png", f"dl_off_{t}.png", 1, 1, f"{x + 15 + k * 108} 1 100 32"))
     return out
 
 
@@ -365,7 +450,7 @@ def env_page(kind, fn):
             "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": BG, "image": ""},
                                "unfocussed": {"version": 1, "colour": BG, "image": ""}},
             "ignoreMousePresses": False, "disableCoarseDataWheel": False, "componentsData": c}
-    return {"version": 1, "tabName": "AMP ENV" if kind == 0 else "PAN ENV", "fnKeyIndex": fn, "fnKeySubIndex": 0,
+    return {"version": 1, "tabName": "AMP ENV" if kind == 0 else "PAN ENV", "fnKeyIndex": fn, "fnKeySubIndex": kind,
             "componentDefinition": root, "qlinkBoundsData": []}
 
 
@@ -433,6 +518,34 @@ def pictures():
         for v, pp in enumerate(parts):
             m.paste(pp, (0, v * parts[0].height))
         m.save(os.path.join(OUT, f"dl_{name}m.png"))
+    # MOD ENV columns: the same look at the MOD ENV canvas height (QH), so the MPC need not scale the strip (a scaled strip
+    # is the suspect for the hiccup when an ENV 1 / ENV 2 page opens the first time)
+    m = Image.new("RGBA", (ECOLW, QH * ELEVELS * 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(m)
+    for v in range(4):
+        for k in range(ELEVELS):
+            top = (v * ELEVELS + k) * QH
+            hpx = round(k / (ELEVELS - 1) * (QH - 3))
+            y0 = top + QH - 3 - hpx
+            if y0 + 3 <= top + QH - 1:
+                d.rectangle([0, y0 + 3, ECOLW - 1, top + QH - 1], fill=VOICE_C[v] + (0x59,))
+            d.rectangle([0, y0, ECOLW - 1, y0 + 2], fill=VOICE_C[v] + (0xff,))
+    # (the Unipolar part alone, dl_envq.png, is no longer shipped)
+    # MOD ENV canvas with the Bipolar frames after the Unipolar ones (filled from the centre line, as PAN ENV)
+    mb = Image.new("RGBA", (ECOLW, QH * ELEVELS * 8), (0, 0, 0, 0))
+    mb.paste(m, (0, 0))
+    d = ImageDraw.Draw(mb)
+    mid = QH // 2
+    for v in range(4):
+        for k in range(ELEVELS):
+            top = ((4 + v) * ELEVELS + k) * QH
+            yv = top + QH - 2 - round(k / (ELEVELS - 1) * (QH - 3))
+            ym = top + mid
+            lo, hi = sorted((yv + 1, ym))
+            if hi > lo:
+                d.rectangle([0, lo, ECOLW - 1, hi], fill=VOICE_C[v] + (0x59,))
+            d.rectangle([0, yv - 1, ECOLW - 1, yv + 1], fill=VOICE_C[v] + (0xff,))
+    mb.save(os.path.join(OUT, "dl_envqb.png"))
     # V1-V4 buttons: the focused voice filled with its colour, dark text; the others dark grey,
     # text in their own colour
     for v in range(4):
@@ -448,7 +561,7 @@ def pictures():
         skin_ui.text_png(os.path.join(OUT, f"dl_rst{tag}_off.png"), RST_W, 40, text, (0x3a, 0x3a, 0x3c), (0xb4, 0xb2, 0xa9), 24)
         for v in range(4):
             skin_ui.text_png(os.path.join(OUT, f"dl_rst{tag}_on{v}.png"), RST_W, 40, text, VOICE_C[v], (0x1e, 0x1d, 0x1e), 24)
-    for text in ("RESO",):   # resonator on/off
+    for text in ("RESO", "LEARN"):   # resonator on/off
         skin_ui.text_png(os.path.join(OUT, f"dl_on_{text}.png"), 100, 32, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
         skin_ui.text_png(os.path.join(OUT, f"dl_off_{text}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
     skin_ui.text_png(os.path.join(OUT, "dl_rout_stereo.png"), 100, 32, "STEREO", (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
@@ -458,8 +571,27 @@ def pictures():
         skin_ui.text_png(os.path.join(OUT, f"dl_vbs{v}_off.png"), 56, 32, f"V{v + 1}", (0x3a, 0x3a, 0x3c), VOICE_C[v], 24)
     for page in FX_BUTTONS.values():   # FX On/Off buttons
         for text, _, _, _ in page:
-            skin_ui.text_png(os.path.join(OUT, f"dl_on_{text}.png"), 100, 32, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
-            skin_ui.text_png(os.path.join(OUT, f"dl_off_{text}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+            t = text.replace(" ", "")
+            skin_ui.text_png(os.path.join(OUT, f"dl_on_{t}.png"), 100, 32, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
+            skin_ui.text_png(os.path.join(OUT, f"dl_off_{t}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+    # LFO picture columns: frame = (Unipolar x 4 + voice colour) x levels + level; Bipolar: a bar from the centre line to
+    # the level, Unipolar: from the bottom
+    strip = Image.new("RGBA", (4, LPH * 8 * LLEVELS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(strip)
+    for uni in range(2):
+        base = LPH - 2 if uni else LPH // 2
+        for v in range(4):
+            for lv in range(LLEVELS):
+                top = ((uni * 4 + v) * LLEVELS + lv) * LPH
+                yv = round((1.0 - lv / (LLEVELS - 1)) * (LPH - 4)) + 2
+                y0, y1 = min(yv, base), max(yv, base)
+                d.rectangle([0, top + y0, 2, top + y1], fill=VOICE_C[v] + (255,))
+    strip.save(os.path.join(OUT, "dl_lfo.png"))
+    # Polarity button: BIPOLAR (the default) amber, UNIPOLAR grey, as the resonator's STEREO / MONO button
+    skin_ui.text_png(os.path.join(OUT, "dl_pol_bi.png"), 130, 32, "BIPOLAR", (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_pol_uni.png"), 130, 32, "UNIPOLAR", (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+    for k in range(1, 5):   # MOD ENV pages: an empty Amount slot's name line
+        skin_ui.text_png(os.path.join(OUT, f"dl_dest{k}_none.png"), 156, 36, f"DEST {k} -", None, (0xff, 0xff, 0xff), 26)
     for k, t in enumerate(("LOOP", "FREE")):
         skin_ui.text_png(os.path.join(OUT, f"dl_sync{k}_on.png"), 120, 56, t, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 26)
         skin_ui.text_png(os.path.join(OUT, f"dl_sync{k}_off.png"), 120, 56, t, (0x3a, 0x3a, 0x3c), (0xb4, 0xb2, 0xa9), 26)
@@ -468,6 +600,16 @@ def pictures():
         skin_ui.text_png(os.path.join(OUT, f"dl_rate{k}_off.png"), 100, 56, t, (0x3a, 0x3a, 0x3c), (0xb4, 0xb2, 0xa9), 28)
     skin_ui.text_png(os.path.join(OUT, "dl_field.png"), 248, 50, "", (0x30, 0x30, 0x34), (0xff, 0xff, 0xff), 20)
     skin_ui.text_png(os.path.join(OUT, "dl_clear.png"), 248, 60, "CLEAR", (0x3a, 0x3a, 0x3c), (0xff, 0xff, 0xff), 28)
+    # REC page: the REC button (grey / red), CLEAR in the header, the write head square, the ROLLING region bar
+    skin_ui.text_png(os.path.join(OUT, "dl_rec_off.png"), 248, 92, "REC", (0x3a, 0x3a, 0x3c), (0xb4, 0xb2, 0xa9), 40)
+    skin_ui.text_png(os.path.join(OUT, "dl_rec_on.png"), 248, 92, "REC", (0xe8, 0x3a, 0x3a), (0xff, 0xff, 0xff), 40)
+    skin_ui.text_png(os.path.join(OUT, "dl_rclear.png"), 140, 32, "CLEAR", (0x3a, 0x3a, 0x3c), (0xb4, 0xb2, 0xa9), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_rreload.png"), 140, 32, "RELOAD", (0x3a, 0x3a, 0x3c), (0xff, 0xff, 0xff), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_rreload_dim.png"), 140, 32, "RELOAD", (0x2a, 0x2a, 0x2c), (0x5a, 0x5a, 0x5c), 22)
+    Image.new("RGBA", (8, 8), (0xe8, 0x3a, 0x3a, 0xff)).save(os.path.join(OUT, "dl_wsq.png"))
+    for v in range(4):
+        Image.new("RGBA", (WW, 6), VOICE_C[v] + (0xff,)).save(os.path.join(OUT, f"dl_rg{v}.png"))
+    Image.new("RGBA", (WW, 6), (0x1e, 0x1d, 0x1e, 0xff)).save(os.path.join(OUT, "dl_rgbg.png"))
     font = skin_ui._font(30)
     for v in range(4):
         cfull = VOICE_C[v]
@@ -491,6 +633,9 @@ def pictures():
     for k in range(12):   # 12 dashes
         dd.arc([1, 1, GR - 2, GR - 2], k * 30, k * 30 + 18, fill=(0xff, 0xff, 0xff, 0xff), width=5)
     im.save(os.path.join(OUT, "dl_gplay.png"))
+    im = Image.new("RGBA", (MR, MR), (0, 0, 0, 0))   # MOD on Level / Pan: a thin violet ring outside the gesture rings
+    ImageDraw.Draw(im).ellipse([1, 1, MR - 2, MR - 2], outline=(0xb3, 0x88, 0xff, 0xff), width=3)
+    im.save(os.path.join(OUT, "dl_modring.png"))
 
 
 def component_def(head, name):
@@ -527,6 +672,145 @@ def name_switch(head, tab, comp, param, words, mode_param, tag):
         lab["componentData"]["data"]["handleName"] = f"WithName[{word}]/{prm(param)}"
         lab["bounds"] = bounds(rect, [f"IndexedEnabling/{idx}/{len(words)}/{prm(mode_param)}"])
         cd.append(lab)
+
+
+KIT = ("knobUni", "knobBi", "faderUni", "faderBi", "radio2", "radio3", "radio4", "toggle")
+
+
+def bigger_labels(head):
+    """all pages except PLAY: the kit controls' names 34 px bright white, their values 4 px larger (the user checks the
+    fit on the MPC; font sizes differ there)."""
+    for comp in KIT:
+        key = f'"key": "{comp}"'
+        if key not in head:
+            continue
+        d = component_def(head, comp)
+        for e in d["componentsData"]:
+            cd = e["componentData"]
+            if cd["type"] != "Label":
+                continue
+            ts = cd["data"]["textStyle"]
+            if cd["data"]["type"] == "Name":
+                ts["font"]["height"] = 34.0
+                ts["colour"] = "ffffffff"
+            elif cd["data"]["type"] == "Value":
+                ts["font"]["height"] = float(ts["font"]["height"]) + 4.0
+        i = head.index(key)
+        j = head.index("{", head.index('"value"', i))
+        depth = 0
+        for k in range(j, len(head)):
+            depth += {"{": 1, "}": -1}.get(head[k], 0)
+            if depth == 0:
+                head = head[:j] + json.dumps(d) + head[k + 1:]
+                break
+    return head
+
+
+MOD_WORDS = {"Rate": "RATE", "Sync": "SYNC", "Shape": "SHAPE", "Reset": "RESET", "PW": "PW", "Phase": "PHASE",
+             "Time": "TIME", "Mode": "MODE", "Pad Trig": "PAD TRIG"}
+for _j in range(1, 5):
+    MOD_WORDS[f"Amt {_j}"] = f"AMOUNT {_j}"
+PNAME = {}   # parameter index -> name
+
+
+def mod_labels(tab):
+    """MOD pages: plain labels (RATE, AMOUNT 1 ...) instead of the parameter names (L1 Rate ...)."""
+    for e in tab["componentDefinition"]["componentsData"]:
+        for m in e.get("handle remapping", {}).get("map", []):
+            v = m["value"]
+            if v.startswith("Parameter "):
+                nm = PNAME.get(int(v.split()[-1]), "")
+                short = nm.split(" ", 1)[1] if " " in nm else nm
+                if short in MOD_WORDS:
+                    m["value"] = f"WithName[{MOD_WORDS[short]}]/{v}"
+
+
+def dest_fields(k):
+    """LFO k page, column 3: DEST 1-4 fields like VOICE's SAMPLE field; a tap opens the destination list (Pick Slot)."""
+    out = []
+    for r in range(4):
+        x, y = skin_ui.SLOT_X[2], skin_ui.SLOT_Y[r]
+        d = prm(f"L{k} Dest {r + 1}")
+        out += [label(f"dn{k}{r}", "Name", f"WithName[DEST {r + 1}]/{d}", f"{x + 15} {y + 4} 248 44", 34, WHITE),
+                image(f"db{k}{r}", "ff303034", f"{x + 15} {y + 52} 248 50"),
+                label(f"dv{k}{r}", "Value", d, f"{x + 25} {y + 52} 230 50", 34, WHITE),
+                button(f"dp{k}{r}", prm("Pick Slot"), "dl_none.png", "dl_none.png", (k - 1) * 4 + r + 1, 17, f"{x + 15} {y + 4} 248 98")]
+    return out
+
+
+QX, QY, QW, QH = 40, 48, 1200, 256          # MOD ENV canvas (kEnvW / kQEnvH)
+LPX, LPY, LPH, LCOLS, LLEVELS = 358, 358, 232, 62, 41   # LFO picture (column 2, rows 3-4): 62 columns of 4 px
+
+
+def lfo_picture(k):
+    """LFO k page, column 2 rows 3-4: the shape over 2 s (Sync: 1 bar) in the focused voice's colour, filled from the
+    centre line (Bipolar) or from the bottom (Unipolar); the BIPOLAR / UNIPOLAR button above it."""
+    pol = prm(f"L{k} Polarity")
+    c = [image(f"lpbg{k}", "ff141414", f"{LPX} {LPY} {LCOLS * 4} {LPH}"),
+         image(f"lpmid{k}", "ff3a3a3c", f"{LPX} {LPY + LPH // 2} {LCOLS * 4} 1", vis=[f"IndexedEnabling/0/2/{pol}"])]
+    for j in range(LCOLS):
+        c.append(entry(f"lpc{k}_{j}", "Image", {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": "dl_lfo.png",
+                                                "numFrames": 8 * LLEVELS, "handleName": prm(f"L{k} P{j}")},
+                       f"{LPX + j * 4} {LPY} 4 {LPH}"))
+    c.append(button(f"lpol{k}", pol, "dl_pol_uni.png", "dl_pol_bi.png", 1, 1, f"{LPX} {LPY - 42} 130 32"))
+    return c
+
+
+def mod_env_canvas(k):
+    """ENV k page, top half: the focused voice's MOD envelope k (as AMP ENV: tap = add, drag = move, double tap = remove)."""
+    c = []
+    e = f"ME{k} "
+    t = f"q{k}"
+    c.append(image(f"ebg{t}", "ff141414", f"{QX} {QY} {QW} {QH}"))
+    for g in (1, 2, 3):
+        c.append(image(f"egrid{t}{g}", "ff2a2a2c", f"{QX} {QY + QH * g // 4} {QW} 1"))
+    pol = prm(f"ME{k} Polarity")
+    # Bipolar: a brighter centre line (no change), as on PAN ENV
+    c.append(image(f"emid{t}", "ff3a3a3c", f"{QX} {QY + QH // 2} {QW} 1", vis=[f"IndexedEnabling/0/2/{pol}"]))
+    for j in range(ECOLS):   # frames: Unipolar (filled from the bottom), then Bipolar (filled from the centre)
+        c.append(entry(f"ec{t}_{j}", "Image", {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": "dl_envqb.png",
+                                               "numFrames": 8 * ELEVELS, "handleName": prm(f"{e}C{j}")},
+                       f"{QX + j * ECOLW} {QY} {ECOLW} {QH}"))
+    cnt = prm(e + "Points")
+    for v in range(4):
+        for q in range(EPTS):
+            vis = [focus_is(v)] + ([] if q < 2 else [f"RangedEnabling/{q - 1}/14/15/{cnt}"])
+            c.append(xypad(f"ept{t}_{v}_{q}", prm(f"{e}X{q}"), prm(f"{e}Y{q}"), f"dl_handle{v}.png",
+                           f"{QX - HANDLE // 2} {QY - HANDLE // 2} {QW + HANDLE} {QH + HANDLE}", vis))
+    c += head_bars(t, prm(e + "Head"), QX, QY + QH + 2, QW)
+    c.append(xypad(f"eguard{t}", GUARD, GUARD, "dl_none.png", f"0 {QY - 12} 1280 {QH + 24}"))
+    c.append(xypad(f"etouch{t}", f"ResetOnGestureEnd/{prm(e + 'Touch X')}", f"ResetOnGestureEnd/{prm(e + 'Touch Y')}", "dl_none.png",
+                   f"{QX - PADM} {QY - PADM} {QW + 2 * PADM} {QH + 2 * PADM}"))
+    return c
+
+
+def env_amount_names(head, tab, k):
+    """ENV k page, row 4: each Amount knob's name line shows its destination ('DEST 2 -' when empty); a tap there opens
+    the destination list."""
+    base = component_def(head, "knobBi")
+    name = next(e for e in base["componentsData"] if e["componentData"]["name"] == "name")
+    if "knobBiNoName" not in DEFS:
+        d = json.loads(json.dumps(base))
+        d["componentsData"] = [e for e in d["componentsData"] if e["componentData"]["name"] != "name"]
+        DEFS["knobBiNoName"] = d
+    cd = tab["componentDefinition"]["componentsData"]
+    nx, ny, nw, nh = (float(v) for v in name["bounds"]["bounds"].split())
+    for j in range(4):
+        amt = P[f"ME{k} Amt {j + 1}"]
+        slot = next(e for e in cd if e["componentData"]["type"] == "knobBi"
+                    and any(m["value"].endswith(f"Parameter {amt}") for m in e["handle remapping"]["map"]))
+        slot["componentData"]["type"] = "knobBiNoName"
+        sx, sy = (float(v) for v in slot["bounds"]["bounds"].split()[:2])
+        rect = f"{sx + nx:g} {sy + ny:g} {nw:g} {nh:g}"
+        d = prm(f"ME{k} Dest {j + 1}")
+        lab = json.loads(json.dumps(name))
+        lab["componentData"]["name"] = f"edn{k}{j}"
+        lab["componentData"]["data"]["type"] = "Value"
+        lab["componentData"]["data"]["handleName"] = d
+        lab["bounds"] = bounds(rect, [f"RangedEnabling/1/{70}/71/{d}"])
+        cd.append(lab)
+        cd.append(image(f"ede{k}{j}", "0", rect, vis=[f"IndexedEnabling/0/71/{d}"], img=f"dl_dest{j + 1}_none.png"))
+        cd.append(button(f"edp{k}{j}", prm("Pick Slot"), "dl_none.png", "dl_none.png", (k + 1) * 4 + j + 1, 17, rect))
 
 
 def fx1_header():
@@ -569,6 +853,7 @@ def main():
         sys.exit("build/params.json is missing: build the plugin first")
     for p in json.load(open(params))["params"]:
         P[p["name"]] = p["index"]
+        PNAME[p["index"]] = p["name"]
     tmp = tempfile.mkdtemp()
     try:
         subprocess.run([sys.executable, os.path.join(SDK, "tools", "gen_ui.py"), "--params", params,
@@ -581,14 +866,47 @@ def main():
             shutil.rmtree(OUT)
         os.makedirs(OUT)
         head, gtabs, tail = skin_ui.split_tabs(tui)
-        # function keys: PLAY 0, VOICE 1, AMP ENV 2, PAN ENV 3, EFFECTS 4 (sub-pages FX 1-3), SETUP 5
-        keys = {"VOICE": (1, 0), "FX 1": (4, 0), "FX 2": (4, 1), "FX 3": (4, 2), "SETUP": (5, 0)}
+        head = bigger_labels(head)
+        # function keys (max 6 top-level): PLAY 0, VOICE 1, ENV 2 (AMP ENV / PAN ENV), MOD 3 (LFO 1, LFO 2, ENV 1, ENV 2),
+        # EFFECTS 4 (FX 1-4), SETUP 5 (SETUP / LEARN)
+        keys = {"VOICE": (1, 0), "LFO 1": (3, 0), "LFO 2": (3, 1), "ENV 1": (3, 2), "ENV 2": (3, 3),
+                "FX 1": (4, 0), "FX 2": (4, 1), "FX 3": (4, 2), "FX 4": (4, 3), "SETUP": (5, 0), "LEARN": (5, 1), "REC": (0, 1)}
         for t in gtabs:
             t["fnKeyIndex"], t["fnKeySubIndex"] = keys[t["tabName"]]
             segments_with_text(head, t)
             if t["tabName"] == "FX 1":
                 name_switch(head, t, "faderUni", "Reso Width", ("Reso Width", "Reso Bal"), "Reso Out", "rwn")
                 skin_ui.add_to_tab(t, fx_buttons(t["tabName"]) + fx1_header())
+            elif t["tabName"] == "LEARN":   # LEARN on/off as a header button (text in the picture)
+                x, _ = skin_ui.slot_xy(0)
+                skin_ui.add_to_tab(t, [button("learnbtn", prm("Learn"), "dl_on_LEARN.png", "dl_off_LEARN.png", 1, 1, f"{x + 15} 1 100 32")])
+            elif t["tabName"][:3] in ("LFO", "ENV"):   # MOD sub-pages
+                k = int(t["tabName"][-1])
+                mod_labels(t)
+                extra = fx_buttons(t["tabName"]) + voice_buttons(t["tabName"][0].lower() + str(k), 1, 700)
+                if t["tabName"].startswith("LFO"):
+                    extra += lfo_picture(k) + dest_fields(k) + list_panel(f"l{k}")
+                    t["qlinkBoundsData"] = sorted(set(t["qlinkBoundsData"]) | {"653 35 298 579"}, key=lambda r: int(r.split()[0]))   # DEST column
+                else:
+                    env_amount_names(head, t, k)
+                    x1, _ = skin_ui.slot_xy(0)   # top bar: BIPOLAR / UNIPOLAR and CLEAR right of the ENV on/off button
+                    extra += [button(f"epol{k}", prm(f"ME{k} Polarity"), "dl_pol_uni.png", "dl_pol_bi.png", 1, 1, f"{x1 + 15 + 108} 1 130 32"),
+                              button(f"eclr{k}", prm(f"ME{k} Clear"), "dl_rclear.png", "dl_rclear.png", 1, 1, f"{x1 + 15 + 108 + 138} 1 140 32")]
+                    extra += mod_env_canvas(k) + list_panel(f"e{k}")
+                skin_ui.add_to_tab(t, extra)
+            elif t["tabName"] == "REC":   # PLAY key, second page
+                rec_labels(t)
+                # the three rows of controls go under the waveform (slot rows 1-3 of ui.json -> REC_ROW_Y); Q-Link groups
+                # are rows here (banks top row first), with one rectangle per row as the SDK generator makes for rows
+                for e in t["componentDefinition"]["componentsData"]:
+                    b = e["bounds"]["bounds"].split()
+                    if len(b) == 4 and b[2:] == [str(skin_ui.SLOT_W), str(skin_ui.SLOT_H)] and int(b[1]) in skin_ui.SLOT_Y[:3]:
+                        e["bounds"]["bounds"] = f"{b[0]} {REC_ROW_Y[skin_ui.SLOT_Y.index(int(b[1]))]} {b[2]} {b[3]}"
+                x0 = skin_ui.SLOT_X[0] - 2
+                t["qlinkBoundsData"] = [f"{x0} {REC_ROW_Y[0] - 2} {skin_ui.SLOT_X[1] + skin_ui.SLOT_W + 2 - x0} {skin_ui.SLOT_H + 4}"] + \
+                    [f"{x1} {y - 2} {skin_ui.SLOT_X[3] + skin_ui.SLOT_W + 2 - x1} {skin_ui.SLOT_H + 4}"
+                     for x1, y in ((skin_ui.SLOT_X[0] + 13, REC_ROW_Y[1]), (x0, REC_ROW_Y[2]))]   # row 2 starts at the REC button
+                skin_ui.add_to_tab(t, rec_tab_extras())
             elif t["tabName"] in FX_BUTTONS:
                 skin_ui.add_to_tab(t, fx_buttons(t["tabName"]) + voice_buttons("x" + t["tabName"][-1], 1, 700))
         voice = next(t for t in gtabs if t["tabName"] == "VOICE")
@@ -596,29 +914,55 @@ def main():
         skin_ui.add_to_tab(voice, voice_buttons("v", 1))   # above the Q-Link frames (y 35)
         x, y = skin_ui.slot_xy(6)
         skin_ui.add_to_tab(voice, [
-            label("vsname", "Name", f"WithName[SAMPLE]/{prm('Sample')}", f"{x + 15} {y + 4} 248 44", 34, GREY),
+            label("vsname", "Name", f"WithName[SAMPLE]/{prm('Sample')}", f"{x + 15} {y + 4} 248 44", 34, WHITE),
             image("vsbg", "ff303034", f"{x + 15} {y + 52} 248 50"),
-            label("vsval", "Value", prm("Sample"), f"{x + 25} {y + 52} 230 50", 30, WHITE),
+            label("vsval", "Value", prm("Sample"), f"{x + 25} {y + 52} 230 50", 34, WHITE),
             button("vsopen", prm("List Open"), "dl_none.png", "dl_none.png", 1, 1, f"{x + 15} {y + 4} 248 98"),
         ] + list_panel("v"))
-        tabs = [play_tab(), env_page(0, 2), env_page(1, 3)]
+        tabs = [play_tab(), env_page(0, 2), env_page(1, 2)]   # ENV key: AMP ENV and PAN ENV as sub-pages
         key3 = '"replacementStrings": ['
         assert head.count(key3) == 1
         rs = [{"key": prm(f"{x}E Sync"), "value": ["Loop", "Free"]} for x in "AP"]
         rs.append({"key": prm("Voice"), "value": ["1", "2", "3", "4"]})
-        rs += [{"key": prm(n), "value": ["Off", "On"]} for n in ("Filter On", "Drive On", "Crush On", "SRR On", "AM On", "Delay On", "Reso On")]
+        rs += [{"key": prm(n), "value": ["Off", "On"]} for n in ("Filter On", "Drive On", "Crush On", "SRR On", "AM On", "Delay On", "Reso On", "Beads On",
+                                                                 "L1 On", "L2 On", "ME1 On", "ME2 On")]
+        rs += [{"key": prm(f"L{k} Polarity"), "value": ["Bipolar", "Unipolar"]} for k in (1, 2)]
         rs.append({"key": prm("Reso Out"), "value": ["Stereo", "Mono"]})
+        rs.append({"key": prm("Learn"), "value": ["Off", "On"]})
         head = head.replace(key3, key3 + "\n" + ",\n".join(json.dumps(r) for r in rs) + ",", 1)
         key2 = '"localComponentDefinitions": ['
         assert head.count(key2) == 1
         head = head.replace(key2, key2 + "\n" + ",\n".join(json.dumps({"key": n, "value": d}) for n, d in DEFS.items()) + ",", 1)
+        # page probes: an invisible Value label per page; the MPC asks for its text when it shows the page (measured on the
+        # G2), so the plugin knows the page shown (probe n = tab n in function key order)
+        # (REC, added later, has probe 15: the plugin's page numbers of the other tabs stay)
+        for n, t in enumerate(sorted([t for t in tabs + gtabs if t["tabName"] != "REC"], key=lambda t: (t["fnKeyIndex"], t["fnKeySubIndex"]))):
+            skin_ui.add_to_tab(t, [label(f"probe{n}", "Value", prm(f"Page Probe {n + 1}"), "1240 616 30 12", 12, "00000000")])
+        for t in tabs + gtabs:   # heartbeat: one hidden label bound to the same parameter on every page
+            skin_ui.add_to_tab(t, [label("seen", "Value", prm("Seen Probe"), "1200 616 30 12", 12, "00000000")])
+        rec = next(t for t in gtabs if t["tabName"] == "REC")
+        skin_ui.add_to_tab(rec, [label("probe14", "Value", prm("Page Probe 15"), "1240 616 30 12", 12, "00000000")])
         tui = head + "[\n" + ",\n".join(json.dumps(t, indent=1) for t in tabs + gtabs) + "\n]" + tail
         with open(os.path.join(OUT, "TUI.json"), "w") as f:
             f.write(tui)
         ql = json.load(open(os.path.join(tmp, "Q-Links.json")))
         for m in ql["Screen Mode Q-Links"]["map"]:
-            # generated tabs 1 VOICE, 2-4 FX 1-3, 5 SETUP -> VOICE 2, EFFECTS 5 / sub-tabs 1-3, SETUP 6
-            m["Tab"], m["SubTab"] = {1: (2, 1), 2: (5, 1), 3: (5, 2), 4: (5, 3), 5: (6, 1)}[m["Tab"]]
+            # generated tabs 1 VOICE, 2-5 FX 1-4, 6-9 LFO 1-2 / ENV 1-2, 10 SETUP, 11 LEARN -> VOICE 2, MOD 4 / 1-4, EFFECTS 5 / 1-4,
+            # SETUP 6 / 1-2
+            gen = m["Tab"]
+            m["Tab"], m["SubTab"] = {1: (2, 1), 2: (5, 1), 3: (5, 2), 4: (5, 3), 5: (5, 4), 6: (4, 1), 7: (4, 2), 8: (4, 3), 9: (4, 4),
+                                     10: (6, 1), 11: (6, 2), 12: (1, 2)}[gen]
+            if gen == 12:   # REC: rows, top first: MONITOR, MON LEVEL | (REC: no knob), MODE, SYNC, FEEDBACK | INPUT, LENGTH, BUF LEN, FADE
+                m["Bank Direction"] = "RowTopDown"
+                m["Q-Links"] = {f"Q-Link {n}": -1 for n in range(1, 17)}
+                for r, row in enumerate((("Monitor", "Mon Level", None, None), (None, "Rec Mode", "Rec Sync", "Rec Feedback"),
+                                         ("Rec Input", "Length", "Buf Len", "Rec Fade"))):
+                    for c, nm in enumerate(row):
+                        if nm:
+                            m["Q-Links"][f"Q-Link {13 - 4 * r + c}"] = P[nm]
+            if gen in (6, 7):   # LFO pages: the DEST fields (column 3) step through the destinations
+                for r in range(4):
+                    m["Q-Links"][f"Q-Link {13 + 2 - 4 * r}"] = P[f"L{gen - 5} Dest {r + 1}"]
             if m["Tab"] == 2:
                 m["Q-Links"][f"Q-Link {skin_ui.qlink_of_slot(6)}"] = P["Sample List"]
         # PLAY Q-Links (user numbering: knob k = column (k-1)//4, position (k-1)%4 from the top)
@@ -641,7 +985,7 @@ def main():
                 qe["Q-Link 9"] = P["Pad Att"]
                 qe["Q-Link 5"] = P["Pad Rel"]
             qe["Q-Link 1"] = P[f"{x} Sync"]
-            ql["Screen Mode Q-Links"]["map"].insert(1 + kind, {"Tab": 3 + kind, "SubTab": 1, "Bank Direction": "Column", "Q-Links": qe})
+            ql["Screen Mode Q-Links"]["map"].insert(1 + kind, {"Tab": 3, "SubTab": 1 + kind, "Bank Direction": "Column", "Q-Links": qe})
         with open(os.path.join(OUT, "Q-Links.json"), "w") as f:
             json.dump(ql, f, indent=4)
         for n in os.listdir(tmp):

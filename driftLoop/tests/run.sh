@@ -7,8 +7,9 @@ OUT="${TMPDIR:-/tmp}"
 # tools/build.py compiled for the native build (run the build first)
 B=third_party/bungee
 BDEF='-DBUNGEE_VISIBILITY= -DBUNGEE_SELF_TEST=0 -Deigen_assert=BUNGEE_ASSERT1 -DEIGEN_DONT_PARALLELIZE=1 -DEIGEN_MPL2_ONLY'
-OBJS=$(cat build/obj/native/objects.txt)   # written by tools/build.py (the folder may hold old objects)
-c++ -std=c++20 -O2 -Wall -Wextra -I../../framework -I$B -I$B/submodules/eigen -I$B/submodules/pffft -Ithird_party/mi-rings $BDEF -o "$OUT/driftloop_plugin_tests" tests/test_plugin.cpp $OBJS -lpthread 2>&1 | grep -v "was built for newer" || true
+OBJS=$(cat build/obj/native/objects.txt)
+rm -f "$OUT/driftloop_plugin_tests"   # a compile error must not run an old binary   # written by tools/build.py (the folder may hold old objects)
+c++ -std=c++20 -O2 -Wall -Wextra -I../../framework -I$B -I$B/submodules/eigen -I$B/submodules/pffft -isystem third_party/mutable-instruments $BDEF -o "$OUT/driftloop_plugin_tests" tests/test_plugin.cpp $OBJS -lpthread 2>&1 | grep -v "was built for newer" || true
 MPC_PLUGIN_FOLDER="$(pwd)" "$OUT/driftloop_plugin_tests"
 # list scrolling needs more files than rows: a folder with 15 copies of a test sample
 L="$OUT/driftloop_list_test"

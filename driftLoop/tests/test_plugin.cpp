@@ -92,6 +92,309 @@ static int listScrollTest()
     return g_fail ? 1 : 0;
 }
 
+// live recording: the input comes through the shared memory ring (as from driftLoop In); REC pad, a growing first take,
+// BUF LEN, the take's WAV file, and the fade where the play head crosses the write head
+static void recTests()
+{
+    livein::Segment* sg = livein::openWriter(0);
+    CHECK(sg != nullptr, "test writer segment (shm)");
+    if (!sg) return;
+    const std::string dir = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/driftloop_rec_test";
+    std::system(("rm -rf '" + dir + "'").c_str());
+    DriftLoop p;
+    p.recDir_ = dir;
+    p.prepare(44100, 512); p.reset(); waitWorker();
+#ifdef __APPLE__
+    g_allocs = 0;
+#endif
+    double ph = 0;
+    float in[kFr], ol[kFr], orr[kFr];
+    std::vector<float> out;   // the left output, collected by run(.., true)
+    auto run = [&](int nb, double hz, std::vector<mpc::MidiEvent> ev = {}, bool keep = false) {
+        for (int b = 0; b < nb; ++b)
+        {
+            for (int i = 0; i < kFr; ++i) { in[i] = 0.5f * (float)std::sin(ph); ph += 2.0 * M_PI * hz / 44100.0; }
+            livein::append(sg, in, in, kFr, livein::nowNs());
+            float* outs[2] = {ol, orr};
+            mpc::ProcessContext ctx;
+            ctx.outputs = outs; ctx.numOutputs = 2; ctx.numFrames = kFr; ctx.sampleRate = 44100;
+            std::vector<mpc::MidiEvent> e = b == 0 ? ev : std::vector<mpc::MidiEvent>{};
+            ctx.midi = e.data(); ctx.numMidiEvents = (int)e.size();
+#ifdef __APPLE__
+            g_countThread = pthread_self(); malloc_logger = countAllocs; g_count = true;   // process() only
+#endif
+            p.process(ctx);
+#ifdef __APPLE__
+            g_count = false; malloc_logger = nullptr;
+#endif
+            if (keep) out.insert(out.end(), ol, ol + kFr);
+        }
+    };
+    // CLEAR: the voice is empty
+    p.set(kRecClr, 1); waitWorker(); run(1, 220); waitWorker();
+    CHECK(p.sampleOf(0) == nullptr && p.vpath_[0].empty(), "CLEAR empties voice 1");
+    // first take on the empty voice: grows from 0 up to BUF LEN (1 s), then the write head wraps (REC stays on)
+    p.set(cv(0, cBuf), 1.0f); waitWorker();
+    run(1, 220, {on(93)}); waitWorker(); run(1, 220);
+    const Sample* B = p.recMem_[0].get();
+    CHECK(B && p.sampleOf(0) == B, "REC pad: the voice plays its REC buffer");
+    if (!B) return;
+    run(100, 220);
+    CHECK(std::abs(B->len() - 100 * kFr) <= 2 * kFr && p.recRun_[0].load(), "the first take grows with the write head (%d frames)", B->len());
+    run(300, 220);
+    CHECK(B->len() == 44100 && p.recRun_[0].load(), "at BUF LEN (1 s) the length stays and REC stays on (%d)", B->len());
+    // stop: the take's file (IN 1 = mono, 32-bit float, 1 s)
+    run(1, 220, {on(93)}); run(10, 220);
+    waitWorker(); std::this_thread::sleep_for(std::chrono::milliseconds(300)); waitWorker();
+    const std::string path = p.vpath_[0];
+    CHECK(path.compare(0, dir.size() + 10, dir + "/LiveLoop-") == 0 && path.size() > 15 && path.substr(path.size() - 11) == "-Voice1.wav", "the take is the voice's file (%s)", path.c_str());
+    {
+        ::dsp::WavData w;
+        const bool ok = ::dsp::loadWav(path, w);
+        float pk = 0; bool fin = true;
+        if (ok) for (float x : w.channels[0]) { pk = std::max(pk, std::fabs(x)); fin = fin && std::isfinite(x); }
+        CHECK(ok && w.channels.size() == 1 && w.numFrames() == 44100 && w.sampleRate == 44100.0 && fin && pk > 0.85f && pk < 0.90f,
+              "take file: mono, 44100 frames at 44.1 kHz; after the wrap the input layers at FEEDBACK 75 %% (0.5 + 0.75 x 0.5) (ok %d, ch %d, %d frames, peak %.3f)", (int)ok, ok ? w.numChannels() : 0, ok ? (int)w.numFrames() : 0, pk);
+    }
+    // the crossing fade: FEEDBACK 0 (new audio replaces the old), the voice plays at 0.5x while the write head (1x) runs
+    // through the buffer with a sine of another pitch. Without the fade the crossings jump; with it the output stays smooth.
+    p.set(cv(0, cFb), 0.0f); p.set(cv(0, cFade), 1.0f); p.set(vp(0, fSpeed), -1200.0f); p.set(vp(0, fLevel), 1.0f); waitWorker();
+    run(1, 330, {on(72)}); run(100, 330);   // the voice plays (pad attack 0.1 s)
+    run(1, 330, {on(93)});
+    out.clear();
+    run(700, 330, {}, true);   // 2 s: the write head overtakes the play head
+    float step = 0; int at = 0;
+    for (size_t i = 1; i < out.size(); ++i) if (std::fabs(out[i] - out[i - 1]) > step) { step = std::fabs(out[i] - out[i - 1]); at = (int)i; }
+    CHECK(step < 0.05f, "play head crosses the write head: no jump in the output (max step %.4f at %d)", step, at);
+    run(1, 330, {on(93)}); run(10, 330);
+    waitWorker(); std::this_thread::sleep_for(std::chrono::milliseconds(300)); waitWorker();
+    CHECK(p.vpath_[0] == path, "the second take overwrites the voice's LiveLoop file (%s)", p.vpath_[0].c_str());
+    // RELOAD: voice 1's original (the plugin sample it played before its first REC) comes back; a running take stops and
+    // is saved first; the original survives a state save / load; CLEAR forgets it
+    {
+        p.set(kFocus, 0); waitWorker();
+        CHECK(p.origPath_[0].compare(0, 8, "content:") == 0 && p.getInt(kHasOrig) == 1, "CLEAR at the start: the plugin sample voice 1 played is its original (%s)", p.origPath_[0].c_str());
+        p.assignVoice(0, "content:" + listContent("Samples", ".wav")[0].name + ".wav", true, true); waitWorker();
+        run(1, 330, {on(93)}); waitWorker(); run(30, 330);
+        CHECK(p.recRun_[0].load() && p.origPath_[0].compare(0, 8, "content:") == 0 && p.getInt(kHasOrig) == 1, "REC on a plugin sample: it is the original (%s)", p.origPath_[0].c_str());
+        std::vector<uint8_t> st; p.saveExtraState(st);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));   // the worker holds still 300 ms after a save
+        p.set(kReload, 1); waitWorker(); run(5, 330); waitWorker(); run(2, 330); waitWorker();
+        std::this_thread::sleep_for(std::chrono::milliseconds(300)); waitWorker();
+        CHECK(!p.recRun_[0].load() && p.sampleOf(0) && !p.sampleOf(0)->live && p.vpath_[0] == p.origPath_[0], "RELOAD: the take stops, the voice plays its original (%s; run %d, sample %d, live %d)", p.vpath_[0].c_str(), (int)p.recRun_[0].load(), (int)(p.sampleOf(0) != nullptr), p.sampleOf(0) ? (int)p.sampleOf(0)->live : -1);
+        DriftLoop q; q.loadExtraState(st.data(), st.size());
+        CHECK(st[0] == 7 && q.origPath_[0] == p.origPath_[0], "the original is saved with the project (%s)", q.origPath_[0].c_str());
+        // CLEAR keeps the original: RELOAD brings it back afterwards
+        const std::string orig = p.origPath_[0];
+        p.set(kRecClr, 1); waitWorker(); run(2, 330); waitWorker();
+        CHECK(!p.sampleOf(0) && p.origPath_[0] == orig && p.getInt(kHasOrig) == 1, "CLEAR empties the voice and keeps its original (%s)", p.origPath_[0].c_str());
+        p.set(kReload, 1); waitWorker(); run(2, 330); waitWorker(); waitWorker();
+        CHECK(p.sampleOf(0) && p.vpath_[0] == orig, "RELOAD after CLEAR: the original again (%s)", p.vpath_[0].c_str());
+    }
+    // ROLLING (voice 2): the region trails the write head; the play head jumps one region length (crossfaded) when it
+    // drifts out. The output stays smooth at 1x (a delay), 0.5x and 2x, and in STRETCH.
+    run(1, 330, {on(72)}); run(60, 330);   // voice 1 off (Latch), its release done
+    p.set(kFocus, 1);
+    p.set(cv(1, cMode), 1); p.set(cv(1, cBuf), 2.0f); p.set(cv(1, cFb), 0.0f); p.set(vp(1, fLen), 0.25f); p.set(vp(1, fStart), 0.0f);
+    p.set(vp(1, fLevel), 1.0f); p.set(vp(1, fSpeed), 0.0f); p.set(kXfade, 20.0f); waitWorker();
+    run(1, 220, {on(95)}); waitWorker(); run(1, 220); waitWorker(); run(2, 220); waitWorker(); run(2, 220);
+    const Sample* B2 = p.recMem_[1].get();
+    CHECK(B2 && p.sampleOf(1) == B2 && B2->len() == 88200 && p.recRun_[1].load() && p.rollingOf(1, *B2), "ROLLING: a 2 s ring, writing (len %d)", B2 ? B2->len() : -1);
+    run(1, 220, {on(74)}); run(400, 220);   // voice 2 plays; the ring fills
+    auto smooth = [&](const char* what, float lim) {
+        out.clear(); run(700, 220, {}, true);
+        float st = 0, pk = 0; int at2 = 0; bool fin = true;
+        for (size_t i = 1; i < out.size(); ++i) { fin = fin && std::isfinite(out[i]); pk = std::max(pk, std::fabs(out[i])); if (std::fabs(out[i] - out[i - 1]) > st) { st = std::fabs(out[i] - out[i - 1]); at2 = (int)i; } }
+        CHECK(fin && pk > 0.05f && st < lim, "ROLLING %s: sounds, no jump (peak %.3f, max step %.4f at %d)", what, pk, st, at2);
+    };
+    smooth("1x", 0.05f);
+    p.set(vp(1, fSpeed), -1200.0f); waitWorker(); run(20, 220);
+    smooth("0.5x", 0.05f);
+    p.set(vp(1, fSpeed), 1200.0f); waitWorker(); run(20, 220);
+    smooth("2x", 0.08f);
+    p.set(vp(1, fDir), 2); waitWorker(); run(20, 220);
+    smooth("2x Ping", 0.08f);
+    p.set(vp(1, fDir), 0); p.set(vp(1, fSpeed), 0.0f); p.set(sStretch(1), 1); waitWorker(); run(100, 220);
+    smooth("STRETCH", 0.08f);
+    p.set(sTime(1), 0.25f); waitWorker(); run(100, 220);   // Time 0.5x: the virtual head falls behind the region
+    smooth("STRETCH Time 0.5x", 0.08f);
+    p.set(sTime(1), 0.75f); waitWorker(); run(100, 220);   // Time 2x
+    smooth("STRETCH Time 2x", 0.08f);
+    p.set(sTime(1), 0.5f);
+    p.set(sStretch(1), 0); waitWorker(); run(20, 220);
+    run(1, 220, {on(95)}); run(20, 220);   // REC off: frozen, the voice loops the last region
+    CHECK(!p.recRun_[1].load(), "ROLLING: REC off stops the write head");
+    smooth("frozen", 0.05f);
+#ifdef __APPLE__
+    CHECK(g_allocs.load() == 0, "no heap allocation in process() while recording (LOOP, crossing, ROLLING VARI and STRETCH): %d", g_allocs.load());
+#endif
+    // MONITOR (voice 3, off, no REC): its INPUT through its effects, level and pan; Off = silent. driftLoop marks the
+    // segment as read (driftLoop In mutes its own output then)
+    {
+        run(1, 220, {on(74)}); run(300, 220);   // voice 2 off (its 0.5 s release done)
+        p.set(vp(1, fLevel), 0.0f); p.set(kMonV0 + 2 * 2, 0); waitWorker();
+        out.clear(); run(50, 220, {}, true);
+        float pk0 = 0; for (float x : out) pk0 = std::max(pk0, std::fabs(x));
+        p.set(vp(2, fLevel), 1.0f); p.set(vp(2, fPan), 0.0f); p.set(cv(2, cIn), 0); p.set(kMonV0 + 2 * 2, 1); p.set(kMonV0 + 2 * 2 + 1, 0.0f); waitWorker();
+        out.clear(); run(100, 220, {}, true);
+        float pk = 0; for (size_t i = 2000; i < out.size(); ++i) pk = std::max(pk, std::fabs(out[i]));
+        CHECK(pk0 < 1e-4f && pk > 0.3f && pk < 0.4f, "MONITOR on voice 3 (off): the input at 0 dB, centre pan (silent before %.5f, peak %.3f, expected 0.354)", pk0, pk);
+        CHECK(livein::nowNs() - sg->h.readerNs.load() < 100000000, "driftLoop marks the segment as read (driftLoop In mutes)");
+        p.set(kMonV0 + 2 * 2, 0); waitWorker(); run(20, 220);
+        out.clear(); run(50, 220, {}, true);
+        pk = 0; for (float x : out) pk = std::max(pk, std::fabs(x));
+        CHECK(pk < 1e-4f, "MONITOR off: silent (%.5f)", pk);
+    }
+    // SYNC: while the MPC plays, REC starts and stops on a bar line (4/4, 120 BPM: a bar = 88200 frames)
+    {
+        DriftLoop q;
+        q.recDir_ = dir;
+        q.prepare(44100, 512); q.reset(); waitWorker();
+        q.set(cv(0, cSync), 1); q.set(cv(0, cFb), 0.0f); waitWorker();
+        double ppq = 3.0;   // the last beat of bar 1
+        long frame = 0, startAt = -1, stopAt = -1;
+        auto tblock = [&](std::vector<mpc::MidiEvent> ev) {
+            for (int i = 0; i < kFr; ++i) in[i] = 0.5f;
+            livein::append(sg, in, in, kFr, livein::nowNs());
+            float* outs[2] = {ol, orr};
+            mpc::ProcessContext ctx;
+            ctx.outputs = outs; ctx.numOutputs = 2; ctx.numFrames = kFr; ctx.sampleRate = 44100;
+            ctx.midi = ev.data(); ctx.numMidiEvents = (int)ev.size();
+            ctx.transport.valid = ctx.transport.playing = ctx.transport.ppqValid = ctx.transport.tempoValid = true;
+            ctx.transport.bpm = 120.0; ctx.transport.ppqPos = ppq; ctx.transport.barStartPpq = std::floor(ppq / 4.0) * 4.0;
+            ctx.transport.timeSigNumerator = 4; ctx.transport.timeSigDenominator = 4;
+            const bool was = q.recRun_[0].load();
+            q.process(ctx);
+            const bool now = q.recRun_[0].load();
+            if (!was && now && startAt < 0) startAt = frame;
+            if (was && !now && stopAt < 0) stopAt = frame;
+            frame += kFr; ppq += kFr * 2.0 / 44100.0;
+        };
+        tblock({on(93)}); waitWorker();   // REC wanted: the buffer is made, then it waits for the bar
+        for (int b = 0; b < 400; ++b) tblock({});
+        CHECK(startAt >= 0 && std::fabs(3.0 + startAt * 2.0 / 44100.0 - 4.0) < 2.5 * kFr * 2.0 / 44100.0, "SYNC: the take starts at the bar line (ppq %.4f)", 3.0 + startAt * 2.0 / 44100.0);
+        tblock({on(93)});
+        for (int b = 0; b < 800 && stopAt < 0; ++b) tblock({});
+        const double stopPpq = 3.0 + stopAt * 2.0 / 44100.0;
+        CHECK(stopAt >= 0 && std::fabs(stopPpq - std::round(stopPpq / 4.0) * 4.0) < 0.05 && stopPpq > 7.9, "SYNC: the take stops at the next bar line, after its fade (ppq %.4f)", stopPpq);
+    }
+    // a project saved while REC was on (and with CLEAR pressed) does not record or clear when it is loaded
+    {
+        DriftLoop a;
+        a.prepare(44100, 512); a.reset(); waitWorker();
+        a.set(cm(cRec), 1); a.set(kRecClr, 1);
+        const std::vector<uint8_t> st = a.internalSaveState();
+        DriftLoop b2;
+        b2.prepare(44100, 512); b2.reset(); waitWorker();
+        b2.internalLoadState(st.data(), st.size());
+        for (int i = 0; i < 12; ++i) { block(b2); waitWorker(); }
+        CHECK(b2.recWant_[0].load() == 0 && b2.getInt(cm(cRec)) == 0 && b2.sampleOf(0) != nullptr && b2.getInt(kRecClr) == 0,
+              "a loaded project does not start REC or CLEAR (want %d, mirror %d, sample %d)", b2.recWant_[0].load(), b2.getInt(cm(cRec)), (int)(b2.sampleOf(0) != nullptr));
+    }
+    livein::closeSegment(sg, true);
+}
+
+// zipper: Start moves back and forth across the play head (as a MOD LFO on Start does). A clean sine sample: every jump
+// of the play head that is not crossfaded shows as a step in the output.
+static void zipTest(bool stretch)
+{
+    DriftLoop p;
+    p.prepare(44100, 512); p.reset(); waitWorker();
+    static Sample sine;
+    if (sine.l.empty())
+    {
+        sine.l.resize(88200);
+        for (size_t i = 0; i < sine.l.size(); ++i) sine.l[i] = 0.5f * (float)std::sin(2.0 * M_PI * 220.0 * (double)i / 44100.0);
+        sine.setLen(88200); sine.rate = 44100.0; sine.peak.assign(88200 / Sample::kPeakBlock + 1, 0.5f);
+    }
+    p.vsmp_[0].store(&sine);
+    p.set(vp(0, fLevel), 1.0f); p.set(vp(0, fLen), 0.2f); p.set(vp(0, fStart), 0.3f); p.set(kXfade, 20.0f);
+    if (stretch) p.set(sStretch(0), 1);
+    waitWorker();
+    block(p, {on(72)}); blocks(p, 100);
+    static float l[512], r[512];
+    float last = 0, step = 0; int at = 0;
+    for (int b = 0; b < 1400; ++b)
+    {
+        p.set(vp(0, fStart), 0.3f + 0.25f * (float)std::sin(2.0 * M_PI * 1.3 * b * kFr / 44100.0));   // 1.3 Hz sweep, +-0.5 s
+        float* outs[2] = {l, r};
+        mpc::ProcessContext ctx;
+        ctx.outputs = outs; ctx.numOutputs = 2; ctx.numFrames = kFr; ctx.sampleRate = 44100;
+        p.process(ctx);
+        for (int i = 0; i < kFr; ++i) { if (b > 0 && std::fabs(l[i] - last) > step) { step = std::fabs(l[i] - last); at = b * kFr + i; } last = l[i]; }
+    }
+    p.vsmp_[0].store(nullptr);
+    CHECK(step < 0.05f, "%s: Start sweeps across the play head, no jump in the output (max step %.4f at %d)", stretch ? "STRETCH" : "VARI", step, at);
+}
+
+// Speed stop zone (VARI): the leftmost 10 % of the knob slows from 0.25x to 0; the cents part is unchanged
+static void speedStopTest()
+{
+    DriftLoop p;
+    p.prepare(44100, 512); p.reset(); waitWorker();
+    const mpc::Param& sp = p.param(vp(0, fSpeed));
+    CHECK(std::fabs(sp.toNormalised(-2400.0f) - 0.1f) < 1e-4f && std::fabs(sp.toNormalised(2400.0f) - 1.0f) < 1e-6f, "Speed: -2400 c at 10 %% of the knob (%.4f)", sp.toNormalised(-2400.0f));
+    CHECK(std::fabs(p.speedRatio(-1200.0f, nullptr) - 0.5) < 1e-6 && std::fabs(p.speedRatio(-2400.0f, nullptr) - 0.25) < 1e-6
+          && std::fabs(p.speedRatio(sp.toPlain(0.05f), nullptr) - 0.125) < 1e-4 && p.speedRatio(sp.toPlain(0.0f), nullptr) == 0.0,
+          "Speed ratios: -1200 c 0.5x, -2400 c 0.25x, half the stop zone 0.125x, left end 0 (%.4f)", p.speedRatio(sp.toPlain(0.05f), nullptr));
+    std::string t; p.formatValue(vp(0, fSpeed), sp.toPlain(0.0f), t);
+    CHECK(t == "x0.000", "Speed text at the left end (%s)", t.c_str());
+    p.setNormalised(vp(0, fSpeed), 0.0f); p.set(vp(0, fLevel), 1.0f); waitWorker();
+    block(p, {on(72)}); blocks(p, 10);
+    const double p0 = p.voices_[0].pos; blocks(p, 20);
+    CHECK(std::fabs(p.voices_[0].pos - p0) < 1e-6, "Speed at the left end: the play head stands still (%.3f -> %.3f)", p0, p.voices_[0].pos);
+    // STRETCH: the Speed mirror drives Pitch with the same cents (the ranges differ)
+    p.set(sStretch(0), 1); waitWorker();
+    p.setNormalised(mp(fSpeed), p.param(mp(fSpeed)).toNormalised(-1200.0f)); waitWorker();
+    CHECK(std::fabs(p.get(sPitch(0)) + 1200.0f) < 1.0f, "STRETCH: the Speed knob at -1200 c sets Pitch -1200 c (%.1f)", p.get(sPitch(0)));
+}
+
+// pad colours: the colour of each pad from the voice states; only an instance whose page is shown (heartbeat) paints
+static void padTest()
+{
+    DriftLoop p, q;
+    p.prepare(44100, 512); p.reset(); q.prepare(44100, 512); q.reset(); waitWorker();
+    CHECK(DriftLoop::padOwner().load() == nullptr, "no page shown: nobody paints");
+    std::string t;
+    p.formatValue(kSeen, 0, t); waitWorker();
+    CHECK(DriftLoop::padOwner().load() == &p, "p's page shown: p paints");
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    q.formatValue(kSeen, 0, t); waitWorker(); waitWorker();
+    CHECK(DriftLoop::padOwner().load() == &q, "q's page shown later: q paints");
+    for (int i = 0; i < 25; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(60)); p.formatValue(kSeen, 0, t); }
+    CHECK(DriftLoop::padOwner().load() == &p, "q's page closed (no heartbeat for 1.5 s): p paints");
+    for (int k = 0; k < 16; ++k) CHECK(p.padColour(k, 0) == 0, "nothing going on: pad %d dark", k + 1);
+    block(p, {on(72)}); waitWorker();
+    CHECK(p.padColour(0, 0) == DriftLoop::rgb(76, 48, 0) && p.padColour(1, 0) == 0, "voice 1 plays: pad 1 amber, pad 2 dark");
+    p.set(qv(0, 0, qOn), 1); waitWorker(); block(p, {on(86)}); blocks(p, 2);
+    CHECK(p.padColour(8, 0) == DriftLoop::rgb(76, 48, 0), "a ONCE MOD envelope runs: pad 9 in voice 1's colour");
+    p.set(qv(1, 1, qOn), 1); p.set(qv(1, 1, qMode), 1); waitWorker(); blocks(p, 2);
+    CHECK(p.padColour(9, 0) == DriftLoop::rgb(0, 67, 76), "voice 2's ENV 2 in LOOP: pad 10 lit in voice 2's colour, no trigger needed");
+    block(p, {on(79)}); waitWorker();
+    CHECK(p.padColour(4, 0) == DriftLoop::rgb(76, 30, 0), "gesture pad held (recording): pad 5 orange");
+    block(p, {off(79)}); blocks(p, 2); waitWorker();
+    CHECK(p.padColour(4, 0) == DriftLoop::rgb(0, 76, 0) || p.padColour(4, 0) == 0, "gesture released: pad 5 green (plays back) or dark (too short)");
+}
+
+// MOD ENV polarity: Unipolar 0..+1 (default, a flat line at 100 %); Bipolar like PAN ENV (centre = no change); CLEAR resets
+// the shape to the default line of the polarity
+static void envPolarityTest()
+{
+    DriftLoop p;
+    p.prepare(44100, 512); p.reset(); waitWorker();
+    CHECK(p.getInt(qv(0, 0, qCount)) == 2 && p.get(qv(0, 0, qY0)) == 1.0f && p.get(qv(0, 0, qY0 + 1)) == 1.0f && p.getInt(kQPolV0) == 1,
+          "new ENV 1: Unipolar, a flat line at 100 %%");
+    p.set(qv(0, 0, qOn), 1); p.set(qv(0, 0, qMode), 1); p.set(qv(0, 0, qDest0), 1); p.set(qv(0, 0, qAmt0), 100); waitWorker();
+    blocks(p, 4); waitWorker();
+    CHECK(std::fabs(p.dOffOf(vp(0, fStart)) - 0.5f) < 0.01f, "Unipolar 100 %%, Amount 100 %%: Start + half its range (%.3f)", p.dOffOf(vp(0, fStart)));
+    p.set(kQPolV0, 0); waitWorker(); blocks(p, 4); waitWorker();
+    CHECK(std::fabs(p.dOffOf(vp(0, fStart)) - 0.5f) < 0.01f && p.get(qv(0, 0, qY0)) == 1.0f, "switch to Bipolar keeps the shape (top: + half, %.3f)", p.dOffOf(vp(0, fStart)));
+    p.set(kFocus, 0); p.set(kQClr0, 1); waitWorker(); blocks(p, 4); waitWorker();
+    CHECK(p.get(qv(0, 0, qY0)) == 0.5f && std::fabs(p.dOffOf(vp(0, fStart))) < 0.01f, "CLEAR in Bipolar: the centre line, no change (%.3f)", p.dOffOf(vp(0, fStart)));
+    p.set(qv(0, 0, qY0), 0.0f); p.set(qv(0, 0, qY0 + 1), 0.0f); waitWorker(); blocks(p, 4); waitWorker();
+    CHECK(std::fabs(p.dOffOf(vp(0, fStart)) + 0.5f) < 0.01f, "Bipolar bottom: - half the range (%.3f)", p.dOffOf(vp(0, fStart)));
+}
+
 int main()
 {
     if (std::getenv("DL_LIST_TEST")) return listScrollTest();
@@ -140,13 +443,13 @@ int main()
         blocks(p, 10);
         CHECK(!p.voices_[2].gate && g_peak == 0.0f, "Hold: silent after release (%f)", g_peak);
 
-        // LEARN: the next 4 notes become the voice notes, then Learn turns off; pads do not play meanwhile
+        // LEARN: 16 pads (voices, gesture pads, envelope trigger pads, Freeze pads), then Learn turns off; pads do not play
         p.set(kLearn, 1);
         waitWorker();
-        const int learnNotes[8] = {60, 62, 64, 65, 67, 69, 71, 72};
-        for (int k = 0; k < 8; ++k) { block(p, {on(learnNotes[k])}); block(p, {off(learnNotes[k])}); waitWorker(); }
+        const int learnNotes[16] = {60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84, 86};
+        for (int k = 0; k < 16; ++k) { block(p, {on(learnNotes[k])}); block(p, {off(learnNotes[k])}); waitWorker(); }
         for (int v = 0; v < 4; ++v) CHECK(p.getInt(kNote0 + v) == learnNotes[v], "learned note of voice %d (%d)", v + 1, p.getInt(kNote0 + v));
-        CHECK(p.getInt(kLearn) == 0, "Learn off after 8 notes (4 voices + 4 gesture pads)");
+        CHECK(p.getInt(kLearn) == 0, "Learn off after 16 notes (voices, gesture, envelope and Freeze pads)");
         for (int v = 0; v < 4; ++v) p.set(kGNote0 + v, (float)(79 + (v == 3 ? 5 : 2 * v)));
         CHECK(!p.voices_[0].gate && !p.voices_[1].gate, "no voice switched on while learning");
         block(p, {on(62)});
@@ -264,7 +567,7 @@ int main()
         p.set(vp(0, fRand), 100.0f);
         double a0 = 1e9, b1 = -1e9;
         const Sample& s = *p.sampleOf(0);
-        const double st = 0.1 * s.frames, L = 0.02 * s.frames;
+        const double st = 0.1 * s.len(), L = 0.02 * s.len();
         for (int i = 0; i < 2000; ++i)
         {
             block(p);
@@ -292,6 +595,7 @@ int main()
         // voice 3 to pan +50, level -6 dB; press on its marker centre, drag
         p.set(vp(2, fPan), 50.0f);
         p.set(vp(2, fLevel), 0.708f);
+        waitWorker();   // the circle is drawn there first (touches hit the circles as shown)
         const float lx = (50.0f + 100.0f) / 200.0f, ly = 0.708f;
         const float cxp = lx * (DriftLoop::kFieldW - DriftLoop::kMarker) + DriftLoop::kMarker / 2;
         const float cyp = ly * (DriftLoop::kFieldH - DriftLoop::kMarker) + DriftLoop::kMarker / 2;
@@ -406,7 +710,7 @@ int main()
         // state: names are stored; a renamed / missing file shows "(missing)"
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        CHECK(st.size() > 8 && st[0] == 5, "extra state written (paths + gestures + playing voices, version 5)");
+        CHECK(st.size() > 8 && st[0] == 7, "extra state written (paths + gestures + playing voices, version 7)");
         std::vector<uint8_t> bad = {1, 3, 'x', 'y', 'z', 0, 0, 0};   // a 0.1.0 project with a file that is gone
         p.loadExtraState(bad.data(), bad.size());
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
@@ -441,7 +745,7 @@ int main()
         blocks(p, 20);
         const float early = g_peak;
         const Sample& s0 = *p.sampleOf(0);
-        while (p.voices_[0].pos < 0.5 * s0.frames - 2000) block(p);
+        while (p.voices_[0].pos < 0.5 * s0.len() - 2000) block(p);
         blocks(p, 10);
         CHECK(g_peak < early * 0.1f, "envelope near 0 in the middle of the loop (%f vs %f)", g_peak, early);
         std::this_thread::sleep_for(std::chrono::milliseconds(150));   // playheads go out 15 x per second: wait 2 periods
@@ -539,6 +843,7 @@ int main()
         // stereo sample: the pan envelope is off
         p.set(gY(1, 0, 0), 1.0f); p.set(gY(1, 0, 1), 1.0f);
         const_cast<Sample*>(p.sampleOf(0))->r = p.sampleOf(0)->l;
+        const_cast<Sample*>(p.sampleOf(0))->setStereo(true);   // (a loaded file sets it from its channels)
         energy(el, er);
         CHECK(std::fabs(el - er) < 0.05f * (el + er), "stereo: pan envelope off (L %f R %f)", el, er);
         waitWorker();
@@ -606,7 +911,16 @@ int main()
         }
         CHECK(mn < -60.0f && mx > 60.0f, "playback moves the circle across (%f .. %f)", mn, mx);
         CHECK(smx - smn > 600.0f, "playback moves the speed (%f .. %f)", smn, smx);
-        // a touch on the playing circle is ignored
+        // a tap on the playing circle selects its voice (no drag: the gesture keeps moving it)
+        p.set(kFocus, 1); waitWorker();
+        {
+            const float px = p.getNormalised(kFPan0) * (DriftLoop::kFieldW - DriftLoop::kMarker) + DriftLoop::kMarker * 0.5f;
+            const float py = p.getNormalised(kFLvl0) * (DriftLoop::kFieldH - DriftLoop::kMarker) + DriftLoop::kMarker * 0.5f;
+            touch(p, kFTouchX, kFTouchY, fpx(px), fpy(py)); waitWorker();
+            const int tg = p.ft_.target;
+            touch(p, kFTouchX, kFTouchY, 0, 0); waitWorker();
+            CHECK(p.getInt(kFocus) == 0 && tg < 0, "a tap on a gesture-playing circle selects voice 1 (focus %d), no drag (target %d)", p.getInt(kFocus), tg);
+        }
         CHECK(p.gest_[0].state == 2, "still playing");
         // the gesture is saved in the project
         std::vector<uint8_t> st;
@@ -630,12 +944,16 @@ int main()
         p.set(vp(1, fSpeed), 500.0f);
         waitWorker();
         CHECK(std::fabs(p.get(vp(1, fSpeed)) - 500.0f) < 0.5f, "Speed stays free during playback (%f)", p.get(vp(1, fSpeed)));
-        // LEARN takes 8 pads: 4 voices, then 4 gesture pads
+        // LEARN takes 16 pads: 4 voices, 4 gesture pads, 4 envelope trigger pads (row 3), 4 Freeze pads (row 4)
+        CHECK(p.getInt(kENote0) == 86 && p.getInt(kENote0 + 3) == 91 && p.getInt(kFNote0) == 93 && p.getInt(kFNote0 + 3) == 98,
+              "defaults: E1-E4 Note 86-91, F1-F4 Note 93-98 (measured rows 3 and 4)");
         p.set(kLearn, 1);
         waitWorker();
-        for (int k = 0; k < 8; ++k) { block(p, {on(40 + k)}); block(p, {off(40 + k)}); waitWorker(); }
-        CHECK(p.getInt(kNote0 + 3) == 43 && p.getInt(kGNote0) == 44 && p.getInt(kGNote0 + 3) == 47 && p.getInt(kLearn) == 0,
-              "LEARN: voice notes 40-43, gesture notes 44-47 (%d %d %d)", p.getInt(kNote0 + 3), p.getInt(kGNote0), p.getInt(kGNote0 + 3));
+        for (int k = 0; k < 16; ++k) { block(p, {on(40 + k)}); block(p, {off(40 + k)}); waitWorker(); }
+        CHECK(p.getInt(kNote0 + 3) == 43 && p.getInt(kGNote0) == 44 && p.getInt(kGNote0 + 3) == 47 && p.getInt(kENote0) == 48
+              && p.getInt(kENote0 + 3) == 51 && p.getInt(kFNote0) == 52 && p.getInt(kFNote0 + 3) == 55 && p.getInt(kLearn) == 0,
+              "LEARN: voices 40-43, gestures 44-47, envelopes 48-51, Freeze 52-55 (%d %d %d %d %d)", p.getInt(kNote0 + 3), p.getInt(kGNote0),
+              p.getInt(kENote0), p.getInt(kFNote0 + 3), p.getInt(kLearn));
     }
     {
         // a silent voice only moves its position (Ghost): it advances 1 frame per sample and wraps inside its loop
@@ -969,7 +1287,7 @@ int main()
         p.saveExtraState(st);
         DriftLoop q;
         q.loadExtraState(st.data(), st.size());
-        CHECK(st[0] == 5 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
+        CHECK(st[0] == 7 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
     }
     {
         // ---- effects ----
@@ -1186,7 +1504,7 @@ int main()
         blocks(p, 5);
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        CHECK(st[0] == 5 && st.back() == (1 | 2 | 8), "state version 5 with the playing voices (%d, mask %d)", st[0], st.back());
+        CHECK(st[0] == 7, "state version 7 (%d)", st[0]);   // the playing voices: checked by the load below
         DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
         q.set(vp(1, fMode), 1);
         q.loadExtraState(st.data(), st.size());
@@ -1314,6 +1632,366 @@ int main()
 #endif
         }
     }
+    {
+        // ---- Beads (granular, FX 4) ----
+        DriftLoop p; p.prepare(44100, 512); p.reset(); waitWorker();
+        auto near = [&](int i, float x) { return std::fabs(p.get(i) - x) < 1e-3f; };
+        CHECK(p.getInt(bv(0, bOn)) == 0 && near(bv(0, bTime), 0) && near(bv(0, bSize), 50) && near(bv(0, bShape), 50) && near(bv(0, bPitch), 0)
+              && near(bv(0, bTimeRnd), 0) && near(bv(0, bPitchRnd), 0) && near(bv(0, bDensity), 75) && near(bv(0, bFeedback), 0)
+              && near(bv(0, bMix), 50) && near(bv(0, bReverb), 0) && p.getInt(bv(0, bMedia)) == 2 && p.getInt(bv(0, bOut)) == 0
+              && p.getInt(bv(0, bFreeze)) == 0 && p.getInt(bv(0, bSeed)) == 2, "Beads defaults (Off, Clean tape, Stereo, Seed Locked, Time 0, Size / Shape 50, Density 75, Mix 50)");
+        auto txt = [&](int i, float x) { std::string t; p.formatValue(i, x, t); return t; };
+        CHECK(txt(bv(0, bDensity), 0) == "Clock 100%" && txt(bv(0, bDensity), 50) == "Off" && txt(bv(0, bDensity), 75) == "Random 48%"
+              && txt(bv(0, bDensity), 100) == "Random 100%", "Density texts (%s %s %s)", txt(bv(0, bDensity), 0).c_str(), txt(bv(0, bDensity), 50).c_str(), txt(bv(0, bDensity), 75).c_str());
+        CHECK(txt(bv(0, bTimeRnd), 30) == "+30%" && txt(bv(0, bTimeRnd), -30) == "-30%" && txt(bv(0, bTimeRnd), 0) == "0%" && txt(bv(0, bMix), 50) == "50%",
+              "Rnd / amount texts");
+        p.set(vp(0, fSnap), 0); waitWorker();
+        CHECK(txt(bv(0, bPitch), 7.3f) == "+7.3 st", "Grain Pitch text, Snap Off (%s)", txt(bv(0, bPitch), 7.3f).c_str());
+        p.set(vp(0, fSnap), 1); waitWorker();
+        CHECK(txt(bv(0, bPitch), 7.3f) == "+7.0 st" && txt(bv(0, bPitch), -11.6f) == "-12.0 st", "Grain Pitch text, Snap On, 12-EDO (%s)", txt(bv(0, bPitch), 7.3f).c_str());
+        p.set(vp(0, fSnap), 0); waitWorker();
+        for (int v = 0; v < kVoices; ++v)
+            for (int row : {kNote0, kGNote0, kENote0, kFNote0})
+                CHECK(txt(row + v, 95) == txt(kNote0, 95), "pad note texts are alike (index %d: %s, V1 Note: %s)", row + v, txt(row + v, 95).c_str(), txt(kNote0, 95).c_str());
+        CHECK(txt(kNote0, 95).find('%') == std::string::npos, "V1 Note text is not a percentage (%s)", txt(kNote0, 95).c_str());
+        CHECK(std::fabs(dfx::beadsAttenuverter(0.5f)) < 1e-6f && std::fabs(dfx::beadsAttenuverter(1.0f) - 1.0f) < 1e-5f && std::fabs(dfx::beadsAttenuverter(0.0f) + 1.0f) < 1e-5f
+              && std::fabs(dfx::beadsAttenuverter(0.52f)) < 1e-6f, "Rnd knob law: Beads' attenuverter curve (dead zone at the centre)");
+        // mirrors: FX 4 knobs drive the focused voice
+        p.set(bm(bTime), 20.0f); waitWorker();
+        CHECK(std::fabs(p.get(bv(0, bTime)) - 20) < 0.5f && near(bv(1, bTime), 0), "Grain Time mirror drives voice 1 only (%.1f)", p.get(bv(0, bTime)));
+        // pads 13-16 (row 4) are the REC pads now: no Freeze from a pad; a press toggles REC of the voice
+        p.set(bv(0, bOn), 1); p.set(bv(1, bOn), 1); waitWorker();
+        block(p, {on(93)});
+        { dfx::Settings a; p.fxSettings(0, a, nullptr); CHECK(!a.bs.freeze && p.recWant_[0].load() == 1 && p.recWant_[1].load() == 0, "pad 93: REC wanted on voice 1, no Freeze"); }
+        block(p, {off(93)}); block(p, {on(93)});
+        CHECK(p.recWant_[0].load() == 0, "pad 93 again: REC off");
+        p.set(bv(0, bFreeze), 1); waitWorker();
+        { dfx::Settings a; p.fxSettings(0, a, nullptr); CHECK(a.bs.freeze, "Freeze parameter On: frozen"); }
+        p.set(bv(0, bFreeze), 0); p.set(bv(1, bOn), 0); waitWorker();
+        // sound: Beads Mix 100 % (grains only), short Grain Time; finite, sounds; then the ring-out after the pad stops the voice
+        p.set(vp(0, fLevel), 1.0f); p.set(bv(0, bMix), 100); p.set(bv(0, bTime), 5); waitWorker();
+        block(p, {on(72)});
+        bool fin = true; float pk = 0;
+        for (int b = 0; b < 700; ++b) { block(p); fin = fin && std::isfinite(g_peak); if (b > 200) pk = std::max(pk, g_peak); }
+        CHECK(fin && pk > 0.01f, "Beads On, Mix 100 %%: grains (peak %.3f)", pk);
+        CHECK(p.fx_[0].beads_.underflows() == 0, "no FIFO underflow in the plugin (%d)", p.fx_[0].beads_.underflows());
+        block(p, {on(72)});   // Latch: stop
+        // pad release 0.5 s; the grains are sparse (Density 75 %: a few per second), so listen 1 s from 0.6 s on
+        float tail = 0; for (int b = 0; b < 560; ++b) { block(p); if (b > 210) tail = std::max(tail, g_peak); }
+        CHECK(tail > 1e-3f && p.fx_[0].beads_.running(), "after the voice stops, the grains ring out (%.4f)", tail);
+        // BEADS Off: during the 10 ms fade, Beads still gets the voice's values (not the defaults)
+        p.set(bv(0, bReverb), 40); waitWorker(); block(p);
+        p.set(bv(0, bOn), 0); waitWorker();
+        { dfx::Settings a; p.fxSettings(0, a, nullptr); CHECK(p.fx_[0].beads_.busy() && !a.bs.on && std::fabs(a.bs.mix - 1.0f) < 1e-4f && std::fabs(a.bs.reverb - 0.4f) < 1e-4f && std::fabs(a.bs.time - 0.05f) < 1e-4f,
+                                                     "Off fade: the voice's Mix / Reverb / Time (%.2f %.2f %.2f, busy %d)", a.bs.mix, a.bs.reverb, a.bs.time, (int)p.fx_[0].beads_.busy()); }
+        blocks(p, 10);
+        CHECK(!p.fx_[0].beads_.busy(), "Off: stopped after the fade");
+#ifdef __APPLE__
+        {
+            // no heap allocation in process() with Beads On (2 voices, every Media mode, Reverb, a Media change and Off)
+            DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
+            for (int v = 0; v < 2; ++v) { q.set(vp(v, fLevel), 0.8f); q.set(bv(v, bOn), 1); q.set(bv(v, bReverb), 50); q.set(bv(v, bTime), 5); }
+            waitWorker();
+            block(q, {on(72), on(74)});
+            blocks(q, 100);
+            const std::vector<mpc::MidiEvent> none;
+            g_countThread = pthread_self(); malloc_logger = countAllocs; g_allocs = 0; g_count = true;
+            for (int b = 0; b < 800; ++b)
+            {
+                if (b % 150 == 100) { g_count = false; q.set(bv(0, bMedia), (float)((b / 150) % 4)); q.set(bv(1, bOut), (float)((b / 150) % 2)); g_count = true; }
+                if (b == 700) { g_count = false; q.set(bv(0, bOn), 0); g_count = true; }
+                static float l[128], r[128]; float* o[2] = {l, r};
+                mpc::ProcessContext c; c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.sampleRate = 44100; c.midi = none.data(); c.numMidiEvents = 0;
+                q.process(c);
+            }
+            g_count = false; malloc_logger = nullptr;
+            CHECK(g_allocs.load() == 0, "Beads: no heap allocations in process() (%d)", g_allocs.load());
+        }
+#endif
+    }
+    {
+        // ---- MOD (LFO 1-2, ENV 1-2 per voice) ----
+        DriftLoop p; p.prepare(44100, 512); p.reset(); waitWorker();
+        auto near = [&](int i, float x) { return std::fabs(p.get(i) - x) < 1e-3f; };
+        auto txt = [&](int i, float x) { std::string t; p.formatValue(i, x, t); return t; };
+        bool def = true;
+        for (int v = 0; v < kVoices; ++v)
+            for (int s2 = 0; s2 < 4; ++s2) def = def && p.getInt(srcOn(v, s2)) == 0;
+        CHECK(def, "MOD: every source is Off in a new instance");
+        CHECK(near(lv(0, 0, lRate), 1.0f) && p.getInt(lv(0, 0, lShape)) == 0 && near(lv(0, 0, lPW), 50) && near(lv(0, 0, lPhase), 0)
+              && p.getInt(lv(0, 0, lSync)) == 0 && p.getInt(lv(0, 0, lReset)) == 0 && p.param(lv(0, 0, lDiv)).display(p.get(lv(0, 0, lDiv))) == "1 bar",
+              "LFO defaults: 1 Hz Sine, PW 50, Phase 0, Sync Off (1 bar), Reset Off (%s)", p.param(lv(0, 0, lDiv)).display(p.get(lv(0, 0, lDiv))).c_str());
+        CHECK(p.getInt(qv(0, 0, qMode)) == 0 && near(qv(0, 0, qTime), 2.0f) && p.getInt(qv(0, 0, qPad)) == 1 && p.getInt(qv(0, 0, qCount)) == 2
+              && near(qv(0, 0, qX0 + 1), 1.0f) && near(qv(0, 0, qY0), 1.0f) && near(qv(0, 0, qY0 + 1), 1.0f),
+              "ENV defaults: ONCE, 2 s, Pad Trig On, a flat line at 100 %%");
+        // the tests below use the rise-fall shape (0 -> 1 at 1/3 -> 0) on voice 1's ENV 1
+        p.set(qv(0, 0, qCount), 3); p.set(qv(0, 0, qX0 + 1), 1.0f / 3.0f); p.set(qv(0, 0, qX0 + 2), 1.0f);
+        p.set(qv(0, 0, qY0), 0.0f); p.set(qv(0, 0, qY0 + 1), 1.0f); p.set(qv(0, 0, qY0 + 2), 0.0f);
+        CHECK(txt(lv(0, 0, lRate), 0.25f) == "0.25 Hz" && txt(lv(0, 0, lRate), 12.0f) == "12.0 Hz" && txt(lv(0, 0, lPhase), 90) == "90\xC2\xB0"
+              && txt(lv(0, 0, lAmt0), 50) == "+50%" && txt(lv(0, 0, lAmt0), -50) == "-50%" && txt(lv(0, 0, lAmt0), 0) == "0%"
+              && txt(lv(0, 0, lDest0), 17) == "Cutoff" && txt(lv(0, 0, lDest0), 0) == "-" && txt(qv(0, 0, qTime), 2) == "2.00 s",
+              "MOD texts (%s %s %s)", txt(lv(0, 0, lRate), 0.25f).c_str(), txt(lv(0, 0, lPhase), 90).c_str(), txt(lv(0, 0, lDest0), 17).c_str());
+        // Off: no work, no offsets
+        blocks(p, 20);
+        bool zero = true; for (int v = 0; v < kVoices; ++v) { for (float o : p.modOff_[v]) zero = zero && o == 0.0f; zero = zero && !p.mod_[v].any; }
+        CHECK(zero, "MOD Off: no offsets, nothing computed");
+        // LFO 1 -> Level, 1 Hz sine, Amount 50 %: the level moves +-0.5 of its range, the knob stays
+        p.set(vp(0, fLevel), 0.5f);
+        p.set(lv(0, 0, lOn), 1); p.set(lv(0, 0, lRate), 1.0f); p.set(lv(0, 0, lDest0), 7); p.set(lv(0, 0, lAmt0), 100);   // 100 % = half the range
+        float lo = 1, hi = -1;
+        for (int b = 0; b < 400; ++b) { block(p); lo = std::min(lo, p.modOff_[0][7]); hi = std::max(hi, p.modOff_[0][7]); }
+        CHECK(hi > 0.49f && hi <= 0.5001f && lo < -0.49f && lo >= -0.5001f && std::fabs(p.get(vp(0, fLevel)) - 0.5f) < 1e-4f,
+              "LFO -> Level, Amount 100 %%: offset +-0.5 (%.3f .. %.3f), knob unchanged", lo, hi);
+        { const float n0 = p.getNormalised(vp(0, fLevel)), o = p.modOff_[0][7];
+          CHECK(std::fabs(p.gm(vp(0, fLevel)) - p.param(vp(0, fLevel)).toPlain(std::max(0.0f, std::min(1.0f, n0 + o)))) < 1e-5f, "gm = knob + offset (clamped)"); }
+        // rate: 1 Hz -> one cycle per second
+        { const double ph0 = p.mod_[0].lfo[0].ph; blocks(p, 86); double d = p.mod_[0].lfo[0].ph - ph0; if (d < 0) d += 1.0;
+          CHECK(std::fabs(d - 86 * 128 / 44100.0) < 1e-6, "LFO 1 Hz: phase advances by the time (%f)", d); }
+        // Sync: 1/4 at 120 bpm (no transport: 120) = 2 Hz
+        p.set(lv(0, 0, lSync), 1); p.set(lv(0, 0, lDiv), 13); block(p);
+        { const double ph0 = p.mod_[0].lfo[0].ph; blocks(p, 43); double d = p.mod_[0].lfo[0].ph - ph0; if (d < 0) d += 1.0;
+          CHECK(std::fabs(d - 2.0 * 43 * 128 / 44100.0) < 1e-6, "Sync 1/4 at 120 bpm: 2 Hz (%f)", d); }
+        waitWorker();
+        { std::string t; p.formatValue(lm(0, lRate), p.get(lm(0, lRate)), t); CHECK(t == "1/4", "Sync On: the Rate knob shows the division (%s)", t.c_str()); }
+        p.set(lv(0, 0, lSync), 0); waitWorker();
+        // square PW 25 %: positive a quarter of the time
+        p.set(lv(0, 0, lShape), 4); p.set(lv(0, 0, lPW), 25); p.set(lv(0, 0, lRate), 2.0f);
+        { int pos = 0, nb = 0; for (int b = 0; b < 690; ++b) { block(p); if (p.modOff_[0][7] > 0) ++pos; ++nb; }
+          CHECK(std::fabs(pos / (float)nb - 0.25f) < 0.03f, "Square PW 25 %%: high a quarter of the time (%.3f)", pos / (float)nb); }
+        // all shapes stay in -1..1
+        { bool ok = true;
+          for (int sh = 0; sh < 7; ++sh) { p.set(lv(0, 0, lShape), (float)sh); p.set(lv(0, 0, lRate), 37.0f);
+              for (int b = 0; b < 200; ++b) { block(p); const float o = p.modOff_[0][7] / 0.5f; ok = ok && o >= -1.0001f && o <= 1.0001f && std::isfinite(o); } }
+          CHECK(ok, "every LFO shape stays within -1..+1"); }
+        // a playing gesture sets the centre; MOD on Level / Pan goes on on top of it (no pause)
+        p.gestMask_[0].store(1); { float mx = 0; for (int b = 0; b < 30; ++b) { block(p); mx = std::max(mx, std::fabs(p.modOff_[0][7])); }
+        CHECK(mx > 0.1f, "gesture playing: MOD on Level goes on (max offset %f)", mx); }
+        p.gestMask_[0].store(0); blocks(p, 6);
+        p.set(lv(0, 0, lOn), 0); block(p);
+        CHECK(!p.mod_[0].any && p.modOff_[0][7] == 0.0f, "source Off: offsets back to 0");
+        // ENV 1 ONCE -> Cutoff: before a trigger it gives its first point; a voice start runs the rise-fall
+        p.set(qv(0, 0, qOn), 1); p.set(qv(0, 0, qDest0), 17); p.set(qv(0, 0, qAmt0), 100); p.set(qv(0, 0, qTime), 1.0f);
+        blocks(p, 10);
+        CHECK(p.modOff_[0][17] == 0.0f && p.mod_[0].env[0].ph == 0.0, "ONCE before a trigger: first point (0)");
+        block(p, {on(72)});
+        float peak = 0; int peakB = 0;
+        for (int b = 0; b < 400; ++b) { block(p); if (p.modOff_[0][17] > peak) { peak = p.modOff_[0][17]; peakB = b; } }
+        CHECK(peak > 0.49f && peak <= 0.5001f && std::abs(peakB - 115) < 4 && p.modOff_[0][17] == 0.0f && !p.mod_[0].env[0].running,
+              "voice start: rise-fall over 1 s (peak %.3f at block %d), then holds the end", peak, peakB);
+        // row-3 pad (E1 Note 86) starts it again; with Pad Trig Off it does not
+        block(p, {on(86)}); blocks(p, 30);   // 31 blocks = 0.09 of 1 s: the rise reaches about 0.27
+        CHECK(p.modOff_[0][17] > 0.1f && p.mod_[0].env[0].running, "row-3 pad 86 starts ENV 1 of voice 1 (%.3f)", p.modOff_[0][17]);
+        blocks(p, 400);
+        p.set(qv(0, 0, qPad), 0);
+        block(p, {on(86)}); blocks(p, 30);
+        CHECK(p.modOff_[0][17] == 0.0f, "Pad Trig Off: the row-3 pad does nothing");
+        // LOOP runs free
+        p.set(qv(0, 0, qMode), 1); blocks(p, 60);
+        CHECK(p.mod_[0].env[0].ph > 0.0, "LOOP runs free");
+        p.set(qv(0, 0, qOn), 0);
+        // LFO Reset: the MPC starts playing -> phase 0
+        p.set(lv(0, 1, lOn), 1); p.set(lv(0, 1, lReset), 1); p.set(lv(0, 1, lRate), 3.0f);
+        blocks(p, 20);
+        {
+            static float l[128], r[128]; float* o[2] = {l, r};
+            mpc::ProcessContext c; c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.sampleRate = 44100;
+            c.transport.valid = true; c.transport.playing = true; c.transport.ppqValid = true; c.transport.ppqPos = 0;
+            p.process(c);
+            CHECK(std::fabs(p.mod_[0].lfo[1].ph - 3.0 * 128 / 44100.0) < 1e-6, "Reset On: play start restarts the LFO (%f)", p.mod_[0].lfo[1].ph);
+            c.transport.ppqPos = 3.0; p.process(c);
+            const double before = p.mod_[0].lfo[1].ph;
+            c.transport.ppqPos = 0.5; p.process(c);   // loop wrap
+            CHECK(before > 0.01 && std::fabs(p.mod_[0].lfo[1].ph - 3.0 * 128 / 44100.0) < 1e-6, "Reset On: a loop wrap restarts the LFO");
+        }
+        p.set(lv(0, 1, lOn), 0);
+        // own Amounts are not destinations; LFO 2 -> LFO 1 Amt 1 works
+        p.set(lv(0, 0, lOn), 1); p.set(lv(0, 0, lShape), 0); p.set(lv(0, 0, lDest0), dmod::amtDest(0, 1)); p.set(lv(0, 0, lAmt0), 100);
+        p.set(lv(0, 0, lDest0 + 1), 7); p.set(lv(0, 0, lAmt0 + 1), 0);
+        blocks(p, 50);
+        CHECK(p.modOff_[0][dmod::amtDest(0, 1)] == 0.0f, "a source cannot modulate its own Amounts");
+        p.set(lv(0, 1, lOn), 1); p.set(lv(0, 1, lShape), 4); p.set(lv(0, 1, lPW), 95); p.set(lv(0, 1, lDest0), dmod::amtDest(0, 1)); p.set(lv(0, 1, lAmt0), 100);
+        blocks(p, 50);
+        float mx = 0; for (int b = 0; b < 200; ++b) { block(p); mx = std::max(mx, std::fabs(p.modOff_[0][7])); }
+        CHECK(mx > 0.3f, "LFO 2 -> L1 Amt 2 opens LFO 1's slot 2 on Level (%.3f)", mx);
+        for (int s2 = 0; s2 < 4; ++s2) p.set(srcOn(0, s2), 0);
+        // the DEST knob skips the source's own Amounts
+        p.set(lm(0, lDest0), (float)dmod::amtDest(0, 0)); waitWorker(); waitWorker();
+        CHECK(dmod::allowed(0, p.getInt(lv(0, 0, lDest0))), "Q-Link on DEST: LFO 1's own Amounts are skipped (%d)", p.getInt(lv(0, 0, lDest0)));
+        // PLAY field mark: an On source with a slot on Level / Pan
+        p.set(lv(1, 0, lOn), 1); p.set(lv(1, 0, lDest0), 8); waitWorker();
+        CHECK(p.getInt(kModMark0 + 1) == 1 && p.getInt(kModMark0) == 0, "field mark on voice 2 (Pan modulated)");
+        p.set(lv(1, 0, lOn), 0); waitWorker();
+        CHECK(p.getInt(kModMark0 + 1) == 0, "field mark off with the source Off");
+        // DEST field tap: the list shows the groups, then the parameters; a pick sets the slot and closes the list
+        {
+            const float H = DriftLoop::listPadH(), pitch = DriftLoop::kListPitch;
+            auto row = [&](int r) { touch(p, kLTouchX, kLTouchY, 0.5f, 1.0f - ((r + 0.5f) * pitch) / H); lift(p, kLTouchX, kLTouchY); waitWorker(); };
+            p.set(kPickSlot, 3); waitWorker();   // LFO 1, slot 3
+            std::string t0, t3; p.formatValue(kListRow0, 0, t0); p.formatValue(kListRow0 + 3, 0, t3);
+            CHECK(p.getInt(kListOpen) == 1 && t0 == "none" && t3 == "Filter / Dirt/", "DEST tap opens the groups (%s, %s)", t0.c_str(), t3.c_str());
+            row(3);
+            std::string u0, u2; p.formatValue(kListRow0, 0, u0); p.formatValue(kListRow0 + 2, 0, u2);
+            CHECK(u0 == ".." && u2 == "Cutoff", "group opens its parameters (%s, %s)", u0.c_str(), u2.c_str());
+            row(2);
+            CHECK(p.getInt(lv(0, 0, lDest0 + 2)) == 17 && p.getInt(kListOpen) == 0, "pick: slot 3 = Cutoff, list closed (%d)", p.getInt(lv(0, 0, lDest0 + 2)));
+            waitWorker();
+            CHECK(p.getInt(lm(0, lDest0 + 2)) == 17, "pick: the DEST field (mirror) shows Cutoff (%d)", p.getInt(lm(0, lDest0 + 2)));
+            p.set(kPickSlot, 9); waitWorker(); row(3); row(2); waitWorker();   // ENV 1 slot 1
+            CHECK(p.getInt(qv(0, 0, qDest0)) == 17 && p.getInt(qm(0, qDest0)) == 17, "ENV 1 pick: voice and mirror show Cutoff (%d %d)", p.getInt(qv(0, 0, qDest0)), p.getInt(qm(0, qDest0)));
+            p.set(kListOpen, 1); waitWorker();
+            std::string w0; p.formatValue(kListRow0, 0, w0);
+            CHECK(w0 != "none", "the list shows samples again (%s)", w0.c_str());
+            p.set(kListOpen, 0); waitWorker();
+            // Modulation group of LFO 1: 6 + 12 (not its own Amounts)
+            p.set(kPickSlot, 1); waitWorker(); row(6);
+            int cnt; { std::lock_guard<std::mutex> l(p.browseM_); cnt = (int)p.entries_.size(); }
+            CHECK(cnt == 1 + 18, "Modulation group for LFO 1: 18 entries (%d)", cnt - 1);
+            p.set(kListOpen, 0); waitWorker();
+        }
+        // MOD ENV 1 canvas: a tap on the mirror canvas adds a point to the focused voice's ENV 1
+        {
+            auto qx = [](float f) { return (f * DriftLoop::kEnvW + DriftLoop::kPadM) / (DriftLoop::kEnvW + 2 * DriftLoop::kPadM); };
+            auto qy = [](float f) { return (f * DriftLoop::kQEnvH + DriftLoop::kPadM) / (DriftLoop::kQEnvH + 2 * DriftLoop::kPadM); };
+            touch(p, qcTX(0), qcTY(0), qx(0.6f), qy(0.5f)); lift(p, qcTX(0), qcTY(0)); waitWorker();
+            CHECK(p.getInt(qv(0, 0, qCount)) == 4 && std::fabs(p.get(qv(0, 0, qX0 + 2)) - 0.6f) < 0.01f && std::fabs(p.get(qv(0, 0, qY0 + 2)) - 0.5f) < 0.01f,
+                  "ENV 1 canvas: tap adds a point (%d, %.3f, %.3f)", p.getInt(qv(0, 0, qCount)), p.get(qv(0, 0, qX0 + 2)), p.get(qv(0, 0, qY0 + 2)));
+            waitWorker();
+            CHECK(p.getInt(qm(0, qCount)) == 4, "ENV 1 mirror shows 4 points");
+        }
+        // the audio paths use the modulated values: Cutoff (effects), Level (output), Pitch (STRETCH rate)
+        {
+            DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
+            q.set(vp(0, fLevel), 0.6f); q.set(xv(0, xCutoff), 1000.0f);
+            q.set(lv(0, 0, lOn), 1); q.set(lv(0, 0, lShape), 4); q.set(lv(0, 0, lPW), 95); q.set(lv(0, 0, lRate), 0.5f);
+            q.set(lv(0, 0, lDest0), 17); q.set(lv(0, 0, lAmt0), 100); q.set(lv(0, 0, lDest0 + 1), 7); q.set(lv(0, 0, lAmt0 + 1), 80);
+            waitWorker(); block(q, {on(72)}); blocks(q, 20);
+            dfx::Settings st; q.fxSettings(0, st, nullptr);
+            CHECK(st.cutoff > 5000.0f, "fxSettings: Cutoff modulated (%.0f Hz, knob 1000 Hz)", st.cutoff);
+            float pkOn = 0; for (int b = 0; b < 40; ++b) { block(q); pkOn = std::max(pkOn, g_peak); }
+            q.set(lv(0, 0, lOn), 0); waitWorker();
+            float pkOff = 0; for (int b = 0; b < 40; ++b) { block(q); pkOff = std::max(pkOff, g_peak); }
+            CHECK(pkOn > pkOff * 1.5f, "Level modulated: louder with MOD (peak %.3f vs %.3f)", pkOn, pkOff);
+            // STRETCH: Pitch +1 octave from MOD (square at +100 %: +2400 c of the 4800 c range = Amount 50 %)
+            q.set(sStretch(0), 1); q.set(lv(0, 0, lDest0), 4); q.set(lv(0, 0, lAmt0), 50); q.set(lv(0, 0, lDest0 + 1), 0); q.set(lv(0, 0, lOn), 1);
+            waitWorker(); blocks(q, 20);
+            CHECK(std::fabs(q.gm(sPitch(0)) - 1200.0f) < 1.0f, "STRETCH Pitch modulated to +1200 c (%.1f)", q.gm(sPitch(0)));
+        }
+        // display like the MPC's LFOs: knobs, circles and markers show the modulated value; a turn sets the centre
+        {
+            DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
+            q.set(vp(0, fLevel), 0.5f); q.set(vp(0, fStart), 0.2f); q.set(vp(0, fLen), 0.3f);
+            q.set(lv(0, 0, lOn), 1); q.set(lv(0, 0, lShape), 4); q.set(lv(0, 0, lPW), 95); q.set(lv(0, 0, lRate), 0.05f);   // square, high 95 %
+            q.set(lv(0, 0, lDest0), 7); q.set(lv(0, 0, lAmt0), 40);    // Level +0.2 (100 % = half the range)
+            q.set(lv(0, 0, lDest0 + 1), 1); q.set(lv(0, 0, lAmt0 + 1), 20);   // Start +0.1
+            waitWorker(); block(q, {on(72)}); blocks(q, 5); waitWorker(); std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            CHECK(std::fabs(q.getNormalised(mp(fLevel)) - 0.7f) < 0.01f && std::fabs(q.get(vp(0, fLevel)) - 0.5f) < 1e-4f,
+                  "the Level knob shows 0.5 + 0.2 (%.3f), the saved value stays 0.5", q.getNormalised(mp(fLevel)));
+            CHECK(std::fabs(q.getNormalised(kFLvl0) - 0.7f) < 0.01f, "the field circle shows the modulated level (%.3f)", q.getNormalised(kFLvl0));
+            const float mk = q.get(kMkStart);
+            q.set(lv(0, 0, lAmt0 + 1), 0); blocks(q, 3); std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            CHECK(mk > q.get(kMkStart) + 0.01f, "the start marker moves with MOD (%.3f -> %.3f)", mk, q.get(kMkStart));
+            q.set(mp(fLevel), 0.9f); waitWorker(); waitWorker();   // a turn to 0.9 on the knob that shows 0.7
+            CHECK(std::fabs(q.get(vp(0, fLevel)) - 0.7f) < 0.01f, "turning the knob sets the centre (0.9 - 0.2 = %.3f)", q.get(vp(0, fLevel)));
+            // LFO picture: a sine over 2 s at 1 Hz = 2 cycles; the dot moves
+            q.set(lv(0, 0, lShape), 0); q.set(lv(0, 0, lRate), 1.0f); blocks(q, 5); std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            int lo = 99, hi = -1; for (int c = 0; c < kLfoCols; ++c) { const int l = q.getInt(kLfoCol0 + c) % kLfoLevels; lo = std::min(lo, l); hi = std::max(hi, l); }
+            CHECK(lo <= 1 && hi >= kLfoLevels - 2, "LFO picture: the sine spans the box (%d..%d)", lo, hi);
+            CHECK(std::fabs(q.getInt(kLfoCol0 + kLfoCols / 4) % kLfoLevels - q.getInt(kLfoCol0 + 3 * kLfoCols / 4) % kLfoLevels) <= 1, "2 cycles in 2 s: column 1/4 = column 3/4");
+            // Unipolar: 0..+1 (a square at 95 % high stays at or above the knob), drawn from the bottom
+            q.set(lv(0, 0, lShape), 4); q.set(kLfoPolV0, 1); q.set(lv(0, 0, lDest0), 7); q.set(lv(0, 0, lAmt0), 40); q.set(lv(0, 0, lDest0 + 1), 0);
+            float mn = 1; for (int b = 0; b < 300; ++b) { block(q); mn = std::min(mn, q.modOff_[0][7]); }
+            CHECK(mn >= 0.0f, "Unipolar: the LFO only pushes up (min offset %.3f)", mn);
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            CHECK(q.getInt(kLfoCol0) >= kVoices * kLfoLevels, "Unipolar picture frames (%d)", q.getInt(kLfoCol0));
+            CHECK(q.getInt(kLfoPolM0) == 1, "the Polarity button (mirror) follows the voice");
+        }
+        // a voice change recolours every column picture: at most 60 waveform + 90 envelope / MOD / LFO columns per pass
+        // (the precaution after percSeq's crackles with 51-252 reports at once)
+        {
+            DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker(); waitWorker();
+            for (int v : {1, 2, 3, 0})
+            {
+                q.maxColReports_ = 0; q.maxOtherReports_ = 0;
+                q.set(kFocus, (float)v);
+                std::this_thread::sleep_for(std::chrono::milliseconds(400));
+                std::printf("   voice %d selected: other reports in one pass %d\n", v + 1, q.maxOtherReports_);
+                CHECK(q.maxColReports_ <= 150, "voice %d selected: column reports per pass %d (limit 150)", v + 1, q.maxColReports_);
+            }
+        }
+        // the page shown (the MPC asks for the page's probe text): hidden column pictures wait, and are drawn when the page opens
+        {
+            DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker(); waitWorker();
+            std::string t; q.formatValue(kProbe0 + 8, 0, t);   // FX 1 shown
+            CHECK(q.page_.load() == 9, "probe 9 = FX 1 page (%d)", q.page_.load());
+            const int before = q.getInt(kLfoCol0 + 3), wbefore = q.getInt(kWave0 + 10);
+            q.set(kFocus, 2); std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            CHECK(q.getInt(kLfoCol0 + 3) == before && q.getInt(kWave0 + 10) / kLevels == 2, "FX 1 shown: the LFO picture keeps its old colour, the waveform is redrawn (%d %d)", wbefore, q.getInt(kWave0 + 10));
+            q.formatValue(kProbe0 + 4, 0, t); std::this_thread::sleep_for(std::chrono::milliseconds(300));   // LFO 1 opens
+            CHECK(q.getInt(kLfoCol0 + 3) / kLfoLevels == 2, "LFO 1 opens: its picture is drawn in voice 3's colour (%d)", q.getInt(kLfoCol0 + 3));
+        }
+        // stress: a 50 Hz square at +-100 % on every destination, VARI and STRETCH, every effect + Reso + Beads On, 32-frame blocks,
+        // plus the mod-of-mod loops; finite and bounded
+        {
+            DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
+            for (int v = 0; v < 2; ++v)
+            {
+                q.set(vp(v, fLevel), 0.8f);
+                for (int f : {xFiltOn, xDriveOn, xCrushOn, xSrrOn, xAmOn, xDlyOn}) q.set(xv(v, f), 1);
+                q.set(rv(v, rOn), 1); q.set(bv(v, bOn), 1); q.set(bv(v, bTime), 5); q.set(xv(v, xDMix), 40);
+                q.set(lv(v, 0, lOn), 1); q.set(lv(v, 0, lShape), 4); q.set(lv(v, 0, lRate), 50.0f);
+                q.set(lv(v, 1, lOn), 1); q.set(lv(v, 1, lShape), 6); q.set(lv(v, 1, lRate), 7.0f);
+                q.set(lv(v, 1, lDest0), dmod::kDestRate0); q.set(lv(v, 1, lAmt0), 100);          // L2 -> L1 Rate
+                q.set(lv(v, 0, lDest0 + 1), dmod::amtDest(1, 0)); q.set(lv(v, 0, lAmt0 + 1), -100); // L1 -> L2 Amt 1
+            }
+            q.set(sStretch(1), 1);
+            waitWorker();
+            static float l[32], r[32]; float* o[2] = {l, r};
+            bool fin = true; float pk = 0;
+            for (int d = 1; d < dmod::kDests; ++d)
+            {
+                for (int v = 0; v < 2; ++v) { q.set(lv(v, 0, lDest0), (float)d); q.set(lv(v, 0, lAmt0), d % 2 ? 100.0f : -100.0f); }
+                for (int b = 0; b < 120; ++b)
+                {
+                    std::vector<mpc::MidiEvent> ev; if (d == 1 && b == 0) { ev.push_back(on(72)); ev.push_back(on(74)); }
+                    mpc::ProcessContext c; c.outputs = o; c.numOutputs = 2; c.numFrames = 32; c.sampleRate = 44100; c.midi = ev.data(); c.numMidiEvents = (int)ev.size();
+                    q.process(c);
+                    for (int i = 0; i < 32; ++i) { fin = fin && std::isfinite(l[i]) && std::isfinite(r[i]); pk = std::max(pk, std::max(std::fabs(l[i]), std::fabs(r[i]))); }
+                }
+            }
+            CHECK(fin && pk < 8.0f, "MOD stress (every destination, 50 Hz square +-100 %%, VARI + STRETCH, all effects): finite, peak %.2f", pk);
+            CHECK(q.mod_[0].lfo[0].rng != q.mod_[1].lfo[0].rng && q.mod_[0].lfo[0].rng != q.mod_[0].lfo[1].rng, "each LFO has its own random sequence");
+        }
+#ifdef __APPLE__
+        {
+            // no heap allocation in process() with every MOD source On (4 voices, all slots used)
+            DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
+            for (int v = 0; v < kVoices; ++v)
+            {
+                q.set(vp(v, fLevel), 0.7f);
+                for (int s2 = 0; s2 < 4; ++s2) { q.set(srcOn(v, s2), 1); for (int j = 0; j < 4; ++j) { q.set(srcDest(v, s2, j), (float)(1 + (s2 * 4 + j) * 4 % 70)); q.set(srcAmt(v, s2, j), 30); } }
+                q.set(lv(v, 0, lShape), 6); q.set(qv(v, 1, qMode), 1);
+            }
+            waitWorker();
+            block(q, {on(72), on(74), on(76), on(77)}); blocks(q, 100);
+            const std::vector<mpc::MidiEvent> none;
+            g_countThread = pthread_self(); malloc_logger = countAllocs; g_allocs = 0; g_count = true;
+            for (int b = 0; b < 300; ++b)
+            {
+                static float l[128], r[128]; float* o[2] = {l, r};
+                mpc::ProcessContext c; c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.sampleRate = 44100; c.midi = none.data(); c.numMidiEvents = 0;
+                q.process(c);
+            }
+            g_count = false; malloc_logger = nullptr;
+            CHECK(g_allocs.load() == 0, "MOD: no heap allocations in process() (%d)", g_allocs.load());
+        }
+#endif
+    }
+    recTests();
+    zipTest(false);
+    speedStopTest();
+    padTest();
+    envPolarityTest();
+    zipTest(true);
     std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

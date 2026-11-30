@@ -2,7 +2,7 @@
 
 ## Not tested on the MPC
 
-- **Status (0.2.0, 2026-11-29):** tested on the MPC One G2 by the author, in the unit tests and in the host simulator. The items below were open when they were written; some may be answered by now.
+- **Status (0.3.0, 2026-12-01):** tested on the MPC One G2 by the author, in the unit tests and in the host simulator. The items below were open when they were written; some may be answered by now.
 - The waveform uses 240 film-strip columns driven by parameters, as Loopop's Grain Synth does on the MPC One G2. Not yet seen in driftLoop on the MPC.
 - Not known: does the MPC record automation of a voice parameter (V2 Speed ...) when you turn its mirror (Speed) on a Q-Link? The plugin writes the voice parameter and tells the host.
 - The mirror parameters (Start, Speed ... without a voice number) cannot be automated. Not known: do the MPC's Q-Links still drive a parameter that cannot be automated? Test this first on the MPC.
@@ -18,7 +18,7 @@
 - Host simulator: "instrument produced silence" (WARN) is expected: new voices are at the bottom of the field (silent).
 
 - Not known on the MPC: whether touching an ENV page slot (bound with WithName[...]) banks the Q-Links to it.
-- Parameters: 2,444 (percSeq about 1,150, Loopop's Grain Synth about 3,900).
+- Parameters: 3,746 (percSeq about 1,150, Loopop's Grain Synth about 3,900).
 
 - Pad colours: a plugin cannot set the pad lights. Set them in the MPC's Pad Color mode (user guide p. 337).
 - Not known on the MPC: the double tap timing (350 ms) on the gesture pads.
@@ -58,6 +58,26 @@
 - A model change fades out 10 ms, starts the model again from rest (as Rings does), and fades in.
 - The resonator makes the voice stereo, so the effects after it run on two channels also for a mono sample.
 
+## Beads (not tested on the MPC)
+
+- CPU was measured with driftLoop's Beads code in a test program beside the MPC app (README, CPU), not inside the app.
+- Grain Time reads back in the buffer: at 50 % half the buffer, 2 s (Digital), 4 s (Vintage), 5.5 s (Clean tape), 8 s (Dirty tape), twice that with Beads Out Mono. Directly after BEADS On, the grains are silent until the buffer holds that much sound. The default 0 % gives grains at once.
+- When BEADS starts after an Off or a Media / Beads Out change, it first clears its buffer (768 KB in 12 pieces of 64 KB, one per audio block: about 35 ms at 128 frames per block). Meanwhile the dry sound plays at Beads' dry level.
+- A Media or Beads Out change: no grains for 10 ms plus 12 audio blocks (fade, buffer clear, start).
+- After the voice stops, Beads runs until all was quiet for the whole buffer (4-33 s, by Media and Beads Out). While it runs, it uses CPU.
+- Beads' monophonic grain mode and its synth mode are not in driftLoop.
+
+## MOD (not tested on the MPC)
+
+- The modulation is computed once per audio block (2.9 ms at 128 frames). Fast LFOs (above about 20 Hz) on Level, Pan, Speed or Cutoff move in steps and can sound grainy.
+- Modulation of a source's Rate, PW, Time or of a slot's Amount uses the value of the previous block.
+- The larger labels (34 px names) were not checked on the MPC: long names may be cut.
+- CPU of MOD was not measured on the MPC.
+- A voice change redraws the MOD ENV and LFO pictures in the new colour, also while they are not shown (the plugin cannot see which page is shown). Their columns go to the MPC in portions (with the envelope columns, at most 90 per pass).
+- Every modulated value on screen is one display update 15 times per second (the MPC's UI thread spends about 1.65 ms per update, measured): many modulated destinations on the focused voice make the MPC's UI busier.
+- LFO picture: above about 15 Hz (more than 31 cycles in 2 s) the 62 columns cannot show every cycle; the shape looks irregular. Step Rnd / Smooth Rnd draw about 31 columns per second.
+- The waveform drag picks the start / end line at its knob position, not at its modulated position.
+
 ## Behaviour to know
 
 - Stop (all notes off) does nothing while Stop Kills is Off (the default).
@@ -65,3 +85,15 @@
 - Loading a long file takes a moment; touches on the page wait until it is loaded.
 - Not tested on the MPC: browsing the SD card and USB drives (/media/...).
 - Rand Pos does not move the loop while you edit Start or Length with Rand Pos above 0: the edit takes effect at the next wrap.
+- Live recording, not yet tested on the MPC:
+  - INPUT: that a driftLoop In track with the input In 1/2 gives In 1 on the left channel and In 2 on the right channel. Not measured.
+  - Whether driftLoop can make the folder `/storage/driftLoop Recordings` and write the takes there, and whether the MPC's clock gives the right date and time in the file names.
+  - The delay before the first REC of a voice starts (driftLoop reserves and clears 21 MB, and copies the voice's file). Not measured.
+  - STRETCH: the crossing fade uses the write head at the start of the block (the STRETCH signal is made in advance). A crossing can click. Not measured.
+  - CPU of recording and ROLLING. Not measured.
+  - A project load while REC is on. Not tested.
+- PLAY page in ROLLING: the start and end lines are hidden and there is no region bar (no space under the PLAY waveform). The REC page shows the region.
+- Speed has a longer range now (the stop zone). Projects keep their Speed values (in cents), and saved gestures are converted. MPC automation of a voice's Speed and MOD depth on Speed use the knob position: old automation plays slightly different speeds, and MOD on Speed is about 11 % deeper than before.
+- MONITOR latency: the input is 256 frames (5.8 ms) behind, plus the MPC's own latency. Not measured on the MPC.
+- Pad colours are not part of the SDK: driftLoop writes the MPC's own pad colour message to the panel (measured on the MPC One G2, OS 3.10.1). A firmware update can change or break this. Tested on the MPC One G2 only.
+- Pad colours: after driftLoop's window closes, the pads keep their last colours until the MPC repaints them. It takes up to about 1.2 s until another driftLoop's window takes over the pads.

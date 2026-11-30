@@ -1,7 +1,7 @@
 {
   "name": "driftLoop",
   "manufacturer": "blackdingus",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "format": "vst2",
   "kind": "instrument",
   "uid": "BxDl",
@@ -19,8 +19,10 @@
     "includeDirs": [
       "third_party/bungee",
       "third_party/bungee/submodules/eigen",
-      "third_party/bungee/submodules/pffft",
-      "third_party/mi-rings"
+      "third_party/bungee/submodules/pffft"
+    ],
+    "systemIncludeDirs": [
+      "third_party/mutable-instruments"
     ],
     "defines": [
       "BUNGEE_VISIBILITY=",
@@ -53,11 +55,17 @@
       },
       {
         "files": [
-          "third_party/mi-rings/rings/dsp/resonator.cc",
-          "third_party/mi-rings/rings/dsp/string.cc",
-          "third_party/mi-rings/rings/resources.cc",
-          "third_party/mi-rings/stmlib/dsp/units.cc",
-          "third_party/mi-rings/stmlib/utils/random.cc"
+          "third_party/mutable-instruments/rings/dsp/resonator.cc",
+          "third_party/mutable-instruments/rings/dsp/string.cc",
+          "third_party/mutable-instruments/rings/resources.cc",
+          "third_party/mutable-instruments/stmlib/dsp/units.cc",
+          "third_party/mutable-instruments/stmlib/utils/random.cc",
+          "third_party/mutable-instruments/beads/dsp/processor.cc",
+          "third_party/mutable-instruments/beads/dsp/delay_clock.cc",
+          "third_party/mutable-instruments/beads/dsp/delay_controller.cc",
+          "third_party/mutable-instruments/beads/dsp/trigger_generator.cc",
+          "third_party/mutable-instruments/beads/dsp/mu_law.cc",
+          "third_party/mutable-instruments/beads/resources.cc"
         ],
         "flags": [
           "-std=c++14",

@@ -7,6 +7,33 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+### Added
+
+- Beads granular effect per voice, from Mutable Instruments Beads (MIT, Emilie Gillet; files in `third_party/mutable-instruments`), after AM and before level / pan. Page FX 4 (BEADS on / off): Grain Time, Time Rnd, Grain Size, Size Rnd, Grain Shape, Shape Rnd, Grain Pitch (-24 to +24 st, snaps with the voice's Snap), Pitch Rnd, Density (Clock left, Random right), Feedback, Beads Mix, Reverb, Media (DIGI, VINT, CLEAN, DIRTY at Beads' own rates, with rate conversion), Beads Out (Stereo / Mono), Freeze (toggle), Seed (Off / On / Locked, default Locked). Grain Time default 0 % (grains at once). Beads Mix 0 % keeps the dry at its full level (Beads itself: 0.75). The dry stays clean; Beads rings out after the voice stops. Measured on the MPC One G2: 1 voice 0.9-3.3 % of a block on average (2.2-5.8 % worst), 2 voices 1.8-6.8 % (3.2-10.8 % worst).
+- MOD per voice: LFO 1, LFO 2, ENV 1, ENV 2 (all Off by default; Off = no CPU), each with 4 destination slots (DEST + AMOUNT -100 to +100 %, around the knob). 70 destinations in 6 groups, picked in the list panel. LFO: Rate 0.01-50 Hz or Sync (1/64 to 8 bars, triplet / straight / dotted), 7 shapes, PW, Phase, Reset at the MPC's play start and loop wrap. ENV: drawn shape, ONCE / LOOP, Time 0.01-30 s or Sync, started by the voice's pad and its row-3 pad (Pad Trig). A playing gesture sets the centre of the parameters it plays; MOD adds on top of it. Function key MOD (between ENV and EFFECTS) with 4 sub-pages. As with the MPC's own LFOs, knobs, values, PLAY markers and circles show the modulated value; a turn sets the centre. LFO pages show the LFO's shape and have a BIPOLAR / UNIPOLAR button (default Bipolar). AMOUNT 100 % = half the destination's range. A violet ring on the PLAY field marks a voice whose Level or Pan is modulated.
+- LEARN takes 16 pads: the voice pads, the gesture pads, then row 3 (E1-E4 Note, MOD envelope triggers) and row 4 (R1-R4 Note, REC). New defaults E1-E4 Note 86, 88, 89, 91 and R1-R4 Note 93, 95, 96, 98, measured on the MPC One G2 (plugin track).
+- Live recording per voice (REC page, the second page of PLAY). The input comes from the new effect driftLoop In on an audio track (shared memory). REC button and pads 13-16. MODE LOOP (the write head runs through the whole buffer; FEEDBACK 0-100 %, default 75 %) and ROLLING (the region trails the write head; Start = how far back, Length = the region). SYNC (next bar while the MPC plays), INPUT (IN 1, IN 2, STEREO; default IN 1), BUF LEN (1-60 s, default 30 s), FADE (1-50 ms, default 5 ms: the dip where a play head crosses the write head lasts 2 x FADE; no dip without a crossing), CLEAR. A LOOP take is saved as a 32-bit float WAV in /storage/driftLoop Recordings (LiveLoop-YYYYMMDD-HHMMSS-VoiceN.wav) and becomes the voice's file; the next take overwrites it. Buffers (60 s, 21 MB per voice) are reserved at a voice's first REC.
+- MONITOR and MON LEVEL per voice (REC page, MON LEVEL default -12 dB): the voice plays its live input through its effects, level and pan (also while the voice is off). driftLoop In is silent while driftLoop runs.
+- RELOAD (REC page header): the voice plays again the file it played before REC (not a take). A running take stops and is saved first. The original is saved with the project; CLEAR keeps it (and makes a played normal file the original).
+- Pad colours: row 1 the voice colour while the voice plays, row 2 orange (gesture recording) / green (gesture playback), row 3 the voice colour while a MOD envelope runs (LOOP: while On; ONCE: after a trigger), row 4 red (recording), blinking (waiting), dim red (live recording held). Only the driftLoop whose window is on screen paints (a hidden heartbeat label on every page). Unofficial: the MPC's own pad colour message, measured on the MPC One G2.
+- A tap on a circle whose gesture plays back selects its voice (it still cannot be dragged).
+- MOD ENV 1 / 2: BIPOLAR / UNIPOLAR (default UNIPOLAR; Bipolar works like PAN ENV around the centre line) and CLEAR (back to the default line) in the top bar. A new envelope is a flat line at 100 % (was a rise-fall).
+- Speed (VARI) goes down to 0: the left 10 % of the knob slows from 1/4x to 0 (stop). The cents part (1/4x to 4x) is on the rest of the knob.
+
+### Changed
+
+- REC page Q-Links work in rows (top row first); the other pages stay in columns.
+- Function keys: PLAY (sub-pages PLAY and REC), VOICE, ENV (sub-pages AMP ENV and PAN ENV), MOD (LFO 1, LFO 2, ENV 1, ENV 2), EFFECTS (FX 1-4), SETUP (sub-pages SETUP and LEARN). At most 6 keys at the top level, so the function keys do not scroll. The key shows the name of the open sub-page.
+- Control names on all pages except PLAY: 34 px, bright white (were 24-26 px, grey); value texts 4 px larger.
+- The Mutable Instruments files are in `third_party/mutable-instruments` (was `third_party/mi-rings`), with one stmlib copy for Rings and Beads.
+- SETUP: Tuning, MIDI Ch, Master, Crossfade (column 1), Stop Kills (column 2). LEARN: the 16 pad notes, one column per pad row (V, G, E, F); the LEARN button is at the top left.
+
+### Fixed
+
+- Clicks ("zipping") when Start or Length moves across the play head, for example with MOD on Start. A head that is before the loop, within one loop length, now plays on into the loop. Otherwise it goes to the loop with a crossfade (the Crossfade time); jumps that come faster than the crossfade overlap smoothly. A loop crossfade that starts late (the end moved toward the head) is shorter and starts at its beginning. VARI and STRETCH.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

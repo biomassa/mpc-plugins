@@ -20,10 +20,12 @@ driftLoop itself is MIT licensed (github.com/biomassa/mpc-plugins, folder driftL
    Licence: the FFTPACK licence (BSD-like); full text in
    driftLoop/third_party/bungee/submodules/pffft of https://github.com/biomassa/mpc-plugins.
 
-4. Mutable Instruments Rings and stmlib (resonator)
-   https://github.com/pichenettes/eurorack (folder rings), https://github.com/pichenettes/stmlib
-   Copyright 2015 Emilie Gillet (and 2012 for stmlib).
-   Change: the sample rate in rings/dsp/dsp.h is 44.1 kHz (was 48 kHz).
+4. Mutable Instruments Rings, Beads and stmlib (resonator, granular effect)
+   https://github.com/pichenettes/eurorack (folders rings and beads), https://github.com/pichenettes/stmlib
+   Copyright 2015 Emilie Gillet (Rings), 2017 Emilie Gillet (Beads), 2012 Emilie Gillet (stmlib).
+   Changes: the sample rate in rings/dsp/dsp.h is 44.1 kHz (was 48 kHz); Beads has two added functions
+   (Configure without clearing the buffer, ProcessWet), see driftLoop/third_party/mutable-instruments/README.md
+   of https://github.com/biomassa/mpc-plugins.
 
    Permission is hereby granted, free of charge, to any person obtaining a copy
    of this software and associated documentation files (the "Software"), to deal
