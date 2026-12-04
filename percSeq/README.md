@@ -41,7 +41,7 @@ Remove percSeq from its track and add it again. Otherwise the MPC can keep the Q
 
 The SEQ page is a roll of 16 rows. From top to bottom: the header, the ruler (step numbers) and the roll. The velocity lane is on the LANE page (1.3.0). The labels at the left show the row number (grey) and its note (white), for example "1 36". The row numbers show again at the right of the roll. The Q-Link banks and the FREE button are at the right.
 
-On the LANE page, a thin red line under the bars shows the current step: of the selected row for VEL, of the lane for CC 1 and CC 2.
+On the LANE page, a thin red line under the bars shows the current step: of the selected row for VEL, of the lane for L1-L4.
 
 When you make Steps smaller, the hits outside it are kept, not deleted: they come back when Steps goes up again. "+N kept" at the right end of the ruler shows how many hits of the selected row are kept.
 
@@ -101,9 +101,9 @@ Reset (SETUP page, off or 1-64 bars): every N bars of the song, all rows start a
 
 ## Max Steps and Restart
 
-Max Steps (SETUP page, 1-64, per sequence; a new sequence has 7): no row plays more than Max Steps of its own steps, and no CC lane more than Max Steps of its lane steps. Each row keeps its own Steps, Range, Rate and Ratio. With Max Steps 7, a row with Steps 16 plays steps 1-7; set Max Steps to 16 or more and it plays 16 again. A hit that crosses the end plays cut at the end; a hit after the end does not play. The end bar of the row on the SEQ page shows where it ends; a see-through dark shade covers the row from its end to the right edge (after Steps, or after Max Steps when that is smaller). The LANE page shades the lane after the steps that play. On the RATE page, Steps shows "16 (7)" while Max Steps (7) caps a row with Steps 16.
+Max Steps (SETUP page, 1-64, per sequence; a new sequence has 7): no row plays more than Max Steps of its own steps, and no parameter lane more than Max Steps of its lane steps. Each row keeps its own Steps, Range, Rate and Ratio. With Max Steps 7, a row with Steps 16 plays steps 1-7; set Max Steps to 16 or more and it plays 16 again. A hit that crosses the end plays cut at the end; a hit after the end does not play. The end bar of the row on the SEQ page shows where it ends; a see-through dark shade covers the row from its end to the right edge (after Steps, or after Max Steps when that is smaller). The LANE page shades the lane after the steps that play. On the RATE page, Steps shows "16 (7)" while Max Steps (7) caps a row with Steps 16.
 
-Restart (On/Off) and Restart Rate (1/64 ... 1 bar, default 1/16): with Restart on, all rows and CC lanes start again at their Range Start every Max Steps x Restart Rate (7 x 1/16 = 7 sixteenths), counted from the song start. Between two restarts each row plays at its own rate, also with Ratio. A row whose loop is longer than the cycle is cut at each restart. Reset and Restart can be on together.
+Restart (On/Off) and Restart Rate (1/64 ... 1 bar, default 1/16): with Restart on, all rows and parameter lanes start again at their Range Start every Max Steps x Restart Rate (7 x 1/16 = 7 sixteenths), counted from the song start. Between two restarts each row plays at its own rate, also with Ratio. A row whose loop is longer than the cycle is cut at each restart. Reset and Restart can be on together.
 
 Projects saved before Max Steps load with Max Steps 64 and Restart off: they play as before.
 
@@ -120,7 +120,6 @@ Projects saved before Max Steps load with Max Steps 64 and Restart off: they pla
 Preferences → MIDI / Sync → Input Ports, entry "percSeq MIDI Out" (it is listed while percSeq is loaded):
 
 - Global: OFF. With Global on, the port's MIDI goes to the current track (MPC guide p61). With the percSeq track selected, its notes come back into percSeq and go out again: a loop (seen 2026-11-22: the pads blinked fast and the sound broke up).
-- Control: ON for MIDI Learn and SEND. With Control off, nothing from the port reaches MIDI Learn (guide p61).
 - Track: ON, so tracks can select the port as their MIDI Input.
 
 The MPC stores these switches under the port's ALSA number, not its name. If another plugin with a MIDI port loads first, the port can show up as a new entry with the switches reset.
@@ -174,9 +173,9 @@ Values are 0-1000 (0-1000 = the whole range of the parameter).
 | SEQ | The roll (see above). |
 | HIT | The selected hit, one column for each set: Hit, Row, Move, Length / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len / Nudge (-96 to +96 /96 step from the Move position, independent of Snap), DELETE. DELETE removes the selected hit (one touch; it has no Q-Link). |
 | CHANCE | Header: Hit < > and Row < > select the hit; HIT and ROW as on the SEQ page. 4 chance lanes for the selected hit, one column for each lane: Op, Prob, PTN, Amount. |
-| LANE | Lane pads VEL / CC 1 / CC 2, Row < >, page < >, FOLLOW. VEL: the velocities of the row's hits. CC 1, CC 2: the row's CC lanes; drag across the bars to draw. The lane starts at Q-Link column 2 and runs to the right edge (918 px). Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column as wide as the step; a touch on the lane also moves it) and VALUE (Lane Value, a fader: the value at the cursor, 0-127). With VEL shown they are HIT (selects the hit of the row) and VEL (0-127 = 0-100 %). Settings: CC Num, Ratio / Steps, Fine / Rate, Direction / Mode, Rest (sent at stop). A lane sends its CC only when the value changes. |
-| LOCK | 4 lock values of the selected hit (off or 0-127) / Lock CC 1-4 of the selected row (off or a CC number), each with SEND / Hit < >, Row < > / Sequence. A lock is sent just before its hit's note. |
-| ROW | The selected row: Row, MIDI Note, Velocity / CHANCE OP CCs: REV CC (Rev CC), OP CC (CC Num), OP REST (CC Rest), each CC with SEND. These are the CCs of the SMP REV and CC chance operations (see Sound operations). At the right, 16 row pads (laid out like the MPC pads, row 1 at the bottom left): the lit pad is the selected row; touch a pad to select a row. Push the ROW button again for RATE. |
+| LANE | Lane pads VEL / L1 / L2 / L3 / L4, Row < >, page < >, FOLLOW. VEL: the velocities of the row's hits. L1-L4: the row's parameter lanes; drag across the bars to draw. The lane starts at Q-Link column 2 and runs to the right edge (918 px). Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column as wide as the step; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). With VEL shown they are HIT (selects the hit of the row) and VEL (0-127 = 0-100 %). Settings: Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
+| LOCK | Lock 1-8 of the selected hit (off or 0-1000), each with ASSIGN at its right / Hit < >, Row < > / Sequence. A lock sets its target 3 ms before its hit's note. |
+| ROW | The selected row: Row, MIDI Note, Velocity / CC OP: CC REST, the value of the CC operation's target after a hit without the operation. At the right, 16 row pads (laid out like the MPC pads, row 1 at the bottom left): the lit pad is the selected row; touch a pad to select a row. Push the ROW button again for RATE. |
 | RATE | The timing of the selected row: Rate, Mode (Musical / Ratio), Ratio, Fine (Ratio mode: the step is Rate divided by Ratio + Fine) / Steps, Range Start, Range End, Direction / Swing / Row < >. |
 | POOL | Header: ROWS THAT SND+ / SND- / SND? CAN PICK. 16 pads laid out like the MPC pads (row 1 at the bottom left). Each pad shows its row and note. A lit pad is in the pool: the sound operations can pick it. Touch a pad to put it in or out. Q-Link 1-16 = row 1-16. |
 | SETUP | Sequence, COPY, PASTE, CLEAR (PASTE and CLEAR: touch twice within 3 s; the copy is shared by all percSeq instances) / Steps/Page, Group, Restart Rate (under Group) / PTN Count, Reset, Max Steps, Restart / Pad 1 Note (LAST PAD under it), Out Ch, Clear Ops (the chance lanes of the selected hit), Clear All Ops (of all hits; touch twice within 3 s). |
@@ -191,13 +190,13 @@ The page order is SEQ, HIT, CHANCE, LANE, LOCK, ROW (RATE), POOL, SETUP. On each
 | Velocity | 0-100 % (default 100) | Scales the velocity of all hits of the row. At 0 % the row sends nothing. |
 | Rate | 1/64, 1/32T, 1/32, 1/16T, 1/16Q, 1/16, 1/8T, 1/8Q, 1/8D, 1/8, 1/4T, 1/4, 1/4D, 1/2, 1 bar (default 1/16) | The note value of one step. Q = quintuplet, D = dotted. |
 | Steps | 1-64 | The length of the row's loop (at most Max Steps of its sequence play). |
-| Max Steps | 1-64 (default 7) | Per sequence: no row or CC lane plays more steps. |
+| Max Steps | 1-64 (default 7) | Per sequence: no row or parameter lane plays more steps. |
 | Restart, Restart Rate | Off/On (default Off); 1/64 ... 1 bar (default 1/16) | Per sequence: all rows start again every Max Steps x Restart Rate. |
 | Range Start, Range End | 1-64 | The play range. |
 | Direction | Fwd, Rev, Rnd | |
 | Swing | 50-75 % | Swing of pairs of steps. |
-| Rev CC | 0-127 (default 102-117) | The CC that SMP REV sends. |
-| CC Num, CC Rest | 0-127 (default 14-29, rest 64) | The CC that the CC operation sends, and its value after a hit without the operation. |
+| Rev CC, CC Num | 0-127 | Not used since 2.0.0. The parameters stay, so old projects load. The targets of SMP REV and CC are on CHANCE > ASSIGN. |
+| CC Rest | 0-127 (default 64) | The value of the CC operation's target after a hit without the operation (0-127 = 0-1000). |
 
 ### Lanes
 
@@ -223,19 +222,13 @@ Each lane has an operation (Op), a probability (Prob), a pattern (PTN) and an am
 | Percussion | FLAM, SMP REV, CC |
 
 - FLAM: a grace hit before the hit. Amount = the distance in 1/96 of a step of the row (1-48, default 8). The grace hit has half the velocity and the same sound.
-- SMP REV: percSeq sends Rev CC = 127 of the sound's row before the hit, and Rev CC = 0 before the next hit of that row without SMP REV. Map the Rev CC of each row with MIDI Learn to the Layer Reverse of its pad (see below).
-- CC: percSeq sends CC Num = Amount (0-127) of the sound's row before the hit, and CC Num = CC Rest before the next hit of that row without the operation. Map it with MIDI Learn to any pad parameter, for example Amp Env Decay.
-- percSeq sends these CCs only when the value changes. A sound operation changes the row whose Rev CC and CC Num are used.
-- When the MPC stops, percSeq sends Rev CC = 0 and CC Num = CC Rest for each row that is not at rest.
+- SMP REV: percSeq sets the REV target of the sound's row to 1000 before the hit, and to 0 before the next hit of that row without SMP REV. Assign it to the Layer Reverse of the pad; with Mode Row Pad the target follows the pad of each row.
+- CC: percSeq sets the CC target of the sound's row to Amount (0-127 = 0-1000) before the hit, and to CC Rest before the next hit of that row without the operation.
+- percSeq sets these targets only when the value changes, 3 ms before the hit. A sound operation changes the row whose targets are used.
+- When the MPC stops, percSeq sets the REV target to 0 and the CC target to CC Rest for each row that is not at rest.
 - SND NEXT looks at the next hit start of each row forward in its play range. It does not look at Direction, jumps or chance operations.
 
-### MIDI Learn for SMP REV and CC
-
-1. Preferences → MIDI: switch on Track and Control for the "percSeq MIDI Out" input.
-2. Menu → MIDI Learn: tap Learn, then +. When percSeq plays a hit with SMP REV or CC, the MPC fills in Ch and Data.
-3. Set Source to the drum track and the pad, and Target to Layer Reverse (1-8) or Amp Env Decay. Tap Learn again.
-
-Reported by the user (2026-11-21, MPC One G2): a CC from a test program on the same ALSA path, learned with MIDI Learn, switched the Layer Reverse of a pad (the pad was played by hand). Not measured: if a CC that comes just before a note acts on that same hit.
+Assign the targets of SMP REV and CC on CHANCE > ASSIGN (see MPC parameters with paramBridge).
 
 ## CPU
 

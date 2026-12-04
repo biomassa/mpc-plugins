@@ -11,10 +11,10 @@ For the parameter tables and the technical details, see the [README](scalaSeq/RE
 - A piano roll of 16 rows of scale degrees. The row heights follow the cents of the scale.
 - Each note has a start, a length, a scale degree, and the values VEL, GLIDE, RATCH (1-8 hits in the note), FADE and DUTY.
 - GLIDE: a pitch-bend slide from the note before.
-- 4 chance lanes for each note: mute, skip, jumps, velocity, timing, repeats and pitch operations (up, down, random in the scale, hold).
+- 4 chance lanes for each note: mute, skip, jumps, velocity, timing, repeats, pitch operations (up, down, random in the scale, hold), and PARAM and P MAX, which set MPC parameters (with paramBridge).
 - Rate, Steps (1-64), Range Start, Range End, Direction and Swing for the sequence. Ratio rates (for example 1.33 or 0.75) with a fine adjustment.
-- 4 lock values for each note (p-locks), sent as CCs just before the note.
-- 2 CC lanes with their own steps, rate and direction.
+- 8 locks for each note (p-locks). Each lock sets an MPC parameter just before the note (with paramBridge).
+- 4 parameter lanes (L1-L4) with their own steps, rate and direction. Each lane moves one MPC parameter (with paramBridge).
 - 32 sequences, selected by MIDI notes, for song arrangement.
 - COPY, PASTE and CLEAR of a sequence.
 - Notes outside Steps are kept. When you make Steps smaller and then larger again, the notes come back.
@@ -26,6 +26,7 @@ For the parameter tables and the technical details, see the [README](scalaSeq/RE
 - An Akai MPC with MPC OS 3.10.1 or later. scalaSeq does not run in the MPC desktop software.
 - Preferences → Enhancements (Beta): Enable Enhancements and External Plugin Support on.
 - The plugin folder in `VST2 Plugins` on the internal storage.
+- For lanes, locks, PARAM and P MAX: paramBridge on the MPC. See [paramBridge](README.md#parambridge) in the README.
 
 ## Set up
 
@@ -47,9 +48,9 @@ The pages are in this order. The MPC shows 5 page buttons at a time: touch > for
 |---|---|
 | SEQ | The piano roll. Draw, move and delete notes. COPY and PASTE (header): copy the selected note, then push PASTE and touch where it goes. The Q-Link banks are at the right. |
 | NOTE | All values of the selected note, and step entry. |
-| CHANCE | The 4 chance lanes of the selected note: Op, Prob, PTN, Amount. < > at the top select the note. |
-| LANE | The velocity of the notes, and the 2 CC lanes. Draw the lane values with a finger or with Q-Link column 1. |
-| LOCK | The 4 lock values of the selected note, Lock CC 1-4 of the sequence (each with SEND), Note and Sequence. |
+| CHANCE | The 4 chance lanes of the selected note: Op, Prob, PTN, Amount. < > at the top select the note. Push the CHANCE button again for ASSIGN: the targets of PARAM and P MAX. |
+| LANE | The velocity of the notes, and the 4 parameter lanes L1-L4. Draw the lane values with a finger or with Q-Link column 1. ASSIGN opens the assign panel of the shown lane. |
+| LOCK | The 8 lock values of the selected note, each with ASSIGN at its right, Note and Sequence. |
 | RATE | Rate, Mode, Ratio, Fine, Steps, Range Start, Range End, Direction, Swing. |
 | SETUP | Sequence, COPY, PASTE, CLEAR, Steps/Page, Group, PTN Count, Velocity, Pad 1 Note (and LAST PAD), Clear Ops, Clear All Ops. |
 | OUTPUT | Scale, Root, Root Tune, Out Ch, Voices, Bend Up, Bend Down, Curve. |
@@ -95,19 +96,27 @@ Each note has 4 chance lanes (CHANCE page). For each lane, set:
 
 The lanes act in the order 1 to 4.
 
-## Locks and CC lanes
+## Locks and parameter lanes
 
-- LOCK page: set Lock CC 1-4 to CC numbers. Then set the lock values of a note. The note sends these CCs just before it plays, on the first output channel.
-- LANE page: select CC 1 or CC 2. Set CC Num, Steps and Rate. Draw the values with a finger. The lane sends its CC only when the value changes. When the MPC stops, it sends the Rest value.
+Locks, lanes and the PARAM and P MAX operations set MPC parameters directly through paramBridge. You do not need MIDI Learn. Without paramBridge they set nothing, and the ASSIGN page shows "paramBridge not loaded".
+
+- LOCK page: set the lock values of a note (0-1000). Each lock sets its parameter just before the note.
+- LANE page: select L1, L2, L3 or L4. Set Steps and Rate. Draw the values with a finger (0-1000). A red line under the bars shows the current step. The lane sets its parameter only when the value changes. When the MPC stops, it sets the Rest value.
 - Draw with the Q-Links: on the LANE page, Q-Link column 1 (left of the lane) has STEP and VALUE. STEP (knob 1, or < >) moves the cursor (a teal column); VALUE (knob 2) sets the value at the cursor. A touch on the lane also moves the cursor. With VEL shown they are NOTE (select the note) and VEL.
-- The CC numbers skip 0-5, 7, 10, 11, 32, 64-68, 98-101 and 120-127.
+- 0-1000 is the whole range of the parameter.
 
-To connect a CC to a parameter of the MPC, use MIDI Learn:
+To give a lock, a lane or an operation a parameter:
 
-1. Keep the MPC stopped. Touch SEND next to the CC. It sends the CC for 15 s.
-2. Menu → MIDI Learn. Tap Learn, then +. The MPC finds the CC.
-3. Set Source (the track or pad) and Target (the parameter).
-4. Touch SEND again to stop it.
+1. Open the assign panel: touch ASSIGN next to the lock (LOCK page) or the lane (LANE page). For PARAM and P MAX, push the CHANCE button again (ASSIGN) and select PARAM or P MAX.
+2. Touch POPULATE once. It loads the names of the tracks and their parameters. Touch it again after you add a track or a plugin.
+3. Touch a track in the TRACK list. For a drum track, set Target: a pad (A01-H16) or Prog.
+4. Touch a parameter in the PARAM list. Touch [none] at the top of the list to remove it.
+5. Or touch LEARN, then move the parameter on the MPC. scalaSeq takes the first parameter that changes.
+6. X closes the panel.
+
+The targets belong to the edited sequence.
+
+PARAM sets its target to Amount (0-127, sent as 0-1000), and to Param Rest after a note without it. P MAX sets its target to 1000, and 0 after a note without it.
 
 ## Sequences and song arrangement
 
