@@ -1,0 +1,396 @@
+// paramBridge v1 test. Runs on the MPC outside the MPC app, with LD_PRELOAD=param_bridge.so.
+// MIT licence, see LICENSE in the repository root.
+//
+// usage: v1test <socket> <percSeq.so> <pbctl> <param_bridge.so> [<a second VST .so, loaded after the scan>]
+// Give the installed library, /data/mpc-addins/paramBridge/param_bridge.so, as <param_bridge.so>. percSeq loads
+// paramBridge from that path; a library at another path is a second copy, and the track checks then fail.
+// The library is loaded with dlopen, as our plugins do (no LD_PRELOAD).
+//
+// Builds the MPC's object chain with the same RTTI class names and offsets (3.10.1.12):
+//   std::vector<Track*>  Track+0xc08 -> program;  program+7056 = AutomationParameterSettable (slot 2 set, slot 4 get)
+//   PluginProgram+0x2f10 -> juce::VSTPluginInstance;  +0x148 -> AEffect (a real percSeq instance)
+// The fake setter/getter store values in a map, so every command's effect can be checked.
+
+#include <dirent.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+extern "C" {
+#include "../../../framework/mpc_vst2_abi.h"
+#include "../src/param_bridge_api.h"
+}
+typedef AEffect* (*VstMain)(audioMasterCallback);
+static VstIntPtr host_cb(AEffect*, VstInt32 op, VstInt32, VstIntPtr, void*, float) { return op == 1 ? 2400 : 0; }
+
+static std::map<std::pair<int, int>, float> g_vals;
+static std::map<std::pair<int, int>, int> g_sets;
+
+struct Trackable { virtual ~Trackable() {} };
+struct AutomationParameterSettable : Trackable {
+    virtual void set(int inst, int id, float v) { g_vals[{ inst, id }] = v; g_sets[{ inst, id }]++; }   // slot 2
+    virtual void set2(int, int, float) {}                                                              // slot 3
+    virtual float get(int inst, int id) { auto it = g_vals.find({ inst, id }); return it == g_vals.end() ? 0.5f : it->second; }   // slot 4
+};
+struct Big { virtual ~Big() {} char pad[7048]; };
+static_assert(sizeof(Big) == 7056, "APS at +7056");
+struct DrumProgram : Big, AutomationParameterSettable {};
+namespace juce {
+struct VSTPluginInstance { virtual ~VSTPluginInstance() {} char pad[0x140]; AEffect* effect = nullptr; };
+}
+static_assert(offsetof(juce::VSTPluginInstance, effect) == 0x148, "AEffect at +0x148");
+struct PluginProgram : Big, AutomationParameterSettable { char pad2[0x2f10 - 7064]; juce::VSTPluginInstance* plugin = nullptr; };
+struct SubmixProgram : Big, AutomationParameterSettable {};
+// 0.3.1: a built-in plugin (not a VST): its display name is a text pointer at +0x150 (measured: "OPx-4" in Fm6Synth)
+struct Fm6Synth { virtual ~Fm6Synth() {} char pad[0x148 - 8]; const char* vendor = "AIR Music Technology"; const char* name = "OPx-4"; };
+static_assert(offsetof(Fm6Synth, name) == 0x150, "display name at +0x150");
+struct Track { virtual ~Track() {} char pad[0xc00]; void* program = nullptr; };
+
+
+// CPU ticks (utime + stime) of this process's "paramBridge" thread.
+static long pb_thread_ticks()
+{
+    DIR* d = opendir("/proc/self/task");
+    if (!d) return -1;
+    while (dirent* de = readdir(d)) {
+        int tid = std::atoi(de->d_name);
+        if (tid <= 0) continue;
+        char path[64], comm[32] = { 0 };
+        std::snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
+        FILE* f = std::fopen(path, "r");
+        if (!f) continue;
+        if (!std::fgets(comm, sizeof comm, f)) comm[0] = 0;
+        std::fclose(f);
+        if (std::strncmp(comm, "paramBridge", 11) != 0) continue;
+        std::snprintf(path, sizeof path, "/proc/self/task/%d/stat", tid);
+        f = std::fopen(path, "r");
+        char st[1024] = { 0 };
+        if (f) { if (!std::fgets(st, sizeof st, f)) st[0] = 0; std::fclose(f); }
+        char* q = std::strrchr(st, ')');
+        long ut = 0, sy = 0;
+        if (q) std::sscanf(q + 2, "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %ld %ld", &ut, &sy);
+        closedir(d);
+        return ut + sy;
+    }
+    closedir(d);
+    return -1;
+}
+
+static int fails;
+static void check(bool c, const char* what, const std::string& got = "")
+{
+    std::printf("%s %s\n", c ? "ok  " : "FAIL", what);
+    if (!c) { fails++; if (!got.empty()) std::printf("     got: %s\n", got.c_str()); }
+}
+
+static const char* g_sock;
+static std::string cmd(const std::string& line)
+{
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un sa{};
+    sa.sun_family = AF_UNIX;
+    std::snprintf(sa.sun_path, sizeof sa.sun_path, "%s", g_sock);
+    if (connect(fd, (sockaddr*)&sa, sizeof sa) != 0) { close(fd); return "NOCONNECT"; }
+    std::string l = line + "\n";
+    if (write(fd, l.data(), l.size()) != (ssize_t)l.size()) { close(fd); return "NOWRITE"; }
+    std::string out, cur;
+    char b[4096];
+    for (;;) {
+        ssize_t k = read(fd, b, sizeof b);
+        if (k <= 0) break;
+        bool done = false;
+        for (ssize_t i = 0; i < k; ++i) {
+            if (b[i] != '\n') { cur += b[i]; continue; }
+            out += cur + "\n";
+            if (!cur.compare(0, 2, "OK") || !cur.compare(0, 3, "ERR") || !cur.compare(0, 3, "END")) done = true;
+            cur.clear();
+        }
+        if (done) break;
+    }
+    close(fd);
+    return out;
+}
+
+static bool has(const std::string& s, const char* t) { return s.find(t) != std::string::npos; }
+static void sleep_ms(int ms) { usleep((useconds_t)ms * 1000); }
+static float val(int inst, int id) { auto it = g_vals.find({ inst, id }); return it == g_vals.end() ? -1.f : it->second; }
+
+int main(int argc, char** argv)
+{
+    if (argc < 5) { std::fprintf(stderr, "usage: v1test <socket> <percSeq.so> <pbctl> <param_bridge.so>\n"); return 2; }
+    g_sock = argv[1];
+    void* h = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL);
+    if (!h) { std::printf("FAIL dlopen\nFAILED\n"); return 1; }
+    auto m = (VstMain)dlsym(h, "VSTPluginMain");
+    AEffect* e = m(host_cb);
+    // (Measured on the MPC: 28222 /dev/shm mappings; the VSTs, at higher addresses, came after entry 8192
+    // of /proc/self/maps and paramBridge found no VST): 9000 separate /dev/shm mappings below percSeq
+    {
+        int fd = open("/dev/shm/pb_v1test", O_CREAT | O_RDWR, 0600);
+        if (fd >= 0) {
+            unlink("/dev/shm/pb_v1test");
+            if (ftruncate(fd, 4096) == 0)
+                for (int i = 0; i < 9000; ++i) mmap(nullptr, 4096, i % 2 ? PROT_READ : PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            close(fd);
+        }
+    }
+    char nb[256] = { 0 };
+    e->dispatcher(e, effOpen, 0, 0, nullptr, 0);
+    e->dispatcher(e, effGetEffectName, 0, 0, nb, 0);
+
+    auto* tracks = new std::vector<Track*>();
+    for (int i = 0; i < 4; ++i) tracks->push_back(new Track());
+    auto* drum = new DrumProgram();
+    auto* plug = new PluginProgram();
+    auto* empty = new PluginProgram();
+    auto* jv = new juce::VSTPluginInstance();
+    jv->effect = e;
+    plug->plugin = jv;
+    (*tracks)[0]->program = drum;
+    (*tracks)[1]->program = plug;
+    (*tracks)[2]->program = empty;
+    (*tracks)[3]->program = new SubmixProgram();   // a master track: not listed by TRACKS
+    std::printf("tracks array %p\n", (void*)tracks->data());
+    void* lib = dlopen(argv[4], RTLD_NOW | RTLD_NODELETE);
+    check(lib != nullptr, "dlopen param_bridge.so");
+    auto getapi = lib ? (PbGetApiFn)dlsym(lib, "paramBridge_api") : nullptr;
+    const PbApi* api = getapi ? getapi(PB_API_VERSION) : nullptr;
+    check(api != nullptr && api->version == PB_API_VERSION, "paramBridge_api(1) returns the API");
+    check(getapi && getapi(99) == nullptr, "a wrong API version gets NULL");
+    if (!api) { std::printf("FAILED (%d failures)\n", fails); return 1; }
+    for (int i = 0; i < 50 && cmd("HELLO") == "NOCONNECT"; ++i) sleep_ms(50);
+
+    std::string r = cmd("HELLO");
+    check(has(r, "OK version=0.3.5") && has(r, "ready=1 tracks=4"), "HELLO: ready, 4 tracks (3 normal + 1 master)", r);
+
+    r = cmd("TRACKS");
+    check(has(r, "TRACK n=1 type=drum") && has(r, "TRACK n=2 type=plugin plugin=\"percSeq\"")
+              && has(r, "TRACK n=3 type=plugin plugin=\"(empty)\"") && has(r, "END count=3") && !has(r, "Submix"),
+          "TRACKS: drum, percSeq, empty plugin; master track hidden", r);
+
+    r = cmd("SET 1 A01 Tuning 24d");
+    check(has(r, "OK") && std::fabs(val(0, 513) - 0.6f) < 1e-5, "SET 1 A01 Tuning 24d -> (0, 513) = 0.6", r);
+    r = cmd("GET 1 A01 513");
+    check(has(r, "OK value=0.600000 display=24"), "GET 1 A01 513 -> value 0.6, display 24", r);
+    r = cmd("set 1 a01 \"filter cutoff\" 0.25");
+    check(has(r, "OK") && std::fabs(val(0, 514) - 0.25f) < 1e-6, "lower case + quoted name: Filter Cutoff = 0.25", r);
+    r = cmd("SET 1 B03 518 0.5");
+    check(has(r, "OK") && std::fabs(val(18, 518) - 0.5f) < 1e-6, "pad B03 = instrument 18", r);
+    r = cmd("SET 1 prog 1110 0.75");
+    check(has(r, "OK") && std::fabs(val(257, 1110) - 0.75f) < 1e-6, "prog = instrument 257", r);
+    r = cmd("SET 1 A01 Tuning 1.5");
+    check(has(r, "ERR value out of range 0..1"), "value > 1 refused", r);
+    r = cmd("GET 1 A01 \"Launch Quantize\"");
+    check(has(r, "ERR ambiguous name, use the id"), "duplicate name refused", r);
+    r = cmd("GET 1 A01 Nonsense");
+    check(has(r, "ERR unknown parameter"), "unknown name refused", r);
+    r = cmd("GET 1 plug 0");
+    check(has(r, "ERR no plugin on track"), "plug on a drum track refused", r);
+    r = cmd("GET 3 plug 0");
+    check(has(r, "ERR no plugin on track"), "plug on an empty plugin track refused", r);
+    r = cmd("GET 9 A01 513");
+    check(has(r, "ERR track number out of range"), "track out of range refused", r);
+    r = cmd("FOO");
+    check(has(r, "ERR unknown command"), "unknown command refused", r);
+
+    r = cmd("SET 2 plug \"Max Steps\" 0.238095");
+    check(has(r, "OK") && std::fabs(val(256, 4096 + 1637) - 0.238095f) < 1e-6, "plug by VST name: id 4096 + 1637", r);
+    r = cmd("GET 2 plug 1637");
+    check(has(r, "OK value=0.238095 display=\""), "plug GET by index with the plugin's display text", r);
+    r = cmd("PARAMS 2 plug \"Max Steps\"");
+    check(has(r, "PARAM index=1637 name=\"Max Steps\"") && has(r, "END count=1"), "PARAMS on a plugin track", r);
+    r = cmd("PARAMS tuning");
+    check(has(r, "PARAM id=513 name=\"Tuning\" min=-120 max=120"), "PARAMS filter on the id table", r);
+    r = cmd("SET 2 plug \"Max Steps\" 16d");
+    check(has(r, "ERR no display range for this parameter, use 0..1"), "d suffix refused without a table range", r);
+
+    r = cmd("LATENCY 1 A01 530 0.9 5");
+    check(has(r, "OK n=5") && has(r, "timeouts=0") && std::fabs(val(0, 530) - 0.5f) < 1e-6, "LATENCY measures 5 tries and puts the value back", r);
+
+    // In-process API.
+    check(api->track_count() == 3, "api track_count = 3 normal tracks (master hidden)", std::to_string(api->track_count()));
+    char ty[32] = { 0 }, pn[64] = { 0 };
+    check(api->track_info(2, ty, sizeof ty, pn, sizeof pn) == 0 && !std::strcmp(ty, "plugin") && !std::strcmp(pn, "percSeq"),
+          "api track_info(2) = plugin percSeq", std::string(ty) + " " + pn);
+    check(api->track_info(4, ty, sizeof ty, pn, sizeof pn) == -1, "api track_info on the master track fails");
+    check(api->plug_param_count(2) == e->numParams, "api plug_param_count(2) = the plugin's numParams", std::to_string(api->plug_param_count(2)));
+    char nm[64] = { 0 };
+    check(api->plug_param_name(2, 1637, nm, sizeof nm) == 0 && !std::strcmp(nm, "Max Steps"), "api plug_param_name(2, 1637) = Max Steps", nm);
+    check(api->plug_param_count(1) == -1, "api plug_param_count on a drum track = -1");
+    check(api->set(1, 0, 528, 0.42f) == 1, "api set queued");
+    for (int i = 0; i < 100 && val(0, 528) != 0.42f; ++i) sleep_ms(5);
+    check(val(0, 528) == 0.42f, "queued set applied by the server thread", std::to_string(val(0, 528)));
+    float gv = -1;
+    check(api->get(1, 0, 528, &gv) == 0 && gv == 0.42f, "api get reads it back", std::to_string(gv));
+    check(api->get(9, 0, 528, &gv) == -1, "api get on a bad track fails");
+    char dv[64] = { 0 };
+    check(api->display(1, 0, 513, 0.6f, dv, sizeof dv) == 0 && !std::strcmp(dv, "24"), "api display(Tuning 0.6) = 24", dv);
+    int id = 0, lo = 0, hi = 0;
+    const char* tn = nullptr;
+    int found = 0;
+    for (int i = 0; i < api->param_table_count(); ++i)
+        if (!api->param_table_entry(i, &id, &tn, &lo, &hi) && id == 513 && !std::strcmp(tn, "Tuning") && lo == -120 && hi == 120) found = 1;
+    check(found, "api param table has Tuning -120..120");
+    // 0.3.4: the API table keeps the old (listed) ids; param_name knows the full registry; API 2 clients still load
+    check(api->param_table_count() == 259, "0.3.4: param_table_count = the 259 listed ids", std::to_string(api->param_table_count()));
+    {
+        char nm[64] = { 0 };
+        int l2 = 0, h2 = 0;
+        check(api->param_name(1039, nm, sizeof nm, &l2, &h2) == 0 && !std::strcmp(nm, "Layer 1 Level") && l2 == 0 && h2 == 127,
+              "0.3.4: param_name(1039) = Layer 1 Level 0..127", nm);
+        check(api->param_name(1417, nm, sizeof nm, nullptr, nullptr) == 0 && !std::strcmp(nm, "CV Out 1"), "0.3.4: param_name(1417) = CV Out 1", nm);
+        check(api->param_name(9999, nm, sizeof nm, nullptr, nullptr) == -1, "0.3.4: param_name of an unknown id = -1");
+        check(getapi(2) == api && getapi(4) == nullptr, "0.3.4: API 2 clients get the same table; a newer version is refused");
+    }
+    int burst = 0;
+    for (int i = 0; i < 200; ++i) burst += api->set(1, 0, 529, i / 199.0f);
+    for (int i = 0; i < 100 && val(0, 529) != 1.0f; ++i) sleep_ms(5);
+    check(burst == 200 && val(0, 529) == 1.0f, "200 queued sets: all accepted, last one wins");
+
+    // Move-to-assign: snapshot, change one value behind paramBridge's back, poll finds it.
+    int wn = api->watch_begin();
+    check(wn > 5000, "watch_begin snapshots the candidates", std::to_string(wn));
+    int wt = 0, wi = 0, wid = 0;
+    float wv = 0;
+    check(api->watch_poll(&wt, &wi, &wid, &wv) == 0, "watch_poll: nothing moved yet");
+    // A value that changes by itself in the first 0.3 s is ignored, also later
+    g_vals[{ 38, 517 }] = 0.2f;
+    check(api->watch_poll(&wt, &wi, &wid, &wv) == 0, "0.3.4: a change in the first 0.3 s is not a move");
+    sleep_ms(350);
+    g_vals[{ 38, 517 }] = 0.4f;
+    check(api->watch_poll(&wt, &wi, &wid, &wv) == 0, "0.3.4: a value that changed by itself stays ignored");
+    // 0.3.4: a value that paramBridge itself writes (a lane, a lock) is not a move
+    api->set(1, 40, 518, 0.77f);
+    for (int i = 0; i < 100 && std::fabs(val(40, 518) - 0.77f) > 1e-6f; ++i) sleep_ms(5);
+    check(api->watch_poll(&wt, &wi, &wid, &wv) == 0, "0.3.4: our own write is not a move");
+    g_vals[{ 37, 517 }] = 0.9f;   // "the user moves pad C06 Pan"
+    check(api->watch_poll(&wt, &wi, &wid, &wv) == 1 && wt == 1 && wi == 37 && wid == 517 && std::fabs(wv - 0.9f) < 1e-6,
+          "watch_poll finds track 1, pad 37, Pan (517)", std::to_string(wt) + " " + std::to_string(wi) + " " + std::to_string(wid));
+    g_vals[{ 256, 4096 + 12 }] = 0.3f;   // "the user moves plugin parameter 12 on track 2"
+    check(api->watch_poll(&wt, &wi, &wid, &wv) == 1 && wt == 2 && wi == 256 && wid == 4096 + 12, "watch_poll finds a plugin parameter");
+    check(api->watch_poll(&wt, &wi, &wid, &wv) == 0, "watch_poll: quiet again");
+    api->watch_end();
+    r = cmd("WATCH 1");
+    check(has(r, "OK none values="), "WATCH command times out with nothing moved", r);
+
+    // Ramps.
+    g_vals[{ 0, 518 }] = 0.0f;
+    g_sets[{ 0, 518 }] = 0;
+    r = cmd("RAMP 1 A01 518 1.0 200ms");
+    check(has(r, "OK from=0.000000"), "RAMP starts from the current value", r);
+    sleep_ms(80);
+    float mid = val(0, 518);
+    sleep_ms(250);
+    check(mid > 0.1f && mid < 0.9f, "ramp is part way after 80 ms", std::to_string(mid));
+    check(std::fabs(val(0, 518) - 1.0f) < 1e-6, "ramp ends exactly at 1.0", std::to_string(val(0, 518)));
+    check(g_sets[{ 0, 518 }] >= 12 && g_sets[{ 0, 518 }] <= 30, "about 20 updates in 200 ms (10 ms ticks)", std::to_string(g_sets[{ 0, 518 }]));
+
+    g_vals[{ 0, 519 }] = 0.0f;
+    cmd("RAMP 1 A01 519 1.0 1000 exp");
+    sleep_ms(500);
+    float ex = val(0, 519);
+    cmd("STOP");
+    check(ex > 0.05f && ex < 0.4f, "exp ramp starts slow (value at half time below 0.4)", std::to_string(ex));
+    g_vals[{ 0, 520 }] = 0.0f;
+    cmd("RAMP 1 A01 520 1.0 1000 log");
+    sleep_ms(500);
+    float lg = val(0, 520);
+    r = cmd("STOP 1 A01 520");
+    check(lg > 0.6f && lg < 0.95f, "log ramp starts fast (value at half time above 0.6)", std::to_string(lg));
+    check(has(r, "OK stopped=1"), "STOP one ramp", r);
+    float after = val(0, 520);
+    sleep_ms(100);
+    check(val(0, 520) == after, "stopped ramp stays where it was");
+
+    g_vals[{ 0, 517 }] = 0.0f;
+    cmd("RAMP 1 A01 517 1.0 1000");
+    sleep_ms(100);
+    cmd("SET 1 A01 517 0.2");
+    sleep_ms(150);
+    check(std::fabs(val(0, 517) - 0.2f) < 1e-6, "SET replaces a running ramp", std::to_string(val(0, 517)));
+
+    int okc = 0;
+    for (int i = 0; i < 17; ++i) okc += has(cmd("RAMP 1 A01 " + std::to_string(600 + i) + " 1.0 5000"), "OK");
+    r = cmd("RAMP 1 A01 700 1.0 5000");
+    check(okc == 16 && has(r, "ERR too many ramps"), "at most 16 ramps", r);
+    r = cmd("STOP");
+    check(has(r, "OK stopped=16"), "STOP all", r);
+
+    // Cost of a running ramp (informational): server thread CPU during 4 parallel 3 s ramps.
+    long c0 = pb_thread_ticks();
+    for (int i = 0; i < 4; ++i) cmd("RAMP 1 A01 " + std::to_string(800 + i) + " 1.0 3000");
+    sleep_ms(3100);
+    long c1 = pb_thread_ticks();
+    std::printf("info ramp_cost ticks=%ld for 4 ramps x 3 s (100 ticks = 1 s of one core)\n", c1 - c0);
+    cmd("STOP");
+
+    // Project change: the track list array is freed and rebuilt; running ramps stop.
+    g_vals[{ 0, 521 }] = 0.0f;
+    cmd("RAMP 1 A01 521 1.0 2000");
+    sleep_ms(100);
+    auto* fresh = new std::vector<Track*>(*tracks);
+    tracks->clear();
+    tracks->shrink_to_fit();
+    std::printf("new tracks array %p\n", (void*)fresh->data());
+    sleep_ms(100);
+    float frozen = val(0, 521);
+    sleep_ms(200);
+    check(val(0, 521) == frozen && frozen < 0.5f, "ramp stops when the track list changes", std::to_string(frozen));
+    r = cmd("HELLO");
+    check(has(r, "ready=1 tracks=4 project=2"), "track list found again (project counter 2)", r);
+
+    std::string pc = std::string(argv[3]) + " get 1 A01 Tuning > /tmp/pbctl_out.txt 2>&1";
+    int rc = system(pc.c_str());
+    FILE* f = std::fopen("/tmp/pbctl_out.txt", "r");
+    char pb[256] = { 0 };
+    if (f) { size_t k = std::fread(pb, 1, sizeof pb - 1, f); pb[k] = 0; std::fclose(f); }
+    check(rc == 0 && has(pb, "OK value=0.600000 display=24"), "pbctl get prints the reply", pb);
+    rc = system((std::string(argv[3]) + " set 1 A01 Tuning 7 > /tmp/pbctl_out.txt 2>&1").c_str());
+    check(WEXITSTATUS(rc) == 1, "pbctl exit code 1 on ERR");
+
+    // A VST loaded AFTER
+    // paramBridge read the memory map (here: after the scans above) must still be found
+    if (argc > 5) {
+        void* h2 = dlopen(argv[5], RTLD_NOW | RTLD_LOCAL);
+        auto m2 = h2 ? (VstMain)dlsym(h2, "VSTPluginMain") : nullptr;
+        AEffect* e2 = m2 ? m2(host_cb) : nullptr;
+        check(e2 != nullptr, "a second VST loads after the scan");
+        if (e2) {
+            e2->dispatcher(e2, effOpen, 0, 0, nullptr, 0);
+            char n2[256] = { 0 };
+            e2->dispatcher(e2, effGetEffectName, 0, 0, n2, 0);
+            auto* j2 = new juce::VSTPluginInstance();
+            j2->effect = e2;
+            empty->plugin = j2;
+            r = cmd("TRACKS");
+            check(has(r, (std::string("TRACK n=3 type=plugin plugin=\"") + n2 + "\"").c_str()), "a VST loaded after the scan is found", r);
+            empty->plugin = nullptr;
+            e2->dispatcher(e2, effClose, 0, 0, nullptr, 0);
+        }
+    }
+    // A built-in plugin shows its display name; a bad name pointer gives the class name
+    {
+        auto* fm = new Fm6Synth();
+        empty->plugin = reinterpret_cast<juce::VSTPluginInstance*>(fm);
+        r = cmd("TRACKS");
+        check(has(r, "TRACK n=3 type=plugin plugin=\"OPx-4\""), "a built-in plugin shows its display name", r);
+        fm->name = nullptr;
+        r = cmd("TRACKS");
+        check(has(r, "TRACK n=3 type=plugin plugin=\"Fm6Synth\""), "no display name: the class name", r);
+        empty->plugin = nullptr;
+    }
+    e->dispatcher(e, effClose, 0, 0, nullptr, 0);
+    std::printf("%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);
+    return fails ? 1 : 0;
+}

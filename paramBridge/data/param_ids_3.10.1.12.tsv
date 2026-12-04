@@ -1,0 +1,363 @@
+# MPC OS 3.10.1.12 Gen 2: automation parameter registry, extracted from /usr/bin/MPC.
+# id = paramId for AutomationParameterSettable::set(instrumentIndex, paramId, value 0..1); min/max = display range; default normalised.
+# Rows with id 3 or no name are parse gaps.
+id	name	default	min	max
+1162	Audio Input Source	0.0	0	100
+1163	Global LFO 1 Level	1.0	0	127
+1164	Global LFO 1 Wave	0.0	0	6
+1165	Global LFO 1 Rate	0.5	0	100
+1166	Global LFO 1 Sync	0.0	0	20
+None	None	0.0	0	2147483647
+3	None	0.0	0	2
+1175	Portamento Time	0.0	0	127
+1176	Port. Legato	0.0	0	1
+1177	Port. Quantize	0.0	0	1
+None	None	0.0	0	100
+3	None	0.0	0	100
+3	None	0.0	0	100
+3	None	0.0	0	100
+3	None	0.0	0	100
+3	None	0.0	0	100
+1202	Attack Random	0.0	0	100
+1203	Decay Random	0.0	0	100
+1204	Cutoff Random	0.0	0	100
+1205	Resonance Random	0.0	0	100
+1206	Total Random Amount	1.0	0	100
+1154	Repeat	0.0	0	999
+1155	Launch Quantize	0.0	1	11
+1156	Repeat Quantization	0.0	1	11
+1157	Clip Polyphony	0.0	0	2
+1158	Launch Quantize	0.0	0	11
+1159	Repeat Quantization	0.0	0	11
+1160	Play Mode	0.0	0	3
+1161	Fade	0.0	0	1
+None	%d ms	0.0	0	1000
+3	None	0.0	0	1000
+3	None	0.0	0	34
+3	None	0.0	0	34
+3	None	0.0	-100	100
+3	None	0.0	-100	100
+6193342842273	None	0.0	0	6
+3	None	0.0	0	20
+3	None	0.0	0	128
+3	None	0.0	0	2
+3	None	0.0	0	128
+3	None	0.0	0	128
+3	None	0.0	0	128
+3	None	0.0	0	128
+3	None	0.0	0	128
+3	None	0.0	0	128
+3	None	0.0	0	128
+3	None	0.0	0	128
+3	None	0.0	0	128
+3	None	0.0	0	2
+3	None	0.0	0	20
+3	None	0.0	-100	100
+3	None	0.0	-100	100
+1503	*Matrix 1 A	0.0	0	34
+1504	*Matrix 1 B	0.0	0	34
+1505	*Matrix 2 A	0.0	0	34
+1506	*Matrix 2 B	0.0	0	34
+1507	*Matrix 3 A	0.0	0	34
+1508	*Matrix 3 B	0.0	0	34
+1509	*Matrix 4 A	0.0	0	34
+1510	*Matrix 4 B	0.0	0	34
+1511	+Matrix 1 A	0.0	0	34
+1512	+Matrix 1 B	0.0	0	34
+1513	+Matrix 2 A	0.0	0	34
+1514	+Matrix 2 B	0.0	0	34
+1515	+Matrix 3 A	0.0	0	34
+1516	+Matrix 3 B	0.0	0	34
+1517	+Matrix 4 A	0.0	0	34
+1518	+Matrix 4 B	0.0	0	34
+3	None	0.0	-100	100
+3	None	0.0	0	128
+3	None	0.0	0	128
+1559	Num Steps	0.0	1	16
+1560	Steps Sync	0.0	0	20
+1561	Steps Speed	0.0	0	128
+1562	Divider Base	0.0	1	8
+1563	Divider Division	0.0	1	64
+1564	Divider Pct	0.0	0	128
+4402341479424	Off	0.0	0	128
+4419521348612	None	0.0	0	128
+1032	Keygroup Low Note	0.0	0	127
+1033	Keygroup High Note	1.0	0	127
+1034	Keygroup Semi Tune	0.5	-36	36
+1035	Keygroup Fine Tune	0.5	-99	99
+1036	Keygroup Keytrack	1.0	0	1
+1077		0.0	0	100
+1078	Filter Keytrack	0.0	0	100
+1079	Vel To Filter Attack	0.0	0	127
+1080	Velocity To Filter Depth	0.0	0	127
+1081	Vel To Filter Cutoff	0.0	0	127
+1082	Filter Type	0.0	0	31
+1084	LFO To Pitch	0.0	0	127
+1085	LFO To Filter	0.0	0	127
+1086	LFO To Amp	0.0	0	127
+1087	LFO To Pan	0.0	0	127
+1088	LFO Wave	0.0	0	6
+1089	LFO Rate	0.5	0	100
+1090	LFO Sync	0.0	0	20
+1091	LFO Reset	1.0	0	1
+1092	Velocity To Pitch	0.0	0	127
+1093	Velocity To Amp Attack	0.0	0	127
+1094	Velocity To Amp	1.0	0	127
+1095	Velocity To Pan	0.0	0	127
+1096	Velocity to Start	0.0	0	127
+1097	Mute Group	0.0	0	32
+1098	Layer Play	None	0	3
+1099	Sample Play	0.0	0	3
+1100	Polyphony	0.0	None	None
+1101	Pad Inserts Enabled	0.0	0	100
+1102	Pad Audio Route	0.0	0	100
+1103	Filter Env Type	1.0	0	1
+1104	Amp Env Type	1.0	0	1
+4750233830481	None	0.0	0	100
+2951	KG Pressure To Fltr	0.0	0	100
+2952	Warp Algorithm	0.0	0	14
+990	None	0.0	0	10000
+3179	Layer Crossfade Mode	0.0	0	3
+3180	Layer Crossfade X	0.0	0	100
+3181	Layer Crossfade Y	0.0	0	100
+3182	Random Seed	0.0	1	999999
+2961	Voice Drift Speed	0.0	0	100
+3183	None	0.0	1	999999
+1175	Portamento Time	0.0	0	127
+None	DrumFX 	0.0	0	100
+None	DrumFX Type	0.0	0	13
+3	None	0.0	0	197
+3	None	0.0	0	100
+3	None	1.0	0	200
+3	None	1.0	0	100
+0	None	0.5	0	2
+3399	Use MPCe	0.0	0	1
+1018	MIDI Out Behaviour	1.0	0	2
+1019	MIDI Out Channel	0.0	0	16
+1020	MIDI Out Note	0.0	0	128
+8192	Parameter %03d	0.0	0	100
+24576	None	0.0	0	100
+554	Keygroup Legacy Mode	1.0	0	1
+605	Filter 2 Cutoff	1.0	0	127
+606	Filter 2 Resonance	0.0	0	127
+607	Filter 2 Env Depth	0.0	0	127
+608	Amp Env Delay	0.0	0	127
+609	Filter Env Delay	0.0	0	127
+610	Pitch Env Delay	0.0	0	127
+611	Aux Env Delay	0.0	0	127
+612	Aux Env Attack	0.0	0	127
+613	Aux Env Hold	0.0	0	100
+614	Aux Env Decay	0.0	0	127
+615	Aux Env Sustain	1.0	0	127
+616	Aux Env Release	0.0	0	127
+617	Aux Env Attack Curve	0.375	-100	100
+618	Aux Env Decay Curve	0.375	-100	100
+619	Aux Env Release Curve	0.375	-100	100
+620	Aux Env Amount	1.0	0	127
+621	Ramp 1 Time	0.0	0	127
+622	Ramp 2 Time	0.0	0	127
+623	Note Counter 1 Size	0.0	2	64
+637	Note Counter 2 Size	0.0	2	64
+624	Timbre Shift	0.5	-36	36
+625	Amp Env Looped	0.0	0	1
+626	Filter Env Looped	0.0	0	1
+627	Pitch Env Looped	0.0	0	1
+628	Aux Env Looped	0.0	0	1
+629	Amp Env Tempo Sync	0.0	0	20
+630	Filter Env Tempo Sync	0.0	0	20
+631	Pitch Env Tempo Sync	0.0	0	20
+632	Aux Env Tempo Sync	0.0	0	20
+633	Amp Env Time Scaling	0.5	25	400
+634	Filter Env Time Scaling	0.5	25	400
+635	Pitch Env Time Scaling	0.5	25	400
+636	Aux Env Time Scaling	0.5	25	400
+1207	Filter Routing	0.0	0	1
+1208	Filter Blend	0.5	0	100
+1209	Filter Output Level	0.5	0	100
+1210	Filter 2 Output Level	0.5	0	100
+1211	Filter 2 Keytrack	0.0	0	100
+1212	Velocity To Filter 2 Depth	0.0	0	127
+1213	Vel To Filter 2 Cutoff	0.0	0	127
+1214	Filter 2 Type	0.0	0	31
+1215	LFO To Filter 2	0.0	0	127
+1216	Cutoff 2 Random	0.0	0	100
+1217	Resonance 2 Random	0.0	0	100
+1218	KG Aftertouch To Fltr 2	0.0	0	100
+1219	LFO Level	1.0	0	127
+1220	LFO Delay	0.0	0	127
+1221	LFO Fade In	0.0	0	127
+1222	LFO 2 Level	1.0	0	127
+1223	LFO 2 Delay	0.0	0	127
+1224	LFO 2 Fade In	0.0	0	127
+1225	Global LFO 2 Level	1.0	0	127
+1226	Global LFO 2 Wave	0.0	0	6
+1227	Global LFO 2 Rate	0.5	0	100
+1228	Global LFO 2 Sync	0.0	0	20
+1229	LFO 2 To Pitch	0.0	0	127
+1230	LFO 2 To Filter	0.0	0	127
+1231	LFO 2 To Filter 2	0.0	0	127
+1232	LFO 2 To Amp	0.0	0	127
+1233	LFO 2 To Pan	0.0	0	127
+1234	LFO 2 Wave	0.0	0	6
+1235	LFO 2 Rate	0.5	0	100
+1236	LFO 2 Sync	0.0	0	20
+1237	LFO 2 Reset	1.0	0	1
+1238	Keygroup Wheel To LFO 2	0.0	0	100
+1239	Pitch Bend +	1.0	0	12
+1240	Pitch Bend -	1.0	0	12
+1241	Global Drift Speed	0.0	0	100
+1242	Voice Drift Speed	0.0	0	100
+1243	KG Stack Mode	0.0	0	2
+1244	Unison Voices	0.0	0	11
+1245	Unison Detune	0.0	0	100
+1246	Unison Stereo Spread	0.0	0	100
+1247	Unison Mode	0.0	0	3
+5390183957728	None	0.5	-36	36
+3	None	0.5	-100	100
+3	None	0.5	-100	100
+5463198401777	None	0.5	25	150
+3	None	0.25	0	100
+3	None	0.0	0	1000
+3	None	0.0	0	20
+1276	Harmonizer Mix	0.5	0	100
+3	None	1.0	0	1
+1281	Amp Env Global	0.0	0	1
+1282	Filter Env Global	0.0	0	1
+1283	Pitch Env Global	0.0	0	1
+1284	Aux Env Global	0.0	0	1
+1285	LFO Delay Sync	0.0	0	20
+1286	LFO 2 Delay Sync	0.0	0	20
+1287	LFO Fade In Sync	0.0	0	20
+1288	LFO 2 Fade In Sync	0.0	0	20
+3	None	0.0	0	49
+3	None	0.0	0	178
+3	None	0.0	0	100
+3	None	1.0	0	100
+3	None	1.0	-100	100
+3	None	0.0	0	49
+3	None	1.0	0	100
+3	None	0.0	0	14
+3	None	1.0	0	100
+3	None	0.0	0	1
+3	None	0.0	0	1
+40961	Sequencer Tempo	0.0	20	999
+40962	Sequence Tempo	0.0	20	999
+40963	Note Repeat	0.0	0	100
+40964	Time Correct	0.0	0	100
+40965	Swing	0.0	0	100
+None	None	0.0	0	1
+3	None	0.0	0	100
+None	Layer %d Osc Param %d	0.0	0	100
+None	Off	0.0	0	100
+3	None	0.0	0	128
+3	None	1.0	0	127
+None	None	0.5	-50	50
+3	None	0.0	0	127
+3	None	1.0	0	127
+None	None	0.5	-36	36
+None	None	0.5	-99	99
+3	None	0.0	0	3
+None	None	0.0	-1	128
+554050781183	?#��{�����	0.0	0	2147483647
+554050781183	End	0.0	0	2147483647
+9223372032559808512	Loop	0.0	0	2147483647
+3	None	0.0	0	3
+3	None	0.0	0	1
+None	None	0.5	-9999	9999
+3	None	0.0	0	100
+3	None	0.0	0	1
+3	None	0.0	0	2
+None	None	0.0	1	128
+1378684502336	Off	0.0	0	100
+1404454306118	None	0.0	0	100
+324	Inserts Enabled	0.0	0	100
+325	Audio Route	0.0	0	100
+330	Crossfader Route	0.0	0	2
+331	Crossfader Position	0.0	0	127
+332	Crossfader Curve	0.0	0	2
+333	Cue Bus Enable	0.0	0	1
+334	Crossfader Breakpoint	0.0	0	127
+257	Solo	0.0	0	1
+132	Pad X Position	0.5	0	100
+133	Pad Y Position	0.5	0	100
+512	Parameter %03d	0.0	0	100
+513	Tuning	0.5	-120	120
+514	Filter Cutoff	1.0	0	127
+515	Filter Resonance	0.0	0	127
+516	Filter Env Depth	0.0	0	127
+517	Pan	0.5	-50	50
+518	Level	None	0	100
+519	Amp Env Attack	0.0	0	127
+520	Amp Env Decay	0.5	0	127
+521	Amp Env Release	0.0	0	127
+522	Send 1	0.0	0	100
+523	Send 2	0.0	0	100
+524	Send 3	0.0	0	100
+525	Send 4	0.0	0	100
+526	Pad Mute	0.0	0	1
+527	Pad Solo	0.0	0	1
+528	Amp Env Hold	0.0	0	100
+529	Amp Env Sustain	1.0	0	127
+530	Amp Env Decay Mode	1.0	0	1
+2962	Amp Env Looped	0.0	0	1
+531	Filter Env Attack	0.0	0	127
+532	Filter Env Hold	0.0	0	100
+533	Filter Env Decay	1.0	0	127
+534	Filter Env Sustain	1.0	0	127
+535	Filter Env Release	0.0	0	127
+536	Filter Env Decay Mode	1.0	0	1
+2963	Filter Env Looped	0.0	0	1
+537	Amp Env Attack Curve	0.375	-100	100
+538	Amp Env Decay Curve	0.375	-100	100
+539	Amp Env Release Curve	0.375	-100	100
+540	Filter Env Attack Curve	0.375	-100	100
+541	Filter Env Decay Curve	0.375	-100	100
+542	Filter Env Release Curve	0.375	-100	100
+543	Pitch Env Attack	0.0	0	127
+544	Pitch Env Hold	0.0	0	100
+545	Pitch Env Decay	0.375	0	127
+546	Pitch Env Sustain	1.0	0	127
+547	Pitch Env Release	0.0	0	127
+548	Pitch Env Decay Mode	1.0	0	1
+549	Pitch Env Attack Curve	0.375	-100	100
+550	Pitch Env Decay Curve	0.375	-100	100
+551	Pitch Env Release Curve	0.375	-100	100
+552	Pitch Env Depth	0.5	-3600	3600
+553	Pitch Env Type	1.0	0	1
+2964	Pitch Env Looped	0.0	0	1
+998	Velocity Scaling	1.0	0	100
+999	Mono Retrigger	0.0	0	127
+1146	Insert Enable 1	0.0	0	100
+1147	Insert Enable 2	0.0	0	100
+1148	Insert Enable 3	0.0	0	100
+1149	Insert Enable 4	0.0	0	100
+None	Center	0.0	0	100
+1109	Program Polyphony	0.0	None	None
+1110	Global Semi Tune	0.5	-36	36
+1111	Global Fine Tune	0.5	-99	99
+1112	Global Transpose	0.5	-36	36
+1113	Keygroup Pitch Bend	0.0	0	100
+1114	Keygroup Wheel To LFO	0.0	0	100
+1115	KG Aftertouch To Fltr	0.0	0	100
+1116	Num Keygroups	1.0	0	100
+1117	Keygroup Select	0.0	0	100
+None	None	0.0	0	127
+128	Pitchbend	0.5	-16384	16383
+129	Channel Pressure	0.0	0	127
+130	Program Change	0.0	0	127
+131	Aftertouch	0.0	0	127
+256	Mute	0.0	0	1
+258	Velocity	0.0	0	100
+259	Start clip play	0.0	0	100
+260	Stop clip play	0.0	0	100
+261	Start clip record	0.0	0	100
+262	Stop clip record	0.0	0	100
+263	Start clip overdub	0.0	0	100
+264	Stop clip overdub	0.0	0	100
+265	Start clip overdub or play	0.0	0	100
+266	Start clip overdub or play with pending stop	0.0	0	100
+267	Start clip play from position	0.0	0	100
+1150	Warp Enable	0.0	0	1
+1151	Bpm Lock	0.0	0	1
+1152	BPM	0.0	2000	99900
+1153	Stretch Percentage	0.0	25	400

@@ -1,0 +1,1165 @@
+id	name	default	min	max
+40965	Swing	0	0	100
+40964	Time Correct	0	0	100
+40963	Note Repeat	0	0	100
+40962	Sequence Tempo	0	20	999
+40961	Sequencer Tempo	0	20	999
+32768	Parameter 001	0	0	100
+28672	Parameter 001	0	0	100
+24576	Parameter 001	0	0	100
+20480	Parameter 001	0	0	100
+16384	Parameter 001	0	0	100
+12288	Parameter 001	0	0	100
+3279	Layer 8 Osc Param 7	0	0	100
+3224	Layer 1 Osc Param 1	0	0	100
+3223	Layer 8 Oscillator	0	0	100
+3222	Layer 7 Oscillator	0	0	100
+3221	Layer 6 Oscillator	0	0	100
+3220	Layer 5 Oscillator	0	0	100
+3219	Layer 4 Oscillator	0	0	100
+3218	Layer 3 Oscillator	0	0	100
+3217	Layer 2 Oscillator	0	0	100
+3216	Layer 1 Oscillator	0	0	100
+3215	Layer 8 Osc Mode	0	0	1
+3214	Layer 7 Osc Mode	0	0	1
+3213	Layer 6 Osc Mode	0	0	1
+3212	Layer 5 Osc Mode	0	0	1
+3211	Layer 4 Osc Mode	0	0	1
+3210	Layer 3 Osc Mode	0	0	1
+3209	Layer 2 Osc Mode	0	0	1
+3208	Layer 1 Osc Mode	0	0	1
+1564	Divider Pct	0	0	128
+1563	Divider Division	0	1	64
+1562	Divider Base	0	1	8
+1561	Steps Speed	0	0	128
+1560	Steps Sync	0	0	20
+1559	Num Steps	0	1	16
+1558	Smooth 16	0	0	128
+1557	Smooth 15	0	0	128
+1556	Smooth 14	0	0	128
+1555	Smooth 13	0	0	128
+1554	Smooth 12	0	0	128
+1553	Smooth 11	0	0	128
+1552	Smooth 10	0	0	128
+1551	Smooth 9	0	0	128
+1550	Smooth 8	0	0	128
+1549	Smooth 7	0	0	128
+1548	Smooth 6	0	0	128
+1547	Smooth 5	0	0	128
+1546	Smooth 4	0	0	128
+1545	Smooth 3	0	0	128
+1544	Smooth 2	0	0	128
+1543	Smooth 1	0	0	128
+1222	LFO 2 Level	1	0	127
+1221	LFO Fade In	0	0	127
+1220	LFO Delay	0	0	127
+1219	LFO Level	1	0	127
+1218	KG Aftertouch To Fltr 2	0	0	100
+1217	Resonance 2 Random	0	0	100
+1216	Cutoff 2 Random	0	0	100
+3170	Layer 8 Offset Random	0	0	100
+3169	Layer 7 Offset Random	0	0	100
+3168	Layer 6 Offset Random	0	0	100
+3167	Layer 5 Offset Random	0	0	100
+1201	Layer 4 Offset Random	0	0	100
+92	Send 2	0	0	127
+1200	Layer 3 Offset Random	0	0	100
+91	Send 1	0	0	127
+1199	Layer 2 Offset Random	0	0	100
+1198	Layer 1 Offset Random	0	0	100
+3166	Layer 8 Pan Random	0	0	100
+3165	Layer 7 Pan Random	0	0	100
+1197	Layer 4 Pan Random	0	0	100
+1196	Layer 3 Pan Random	0	0	100
+1195	Layer 2 Pan Random	0	0	100
+1194	Layer 1 Pan Random	0	0	100
+1193	Layer 4 Level Random	0	0	100
+1192	Layer 3 Level Random	0	0	100
+1191	Layer 2 Level Random	0	0	100
+1190	Layer 1 Level Random	0	0	100
+1189	Layer 4 Pitch Random	0	0	100
+1188	Layer 3 Pitch Random	0	0	100
+1187	Layer 2 Pitch Random	0	0	100
+1186	Layer 1 Pitch Random	0	0	100
+77	Snd Control 8	0	0	127
+3153	Layer 7 Slice Tail Start	0	0	100
+3152	Layer 6 Slice Tail Start	0	0	100
+3151	Layer 5 Slice Tail Start	0	0	100
+1185	Layer 4 Slice Tail Start	0	0	100
+76	Snd Control 7	0	0	127
+1184	Layer 3 Slice Tail Start	0	0	100
+75	Snd Control 6	0	0	127
+1183	Layer 2 Slice Tail Start	0	0	100
+74	Snd Control 5	0	0	127
+1182	Layer 1 Slice Tail Start	0	0	100
+73	Snd Control 4	0	0	127
+3150	Layer 8 Slice Tail Length	0	0	100
+3149	Layer 7 Slice Tail Length	0	0	100
+3148	Layer 6 Slice Tail Length	0	0	100
+3147	Layer 5 Slice Tail Length	0	0	100
+1181	Layer 4 Slice Tail Length	0	0	100
+72	Snd Control 3	0	0	127
+1180	Layer 3 Slice Tail Length	0	0	100
+71	Snd Control 2	0	0	127
+1179	Layer 2 Slice Tail Length	0	0	100
+70	Snd Control 1	0	0	127
+637	Note Counter 2 Size	0	2	64
+1746	Mod 9 Min	0	0	100
+1178	Layer 1 Slice Tail Length	0	0	100
+636	Aux Env Time Scaling	0.5	25	400
+1745	Mod 9 Target	0	0	178
+1177	Port. Quantize	0	0	1
+68	Legato Switch	0	0	127
+3146	Layer 8 Loop Xfade Type	0	0	2
+3145	Layer 7 Loop Xfade Type	0	0	2
+3144	Layer 6 Loop Xfade Type	0	0	2
+3143	Layer 5 Loop Xfade Type	0	0	2
+631	Pitch Env Tempo Sync	0	0	20
+1740	Mod 8 Via Source	0	0	49
+1172	Layer 2 Loop Xfade Type	0	0	2
+630	Filter Env Tempo Sync	0	0	20
+4096	Plugin Parameter 1	0	0	100
+1739	Mod 8 Amount	1	-100	100
+1171	Layer 1 Loop Xfade Type	0	0	2
+3142	Layer 8 Loop Xfade	0	0	2147483647
+3141	Layer 7 Loop Xfade	0	0	2147483647
+3140	Layer 6 Loop Xfade	0	0	2147483647
+3139	Layer 5 Loop Xfade	0	0	2147483647
+629	Amp Env Tempo Sync	0	0	20
+1738	Mod 8 Max	1	0	100
+1170	Layer 4 Loop Xfade	0	0	2147483647
+628	Aux Env Looped	0	0	1
+1737	Mod 8 Min	0	0	100
+1169	Layer 3 Loop Xfade	0	0	2147483647
+627	Pitch Env Looped	0	0	1
+1736	Mod 8 Target	0	0	178
+1168	Layer 2 Loop Xfade	0	0	2147483647
+626	Filter Env Looped	0	0	1
+1735	Mod 8 Source	0	0	49
+1167	Layer 1 Loop Xfade	0	0	2147483647
+625	Amp Env Looped	0	0	1
+1734	Mod 7 Shaper Amount	1	0	100
+1166	Global LFO 1 Sync	0	0	20
+624	Timbre Shift	0.5	-36	36
+1733	Mod 7 Shaper	0	0	14
+1165	Global LFO 1 Rate	0.5	0	100
+623	Note Counter 1 Size	0	2	64
+1732	Mod 7 Via Amount	1	0	100
+1164	Global LFO 1 Wave	0	0	6
+622	Ramp 2 Time	0	0	127
+1731	Mod 7 Via Source	0	0	49
+1163	Global LFO 1 Level	1	0	127
+621	Ramp 1 Time	0	0	127
+1730	Mod 7 Amount	1	-100	100
+1162	Audio Input Source	0	0	100
+620	Aux Env Amount	1	0	127
+1729	Mod 7 Max	1	0	100
+1161	Fade	0	0	1
+619	Aux Env Release Curve	0.375	-100	100
+1728	Mod 7 Min	0	0	100
+1160	Play Mode	0	0	3
+610	Pitch Env Delay	0	0	127
+1719	Mod 6 Min	0	0	100
+1151	Bpm Lock	0	0	1
+3369	Layer 2 Loop Mode	0	0	3
+3178	Layer 8 Slice Cycle Length	0	1	128
+3177	Layer 7 Slice Cycle Length	0	1	128
+3176	Layer 6 Slice Cycle Length	0	1	128
+3175	Layer 5 Slice Cycle Length	0	1	128
+3078	Layer 4 Slice Cycle Length	0	1	128
+1969	Mod 10 Bipolar	0	0	1
+3077	Layer 3 Slice Cycle Length	0	1	128
+1968	Mod 9 Bipolar	0	0	1
+3076	Layer 2 Slice Cycle Length	0	1	128
+1967	Mod 8 Bipolar	0	0	1
+3075	Layer 1 Slice Cycle Length	0	1	128
+1966	Mod 7 Bipolar	0	0	1
+3174	Layer 8 Slice Increment	0	0	2
+3171	Layer 5 Slice Increment	0	0	2
+3074	Layer 4 Slice Increment	0	0	2
+1965	Mod 6 Bipolar	0	0	1
+3073	Layer 3 Slice Increment	0	0	2
+1964	Mod 5 Bipolar	0	0	1
+3072	Layer 2 Slice Increment	0	0	2
+1963	Mod 4 Bipolar	0	0	1
+3071	Layer 1 Slice Increment	0	0	2
+1962	Mod 3 Bipolar	0	0	1
+1401	Layer 7 Bottom Left	0	0	1
+1400	Layer 6 Top Right	0	0	1
+1399	Layer 6 Top Left	0	0	1
+1398	Layer 6 Bottom Right	0	0	1
+1397	Layer 6 Bottom Left	0	0	1
+1396	Layer 5 Top Right	0	0	1
+1395	Layer 5 Top Left	0	0	1
+1394	Layer 5 Bottom Right	0	0	1
+1393	Layer 5 Bottom Left	0	0	1
+1392	Layer 4 Top Right	0	0	1
+1391	Layer 4 Top Left	0	0	1
+1390	Layer 4 Bottom Right	0	0	1
+1389	Layer 4 Bottom Left	0	0	1
+1388	Layer 3 Top Right	0	0	1
+1387	Layer 3 Top Left	0	0	1
+1386	Layer 3 Bottom Right	0	0	1
+1385	Layer 3 Bottom Left	0	0	1
+1384	Layer 2 Top Right	0	0	1
+1383	Layer 2 Top Left	0	0	1
+1382	Layer 2 Bottom Right	0	0	1
+1381	Layer 2 Bottom Left	0	0	1
+1380	Layer 1 Top Right	0	0	1
+1379	Layer 1 Top Left	0	0	1
+1378	Layer 1 Bottom Right	0	0	1
+1377	Layer 1 Bottom Left	0	0	1
+3138	Layer 8 Offset	0.5	-9999	9999
+3137	Layer 7 Offset	0.5	-9999	9999
+3136	Layer 6 Offset	0.5	-9999	9999
+3135	Layer 5 Offset	0.5	-9999	9999
+1145	Layer 4 Offset	0.5	-9999	9999
+1144	Layer 3 Offset	0.5	-9999	9999
+1143	Layer 2 Offset	0.5	-9999	9999
+1142	Layer 1 Offset	0.5	-9999	9999
+3134	Layer 8 Reverse	0	0	1
+3133	Layer 7 Reverse	0	0	1
+3132	Layer 6 Reverse	0	0	1
+2023	Mod 64 Enabled	0	0	1
+3131	Layer 5 Reverse	0	0	1
+2022	Mod 63 Enabled	0	0	1
+1141	Layer 4 Reverse	0	0	1
+32	Bank Sel LSB	0	0	127
+1140	Layer 3 Reverse	0	0	1
+1139	Layer 2 Reverse	0	0	1
+1138	Layer 1 Reverse	0	0	1
+3130	Layer 8 Loop Mode	0	0	3
+2021	Mod 62 Enabled	0	0	1
+3129	Layer 7 Loop Mode	0	0	3
+2020	Mod 61 Enabled	0	0	1
+3128	Layer 6 Loop Mode	0	0	3
+2019	Mod 60 Enabled	0	0	1
+3127	Layer 5 Loop Mode	0	0	3
+2018	Mod 59 Enabled	0	0	1
+1137	Layer 4 Loop Mode	0	0	3
+1136	Layer 3 Loop Mode	0	0	3
+1135	Layer 2 Loop Mode	0	0	3
+1134	Layer 1 Loop Mode	0	0	3
+3126	Layer 8 Loop	0	0	2147483647
+2017	Mod 58 Enabled	0	0	1
+3125	Layer 7 Loop	0	0	2147483647
+2016	Mod 57 Enabled	0	0	1
+3124	Layer 6 Loop	0	0	2147483647
+2015	Mod 56 Enabled	0	0	1
+3123	Layer 5 Loop	0	0	2147483647
+2014	Mod 55 Enabled	0	0	1
+1133	Layer 4 Loop	0	0	2147483647
+1132	Layer 3 Loop	0	0	2147483647
+1131	Layer 2 Loop	0	0	2147483647
+1130	Layer 1 Loop	0	0	2147483647
+3122	Layer 8 End	0	0	2147483647
+2013	Mod 54 Enabled	0	0	1
+3121	Layer 7 End	0	0	2147483647
+2012	Mod 53 Enabled	0	0	1
+3120	Layer 6 End	0	0	2147483647
+2011	Mod 52 Enabled	0	0	1
+3119	Layer 5 End	0	0	2147483647
+2010	Mod 51 Enabled	0	0	1
+1129	Layer 4 End	0	0	2147483647
+1128	Layer 3 End	0	0	2147483647
+1127	Layer 2 End	0	0	2147483647
+1126	Layer 1 End	0	0	2147483647
+3118	Layer 8 Start	0	0	2147483647
+2009	Mod 50 Enabled	0	0	1
+3117	Layer 7 Start	0	0	2147483647
+2008	Mod 49 Enabled	0	0	1
+3116	Layer 6 Start	0	0	2147483647
+2007	Mod 48 Enabled	0	0	1
+3115	Layer 5 Start	0	0	2147483647
+2006	Mod 47 Enabled	0	0	1
+1125	Layer 4 Start	0	0	2147483647
+1124	Layer 3 Start	0	0	2147483647
+1123	Layer 2 Start	0	0	2147483647
+1122	Layer 1 Start	0	0	2147483647
+3114	Layer 8 Slice	0	-1	128
+2005	Mod 46 Enabled	0	0	1
+3113	Layer 7 Slice	0	-1	128
+2004	Mod 45 Enabled	0	0	1
+3112	Layer 6 Slice	0	-1	128
+2003	Mod 44 Enabled	0	0	1
+3111	Layer 5 Slice	0	-1	128
+2002	Mod 43 Enabled	0	0	1
+8192	Parameter 001	0	0	100
+1121	Layer 4 Slice	0	-1	128
+8191	Plugin Parameter 4096	0	0	100
+1120	Layer 3 Slice	0	-1	128
+11	Expression	0	0	127
+1119	Layer 2 Slice	0	-1	128
+10	Pan	0	0	127
+1118	Layer 1 Slice	0	-1	128
+1209	Filter Output Level	0.5	0	100
+3373	Layer 6 Loop Mode	0	0	3
+1155	Launch Quantize	0	1	11
+1208	Filter Blend	0.5	0	100
+3372	Layer 5 Loop Mode	0	0	3
+1154	Repeat	0	0	999
+1207	Filter Routing	0	0	1
+3371	Layer 4 Loop Mode	0	0	3
+1153	Stretch Percentage	0	25	400
+1206	Total Random Amount	1	0	100
+3370	Layer 3 Loop Mode	0	0	3
+1152	BPM	0	2000	99900
+1204	Cutoff Random	0	0	100
+3368	Layer 1 Loop Mode	0	0	3
+1150	Warp Enable	0	0	1
+3110	Layer 8 Fine Tune	0.5	-99	99
+2001	Mod 42 Enabled	0	0	1
+3102	Layer 7 Fine Tune	0.5	-99	99
+1993	Mod 34 Enabled	0	0	1
+3094	Layer 6 Fine Tune	0.5	-99	99
+1985	Mod 26 Bipolar	0	0	1
+3086	Layer 5 Fine Tune	0.5	-99	99
+1977	Mod 18 Bipolar	0	0	1
+3409	Articulation 2 Dynamics	1	0	200
+1052	Layer 2 Fine Tune	0.5	-99	99
+3401	Articulation 2 Type	0	0	197
+1044	Layer 1 Fine Tune	0.5	-99	99
+3109	Layer 8 Semi Tune	0.5	-36	36
+2000	Mod 41 Enabled	0	0	1
+3101	Layer 7 Semi Tune	0.5	-36	36
+1992	Mod 33 Enabled	0	0	1
+3093	Layer 6 Semi Tune	0.5	-36	36
+1984	Mod 25 Bipolar	0	0	1
+3085	Layer 5 Semi Tune	0.5	-36	36
+1976	Mod 17 Bipolar	0	0	1
+3408	Articulation 1 Dynamics	1	0	200
+1051	Layer 2 Semi Tune	0.5	-36	36
+3400	Articulation 1 Type	0	0	197
+1043	Layer 1 Semi Tune	0.5	-36	36
+3108	Layer 8 Vel End	1	0	127
+1999	Mod 40 Enabled	0	0	1
+3100	Layer 7 Vel End	1	0	127
+1991	Mod 32 Bipolar	0	0	1
+3092	Layer 6 Vel End	1	0	127
+1983	Mod 24 Bipolar	0	0	1
+3084	Layer 5 Vel End	1	0	127
+1975	Mod 16 Bipolar	0	0	1
+3407	Articulation 4 Speed	0	0	100
+1050	Layer 2 Vel End	1	0	127
+3399	Use MPCe	0	0	1
+1042	Layer 1 Vel End	1	0	127
+3107	Layer 8 Vel Start	0	0	127
+1998	Mod 39 Enabled	0	0	1
+3099	Layer 7 Vel Start	0	0	127
+1990	Mod 31 Bipolar	0	0	1
+609	Filter Env Delay	0	0	127
+1718	Mod 6 Target	0	0	178
+1407	Layer 8 Top Left	0	0	1
+325	Audio Route	0	0	100
+1434	CV Mod Amnt 2	0	-100	100
+1096	Velocity to Start	0	0	127
+1403	Layer 7 Top Left	0	0	1
+321	Insert 2	0	0	100
+1430	CV Mod Out 6	0	0	34
+616	Aux Env Release	0	0	127
+1725	Mod 6 Shaper Amount	1	0	100
+1157	Clip Polyphony	0	0	2
+1414	Layer 6 Slice Num Repeats	0	0	100
+332	Crossfader Curve	0	0	2
+1441	CV LFO 1 type	0	0	6
+1103	Filter Env Type	1	0	1
+1406	Layer 8 Bottom Right	0	0	1
+324	Inserts Enabled	0	0	100
+1433	CV Mod Amnt 1	0	-100	100
+554	Keygroup Legacy Mode	1	0	1
+1095	Velocity To Pan	0	0	127
+1402	Layer 7 Bottom Right	0	0	1
+320	Insert 1	0	0	100
+1429	CV Mod Out 5	0	0	34
+3172	Layer 6 Slice Increment	0	0	2
+1008	DrumFX 9	0	0	100
+1411	Layer 3 Slice Num Repeats	0	0	100
+329	Insert Enable 4	0	0	100
+1438	CV Mod Amnt 6	0	-100	100
+613	Aux Env Hold	0	0	100
+1722	Mod 6 Via Source	0	0	49
+1100	Polyphony	0	0	128
+3164	Layer 6 Pan Random	0	0	100
+1000	DrumFX 1	0	0	100
+1410	Layer 2 Slice Num Repeats	0	0	100
+328	Insert Enable 3	0	0	100
+1437	CV Mod Amnt 5	0	-100	100
+612	Aux Env Attack	0	0	127
+1721	Mod 6 Amount	1	-100	100
+1099	Sample Play	0	0	3
+3163	Layer 5 Pan Random	0	0	100
+999	Mono Retrigger	0	0	127
+3162	Layer 8 Level Random	0	0	100
+998	Velocity Scaling	1	0	100
+1088	LFO Wave	0	0	6
+547	Pitch Env Release	0	0	127
+1091	LFO Reset	1	0	1
+550	Pitch Env Decay Curve	0.375	-100	100
+3106	Layer 8 Sample Pan	0.5	-50	50
+1997	Mod 38 Enabled	0	0	1
+535	Filter Env Release	0	0	127
+3105	Layer 8 Level	1	0	127
+1996	Mod 37 Enabled	0	0	1
+3406	Articulation 3 Speed	0	0	100
+1049	Layer 2 Vel Start	0	0	127
+534	Filter Env Sustain	1	0	127
+3104	Layer 8 Root Note	0	0	128
+1995	Mod 36 Enabled	0	0	1
+3405	Articulation 2 Speed	0	0	100
+1048	Layer 2 Sample Pan	0.5	-50	50
+533	Filter Env Decay	0.05	0	127
+3103	Layer 8 Sample	0	0	100
+1994	Mod 35 Enabled	0	0	1
+3404	Articulation 1 Speed	0	0	100
+1047	Layer 2 Level	1	0	127
+532	Filter Env Hold	0	0	100
+3403	Articulation 4 Type	0	0	197
+1046	Layer 2 Root Note	0	0	128
+531	Filter Env Attack	0	0	127
+3402	Articulation 3 Type	0	0	197
+1045	Layer 2 Sample	0	0	100
+530	Amp Env Decay Mode	1	0	1
+529	Amp Env Sustain	1	0	127
+528	Amp Env Hold	0	0	100
+3098	Layer 7 Sample Pan	0.5	-50	50
+1989	Mod 30 Bipolar	0	0	1
+1068	Layer 4 Fine Tune	0.5	-99	99
+527	Pad Solo	0	0	1
+3097	Layer 7 Level	1	0	127
+1988	Mod 29 Bipolar	0	0	1
+1041	Layer 1 Vel Start	0	0	127
+1067	Layer 4 Semi Tune	0.5	-36	36
+526	Pad Mute	0	0	1
+3096	Layer 7 Root Note	0	0	128
+1987	Mod 28 Bipolar	0	0	1
+1040	Layer 1 Sample Pan	0.5	-50	50
+1066	Layer 4 Vel End	1	0	127
+525	Send 4	0	0	100
+3095	Layer 7 Sample	0	0	100
+1986	Mod 27 Bipolar	0	0	1
+1039	Layer 1 Level	1	0	127
+1065	Layer 4 Vel Start	0	0	127
+524	Send 3	0	0	100
+1092	Velocity To Pitch	0	0	127
+551	Pitch Env Release Curve	0.375	-100	100
+267	Start clip play from position	0	0	100
+1038	Layer 1 Root Note	0	0	128
+1064	Layer 4 Sample Pan	0.5	-50	50
+523	Send 2	0	0	100
+266	Start clip overdub or play with pending stop	0	0	100
+1037	Layer 1 Sample	0	0	100
+1063	Layer 4 Level	1	0	127
+522	Send 1	0	0	100
+265	Start clip overdub or play	0	0	100
+1036	Keygroup Keytrack	1	0	1
+1416	Layer 8 Slice Num Repeats	0	0	100
+334	Crossfader Breakpoint	0	0	127
+1443	CV LFO 3 type	0	0	6
+618	Aux Env Decay Curve	0.375	-100	100
+1727	Mod 7 Target	0	0	178
+1159	Repeat Quantization	0	0	11
+1105	Effect Insert 1	0	0	100
+1853	Mod 21 Target	0	0	178
+257	Solo	0	0	1
+3412	Articulation 1 Stereo	1	0	100
+1055	Layer 3 Level	1	0	127
+514	Filter Cutoff	1	0	127
+1028	Simult Play Pad1	0	0	128
+3173	Layer 7 Slice Increment	0	0	2
+1009	DrumFX Type1	0	0	13
+1202	Attack Random	0	0	100
+93	Send 3	0	0	127
+120	All Sound Off	0	0	127
+1229	LFO 2 To Pitch	0	0	127
+632	Aux Env Tempo Sync	0	0	20
+1741	Mod 8 Via Amount	1	0	100
+1173	Layer 3 Loop Xfade Type	0	0	2
+64	Sustain On/Off	0	0	127
+614	Aux Env Decay	0	0	127
+1723	Mod 6 Via Amount	1	0	100
+1412	Layer 4 Slice Num Repeats	0	0	100
+330	Crossfader Route	0	0	2
+1439	CV Mod Amnt 7	0	-100	100
+1101	Pad Inserts Enabled	0	0	100
+1409	Layer 1 Slice Num Repeats	0	0	100
+327	Insert Enable 2	0	0	100
+1436	CV Mod Amnt 4	0	-100	100
+611	Aux Env Delay	0	0	127
+1720	Mod 6 Max	1	0	100
+1098	Layer Play	0.333333	0	3
+1203	Decay Random	0	0	100
+94	Send 4	0	0	127
+121	Reset All	0	0	127
+1230	LFO 2 To Filter	0	0	127
+608	Amp Env Delay	0	0	127
+1717	Mod 6 Source	0	0	49
+67	Soft Ped On/Off	0	0	127
+1176	Port. Legato	0	0	1
+1149	Insert Enable 4	0	0	100
+2962	Amp Env Looped	0	0	1
+605	Filter 2 Cutoff	1	0	127
+1714	Mod 5 Via Amount	1	0	100
+1146	Insert Enable 1	0	0	100
+1212	Velocity To Filter 2 Depth	0	0	127
+130	Program Change	0	0	127
+1239	Pitch Bend +	0.166667	0	12
+260	Stop clip play	0	0	100
+3415	Articulation 4 Stereo	1	0	100
+1058	Layer 3 Vel End	1	0	127
+517	Pan	0.5	-50	50
+1031	Simult Play Pad4	0	0	128
+3087	Layer 6 Sample	0	0	100
+1978	Mod 19 Bipolar	0	0	1
+633	Amp Env Time Scaling	0.5	25	400
+1742	Mod 8 Shaper	0	0	14
+1174	Layer 4 Loop Xfade Type	0	0	2
+65	Pmento On/Off	0	0	127
+615	Aux Env Sustain	1	0	127
+1724	Mod 6 Shaper	0	0	14
+1156	Repeat Quantization	0	1	11
+1413	Layer 5 Slice Num Repeats	0	0	100
+331	Crossfader Position	0	0	127
+1440	CV Mod Amnt 8	0	-100	100
+1102	Pad Audio Route	0	0	100
+1205	Resonance Random	0	0	100
+123	All Notes Off	0	0	127
+1232	LFO 2 To Amp	0	0	127
+635	Pitch Env Time Scaling	0.5	25	400
+1744	Mod 9 Source	0	0	49
+617	Aux Env Attack Curve	0.375	-100	100
+1726	Mod 7 Source	0	0	49
+1158	Launch Quantize	0	0	11
+1415	Layer 7 Slice Num Repeats	0	0	100
+333	Cue Bus Enable	0	0	1
+1442	CV LFO 2 type	0	0	6
+1104	Amp Env Type	1	0	1
+1404	Layer 7 Top Right	0	0	1
+322	Insert 3	0	0	100
+1431	CV Mod Out 7	0	0	34
+552	Pitch Env Depth	0.5	-3600	3600
+1093	Velocity To Amp Attack	0	0	127
+542	Filter Env Release Curve	0.375	-100	100
+1	Modulation	0	0	127
+1110	Global Semi Tune	0.5	-36	36
+1854	Mod 21 Min	0	0	100
+258	Velocity	0	0	100
+3413	Articulation 2 Stereo	1	0	100
+1056	Layer 3 Sample Pan	0.5	-50	50
+515	Filter Resonance	0	0	127
+1029	Simult Play Pad2	0	0	128
+1210	Filter 2 Output Level	0.5	0	100
+128	Pitchbend	0.5	-16384	16383
+1237	LFO 2 Reset	1	0	1
+1211	Filter 2 Keytrack	0	0	100
+129	Channel Pressure	0	0	127
+1238	Keygroup Wheel To LFO 2	0	0	100
+1855	Mod 21 Max	1	0	100
+259	Start clip play	0	0	100
+3414	Articulation 3 Stereo	1	0	100
+1057	Layer 3 Vel Start	0	0	127
+516	Filter Env Depth	0	0	127
+1030	Simult Play Pad3	0	0	128
+3411	Articulation 4 Dynamics	1	0	200
+1054	Layer 3 Root Note	0	0	128
+513	Tuning	0.5	-120	120
+1027	Mute Target Pad4	0	0	128
+3083	Layer 5 Vel Start	0	0	127
+1974	Mod 15 Bipolar	0	0	1
+2963	Filter Env Looped	0	0	1
+606	Filter 2 Resonance	0	0	127
+1715	Mod 5 Shaper	0	0	14
+1147	Insert Enable 2	0	0	100
+3410	Articulation 3 Dynamics	1	0	200
+1053	Layer 3 Sample	0	0	100
+512	Parameter 512	0	0	100
+3082	Layer 5 Sample Pan	0.5	-50	50
+1973	Mod 14 Bipolar	0	0	1
+1213	Vel To Filter 2 Cutoff	0	0	127
+131	Aftertouch	0	0	127
+1240	Pitch Bend -	0.166667	0	12
+261	Start clip record	0	0	100
+3416	Articulation 1 Speed Scale	0.5	0	2
+1059	Layer 3 Semi Tune	0.5	-36	36
+518	Level	0.707946	0	100
+1032	Keygroup Low Note	0	0	127
+3088	Layer 6 Root Note	0	0	128
+1979	Mod 20 Bipolar	0	0	1
+1214	Filter 2 Type	0	0	31
+132	Pad X Position	0.5	0	100
+1241	Global Drift Speed	0	0	100
+1087	LFO To Pan	0	0	127
+546	Pitch Env Sustain	1	0	127
+5	Portamento	0	0	127
+1114	Keygroup Wheel To LFO	0	0	100
+262	Stop clip record	0	0	100
+3417	Articulation 2 Speed Scale	0.5	0	2
+1060	Layer 3 Fine Tune	0.5	-99	99
+519	Amp Env Attack	0	0	127
+1033	Keygroup High Note	1	0	127
+3089	Layer 6 Level	1	0	127
+1980	Mod 21 Bipolar	0	0	1
+1215	LFO To Filter 2	0	0	127
+133	Pad Y Position	0.5	0	100
+1242	Voice Drift Speed	0	0	100
+264	Stop clip overdub	0	0	100
+3419	Articulation 4 Speed Scale	0.5	0	2
+1062	Layer 4 Root Note	0	0	128
+521	Amp Env Release	0	0	127
+1035	Keygroup Fine Tune	0.5	-99	99
+3091	Layer 6 Vel Start	0	0	127
+1982	Mod 23 Bipolar	0	0	1
+2964	Pitch Env Looped	0	0	1
+607	Filter 2 Env Depth	0	0	127
+1716	Mod 5 Shaper Amount	1	0	100
+1148	Insert Enable 3	0	0	100
+66	Sost On/Off	0	0	127
+1175	Portamento Time	0	0	127
+1405	Layer 8 Bottom Left	0	0	1
+323	Insert 4	0	0	100
+1432	CV Mod Out 8	0	0	34
+553	Pitch Env Type	1	0	1
+1094	Velocity To Amp	1	0	127
+263	Start clip overdub	0	0	100
+3418	Articulation 3 Speed Scale	0.5	0	2
+1061	Layer 4 Sample	0	0	100
+520	Amp Env Decay	0.05	0	127
+1034	Keygroup Semi Tune	0.5	-36	36
+3090	Layer 6 Sample Pan	0.5	-50	50
+1981	Mod 22 Bipolar	0	0	1
+1408	Layer 8 Top Right	0	0	1
+326	Insert Enable 1	0	0	100
+1435	CV Mod Amnt 3	0	-100	100
+1097	Mute Group	0	0	32
+548	Pitch Env Decay Mode	1	0	1
+7	Volume	0	0	127
+1116	Num Keygroups	1	0	100
+1089	LFO Rate	0.5	0	100
+549	Pitch Env Attack Curve	0.375	-100	100
+1090	LFO Sync	0	0	20
+1106	Effect Insert 2	0	0	100
+545	Pitch Env Decay	0.05	0	127
+4	Foot	0	0	127
+1113	Keygroup Pitch Bend	0	0	100
+1086	LFO To Amp	0	0	127
+3080	Layer 5 Root Note	0	0	128
+1971	Mod 12 Bipolar	0	0	1
+3081	Layer 5 Level	1	0	127
+1972	Mod 13 Bipolar	0	0	1
+536	Filter Env Decay Mode	1	0	1
+1077		0	0	100
+537	Amp Env Attack Curve	0.375	-100	100
+1078	Filter Keytrack	0	0	100
+538	Amp Env Decay Curve	0.375	-100	100
+1079	Vel To Filter Attack	0	0	127
+539	Amp Env Release Curve	0.375	-100	100
+1080	Velocity To Filter Depth	0	0	127
+540	Filter Env Attack Curve	0.375	-100	100
+1081	Vel To Filter Cutoff	0	0	127
+541	Filter Env Decay Curve	0.375	-100	100
+0	Bank Sel MSB	0	0	127
+1109	Program Polyphony	0	0	128
+1082	Filter Type	0	0	31
+543	Pitch Env Attack	0	0	127
+2	Breath	0	0	127
+1111	Global Fine Tune	0.5	-99	99
+1084	LFO To Pitch	0	0	127
+544	Pitch Env Hold	0	0	100
+3	CC3 Undefined	0	0	127
+1112	Global Transpose	0.5	-36	36
+1085	LFO To Filter	0	0	127
+1107	Effect Insert 3	0	0	100
+1108	Effect Insert 4	0	0	100
+2951	KG Pressure To Fltr	0	0	100
+1842	Mod 19 Shaper Amount	1	0	100
+2952	Warp Algorithm	0	0	14
+1843	Mod 20 Source	0	0	49
+3154	Layer 8 Slice Tail Start	0	0	100
+990	Layer 1 Play Offset	0	0	10000
+3155	Layer 5 Pitch Random	0	0	100
+991	Layer 2 Play Offset	0	0	10000
+3156	Layer 6 Pitch Random	0	0	100
+992	Layer 3 Play Offset	0	0	10000
+3157	Layer 7 Pitch Random	0	0	100
+993	Layer 4 Play Offset	0	0	10000
+3158	Layer 8 Pitch Random	0	0	100
+994	Layer 5 Play Offset	0	0	10000
+3159	Layer 5 Level Random	0	0	100
+995	Layer 6 Play Offset	0	0	10000
+3160	Layer 6 Level Random	0	0	100
+996	Layer 7 Play Offset	0	0	10000
+3161	Layer 7 Level Random	0	0	100
+997	Layer 8 Play Offset	0	0	10000
+3179	Layer Crossfade Mode	0	0	3
+3180	Layer Crossfade X	0	0	100
+3374	Layer 7 Loop Mode	0	0	3
+1017	DrumFX Type9	0	0	13
+3181	Layer Crossfade Y	0	0	100
+3375	Layer 8 Loop Mode	0	0	3
+1018	MIDI Out Behaviour	1	0	2
+3182	Random Seed	0	1	999999
+256	Mute	0	0	1
+2961	Voice Drift Speed	0	0	100
+1852	Mod 21 Source	0	0	49
+1019	MIDI Out Channel	0	0	16
+3183	Layer 1 Random Seed	0	1	999999
+1020	MIDI Out Note	0	0	128
+3184	Layer 2 Random Seed	0	1	999999
+3185	Layer 3 Random Seed	0	1	999999
+3186	Layer 4 Random Seed	0	1	999999
+3187	Layer 5 Random Seed	0	1	999999
+1024	Mute Target Pad1	0	0	128
+3188	Layer 6 Random Seed	0	1	999999
+1025	Mute Target Pad2	0	0	128
+3189	Layer 7 Random Seed	0	1	999999
+1026	Mute Target Pad3	0	0	128
+3190	Layer 8 Random Seed	0	1	999999
+634	Filter Env Time Scaling	0.5	25	400
+1743	Mod 8 Shaper Amount	1	0	100
+1115	KG Aftertouch To Fltr	0	0	100
+1117	Keygroup Select	0	0	100
+3079	Layer 5 Sample	0	0	100
+1970	Mod 11 Bipolar	0	0	1
+1223	LFO 2 Delay	0	0	127
+1224	LFO 2 Fade In	0	0	127
+1225	Global LFO 2 Level	1	0	127
+1226	Global LFO 2 Wave	0	0	6
+1227	Global LFO 2 Rate	0.5	0	100
+1228	Global LFO 2 Sync	0	0	20
+1231	LFO 2 To Filter 2	0	0	127
+1233	LFO 2 To Pan	0	0	127
+1234	LFO 2 Wave	0	0	6
+1235	LFO 2 Rate	0.5	0	100
+1236	LFO 2 Sync	0	0	20
+1243	KG Stack Mode	0	0	2
+1244	Unison Voices	0	0	11
+1245	Unison Detune	0	0	100
+1246	Unison Stereo Spread	0	0	100
+1247	Unison Mode	0	0	3
+1248	Note 1 Shift	0.5	-36	36
+1255	Note 2 Shift	0.5	-36	36
+1262	Note 3 Shift	0.5	-36	36
+1269	Note 4 Shift	0.5	-36	36
+1249	Note 1 Detune	0.5	-100	100
+1256	Note 2 Detune	0.5	-100	100
+1263	Note 3 Detune	0.5	-100	100
+1270	Note 4 Detune	0.5	-100	100
+1250	Note 1 Pan	0.5	-100	100
+1257	Note 2 Pan	0.5	-100	100
+1264	Note 3 Pan	0.5	-100	100
+1271	Note 4 Pan	0.5	-100	100
+1251	Note 1 Vel Scale	0.6	25	150
+1258	Note 2 Vel Scale	0.6	25	150
+1265	Note 3 Vel Scale	0.6	25	150
+1272	Note 4 Vel Scale	0.6	25	150
+1252	Note 1 Volume	0.25	0	100
+1259	Note 2 Volume	0.25	0	100
+1266	Note 3 Volume	0.25	0	100
+1273	Note 4 Volume	0.25	0	100
+1253	Note 1 Delay	0	0	1000
+1260	Note 2 Delay	0	0	1000
+1267	Note 3 Delay	0	0	1000
+1274	Note 4 Delay	0	0	1000
+1254	Note 1 Delay Sync	0	0	20
+1261	Note 2 Delay Sync	0	0	20
+1268	Note 3 Delay Sync	0	0	20
+1275	Note 4 Delay Sync	0	0	20
+1276	Harmonizer Mix	0.5	0	100
+1277	Note 1 Enabled	1	0	1
+1278	Note 2 Enabled	1	0	1
+1279	Note 3 Enabled	1	0	1
+1280	Note 4 Enabled	1	0	1
+1281	Amp Env Global	0	0	1
+1282	Filter Env Global	0	0	1
+1283	Pitch Env Global	0	0	1
+1284	Aux Env Global	0	0	1
+1285	LFO Delay Sync	0	0	20
+1286	LFO 2 Delay Sync	0	0	20
+1287	LFO Fade In Sync	0	0	20
+1288	LFO 2 Fade In Sync	0	0	20
+1672	Mod 1 Source	0	0	49
+1681	Mod 2 Source	0	0	49
+1690	Mod 3 Source	0	0	49
+1699	Mod 4 Source	0	0	49
+1708	Mod 5 Source	0	0	49
+1753	Mod 10 Source	0	0	49
+1762	Mod 11 Source	0	0	49
+1771	Mod 12 Source	0	0	49
+1780	Mod 13 Source	0	0	49
+1789	Mod 14 Source	0	0	49
+1798	Mod 15 Source	0	0	49
+1807	Mod 16 Source	0	0	49
+1816	Mod 17 Source	0	0	49
+1825	Mod 18 Source	0	0	49
+1834	Mod 19 Source	0	0	49
+1861	Mod 22 Source	0	0	49
+1870	Mod 23 Source	0	0	49
+1879	Mod 24 Source	0	0	49
+1888	Mod 25 Source	0	0	49
+1897	Mod 26 Source	0	0	49
+1906	Mod 27 Source	0	0	49
+1915	Mod 28 Source	0	0	49
+1924	Mod 29 Source	0	0	49
+1933	Mod 30 Source	0	0	49
+1942	Mod 31 Source	0	0	49
+1951	Mod 32 Source	0	0	49
+1673	Mod 1 Target	0	0	178
+1682	Mod 2 Target	0	0	178
+1691	Mod 3 Target	0	0	178
+1700	Mod 4 Target	0	0	178
+1709	Mod 5 Target	0	0	178
+1754	Mod 10 Target	0	0	178
+1763	Mod 11 Target	0	0	178
+1772	Mod 12 Target	0	0	178
+1781	Mod 13 Target	0	0	178
+1790	Mod 14 Target	0	0	178
+1799	Mod 15 Target	0	0	178
+1808	Mod 16 Target	0	0	178
+1817	Mod 17 Target	0	0	178
+1826	Mod 18 Target	0	0	178
+1835	Mod 19 Target	0	0	178
+1844	Mod 20 Target	0	0	178
+1862	Mod 22 Target	0	0	178
+1871	Mod 23 Target	0	0	178
+1880	Mod 24 Target	0	0	178
+1889	Mod 25 Target	0	0	178
+1898	Mod 26 Target	0	0	178
+1907	Mod 27 Target	0	0	178
+1916	Mod 28 Target	0	0	178
+1925	Mod 29 Target	0	0	178
+1934	Mod 30 Target	0	0	178
+1943	Mod 31 Target	0	0	178
+1952	Mod 32 Target	0	0	178
+1674	Mod 1 Min	0	0	100
+1683	Mod 2 Min	0	0	100
+1692	Mod 3 Min	0	0	100
+1701	Mod 4 Min	0	0	100
+1710	Mod 5 Min	0	0	100
+1755	Mod 10 Min	0	0	100
+1764	Mod 11 Min	0	0	100
+1773	Mod 12 Min	0	0	100
+1782	Mod 13 Min	0	0	100
+1791	Mod 14 Min	0	0	100
+1800	Mod 15 Min	0	0	100
+1809	Mod 16 Min	0	0	100
+1818	Mod 17 Min	0	0	100
+1827	Mod 18 Min	0	0	100
+1836	Mod 19 Min	0	0	100
+1845	Mod 20 Min	0	0	100
+1863	Mod 22 Min	0	0	100
+1872	Mod 23 Min	0	0	100
+1881	Mod 24 Min	0	0	100
+1890	Mod 25 Min	0	0	100
+1899	Mod 26 Min	0	0	100
+1908	Mod 27 Min	0	0	100
+1917	Mod 28 Min	0	0	100
+1926	Mod 29 Min	0	0	100
+1935	Mod 30 Min	0	0	100
+1944	Mod 31 Min	0	0	100
+1953	Mod 32 Min	0	0	100
+1675	Mod 1 Max	1	0	100
+1684	Mod 2 Max	1	0	100
+1693	Mod 3 Max	1	0	100
+1702	Mod 4 Max	1	0	100
+1711	Mod 5 Max	1	0	100
+1747	Mod 9 Max	1	0	100
+1756	Mod 10 Max	1	0	100
+1765	Mod 11 Max	1	0	100
+1774	Mod 12 Max	1	0	100
+1783	Mod 13 Max	1	0	100
+1792	Mod 14 Max	1	0	100
+1801	Mod 15 Max	1	0	100
+1810	Mod 16 Max	1	0	100
+1819	Mod 17 Max	1	0	100
+1828	Mod 18 Max	1	0	100
+1837	Mod 19 Max	1	0	100
+1846	Mod 20 Max	1	0	100
+1864	Mod 22 Max	1	0	100
+1873	Mod 23 Max	1	0	100
+1882	Mod 24 Max	1	0	100
+1891	Mod 25 Max	1	0	100
+1900	Mod 26 Max	1	0	100
+1909	Mod 27 Max	1	0	100
+1918	Mod 28 Max	1	0	100
+1927	Mod 29 Max	1	0	100
+1936	Mod 30 Max	1	0	100
+1945	Mod 31 Max	1	0	100
+1954	Mod 32 Max	1	0	100
+1676	Mod 1 Amount	1	-100	100
+1685	Mod 2 Amount	1	-100	100
+1694	Mod 3 Amount	1	-100	100
+1703	Mod 4 Amount	1	-100	100
+1712	Mod 5 Amount	1	-100	100
+1748	Mod 9 Amount	1	-100	100
+1757	Mod 10 Amount	1	-100	100
+1766	Mod 11 Amount	1	-100	100
+1775	Mod 12 Amount	1	-100	100
+1784	Mod 13 Amount	1	-100	100
+1793	Mod 14 Amount	1	-100	100
+1802	Mod 15 Amount	1	-100	100
+1811	Mod 16 Amount	1	-100	100
+1820	Mod 17 Amount	1	-100	100
+1829	Mod 18 Amount	1	-100	100
+1838	Mod 19 Amount	1	-100	100
+1847	Mod 20 Amount	1	-100	100
+1856	Mod 21 Amount	1	-100	100
+1865	Mod 22 Amount	1	-100	100
+1874	Mod 23 Amount	1	-100	100
+1883	Mod 24 Amount	1	-100	100
+1892	Mod 25 Amount	1	-100	100
+1901	Mod 26 Amount	1	-100	100
+1910	Mod 27 Amount	1	-100	100
+1919	Mod 28 Amount	1	-100	100
+1928	Mod 29 Amount	1	-100	100
+1937	Mod 30 Amount	1	-100	100
+1946	Mod 31 Amount	1	-100	100
+1955	Mod 32 Amount	1	-100	100
+1677	Mod 1 Via Source	0	0	49
+1686	Mod 2 Via Source	0	0	49
+1695	Mod 3 Via Source	0	0	49
+1704	Mod 4 Via Source	0	0	49
+1713	Mod 5 Via Source	0	0	49
+1749	Mod 9 Via Source	0	0	49
+1758	Mod 10 Via Source	0	0	49
+1767	Mod 11 Via Source	0	0	49
+1776	Mod 12 Via Source	0	0	49
+1785	Mod 13 Via Source	0	0	49
+1794	Mod 14 Via Source	0	0	49
+1803	Mod 15 Via Source	0	0	49
+1812	Mod 16 Via Source	0	0	49
+1821	Mod 17 Via Source	0	0	49
+1830	Mod 18 Via Source	0	0	49
+1839	Mod 19 Via Source	0	0	49
+1848	Mod 20 Via Source	0	0	49
+1857	Mod 21 Via Source	0	0	49
+1866	Mod 22 Via Source	0	0	49
+1875	Mod 23 Via Source	0	0	49
+1884	Mod 24 Via Source	0	0	49
+1893	Mod 25 Via Source	0	0	49
+1902	Mod 26 Via Source	0	0	49
+1911	Mod 27 Via Source	0	0	49
+1920	Mod 28 Via Source	0	0	49
+1929	Mod 29 Via Source	0	0	49
+1938	Mod 30 Via Source	0	0	49
+1947	Mod 31 Via Source	0	0	49
+1956	Mod 32 Via Source	0	0	49
+1678	Mod 1 Via Amount	1	0	100
+1687	Mod 2 Via Amount	1	0	100
+1696	Mod 3 Via Amount	1	0	100
+1705	Mod 4 Via Amount	1	0	100
+1750	Mod 9 Via Amount	1	0	100
+1759	Mod 10 Via Amount	1	0	100
+1768	Mod 11 Via Amount	1	0	100
+1777	Mod 12 Via Amount	1	0	100
+1786	Mod 13 Via Amount	1	0	100
+1795	Mod 14 Via Amount	1	0	100
+1804	Mod 15 Via Amount	1	0	100
+1813	Mod 16 Via Amount	1	0	100
+1822	Mod 17 Via Amount	1	0	100
+1831	Mod 18 Via Amount	1	0	100
+1840	Mod 19 Via Amount	1	0	100
+1849	Mod 20 Via Amount	1	0	100
+1858	Mod 21 Via Amount	1	0	100
+1867	Mod 22 Via Amount	1	0	100
+1876	Mod 23 Via Amount	1	0	100
+1885	Mod 24 Via Amount	1	0	100
+1894	Mod 25 Via Amount	1	0	100
+1903	Mod 26 Via Amount	1	0	100
+1912	Mod 27 Via Amount	1	0	100
+1921	Mod 28 Via Amount	1	0	100
+1930	Mod 29 Via Amount	1	0	100
+1939	Mod 30 Via Amount	1	0	100
+1948	Mod 31 Via Amount	1	0	100
+1957	Mod 32 Via Amount	1	0	100
+1679	Mod 1 Shaper	0	0	14
+1688	Mod 2 Shaper	0	0	14
+1697	Mod 3 Shaper	0	0	14
+1706	Mod 4 Shaper	0	0	14
+1751	Mod 9 Shaper	0	0	14
+1760	Mod 10 Shaper	0	0	14
+1769	Mod 11 Shaper	0	0	14
+1778	Mod 12 Shaper	0	0	14
+1787	Mod 13 Shaper	0	0	14
+1796	Mod 14 Shaper	0	0	14
+1805	Mod 15 Shaper	0	0	14
+1814	Mod 16 Shaper	0	0	14
+1823	Mod 17 Shaper	0	0	14
+1832	Mod 18 Shaper	0	0	14
+1841	Mod 19 Shaper	0	0	14
+1850	Mod 20 Shaper	0	0	14
+1859	Mod 21 Shaper	0	0	14
+1868	Mod 22 Shaper	0	0	14
+1877	Mod 23 Shaper	0	0	14
+1886	Mod 24 Shaper	0	0	14
+1895	Mod 25 Shaper	0	0	14
+1904	Mod 26 Shaper	0	0	14
+1913	Mod 27 Shaper	0	0	14
+1922	Mod 28 Shaper	0	0	14
+1931	Mod 29 Shaper	0	0	14
+1940	Mod 30 Shaper	0	0	14
+1949	Mod 31 Shaper	0	0	14
+1958	Mod 32 Shaper	0	0	14
+1680	Mod 1 Shaper Amount	1	0	100
+1689	Mod 2 Shaper Amount	1	0	100
+1698	Mod 3 Shaper Amount	1	0	100
+1707	Mod 4 Shaper Amount	1	0	100
+1752	Mod 9 Shaper Amount	1	0	100
+1761	Mod 10 Shaper Amount	1	0	100
+1770	Mod 11 Shaper Amount	1	0	100
+1779	Mod 12 Shaper Amount	1	0	100
+1788	Mod 13 Shaper Amount	1	0	100
+1797	Mod 14 Shaper Amount	1	0	100
+1806	Mod 15 Shaper Amount	1	0	100
+1815	Mod 16 Shaper Amount	1	0	100
+1824	Mod 17 Shaper Amount	1	0	100
+1833	Mod 18 Shaper Amount	1	0	100
+1851	Mod 20 Shaper Amount	1	0	100
+1860	Mod 21 Shaper Amount	1	0	100
+1869	Mod 22 Shaper Amount	1	0	100
+1878	Mod 23 Shaper Amount	1	0	100
+1887	Mod 24 Shaper Amount	1	0	100
+1896	Mod 25 Shaper Amount	1	0	100
+1905	Mod 26 Shaper Amount	1	0	100
+1914	Mod 27 Shaper Amount	1	0	100
+1923	Mod 28 Shaper Amount	1	0	100
+1932	Mod 29 Shaper Amount	1	0	100
+1941	Mod 30 Shaper Amount	1	0	100
+1950	Mod 31 Shaper Amount	1	0	100
+1959	Mod 32 Shaper Amount	1	0	100
+1960	Mod 1 Bipolar	0	0	1
+1961	Mod 2 Bipolar	0	0	1
+1417	CV Out 1	0	0	1000
+1418	CV Out 2	0	0	1000
+1419	CV Out 3	0	0	1000
+1420	CV Out 4	0	0	1000
+1421	CV Out 5	0	0	1000
+1422	CV Out 6	0	0	1000
+1423	CV Out 7	0	0	1000
+1424	CV Out 8	0	0	1000
+1565	CV Out 9	0	0	1000
+1566	CV Out 10	0	0	1000
+1567	CV Out 11	0	0	1000
+1568	CV Out 12	0	0	1000
+1569	CV Out 13	0	0	1000
+1570	CV Out 14	0	0	1000
+1571	CV Out 15	0	0	1000
+1572	CV Out 16	0	0	1000
+1425	CV Mod Out 1	0	0	34
+1426	CV Mod Out 2	0	0	34
+1427	CV Mod Out 3	0	0	34
+1428	CV Mod Out 4	0	0	34
+1573	CV Mod Out 9	0	0	34
+1574	CV Mod Out 10	0	0	34
+1575	CV Mod Out 11	0	0	34
+1576	CV Mod Out 12	0	0	34
+1577	CV Mod Out 13	0	0	34
+1578	CV Mod Out 14	0	0	34
+1579	CV Mod Out 15	0	0	34
+1580	CV Mod Out 16	0	0	34
+1581	CV Mod Amnt 9	0	-100	100
+1582	CV Mod Amnt 10	0	-100	100
+1583	CV Mod Amnt 11	0	-100	100
+1584	CV Mod Amnt 12	0	-100	100
+1585	CV Mod Amnt 13	0	-100	100
+1586	CV Mod Amnt 14	0	-100	100
+1587	CV Mod Amnt 15	0	-100	100
+1588	CV Mod Amnt 16	0	-100	100
+1444	CV LFO 4 type	0	0	6
+1445	CV LFO 1 sync	0	0	20
+1446	CV LFO 2 sync	0	0	20
+1447	CV LFO 3 sync	0	0	20
+1448	CV LFO 4 sync	0	0	20
+1449	CV LFO 1 speed	0	0	128
+1450	CV LFO 2 speed	0	0	128
+1451	CV LFO 3 speed	0	0	128
+1452	CV LFO 4 speed	0	0	128
+1453	CV LFO 1 trigger	0	0	2
+1454	CV LFO 2 trigger	0	0	2
+1455	CV LFO 3 trigger	0	0	2
+1456	CV LFO 4 trigger	0	0	2
+1457	CV Ramp 1 time	0	0	128
+1458	CV Ramp 2 time	0	0	128
+1459	CV Ramp 1 shape	0	0	128
+1460	CV Ramp 2 shape	0	0	128
+1461	CV Step 1 time	0	0	128
+1462	CV Step 2 time	0	0	128
+1463	CV Env 1 delay	0	0	128
+1464	CV Env 2 delay	0	0	128
+1465	CV Env 3 delay	0	0	128
+1466	CV Env 4 delay	0	0	128
+1467	CV Env 1 attack	0	0	128
+1468	CV Env 2 attack	0	0	128
+1469	CV Env 3 attack	0	0	128
+1470	CV Env 4 attack	0	0	128
+1471	CV Env 1 hold	0	0	128
+1472	CV Env 2 hold	0	0	128
+1473	CV Env 3 hold	0	0	128
+1474	CV Env 4 hold	0	0	128
+1475	CV Env 1 decay	0	0	128
+1476	CV Env 2 decay	0	0	128
+1477	CV Env 3 decay	0	0	128
+1478	CV Env 4 decay	0	0	128
+1479	CV Env 1 sustain	0	0	128
+1480	CV Env 2 sustain	0	0	128
+1481	CV Env 3 sustain	0	0	128
+1482	CV Env 4 sustain	0	0	128
+1483	CV Env 1 release	0	0	128
+1484	CV Env 2 release	0	0	128
+1485	CV Env 3 release	0	0	128
+1486	CV Env 4 release	0	0	128
+1487	CV Env 1 mode	0	0	2
+1488	CV Env 2 mode	0	0	2
+1489	CV Env 3 mode	0	0	2
+1490	CV Env 4 mode	0	0	2
+1491	CV Env 1 sync	0	0	20
+1492	CV Env 2 sync	0	0	20
+1493	CV Env 3 sync	0	0	20
+1494	CV Env 4 sync	0	0	20
+1495	CV Env 1 Depth	0	-100	100
+1496	CV Env 2 Depth	0	-100	100
+1497	CV Env 3 Depth	0	-100	100
+1498	CV Env 4 Depth	0	-100	100
+1499	CV LFO 1 Depth	0	-100	100
+1500	CV LFO 2 Depth	0	-100	100
+1501	CV LFO 3 Depth	0	-100	100
+1502	CV LFO 4 Depth	0	-100	100
+1503	*Matrix 1 A	0	0	34
+1504	*Matrix 1 B	0	0	34
+1505	*Matrix 2 A	0	0	34
+1506	*Matrix 2 B	0	0	34
+1507	*Matrix 3 A	0	0	34
+1508	*Matrix 3 B	0	0	34
+36864	Parameter 001	0	0	100
+1509	*Matrix 4 A	0	0	34
+1510	*Matrix 4 B	0	0	34
+1511	+Matrix 1 A	0	0	34
+1512	+Matrix 1 B	0	0	34
+1513	+Matrix 2 A	0	0	34
+1514	+Matrix 2 B	0	0	34
+1515	+Matrix 3 A	0	0	34
+1516	+Matrix 3 B	0	0	34
+1517	+Matrix 4 A	0	0	34
+1518	+Matrix 4 B	0	0	34
+1519	Offset 1	0	-100	100
+1520	Offset 2	0	-100	100
+1521	Offset 3	0	-100	100
+1522	Offset 4	0	-100	100
+1523	Offset 5	0	-100	100
+1524	Offset 6	0	-100	100
+1525	Offset 7	0	-100	100
+1526	Offset 8	0	-100	100
+1527	Step 1	0	0	128
+1528	Step 2	0	0	128
+1529	Step 3	0	0	128
+1530	Step 4	0	0	128
+1531	Step 5	0	0	128
+1532	Step 6	0	0	128
+1533	Step 7	0	0	128
+1534	Step 8	0	0	128
+1535	Step 9	0	0	128
+1536	Step 10	0	0	128
+1537	Step 11	0	0	128
+1538	Step 12	0	0	128
+1539	Step 13	0	0	128
+1540	Step 14	0	0	128
+1541	Step 15	0	0	128
+1542	Step 16	0	0	128

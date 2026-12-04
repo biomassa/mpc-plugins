@@ -11,8 +11,9 @@ Plugins for Akai MPC standalone hardware, made with the official [MPC Plugin SDK
 | Plugin | Type | Description |
 |---|---|---|
 | [Scala Retuner](Scala%20Retuner/) | Instrument (silent) | Retunes the notes of its track to a Scala scale. Keygroup and OPx-4 tracks play the retuned notes. |
-| [scalaSeq](scalaSeq/) | Instrument (silent) | A monophonic pitch and gate sequencer for Scala tunings, with lanes, chance operations, locks and CC lanes. It plays MIDI on keygroup and OPx-4 tracks. |
-| [percSeq](percSeq/) | Instrument (silent) | A 16-row step sequencer for drum tracks and chopped samples. Each row has its own playhead, rate and length. Chance operations with a sound pool, FLAM, sample reverse, locks and CC lanes. It plays MIDI on a drum track. |
+| [scalaSeq](scalaSeq/) | Instrument (silent) | A monophonic pitch and gate sequencer for Scala tunings, with lanes, chance operations, parameter lanes and locks (with paramBridge). It plays MIDI on keygroup and OPx-4 tracks. |
+| [scalaMPE](scalaMPE/) | Instrument (silent) | Plays a LinnStrument in MPE mode on the MPC, in a Scala tuning, with 1-4 voices on their own tracks. With paramBridge, the finger expression (X, Y, Z) and 8 faders move parameters of the voice tracks. |
+| [percSeq](percSeq/) | Instrument (silent) | A 16-row step sequencer for drum tracks and chopped samples. Each row has its own playhead, rate and length. Chance operations with a sound pool, FLAM, sample reverse, parameter lanes and locks (with paramBridge). It plays MIDI on a drum track. |
 | [driftLoop](driftLoop/) | Instrument | A free-running looper with 4 voices that do not follow the tempo, for live performance. Loops of WAV files from any drive or recorded live (LOOP with overdub, or a ROLLING buffer), start and length on the waveform, voices moved in a pan / level field, envelopes for level and pan, a gesture recorder on the pads, time-stretch (Bungee), MOD (2 LFOs and 2 drawn envelopes per voice), pad colours, and effects per voice: a resonator from Mutable Instruments Rings, filter, drive, crush, SRR, AM, Beads granular (Mutable Instruments) and a tape delay. |
 | [driftLoop In](driftLoopIn/) | Effect | Live input for driftLoop. Put it on an audio track that carries the live sound; driftLoop records from it on its REC page. |
 
@@ -26,6 +27,41 @@ Each plugin folder has:
 The plugins send their MIDI through their own ALSA port, for example "percSeq MIDI Out". This is not part of the official SDK host contract.
 
 Code that more than one plugin uses is in `common/`.
+
+## paramBridge
+
+paramBridge is an add-in for the MPC app. It lets a plugin set and read MPC parameters directly. It works on pad parameters of drum tracks, program parameters, keygroup parameters and the parameters of plugins (VST plugins and the MPC's own plugins). You do not need MIDI Learn.
+
+These plugins use paramBridge: percSeq, scalaSeq and scalaMPE. Each plugin README tells what paramBridge adds and what does not work without it.
+
+Save your project before you install, update or remove paramBridge: the MPC app restarts.
+
+### Requirements
+
+- MPC One G2 with MPC OS 3.10.1.12. On a different MPC OS build, paramBridge does nothing.
+- Other Gen 2 models (MPC Live III, MPC XL, MPC Key 37 G2) are not tested.
+- Developer mode on the MPC (it starts the SSH server). A computer with `ssh` (macOS, Linux, or Windows with WSL).
+
+### Install
+
+1. Download `paramBridge-<version>.zip` from the [releases page](https://github.com/biomassa/mpc-plugins/releases) and unzip it.
+2. On the MPC, turn on developer mode: Preferences → Info, tap the version value 3 times, the serial number value 2 times, the firmware version 1 time. This starts the SSH server of the MPC.
+3. Save your project on the MPC.
+4. On your computer, in the paramBridge folder, run `./install.sh`. If the MPC has a different network name, add its name or IP address: `./install.sh 192.168.1.50`.
+5. The script asks if it can restart the MPC app. Unsaved work is lost.
+
+The script copies `param_bridge.so` and `pbctl` to `/data/mpc-addins/paramBridge` on the MPC. The plugins load paramBridge from this folder when they start. You do not need other settings.
+
+To go back to the previously installed version: `./install.sh --rollback`.
+
+### Turn it off or remove it
+
+- To turn it off: create the file `/data/mpc-addins/paramBridge/disabled`. Then restart the MPC app.
+- To remove it: run `./uninstall.sh` (or `./uninstall.sh <address>`). It deletes `/data/mpc-addins/paramBridge` and asks if it can restart the MPC app.
+
+The plugins continue to work without paramBridge. Only the functions that set MPC parameters stop.
+
+Details (commands, safety, the API for plugins): [paramBridge/README.md](paramBridge/README.md).
 
 ## Tools
 
