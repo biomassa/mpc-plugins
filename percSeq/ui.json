@@ -102,10 +102,7 @@
         "empty",
         "empty",
         "empty",
-        {
-          "param": "Lane CC",
-          "widget": "fader"
-        },
+        "empty",
         {
           "param": "Lane Steps",
           "widget": "fader"
@@ -133,7 +130,7 @@
           "widget": "fader"
         },
         {
-          "param": "Lock CC 1",
+          "param": "Lock 5",
           "widget": "fader"
         },
         "empty",
@@ -146,7 +143,7 @@
           "widget": "fader"
         },
         {
-          "param": "Lock CC 2",
+          "param": "Lock 6",
           "widget": "fader"
         },
         "empty",
@@ -156,7 +153,7 @@
           "widget": "fader"
         },
         {
-          "param": "Lock CC 3",
+          "param": "Lock 7",
           "widget": "fader"
         },
         "empty",
@@ -166,7 +163,7 @@
           "widget": "fader"
         },
         {
-          "param": "Lock CC 4",
+          "param": "Lock 8",
           "widget": "fader"
         },
         "empty",
@@ -180,20 +177,14 @@
           "param": "Sel Row",
           "widget": "fader"
         },
-        {
-          "param": "Rev CC",
-          "widget": "fader"
-        },
+        "empty",
         "empty",
         "empty",
         {
           "param": "MIDI Note",
           "widget": "fader"
         },
-        {
-          "param": "CC Num",
-          "widget": "fader"
-        },
+        "empty",
         "empty",
         "empty",
         {
@@ -280,7 +271,10 @@
           "widget": "fader"
         },
         "empty",
-        "empty",
+        {
+          "param": "Drum Track",
+          "widget": "fader"
+        },
         {
           "param": "Max Steps",
           "widget": "fader"
@@ -299,6 +293,33 @@
           "param": "Clear All Ops",
           "widget": "switch"
         }
+      ]
+    },
+    {
+      "name": "ASSIGN",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Target",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Learn",
+          "widget": "switch"
+        },
+        "empty",
+        "empty",
+        "empty"
       ]
     }
   ]

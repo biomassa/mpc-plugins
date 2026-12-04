@@ -235,14 +235,16 @@ class Lists:
         out = [_button(f"{prefix}_b", f"Parameter {pidx}", on, off, 1, 1, f"{x + 15} {y + 8} 248 90")]
         return self._container(f"{self.tag}_{prefix}", out, f"{x} {y} {SLOT_W} {SLOT_H}")
 
-    def seq_cell(self, prefix, pidx, rect, drag=True):
+    def seq_cell(self, prefix, pidx, rect, drag=True, quiet_knob=False):
         """A touch cell of the SEQ page Q-Link panel (2026-11-22): a tap selects the Q-Link column
         (Mouse Down -> Q-Link), a double-tap or Enter opens the big knob editor, and (drag=True) a
         vertical drag on the value changes it. The value text is drawn here (34 px, white); the name
         label stays on the page under the cell. Same structure as the generated kit faders (a container
         with the actions and a Knob inside), which select their column on the G2.
         drag=False: the value is a Label (no drag), for values the plugin limits (a drag could jump)."""
-        name = "seqCellDrag" if drag else "seqCellStep"
+        # quiet_knob (scalaMPE 2026-12-01): the drag knob's own text is transparent (on the MPC One G2 it drew a second,
+        # lower copy of the value under the label)
+        name = ("seqCellDragQuiet" if quiet_knob else "seqCellDrag") if drag else "seqCellStep"
         if not any(n == name for n, _ in self.defs):
             w, h = (float(v) for v in rect.split()[2:])
             style = {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "SemiBold",
@@ -255,7 +257,8 @@ class Lists:
             # the value text is a Label: the ValueSlider knob drew no text on the G2 (user photo, 2026-11-22)
             value = [_entry("value", "Label", {"version": 1, "textStyle": style, "type": "Value", "handleName": "Data"}, vrect)]
             if drag:   # the knob on top of the label takes the drag
-                value.append(_entry("drag", "Knob", {"version": 4, "knobType": "ValueSlider", "textStyle": style,
+                kstyle = dict(style, colour="00000000") if quiet_knob else style
+                value.append(_entry("drag", "Knob", {"version": 4, "knobType": "ValueSlider", "textStyle": kstyle,
                                                      "dragOrientation": "Vertical", "handleName": "Data"}, vrect))
             act = lambda on, handler, extra: {"version": 1, "onAction": on, "handler": handler, "handleName": "Data",
                                               "additionalData": extra}
@@ -397,3 +400,53 @@ def short_fader_definition(head, width):
     short = short.replace('"bounds": "15 54 248 36"', f'"bounds": "15 54 {width} 36"')
     assert short.count("fader_h_uni_short.png") == 1 and short.count(f"15 54 {width} 36") == 1
     return head[:j + 1] + ",\n" + short + head[j + 1:]
+
+
+def xypad(name, xh, yh, img, rect, visible_when=None):
+    return _entry(name, "XYPad", {"version": 1, "xPositionHandle": xh, "yPositionHandle": yh, "image": img}, rect, visible_when)
+
+
+def finger_list(tag, header, rows_p, sel_p, tx_p, bar_p, x, y_head, y0, w, rows, none_img, bar_imgs, vis=None,
+                head_px=24, head_colour="ff8a8885"):
+    """A finger-scrolled list (first built for percSeq's ASSIGN page; logic in common/finger_list.h).
+    rows_p / sel_p: parameter index of row 0's text / picked flag (consecutive); tx_p: touch X (Y = tx_p + 1);
+    bar_p: position bar piece 0 X (then Y, then piece 1 X ...). Rows are 52 px at a 56 px pitch, 34 px text; the
+    picked row amber with dark text; the touch pad runs 16 px left of and 16 px below the rows; the bar (6 px) is
+    right of the list. Returns (entries on top, entries for the bottom of the page)."""
+    V = list(vis or [])
+    ROWH, PITCH, PADB, PADL = 52, 56, 16, 16
+    out, under = [], []
+    if header:   # a Name label with a fixed name (Text labels did not draw on the MPC One G2, scalaMPE 2026-12-01)
+        out.append(_label(f"{tag}_hdr", f"WithName[{header}]/Parameter {rows_p}", "Name", f"{x} {y_head} {w} 40", head_px, head_colour,
+                          "left verticallyCentred", V or None))
+    for r in range(rows):
+        y = y0 + r * PITCH
+        sel = f"IndexedEnabling/1/2/Parameter {sel_p + r}"
+        out.append(_entry(f"{tag}_bg{r}", "Image", {"version": 2, "imageType": "Regular", "colour": "ff242426", "image": ""},
+                          f"{x} {y} {w} {ROWH}", V or None))
+        out.append(_label(f"{tag}_row{r}", f"Parameter {rows_p + r}", "Value", f"{x + 10} {y} {w - 14} {ROWH}", 34, "ffffffff",
+                          "left verticallyCentred", V or None))
+        out.append(_entry(f"{tag}_hi{r}", "Image", {"version": 2, "imageType": "Regular", "colour": "ffd9a64d", "image": ""},
+                          f"{x} {y} {w} {ROWH}", V + [sel]))
+        out.append(_label(f"{tag}_rowd{r}", f"Parameter {rows_p + r}", "Value", f"{x + 10} {y} {w - 14} {ROWH}", 34, "ff1e1d1e",
+                          "left verticallyCentred", V + [sel]))
+    h = rows * PITCH - 4
+    out.append(xypad(f"{tag}_touch", f"ResetOnGestureEnd/Parameter {tx_p}", f"ResetOnGestureEnd/Parameter {tx_p + 1}", none_img,
+                     f"{x - PADL} {y0} {w + PADL} {h + PADB}", V or None))
+    bx = x + w + 4
+    for k in range(10):
+        under.append(xypad(f"{tag}_bar{k}", f"Parameter {bar_p + 2 * k}", f"Parameter {bar_p + 2 * k + 1}", bar_imgs[k],
+                           f"{-30} {y0} {bx + 30 + 6} {h + (1 << k)}", V or None))
+    return out, under
+
+
+def bar_pictures(out_dir, tag):
+    """The position bar pieces (6 px wide, 1 .. 512 px high, grey) and a transparent puck. Returns (none, [bars])."""
+    none = f"{tag}_none.png"
+    Image.new("RGBA", (2, 2), (0, 0, 0, 0)).save(os.path.join(out_dir, none))
+    bars = []
+    for k in range(10):
+        n = f"{tag}_bar{k}.png"
+        Image.new("RGBA", (6, 1 << k), (0x8a, 0x88, 0x85, 255)).save(os.path.join(out_dir, n))   # as percSeq
+        bars.append(n)
+    return none, bars

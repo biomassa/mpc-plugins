@@ -18,6 +18,7 @@
 #define SCALA_RETUNER_ALSA_OUT_H
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 // MPC_NO_ALSA: build without the ALSA port (used by tests/bench.cpp on the MPC, so the bench
@@ -124,6 +125,41 @@ public:
     {
         SeqEvent ev;
         if (makeEvent(m, ev)) output_(seq_, &ev);   // buffered, non-blocking: drops instead of blocking when full
+    }
+
+    // Send one message straight to another client's port (not to our subscribers), e.g. to set up a
+    // MIDI controller. scalaMPE 2026-12-02: works with the LinnStrument port while the MPC app runs (its raw
+    // MIDI device is busy then).
+    void sendTo(const uint8_t* m, int client, int port)
+    {
+        SeqEvent ev;
+        if (client < 0 || !makeEvent(m, ev)) return;
+        ev.dest.client = (uint8_t)client;
+        ev.dest.port = (uint8_t)port;
+        output_(seq_, &ev);
+    }
+
+    // The sequencer client number whose name starts with `name` (from /proc/asound/seq/clients), or -1.
+    static int findClient(const char* name)
+    {
+        int found = -1;
+#if MPC_HAVE_ALSA
+        if (FILE* f = std::fopen("/proc/asound/seq/clients", "r"))
+        {
+            char line[256];
+            const size_t n = std::strlen(name);
+            while (found < 0 && std::fgets(line, sizeof line, f))
+            {
+                int id = -1;
+                char* q = std::strchr(line, '"');
+                if (std::sscanf(line, "Client %d", &id) == 1 && q && std::strncmp(q + 1, name, n) == 0) found = id;
+            }
+            std::fclose(f);
+        }
+#else
+        (void)name;
+#endif
+        return found;
     }
 
     void flush() { if (seq_) drain_(seq_); }

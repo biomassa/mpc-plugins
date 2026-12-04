@@ -122,17 +122,49 @@ Preferences → MIDI / Sync → Input Ports, entry "scalaSeq MIDI Out" (it is li
 
 The MPC stores these switches under the port's ALSA number, not its name. If another plugin with a MIDI port loads first, the port can show up as a new entry with the switches reset.
 
-## MIDI Learn with SEND
+## MPC parameters with paramBridge
 
-The MPC changes pad and track parameters from a CC only through MIDI Learn (MPC guide p319). percSeq and scalaSeq reach the MPC as an external MIDI port, so they cannot set pad parameters directly. To map a CC without typing its number:
+scalaSeq sets MPC parameters through paramBridge, not through MIDI Learn. paramBridge is an add-in for the MPC app. Install it as the [root README](../README.md#parambridge) tells.
 
-1. Set the CC number in scalaSeq (Lock CC or lane CC Num). Keep the MPC stopped.
-2. Touch SEND next to that CC. It lights and sends the CC as a zigzag (0 and 127 in turn, every 250 ms).
-3. Within 15 s: Menu, MIDI Learn, tap Learn (on), tap +, select the new row. The MPC fills in Type, Ch and Data.
-4. Choose Source (the track or pad) and Target (the parameter).
-5. Go back to scalaSeq and touch SEND again to stop it (it sends 64 at the end), or wait 15 s.
+With paramBridge, scalaSeq can:
 
-MIDI Learn turns off when you leave its page, and it ignores a single CC message (measured), so SEND keeps sending while you switch pages. Learn takes the first message that arrives: do not play the sequence while Learn is on.
+- Move a parameter with a lane (L1 to L4), per step.
+- Set up to 8 parameters on a note with locks.
+- Use the PARAM and P MAX operations of CHANCE on a parameter.
+- Find a parameter for you: touch LEARN, then move the parameter on the MPC.
+
+Without paramBridge:
+
+- Lanes, locks, PARAM and P MAX set nothing.
+- The pitches, gates, the tuning and the other chance operations work as usual.
+- The status text shows "paramBridge not loaded".
+
+Where you assign (all targets belong to the edited sequence):
+
+- A lane: on the LANE page, show L1-L4 and touch ASSIGN (Q-Link column 1, third). The assign panel opens over the page.
+- A lock: on the LOCK page, touch ASSIGN at the right of the Lock fader. The assign panel opens over the page.
+- The PARAM and P MAX operations: push the CHANCE button again (the ASSIGN sub-page). The PARAM and P MAX pads select the operation.
+
+How to assign (the panel and the sub-page work the same):
+
+1. Touch POPULATE once (again after you add a track or a plugin). It loads the track and parameter names.
+2. Touch a track in the TRACK list. This only shows its parameters in the PARAM list; it does not change the assignment. A plugin track sets Target to Plug. A drum track sets Target back to the last pad or Prog target of the slot.
+3. For a drum track, set Target: a pad (A01-H16) or Prog.
+4. Touch a parameter in the PARAM list. This assigns it (Mode Off becomes Fixed). Touch [none] at the top of the list to remove the assignment.
+5. Or touch LEARN, then move the parameter on the MPC (a Q-Link, or a control on the screen). The plugin takes the first parameter that changes.
+6. X closes the panel.
+
+The lists: tap a row to pick it; drag a list up or down with the finger to move it row by row; the grey bar at the right shows which part of the list you see. The picked track and the assigned parameter have an amber background. Q-Links scroll the lists one row per step and select nothing: on the ASSIGN sub-page, Q-Link column 2 (top) scrolls TRACK and column 3 (top) scrolls PARAM; in the panel, Q-Link 12 (LANE) or Q-Link 8 (LOCK) scrolls PARAM.
+
+The chance operations PARAM and P MAX (CHANCE page, Op 1-4):
+
+- PARAM: when it fires on a note, it sets its target to Amount (0-127, sent as 0-1000). After a note without PARAM, the target goes to REST (ASSIGN sub-page, column 4, shown while PARAM is selected; 0-127, default 64).
+- P MAX: when it fires on a note, it sets its target to the maximum (1000). After a note without P MAX, the target goes to 0.
+- A value is sent only when it changes. At stop, both targets go to their rest values.
+
+PARAM shows "empty" for a plugin track without a plugin, and "TODO" for keygroup, MIDI, CV and audio tracks (not measured yet). Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number.
+
+Values are 0-1000 (0-1000 = the whole range of the parameter).
 
 ## Pages
 

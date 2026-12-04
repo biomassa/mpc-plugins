@@ -7,6 +7,7 @@
 //   SampleClock  steady mapping from the audio sample count to monotonic time
 //   Wakeup    wakes the worker thread; post() is safe on the audio thread (sem_post on Linux)
 //   listFiles .scl / .kbm files in the plugin's Content/Scales folder, sorted by name
+//   listFilesIn / sharedScalesDir  the same for any folder; the shared /storage/Scales folder
 
 #ifndef BLACKDINGUS_RT_UTIL_H
 #define BLACKDINGUS_RT_UTIL_H
@@ -17,6 +18,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -157,10 +159,10 @@ private:
 
 struct FileEntry { std::string name, path; };
 
-inline std::vector<FileEntry> listFiles(const char* ext)
+// .scl / .kbm (ext) files in dir, sorted by name (case-insensitive)
+inline std::vector<FileEntry> listFilesIn(const std::string& dir, const char* ext)
 {
     std::vector<FileEntry> out;
-    const std::string dir = mpc::contentPath("Scales");
     if (DIR* d = opendir(dir.c_str()))
     {
         while (dirent* e = readdir(d))
@@ -181,6 +183,17 @@ inline std::vector<FileEntry> listFiles(const char* ext)
         return x < y;
     });
     return out;
+}
+
+// .scl / .kbm files in the plugin's Content/Scales folder
+inline std::vector<FileEntry> listFiles(const char* ext) { return listFilesIn(mpc::contentPath("Scales"), ext); }
+
+// The shared scale folder of all blackdingus scala plugins on the MPC (user, 2026-12-01).
+// MPC_SCALES_DIR (environment) overrides it for tests.
+inline std::string sharedScalesDir()
+{
+    const char* e = std::getenv("MPC_SCALES_DIR");
+    return e && *e ? std::string(e) : std::string("/storage/Scales");
 }
 
 } // namespace rt

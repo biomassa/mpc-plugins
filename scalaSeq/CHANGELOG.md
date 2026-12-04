@@ -7,11 +7,48 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-04
+
+### Added
+
+- Chance operations PARAM and P MAX, as percSeq's CC and SMP REV: PARAM sets its target to Amount (0-127, sent as 0-1000), REST (0-127, default 64) after a note without it; P MAX sets its target to 1000, 0 after a note without it. Targets and REST per sequence. New parameter at the end: Param Rest.
+- MPC parameters without MIDI Learn: scalaSeq loads paramBridge (`/data/mpc-addins/paramBridge/param_bridge.so`, an add-in for the MPC app) when it starts. Lanes and locks set MPC parameters directly: drum pad parameters, program parameters and the parameters of plugins (VST and built-in) on any track.
+- 4 parameter lanes per sequence (were 2 CC lanes), values 0-1000 (were 0-127). The LANE page has the lane pads VEL, L1, L2, L3 and L4.
+- 8 locks per note (were 4), values 0-1000. The LOCK page has Lock 1-8.
+- ASSIGN page (a sub-tab of LOCK): Slot (L1-L4, Lock 1-8) of the edited sequence, Mode (Off, Fixed), Track, Target (pads A01-H16, Prog, Plug), Param, LEARN. LEARN: touch it, then move a parameter on the MPC; scalaSeq takes the first parameter that changes. Changes of scalaSeq's own knobs do not count.
+- ASSIGN page: Track and Param are scrollable lists (6 and 10 rows): touch a row to pick it, UP and DOWN page through; Q-Links 2 and 3 still turn Track and Param. For a pad target the PARAM list shows the pad parameters, for Prog the other ids of the MPC parameter table (not measured which act on a program), for Plug the plugin's parameters. The picked row starts with ">".
+- POPULATE (ASSIGN page): fetches the track texts and the parameter names of every plugin track. The knob texts use these names; the plugin makes no paramBridge calls on a timer (only LEARN, while it is on).
+- New parameters at the end: Lock 5-8, paramBridge, Slot, Mode, Track, Target, Param, Learn, Assign, Populate.
+- LEARN on keygroup and CV tracks (needs paramBridge 0.3.4). Keygroup tracks: keygroups 1-16 with their own parameters, including the layer parameters. The target name shows the keygroup, for example "6 keygroup KG 1: Layer 3 Level".
+- Keygroup tracks: Target steps Program, Keygroup, Layer 1 ... Layer 8 and All Layers. After LEARN of a layer parameter, Target selects its layer; All Layers writes the parameter on all 8 layers. A keygroup parameter shows Keygroup, a program parameter shows Program; Target skips the steps that the parameter does not have.
+- CV tracks: Target is hidden (all CV parameters are program parameters).
+
+### Changed
+
+- Assigned slots: on LOCK the ASSIGN button of a lock with a target is amber, and the target's name ("2 Warpline: Status", 28 px) is under each Lock fader. On LANE the ASSIGN button is half as high, amber while the shown lane has a target, with the target's name under it; an assigned L1-L4 pad has a thin amber line under it. On the ASSIGN sub-page an assigned PARAM / P MAX pad has the same line. The scroll hints use the MPC's Q-Link numbers: "Use Q-Link 15 to scroll" (LOCK), "Use Q-Link 14 to scroll" (LANE), "Q-Link 5: TRACK, Q-Link 9: PARAM" (sub-page). New parameters at the end: Lock Name 1-8, Lane Name, Lock On 1-8, Lane On, Lane Mark 1-4, Op Mark 1-2.
+- Assign panel (after a photo from the MPC): X closes the panel again (a touch guard over the position bars covered it). Column 4 texts are 28 px (were 18-20 px), up to 2 lines. A hint in column 4 says which Q-Link scrolls: "Use Q-Link 8 to scroll" (LOCK panel), "Use Q-Link 12 to scroll" (LANE panel), "Q-Link 14: TRACK, Q-Link 15: PARAM" (ASSIGN sub-page). New parameter at the end: Assign Hint.
+- Assigning (round 3): ASSIGN buttons on LANE (the shown lane) and LOCK (each lock) open an assign panel over the page; the ASSIGN page is now a sub-page of CHANCE, for PARAM and P MAX (PARAM and P MAX pads). Only a touch selects: a TRACK touch shows the track's parameters, a PARAM touch assigns, [none] at the top of PARAM removes the assignment. Q-Links scroll the lists one row per step (sub-page: TRACK and PARAM; panel: PARAM on LANE Q-Link 12, LOCK Q-Link 8) and show "first row / rows". The picked track and the assigned parameter are amber, with no ">". When the shown track changes, PARAM starts at the slot's parameter (if it is on that track) or at the top. A plugin track without a plugin shows "empty". The Lock faders are shorter (ASSIGN at their right).
+- The Amount knobs are 0-127 (were 0-100), as in percSeq. Saved amounts do not change.
+- Project format SSQ7 (+ the PARAM and P MAX targets and REST). SSQ4-SSQ6 still load; the new targets start empty.
+- ASSIGN lists: text 34 px (was 24); TRACK 10 rows, PARAM 10 rows. A TRACK row shows the track number and the plugin name, or the track type ("2 XpandSolina", "1 drum"). A tap on a plugin track (or a Q-Link change of Track to it) sets Target to Plug, so PARAM shows that plugin's parameters. A tap on a drum track while Target is Plug sets Target back to the last pad or Prog target of the slot (A01 if none). For keygroup, MIDI, CV and audio tracks PARAM shows "TODO" (not measured yet).
+- ASSIGN lists: you move them with the finger. A tap (less than half a row of movement) picks the row under the finger; a drag moves the list in whole rows. No UP and DOWN buttons. A thin grey bar right of each list shows the visible part of the list. The TRACK list has 11 rows, the PARAM list 11. When a Q-Link changes Track or Param, the list moves so that the picked row is visible.
+- ASSIGN page (after a photo from the MPC): the controls do not overlap any more. The PARAM list is in column 3 only; POPULATE and the status texts are in column 4. Mode is a row of pads (the switch showed no captions). MPC parameters without a name show "id <number>" (was "Parameter %03d").
+- scalaSeq sends no CC for lanes and locks. Without paramBridge they set nothing.
+- The SEND buttons, Lock CC 1-4 and Lane CC do nothing and are not on the pages any more (the parameters stay, so old projects load).
+- Project format SSQ6. SSQ4 and SSQ5 still load: lane and lock values are scaled to 0-1000, the CC numbers are dropped, and all targets start without an assignment.
+- Assign panel and CHANCE > ASSIGN: while the browsed track is a plugin track, Target is always Plug and the Target control is hidden (as in percSeq). New parameter at the end: Target On.
+
+### Fixed
+
+- LANE page: a finger drawn on a parameter lane (L1-L4) now sets the correct value. Before, the code cut the 0-1000 value to 8 bits, so the bars jumped and did not follow the finger.
+- Assign panel on LANE / LOCK: a Q-Link now drives Target (LANE: Q-Link 3, LOCK: Q-Link 11, in the MPC's numbering), as in percSeq. Before, no knob was mapped to Target while the panel was open. The panel hints read "Q-Link 14: scroll, Q-Link 3: Target" (LANE) and "Q-Link 15: scroll, Q-Link 11: Target" (LOCK).
+- LEARN took values that change by themselves (for example the other sequencer's playhead display) and values that the sequencers write (lanes, locks). With paramBridge 0.3.4 LEARN ignores both.
+
 ## [2.9.0] - 2026-11-26
 
 ### Added
 
-- SEQ header: COPY and PASTE of a note (user, 2026-11-26), after VIEW, as in percSeq. COPY takes the selected note (length, VEL, RATCH, FADE, DUTY, GLIDE, Nudge = its distance from its Snap line, the chance operations, the locks). PASTE (when a note was copied) lights and waits: the next touch on the roll places the copy at the pitch under the finger, on the Snap line under it (exact while FREE is held) plus the Nudge, and PASTE goes off. Without room for its length (the next note of that pitch, or the end) the copy is shortened; on a note of that pitch, or without any room, nothing happens and PASTE stays lit. A second press turns PASTE off. The pasted note is selected. The copy is shared by all scalaSeq instances (lost when the MPC app restarts). New parameters at the end: Copy Note, Paste Note.
+- SEQ header: COPY and PASTE of a note, after VIEW, as in percSeq. COPY takes the selected note (length, VEL, RATCH, FADE, DUTY, GLIDE, Nudge = its distance from its Snap line, the chance operations, the locks). PASTE (when a note was copied) lights and waits: the next touch on the roll places the copy at the pitch under the finger, on the Snap line under it (exact while FREE is held) plus the Nudge, and PASTE goes off. Without room for its length (the next note of that pitch, or the end) the copy is shortened; on a note of that pitch, or without any room, nothing happens and PASTE stays lit. A second press turns PASTE off. The pasted note is selected. The copy is shared by all scalaSeq instances (lost when the MPC app restarts). New parameters at the end: Copy Note, Paste Note.
 
 - LANE: draw with the Q-Links. Q-Link column 1, knob 1 (Lane Step) moves a cursor (a see-through teal column behind the bars) and knob 2 (Lane Value) sets the value at the cursor (0-127). A touch on the lane also moves the cursor. The header shows STEP and VALUE. With VEL shown, knob 1 selects the note and knob 2 sets its VEL (the header shows NOTE and VEL). New parameters Lane Step, Lane Value and Lane Cur X (added at the end).
 - CHANCE: a header strip at the top with < > (select the note), NOTE and DEG. The controls moved 17 px down.
@@ -19,18 +56,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
-- NOTE page (2026-11-25): Snap is above Entry Len (was below). The Q-Link knobs 3 and 4 of that column swapped with them.
+- NOTE page: Snap is above Entry Len (was below). The Q-Link knobs 3 and 4 of that column swapped with them.
 
-- Performance (2026-11-25, no change in what plays): the loop phase is a multiply and a floor with the loop length computed once per block (was std::fmod and ratioOf for every sample; measured on the desktop: 2.5 -> 1.9 us per block, playing). After a project load the copy for project saving is made on the UI thread; before, the audio thread also copied the whole model (497 KB) after the load and on the first block after the plugin was added.
+- Performance (no change in what plays): the loop phase is a multiply and a floor with the loop length computed once per block (was std::fmod and ratioOf for every sample; measured on the desktop: 2.5 -> 1.9 us per block, playing). After a project load the copy for project saving is made on the UI thread; before, the audio thread also copied the whole model (497 KB) after the load and on the first block after the plugin was added.
 - tests/bench.cpp: Pad 1 Note 37 (60 is a sequence note since 2.5, so the bench entered no notes).
 
-- SEQ page: the selected note is drawn as in the Max roll (user, 2026-11-25): a dim teal body (30 %) with its ratchet hits on top. Each ratchet hit starts at its place and is DUTY of a ratchet hit long; its brightness (4 steps: 30, 55, 80, 100 %, the nearest to 0.15 + 0.85 x velocity) follows its velocity (VEL with FADE, as the engine). With RATCH 1 the whole note is one hit, its brightness by VEL. The other notes keep the ratchet gaps. New display parameters for the hit markers (292, added at the end).
+- SEQ page: the selected note is drawn as in the Max roll: a dim teal body (30 %) with its ratchet hits on top. Each ratchet hit starts at its place and is DUTY of a ratchet hit long; its brightness (4 steps: 30, 55, 80, 100 %, the nearest to 0.15 + 0.85 x velocity) follows its velocity (VEL with FADE, as the engine). With RATCH 1 the whole note is one hit, its brightness by VEL. The other notes keep the ratchet gaps. New display parameters for the hit markers (292, added at the end).
 
-- LANE header (2026-11-25, user: the buttons were too hard to hit on the MPC): the buttons are 56 px tall (were 40), the lane pads 100 px wide (were 90). The lane starts at y 60 and is 250 px high (was 260); its bottom did not move. The SEQ and LOCK pages keep their buttons.
+- LANE header (user: the buttons were too hard to hit on the MPC): the buttons are 56 px tall (were 40), the lane pads 100 px wide (were 90). The lane starts at y 60 and is 250 px high (was 260); its bottom did not move. The SEQ and LOCK pages keep their buttons.
 
-- LANE (2026-11-25, after a test on the MPC One G2: the drawing knobs worked but nothing on the screen named them): the lane starts at Q-Link column 2 and runs to the right edge (x 343-1261, 918 px; was x 70-950). Q-Link column 1, left of the lane, shows the two drawing controls: STEP (Lane Step, a < value > control) and VALUE (Lane Value, a fader); with VEL shown they are named NOTE / VEL. The header text STEP / VALUE is removed; the lane pads and SEND moved with the lane. New parameters Lane Prev and Lane Next (the < > buttons, added at the end).
+- LANE (after a test on the MPC One G2: the drawing knobs worked but nothing on the screen named them): the lane starts at Q-Link column 2 and runs to the right edge (x 343-1261, 918 px; was x 70-950). Q-Link column 1, left of the lane, shows the two drawing controls: STEP (Lane Step, a < value > control) and VALUE (Lane Value, a fader); with VEL shown they are named NOTE / VEL. The header text STEP / VALUE is removed; the lane pads and SEND moved with the lane. New parameters Lane Prev and Lane Next (the < > buttons, added at the end).
 
-- Redesign of the pages and Q-Links (user, 2026-11-24). The MPC One G2 has 4 Q-Links: they control one column at a time, and the Q-Link button stops on every column, also on an empty one. Each Q-Link column now holds one set of controls.
+- Redesign of the pages and Q-Links. The MPC One G2 has 4 Q-Links: they control one column at a time, and the Q-Link button stops on every column, also on an empty one. Each Q-Link column now holds one set of controls.
 - **After this update, remove the plugin from its track and add it again.** The Q-Link assignments changed, and the MPC keeps the old ones in a project until the plugin is added again (measured before).
 - SEQ page, Q-Link panel: the columns are PITCH (Note, Degree, Period, GLIDE), TIME (Move, Length, Nudge, Entry Len), SHAPE (VEL, RATCH, FADE, DUTY) and VIEW (View Low, View Start, Sequence, Snap). The bank titles are removed (the MPC's Q badge covered the title of the active bank).
 - NOTE page: the same first 3 columns as the SEQ panel; column 4 is step entry (Step Entry, Cursor, Snap, Entry Len). Delete is a DELETE button (one touch, as before; no Q-Link).
@@ -51,11 +88,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
-- SEQ header buttons (COPY, PASTE) could not be pressed (seen in percSeq, user, 2026-11-26): the touch guard and the ruler pad were on top of them. They are now the top layer, as the LANE header buttons.
-- Degree (2026-11-25, user: Q-Links seemed stuck): the knob turns like a normal knob. A Q-Link write moves a parameter by 1-3 x 1/128 of its range (measured on the MPC), less than one degree band of the knob (64 / number of degrees), and scalaSeq wrote the knob back to the middle of the degree after each write, so a turn did not change the degree. Now the knob goes to the middle of the degree only when another note is selected, or when the knob points to a degree the note cannot take. New test: 16 writes of 1/128 change the degree (fails with the old code).
-- SEQ page (2026-11-25, as percSeq): each shown note keeps its drawing slot. Before, one new or deleted note moved every later note to another slot. With 15 notes on the screen, a new note now takes 38 display reports (was 128), a delete 35 (was 126). New test (fails with the old code).
+- SEQ header buttons (COPY, PASTE) could not be pressed (seen in percSeq): the touch guard and the ruler pad were on top of them. They are now the top layer, as the LANE header buttons.
+- Degree (user: Q-Links seemed stuck): the knob turns like a normal knob. A Q-Link write moves a parameter by 1-3 x 1/128 of its range (measured on the MPC), less than one degree band of the knob (64 / number of degrees), and scalaSeq wrote the knob back to the middle of the degree after each write, so a turn did not change the degree. Now the knob goes to the middle of the degree only when another note is selected, or when the knob points to a degree the note cannot take. New test: 16 writes of 1/128 change the degree (fails with the old code).
+- SEQ page (as percSeq): each shown note keeps its drawing slot. Before, one new or deleted note moved every later note to another slot. With 15 notes on the screen, a new note now takes 38 display reports (was 128), a delete 35 (was 126). New test (fails with the old code).
 
-- NOTE page: the second row of the Snap pads was cut in half (seen on the MPC One G2, 2026-11-25). The pads' container was one slot tall (107 px) and the MPC cuts what is outside it; it is now as tall as the pads. (The first guess, the bottom of the screen, was wrong: the pads were cut in the upper slot too.)
+- NOTE page: the second row of the Snap pads was cut in half (seen on the MPC One G2). The pads' container was one slot tall (107 px) and the MPC cuts what is outside it; it is now as tall as the pads. (The first guess, the bottom of the screen, was wrong: the pads were cut in the upper slot too.)
 
 - Pop-up lists: the MPC's orange Q-Link frame was drawn over an open list. The list panels now ask the MPC to hide the frame while they are shown (hideQLinkBounds, component version 4). Seen working on the MPC One G2: the frame is hidden only while a list is open.
 - SEQ page, Q-Link panel: the values of the drag cells did not show on the MPC One G2 (the MPC's ValueSlider knob draws no text there). Each value is now a text label, with the drag knob on top of it.
@@ -207,7 +244,7 @@ Measured with this version: scalaSeq's MIDI reaches a receiver within one audio 
 
 ### Measured
 
-- Pitch: with the test pattern, every note had exactly its tuned pitch and there was no pitch bend while a note sounded (205 notes, 2026-11-21). A pitch "fluctuation" heard on an OPx-4 track does not come from scalaSeq's MIDI.
+- Pitch: with the test pattern, every note had exactly its tuned pitch and there was no pitch bend while a note sounded (205 notes). A pitch "fluctuation" heard on an OPx-4 track does not come from scalaSeq's MIDI.
 
 ## [2.0.3] - 2026-11-21
 

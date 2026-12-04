@@ -9,6 +9,7 @@ static int g_fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++g_fail; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
 static void waitWorker() { std::this_thread::sleep_for(std::chrono::milliseconds(40)); }
+static int prRowIdxT(int r) { return r < 10 ? kPrRow0 + r : kPrRowX0 + (r - 10); }   // 2026-11-28: as prRowIdx
 
 static std::vector<std::array<uint8_t, 3>> takeLog(ScalaSeq& p)
 {
@@ -42,6 +43,63 @@ static void lift(ScalaSeq& p, int px) { p.set(px, 0); block(p, {}); p.set(px + 1
 // the roll: position in steps (view start 0, 16 steps on the page) and row (centre of 12-edo rows)
 static float rx(float step) { return pv(step / 16 * kGW, kGW); }
 static float ry(int row) { return pv((row + 0.5f) * kGH / 16, kGH); }
+
+// ---- direct-params: a fake paramBridge for the ASSIGN tests
+namespace fakepb {
+static int armedPolls = 0;
+static int setCalls = 0;
+static std::vector<std::array<int, 3>> setLog;   // 2026-11-29: track, inst, id of every set
+static int f_set(int t, int in, int id, float) { ++setCalls; setLog.push_back({t, in, id}); return 1; }
+static int f_get(int, int, int, float* v) { *v = 0.5f; return 0; }
+static int f_count() { return 5; }   // 2026-11-29: + track 4 keygroup, track 5 cv
+static int f_info(int t, char* ty, int tl, char* pn, int pl)
+{
+    std::snprintf(ty, tl, "%s", t == 3 ? "plugin" : t == 4 ? "keygroup" : t == 5 ? "cv" : "drum");
+    std::snprintf(pn, pl, "%s", t == 3 ? "scalaSeq" : "");
+    return 0;
+}
+// 2026-11-29 (API 3): a small registry: a layer family "Layer n Level" (layers 5-8 elsewhere, as on the MPC), Level, CV Out 1
+static int f_name(int id, char* o, int n, int* lo, int* hi)
+{
+    static const int lv[8] = {1039, 1047, 1055, 1063, 2001, 2002, 2003, 2004};
+    for (int k = 0; k < 8; ++k) if (id == lv[k]) { std::snprintf(o, n, "Layer %d Level", k + 1); if (lo) *lo = 0; if (hi) *hi = 127; return 0; }
+    if (id == 518) { std::snprintf(o, n, "Level"); return 0; }
+    if (id == 514) { std::snprintf(o, n, "Filter Cutoff"); return 0; }
+    if (id == 513) { std::snprintf(o, n, "Tuning"); return 0; }
+    if (id == 1417) { std::snprintf(o, n, "CV Out 1"); return 0; }
+    return -1;
+}
+static int learnT = 0, learnI = 0, learnId = 0;   // 2026-11-29: if set, the next LEARN returns this move
+static int f_pcount(int t) { return t == 2 ? 3 : -1; }
+static int f_pname(int t, int i, char* o, int n) { if (t != 2) return -1; std::snprintf(o, n, "P%d", i); return 0; }
+static int f_tcount() { return 3; }
+static int f_tentry(int i, int* id, const char** nm, int* lo, int* hi)
+{
+    static const int ids[3] = {513, 514, 518};
+    static const char* nms[3] = {"Tuning", "Filter Cutoff", "Level"};
+    if (i < 0 || i > 2) return -1;
+    if (id) *id = ids[i];
+    if (nm) *nm = nms[i];
+    if (lo) *lo = 0;
+    if (hi) *hi = 100;
+    return 0;
+}
+static int f_display(int, int, int, float, char* o, int n) { std::snprintf(o, n, "x"); return 0; }
+static int f_wbegin() { armedPolls = 0; return 10; }
+// first a move on our own percSeq track (an echo: ignored), then track 2 pad A06 Filter Cutoff
+static int f_wpoll(int* t, int* in, int* id, float* v)
+{
+    ++armedPolls;
+    if (learnT && armedPolls == 2) { *t = learnT; *in = learnI; *id = learnId; *v = 0.3f; learnT = 0; return 1; }
+    if (armedPolls == 2) { *t = 3; *in = 256; *id = 4096 + 13; *v = 0.1f; return 1; }
+    if (armedPolls == 4) { *t = 2; *in = 5; *id = 514; *v = 0.7f; return 1; }
+    return 0;
+}
+static void f_wend() {}
+static const PbApi api = {PB_API_VERSION, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_name};
+}
+
+static Target fixedT(int track, int inst, int id) { Target t; t.mode = 1; t.track = (int8_t)track; t.inst = (int16_t)inst; t.id = (int16_t)id; return t; }
 
 int main()
 {
@@ -604,36 +662,45 @@ int main()
             ScalaSeq u; fresh(u);
             Sequence& q = u.testModel().seqs[0];
             q.count = 0;
-            CcLane& L = q.lane[0];
-            L.cc = 20; L.steps = 4; L.rest = 33; L.val[0] = 10; L.val[1] = 10; L.val[2] = 50; L.val[3] = 50;
-            u.internalResume(); block(u, {}); takeLog(u);
+            ParamLane& L = q.lane[3];
+            L.tgt = fixedT(2, 256, 4096 + 9); L.steps = 4; L.rest = 333; L.val[0] = 100; L.val[1] = 100; L.val[2] = 500; L.val[3] = 500;
+            u.internalResume(); block(u, {}); u.testParams_.clear();
             playQ(u, 0, 0.99);
             stopU(u);
-            auto log = takeLog(u);
             std::vector<int> v;
-            for (auto& m : log) if ((m[0] & 0xF0) == 0xB0 && m[1] == 20) v.push_back(m[2]);
-            const int ch = (int)std::lround(u.get(kFirstCh)) - 1;
-            bool chOk = true;
-            for (auto& m : log) if ((m[0] & 0xF0) == 0xB0 && m[1] == 20 && (m[0] & 15) != ch) chOk = false;
-            CHECK(v.size() == 3 && v[0] == 10 && v[1] == 50 && v[2] == 33, "lane: 10, 50, then Rest 33 at stop (%zu values)", v.size());
-            CHECK(chOk, "lane CCs on First Ch");
+            for (auto& e : u.testParams_) if (e.id == 4096 + 9 && e.track == 2 && e.inst == 256) v.push_back(e.val);
+            CHECK(v.size() == 3 && v[0] == 100 && v[1] == 500 && v[2] == 333, "lane 4: 100, 500, then Rest 333 at stop (%zu values)", v.size());
+            int cc = 0;
+            for (auto& m : takeLog(u)) if ((m[0] & 0xF0) == 0xB0 && m[1] != 123) ++cc;
+            CHECK(cc == 0, "no CC output (%d)", cc);
         }
         {
             ScalaSeq u; fresh(u);
             Sequence& q = u.testModel().seqs[0];
-            q.count = 1; q.notes[0] = Note(); q.notes[0].st = 0; q.notes[0].len = 0.5f; q.notes[0].lock[0] = 90;
-            q.lockCC[0] = 74;
-            u.internalResume(); block(u, {}); takeLog(u);
+            q.count = 1; q.notes[0] = Note(); q.notes[0].st = 0; q.notes[0].len = 0.5f; q.notes[0].lock[0] = 900; q.notes[0].lock[7] = 7;
+            q.lockTgt[0] = fixedT(1, 3, 513); q.lockTgt[7] = fixedT(1, 257, 1110);
+            u.internalResume(); block(u, {}); u.testParams_.clear();
             playQ(u, 0, 0.2);
             stopU(u);
-            auto log = takeLog(u);
-            int iCC = -1, iOn = -1;
-            for (size_t i = 0; i < log.size(); ++i)
-            {
-                if ((log[i][0] & 0xF0) == 0xB0 && log[i][1] == 74 && log[i][2] == 90 && iCC < 0) iCC = (int)i;
-                if ((log[i][0] & 0xF0) == 0x90 && log[i][2] > 0 && iOn < 0) iOn = (int)i;
-            }
-            CHECK(iCC >= 0 && iOn >= 0 && iCC < iOn, "lock CC 74 90 before the note-on (%d, %d)", iCC, iOn);
+            bool l1 = false, l8 = false;
+            for (auto& e : u.testParams_) { if (e.id == 513 && e.inst == 3 && e.val == 900) l1 = true; if (e.id == 1110 && e.inst == 257 && e.val == 7) l8 = true; }
+            CHECK(l1 && l8, "locks 1 and 8 set their targets (%d %d)", l1, l8);
+        }
+        {   // 2026-11-28 (user): PARAM sets its target to Amount (Rest after a note without it); P MAX to 1000 (0 after)
+            ScalaSeq u; fresh(u);
+            Sequence& q = u.testModel().seqs[0];
+            q.count = 2;
+            q.notes[0] = Note(); q.notes[0].st = 0; q.notes[0].len = 0.5f;
+            q.notes[0].ch[0].op = 31; q.notes[0].ch[0].amt = 100; q.notes[0].ch[0].prob = 1.0f;
+            q.notes[0].ch[1].op = 32; q.notes[0].ch[1].prob = 1.0f;
+            q.notes[1] = Note(); q.notes[1].st = 1; q.notes[1].len = 0.5f;
+            q.parTgt = fixedT(1, 3, 514); q.maxTgt = fixedT(1, 3, 530); q.parRest = 10;
+            u.internalResume(); block(u, {}); u.testParams_.clear();
+            playQ(u, 0, 0.45);
+            std::vector<int> pv, mv;
+            for (auto& e : u.testParams_) { if (e.id == 514) pv.push_back(e.val); if (e.id == 530) mv.push_back(e.val); }
+            CHECK(pv.size() >= 2 && pv[0] == 787 && pv[1] == 79, "PARAM: Amount 100 -> 787, then Rest 10 -> 79 (%zu)", pv.size());
+            CHECK(mv.size() >= 2 && mv[0] == 1000 && mv[1] == 0, "P MAX: 1000, then 0 after a note without it (%zu)", mv.size());
         }
         {
             ScalaSeq u; fresh(u);
@@ -651,19 +718,22 @@ int main()
         {
             ScalaSeq u; fresh(u);
             Sequence& q = u.testModel().seqs[3];
-            q.mode = 1; q.ratio = 8; q.fine = -2; q.lockCC[1] = 30;
-            q.lane[1].cc = 21; q.lane[1].steps = 9; q.lane[1].val[8] = 99;
-            q.count = 1; q.notes[0] = Note(); q.notes[0].lock[2] = 44;
+            q.mode = 1; q.ratio = 8; q.fine = -2; q.lockTgt[5] = fixedT(4, 256, 4100);
+            q.lane[2].tgt = fixedT(1, 0, 514); q.lane[2].steps = 9; q.lane[2].val[8] = 999; q.lane[2].rest = 1;
+            q.count = 1; q.notes[0] = Note(); q.notes[0].lock[6] = 444;
+            q.parTgt = fixedT(2, 256, 4101); q.maxTgt = fixedT(1, 3, 530); q.parRest = 99;   // 2026-11-28: SSQ7
             u.testSaveAll(); block(u, {});
             std::vector<uint8_t> out;
             u.saveExtraState(out);
-            CHECK(out.size() > 4 && out[3] == '5', "state format SSQ5");
+            CHECK(out.size() > 4 && out[3] == '7', "state format SSQ7");
             ScalaSeq w; fresh(w);
             w.loadExtraState(out.data(), out.size());
             w.internalResume(); block(w, {});
             const Sequence& r = w.testModel().seqs[3];
-            CHECK(r.mode == 1 && r.ratio == 8 && r.fine == -2 && r.lockCC[1] == 30 && r.lane[1].cc == 21 && r.lane[1].steps == 9
-                  && r.lane[1].val[8] == 99 && r.count == 1 && r.notes[0].lock[2] == 44 && r.notes[0].lock[0] == -1, "state: 2.8 data");
+            CHECK(r.mode == 1 && r.ratio == 8 && r.fine == -2 && r.lockTgt[5].on() && r.lockTgt[5].track == 4 && r.lockTgt[5].id == 4100
+                  && r.lane[2].tgt.id == 514 && r.lane[2].steps == 9 && r.lane[2].val[8] == 999 && r.lane[2].rest == 1
+                  && r.count == 1 && r.notes[0].lock[6] == 444 && r.notes[0].lock[0] == -1, "state: direct-params data");
+            CHECK(r.parTgt.track == 2 && r.parTgt.id == 4101 && r.maxTgt.inst == 3 && r.maxTgt.id == 530 && r.parRest == 99, "state: PARAM / P MAX targets and Rest");
         }
     }
 
@@ -672,7 +742,7 @@ int main()
         ScalaSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
         waitWorker(); block(u, {});
-        { Sequence& q0 = u.testModel().seqs[0]; q0.count = 1; q0.notes[0] = Note(); q0.notes[0].st = 2; q0.lane[0].cc = 40; q0.mode = 1; u.internalResume(); }
+        { Sequence& q0 = u.testModel().seqs[0]; q0.count = 1; q0.notes[0] = Note(); q0.notes[0].st = 2; q0.lane[0].tgt = fixedT(1, 0, 40); q0.mode = 1; u.internalResume(); }
         block(u, {});
         auto tap = [&](ScalaSeq& x, int i) { x.set(i, 1 - x.get(i)); block(x, {}); block(x, {}); };
         u.set(kSequence, 1); block(u, {}); block(u, {});
@@ -682,44 +752,181 @@ int main()
         tap(u, kSeqPaste);
         CHECK(u.testModel().seqs[2].count == 0, "PASTE: one touch only arms");
         tap(u, kSeqPaste);
-        CHECK(u.testModel().seqs[2].count == 1 && u.testModel().seqs[2].lane[0].cc == 40 && u.testModel().seqs[2].mode == 1,
+        CHECK(u.testModel().seqs[2].count == 1 && u.testModel().seqs[2].lane[0].tgt.id == 40 && u.testModel().seqs[2].mode == 1,
               "PASTE: the sequence with all its data");
         ScalaSeq w;
         w.internalSetSampleRate(48000); w.internalSetBlockSize(64); w.internalResume();
         waitWorker(); block(w, {});
         w.set(kSequence, 5); block(w, {}); block(w, {});
         tap(w, kSeqPaste); tap(w, kSeqPaste);
-        CHECK(w.testModel().seqs[4].count == 1 && w.testModel().seqs[4].lane[0].cc == 40, "PASTE in another instance");
+        CHECK(w.testModel().seqs[4].count == 1 && w.testModel().seqs[4].lane[0].tgt.id == 40, "PASTE in another instance");
         tap(u, kSeqClear); tap(u, kSeqClear);
-        CHECK(u.testModel().seqs[2].count == 0 && u.testModel().seqs[2].lane[0].cc == 0 && u.testModel().seqs[2].mode == 0
+        CHECK(u.testModel().seqs[2].count == 0 && !u.testModel().seqs[2].lane[0].tgt.on() && u.testModel().seqs[2].mode == 0
               && u.testModel().seqs[0].count == 1, "CLEAR: only the edited sequence, back to a new one");
     }
 
-    // ---- SEND: one CC at 64 for MIDI Learn; nothing while the CC is off
+
+    // ---- direct-params: ASSIGN (fake paramBridge): knobs, LEARN, Off
     {
         ScalaSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
         waitWorker(); block(u, {});
-        u.set(kSequence, 1); block(u, {});
-        u.testModel().seqs[0].lockCC[0] = 74;
+        u.testSetPb(&fakepb::api);
+        auto knob = [&](int i, float v) { u.set(i, v); block(u, {}); block(u, {}); };
+        // 2026-11-28 round 3 (user): only a touch selects; TRACK browses, PARAM assigns, [none] clears
+        block(u, {});
+        CHECK((int)std::lround(u.get(kAsSlot)) == 12 && u.get(kAsOpen) == 0, "the CHANCE ASSIGN sub-page starts on PARAM, the panel closed");
+        std::string txt;
+        knob(kAsPopulate, 1);
+        for (int k = 0; k < 40; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); u.formatValue(kAsTrack, 2, txt); if (txt == "2 drum") break; }
+        CHECK(txt == "2 drum", "POPULATE fetches the track texts (%s)", txt.c_str());
+        u.formatValue(kAsTrack, 3, txt);
+        CHECK(txt == "3 scalaSeq", "a plugin track shows number + name (%s)", txt.c_str());
+        auto vOf = [](float yTop, int rows) { const float ph = rows * 56.0f - 4 + 16; return (ph - yTop - 1) / (ph - 2); };
+        auto touchList = [&](int px, int rows, float yA, float yB)
+        {
+            u.set(px, 0.5f); u.set(px + 1, vOf(yA, rows)); block(u, {});
+            if (yB != yA) { u.set(px + 1, vOf(yB, rows)); block(u, {}); }
+            u.set(px, 0); block(u, {}); u.set(px + 1, 0); block(u, {}); block(u, {});
+        };
+        auto settle = [&]() { for (int k = 0; k < 4; ++k) { waitWorker(); block(u, {}); } };
+        auto rowTxt = [&](int r) { std::string t; u.formatValue(prRowIdxT(r), 0, t); return t; };
+        const Sequence& q = u.testModel().seqs[0];
+        knob(kAsSlot, 11);    // Lock 8
+        knob(kAsTarget, 5);   // A06
+        touchList(kLtTX, kTrRowsV, 56 + 20, 56 + 20);   // track 2 (drum)
+        settle();
+        CHECK((int)std::lround(u.get(kAsTrack)) == 2 && !q.lockTgt[7].on(), "a TRACK touch only browses");
+        CHECK(rowTxt(0) == "[none]" && rowTxt(1) == "Tuning" && rowTxt(3) == "Level", "PARAM: [none] on top, then the pad parameters");
+        touchList(kLpTX, kPrRowsV, 2 * 56 + 20, 2 * 56 + 30);   // Filter Cutoff
+        settle();
+        CHECK(q.lockTgt[7].mode == 1 && q.lockTgt[7].track == 2 && q.lockTgt[7].inst == 5 && q.lockTgt[7].id == 514 && (int)std::lround(u.get(kAsMode)) == 1,
+              "a PARAM touch assigns (Mode Off -> Fixed)");
+        block(u, {});
+        u.formatValue(kLockName0 + 7, 0, txt);
+        CHECK(u.get(kLockOn0 + 7) == 1 && txt == "2 drum A06: Filter Cutoff", "an assigned lock: amber ASSIGN and its name (%s)", txt.c_str());
+        CHECK(u.get(kPrSel0 + 2) == 1 && u.get(kPrSel0) == 0 && u.get(kTrSel0 + 1) == 1, "the assigned parameter and the track are amber");
+        touchList(kLtTX, kTrRowsV, 2 * 56 + 20, 2 * 56 + 20);   // track 3 (plugin)
+        settle();
+        CHECK((int)std::lround(u.get(kAsTarget)) == 129 && q.lockTgt[7].on() && u.get(kPrSel0) == 1, "browsing a plugin track: Target Plug, the slot kept, [none] amber");
+        CHECK(u.get(kTgtOn) == 0, "user 2026-11-29: a plugin track hides Target (Target On %f)", u.get(kTgtOn));
+        knob(kAsTarget, 5); settle();
+        CHECK((int)std::lround(u.get(kAsTarget)) == 129 && u.get(kTgtOn) == 0, "on a plugin track a Target turn goes back to Plug (%f)", u.get(kAsTarget));
+        touchList(kLtTX, kTrRowsV, 56 + 20, 56 + 20);
+        settle();
+        CHECK((int)std::lround(u.get(kAsTarget)) == 5 && u.get(kPrSel0 + 2) == 1, "back on the drum track: the last pad target, the parameter amber again");
+        CHECK(u.get(kTgtOn) == 1, "a drum track shows Target again");
+        touchList(kLpTX, kPrRowsV, 20, 20);   // [none]
+        settle();
+        CHECK(!q.lockTgt[7].on() && (int)std::lround(u.get(kAsMode)) == 0, "[none] clears the slot");
+        block(u, {});
+        u.formatValue(kLockName0 + 7, 0, txt);
+        CHECK(u.get(kLockOn0 + 7) == 0 && txt == "-", "a cleared lock: grey ASSIGN, name \"-\" (%s)", txt.c_str());
+        knob(kAsMode, 1);
+        CHECK(!q.lockTgt[7].on(), "Mode Fixed on an empty slot assigns nothing");
+        knob(kAsSlot, 2); knob(kAsLearn, 1);
+        for (int k = 0; k < 40 && !q.lane[2].tgt.on(); ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+        CHECK(q.lane[2].tgt.track == 2 && q.lane[2].tgt.inst == 5 && q.lane[2].tgt.id == 514, "LEARN: lane 3 gets the moved parameter, not our own echo");
+        block(u, {});
+        CHECK(u.get(kLaneMark0 + 2) == 1 && u.get(kLaneMark0 + 3) == 0, "an assigned lane: its pad mark");
+        knob(kAsMode, 0);
+        CHECK(!q.lane[2].tgt.on(), "Mode Off clears the slot");
+        {   // 2026-11-29 (user): keygroup LEARN and the layer Target (Program / Keygroup / Layer 1-8 / All Layers)
+            std::string nt;
+            fakepb::learnT = 4; fakepb::learnI = 0; fakepb::learnId = 1047;   // track 4 keygroup, KG 1, Layer 2 Level
+            knob(kAsSlot, 1); knob(kLaneSel, 2);
+            knob(kAsLearn, 1);
+            for (int k = 0; k < 40 && !q.lane[1].tgt.on(); ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+            settle();
+            CHECK(q.lane[1].tgt.mode == 1 && q.lane[1].tgt.track == 4 && q.lane[1].tgt.inst == 0 && q.lane[1].tgt.id == 1047,
+                  "keygroup LEARN: lane 2 = track 4, KG 1, Layer 2 Level (%d %d %d)", q.lane[1].tgt.track, q.lane[1].tgt.inst, q.lane[1].tgt.id);
+            u.formatValue(kAsTarget, u.get(kAsTarget), nt);
+            CHECK((int)std::lround(u.get(kAsTarget)) == 3 && nt == "Layer 2" && u.get(kTgtOn) == 1, "Target shows Layer 2 (%s)", nt.c_str());
+            u.formatValue(kLaneName, 0, nt);
+            CHECK(nt == "4 keygroup KG 1: Layer 2 Level", "the lane's target name (%s)", nt.c_str());
+            u.formatValue(kAsText, 0, nt);
+            CHECK(nt == "4 keygroup KG 1: Layer 2 Level", "user 2026-11-29: the status line shows the same name (%s)", nt.c_str());
+            settle();
+            CHECK(rowTxt(0) == "KG 1: Layer 2 Level" && u.get(kPrSel0) == 1, "keygroup PARAM row: the assigned parameter, amber (%s)", rowTxt(0).c_str());
+            knob(kAsTarget, 10); settle();
+            u.formatValue(kLaneName, 0, nt);
+            CHECK(q.lane[1].tgt.id == (1039 | 0x4000) && nt == "4 keygroup KG 1: All Layers Level", "Target All Layers (%d, %s)", q.lane[1].tgt.id, nt.c_str());
+            fakepb::setLog.clear();
+            u.testPbSend(4, 0, q.lane[1].tgt.id, 500);
+            bool eight = fakepb::setLog.size() == 8;
+            for (auto& e : fakepb::setLog) eight = eight && e[0] == 4 && e[1] == 0;
+            CHECK(eight && fakepb::setLog[0][2] == 1039 && fakepb::setLog[4][2] == 2001 && fakepb::setLog[7][2] == 2004,
+                  "All Layers writes the 8 layers' Level (%zu sets)", fakepb::setLog.size());
+            knob(kAsTarget, 0); settle();
+            CHECK((int)std::lround(u.get(kAsTarget)) == 2 && q.lane[1].tgt.id == 1039, "a layer parameter can't go below Layer 1 (%f, %d)", u.get(kAsTarget), q.lane[1].tgt.id);
+            knob(kAsTarget, 6); settle();
+            CHECK(q.lane[1].tgt.id == 2001, "Layer 5 = the family's layer-5 id (%d)", q.lane[1].tgt.id);
+            fakepb::learnT = 4; fakepb::learnI = 2; fakepb::learnId = 518;   // KG 3 Level: not a layer parameter
+            knob(kAsLearn, 1);
+            for (int k = 0; k < 40 && q.lane[1].tgt.id != 518; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+            settle();
+            knob(kAsTarget, 7); settle();
+            u.formatValue(kLaneName, 0, nt);
+            CHECK((int)std::lround(u.get(kAsTarget)) == 1 && q.lane[1].tgt.id == 518 && nt == "4 keygroup KG 3: Level", "non-layer: Keygroup step only (%f, %s)", u.get(kAsTarget), nt.c_str());
+            fakepb::learnT = 5; fakepb::learnI = 257; fakepb::learnId = 1417;   // CV Out 1
+            knob(kAsLearn, 1);
+            for (int k = 0; k < 40 && q.lane[1].tgt.id != 1417; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+            settle();
+            u.formatValue(kLaneName, 0, nt);
+            CHECK(q.lane[1].tgt.track == 5 && q.lane[1].tgt.inst == 257 && u.get(kTgtOn) == 0 && (int)std::lround(u.get(kAsTarget)) == 128 && nt == "5 cv Prog: CV Out 1",
+                  "CV LEARN: Prog, Target hidden (%s)", nt.c_str());
+            settle();
+            CHECK(rowTxt(0) == "CV Out 1" && u.get(kPrSel0) == 1, "CV PARAM row: the parameter, amber (%s)", rowTxt(0).c_str());
+            knob(kAsTrack, 4); settle();
+            CHECK(rowTxt(0) == "use LEARN" && u.get(kPrSel0) == 0, "a keygroup track without this slot's target: use LEARN (%s)", rowTxt(0).c_str());
+            knob(kLaneSel, 0); knob(kAsSlot, 2);
+        }
+        // a plugin without names: 256 entries after [none]
+        knob(kAsTrack, 1); knob(kAsTarget, 129);
+        settle();
+        touchList(kLpTX, kPrRowsV, 400, 400 - 3.5f * 56);
+        CHECK(rowTxt(0) == "2", "a drag scrolls whole rows and picks nothing (%s)", rowTxt(0).c_str());
+        touchList(kLpTX, kPrRowsV, 100, 530);
+        CHECK(rowTxt(0) == "[none]", "the list stops at the first entry (%s)", rowTxt(0).c_str());
+        u.set(kPrQS, 0.5f + 1.0f / 128); block(u, {}); block(u, {});
+        u.formatValue(kPrQS, 0, txt);
+        CHECK(rowTxt(0) == "0" && u.get(kPrQS) == 0.5f && txt == "2 / 257", "a Q-Link step scrolls one row and selects nothing (%s)", txt.c_str());
+        for (int k = 0; k < 40; ++k) touchList(kLpTX, kPrRowsV, 500, 0);
+        CHECK(rowTxt(kPrRowsV - 1) == "255", "the list stops at the last entry (%s)", rowTxt(kPrRowsV - 1).c_str());
+        // the panel and the sub-page ops
+        knob(kLockAs0 + 4, 1);
+        u.formatValue(kAsTitle, 0, txt);
+        CHECK((int)std::lround(u.get(kAsSlot)) == 8 && u.get(kAsOpen) == 1 && txt == "ASSIGN LOCK 5", "LOCK ASSIGN 5 opens the panel for Lock 5 (%s)", txt.c_str());
+        u.formatValue(kAsHint, 0, txt);
+        CHECK(txt == "Q-Link 15: scroll, Q-Link 11: Target", "the LOCK panel hint (%s)", txt.c_str());
+        knob(kAsOpen, 0);
+        CHECK((int)std::lround(u.get(kAsSlot)) == 12, "closing the panel: the sub-page edits PARAM again");
+        knob(kLaneSel, 3); knob(kLaneAs, 1);
+        u.formatValue(kAsTitle, 0, txt);
+        CHECK((int)std::lround(u.get(kAsSlot)) == 2 && u.get(kAsOpen) == 1 && txt == "ASSIGN L3", "LANE ASSIGN opens the panel for L3 (%s)", txt.c_str());
+        u.formatValue(kAsHint, 0, txt);
+        CHECK(txt == "Q-Link 14: scroll, Q-Link 3: Target", "the LANE panel hint (%s)", txt.c_str());
+        knob(kAsOpen, 0);
+        u.formatValue(kAsHint, 0, txt);
+        CHECK(txt == "Q-Link 5: TRACK, Q-Link 9: PARAM", "the sub-page hint (%s)", txt.c_str());
+        knob(kAsOp, 1);
+        CHECK((int)std::lround(u.get(kAsSlot)) == 13, "the P MAX pad: the sub-page edits P MAX");
+        knob(kParRest, 20);
+        CHECK(q.parRest == 20, "Param Rest sets the sequence's rest (%d)", q.parRest);
+        u.testSetPb(nullptr);
+    }
+
+    // ---- SEND (direct-params): the old SEND buttons do nothing and send no CC
+    {
+        ScalaSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
         block(u, {}); takeLog(u);
-        u.set(kSend0, 1); block(u, {}); block(u, {});
-        for (int b = 0; b < 600; ++b) block(u, {});   // 0.8 s of audio: the zigzag runs
-        CHECK(u.get(kSend0) > 0.5f, "SEND stays on while it sends");
-        u.set(kSend0, 0); block(u, {}); block(u, {});   // touch again: stop with 64
-        auto log = takeLog(u);
-        std::vector<int> v;
-        for (auto& m : log) if ((m[0] & 0xF0) == 0xB0 && m[1] == 74) v.push_back(m[2]);
-        CHECK(v.size() >= 4 && v[0] == 0 && v[1] == 127 && v[2] == 0 && v.back() == 64, "SEND: zigzag 0 127 0 ... then 64 (%zu values)", v.size());
-        u.set(kSend0, 1); block(u, {});
-        for (int b = 0; b < 11300; ++b) block(u, {});   // 15 s of audio
-        CHECK(u.get(kSend0) == 0, "SEND stops by itself after 15 s");
-        takeLog(u);
-        u.set(kSend0 + 1, 1); block(u, {}); block(u, {});   // Lock CC 2 is off
-        u.set(kSend0 + 4, 1); block(u, {}); block(u, {});   // VEL is shown: no lane CC
+        for (int k = 0; k < kNumSends; ++k) { u.set(kSend0 + k, 1); block(u, {}); block(u, {}); }
+        for (int b = 0; b < 600; ++b) block(u, {});
         int cc = 0;
         for (auto& m : takeLog(u)) if ((m[0] & 0xF0) == 0xB0) ++cc;
-        CHECK(cc == 0, "SEND sends nothing while the CC is off (%d)", cc);
+        CHECK(cc == 0 && u.get(kSend0) == 0, "SEND is inert (%d CCs)", cc);
     }
 
     // ---- 2026-11-24: LANE drawing knobs (CC lane: step and value; VEL: note and VEL) and the cursor marker
@@ -744,13 +951,25 @@ int main()
         CHECK(q.lane[0].val[3] == 99, "Lane Value sets the value at the cursor (%d)", q.lane[0].val[3]);
         u.set(kLnStep, 20); block(u, {}); block(u, {});
         CHECK((int)std::lround(u.get(kLnStep)) == 8, "Lane Step stops at the lane's Steps (%f)", u.get(kLnStep));
+        {   // 2026-11-29: drawing a parameter lane by finger keeps the 0..1000 value (was cut to 8 bits); 8 steps on view
+            const float oldZoom = u.get(kZoom);
+            u.set(kZoom, 8); block(u, {}); block(u, {});   // 8 steps on view
+            auto lx = [&](int step) { return (((step + 0.5f) / 8.0f * kGW) * kLK - 1.0f) / (kLW - 2.0f); };
+            auto ly = [&](float v) { return (v * kVelH - 1.0f) / (kVelH - 2.0f); };
+            u.set(kVelTX, lx(5)); u.set(kVelTX + 1, ly(1.0f)); block(u, {}); block(u, {});
+            u.set(kVelTX, lx(6)); u.set(kVelTX + 1, ly(0.5f)); block(u, {}); block(u, {});
+            u.set(kVelTX, 0); block(u, {}); u.set(kVelTX + 1, 0); block(u, {}); block(u, {});
+            CHECK(q.lane[0].val[5] >= 990 && std::abs((int)q.lane[0].val[6] - 500) <= 4,
+                  "lane drawn by finger: top %d (want 1000), middle %d (want 500)", q.lane[0].val[5], q.lane[0].val[6]);
+            u.set(kZoom, oldZoom); block(u, {}); block(u, {});
+        }
         u.set(kLaneSel, 0); block(u, {}); block(u, {});
         CHECK(u.get(kLnCurX) == 0, "no cursor marker on the VEL lane (%f)", u.get(kLnCurX));
         u.set(kLnStep, 2); block(u, {}); block(u, {});
         CHECK(u.testSel() == 1, "VEL lane: Lane Step selects note 2 (%d)", u.testSel());
-        CHECK((int)std::lround(u.get(kLnValue)) == 64, "VEL lane: Lane Value shows VEL 50 %% as 64 (%f)", u.get(kLnValue));
-        u.set(kLnValue, 127); block(u, {}); block(u, {});
-        CHECK(std::fabs(q.notes[1].v - 1.0f) < 1e-4f, "VEL lane: Lane Value 127 sets VEL 100 %% (%f)", q.notes[1].v);
+        CHECK((int)std::lround(u.get(kLnValue)) == 500, "VEL lane: Lane Value shows VEL 50 %% as 500 (%f)", u.get(kLnValue));
+        u.set(kLnValue, 1000); block(u, {}); block(u, {});
+        CHECK(std::fabs(q.notes[1].v - 1.0f) < 1e-4f, "VEL lane: Lane Value 1000 sets VEL 100 %% (%f)", q.notes[1].v);
     }
 
     // ---- 2026-11-25: the selected note's ratchet hits (DUTY widths, brightness steps by VEL x FADE)

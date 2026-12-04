@@ -28,6 +28,7 @@
 #include "perc_engine.h"
 #include "../../common/alsa_out.h"
 #include "../../common/rt_util.h"
+#include "../../common/param_bridge_api.h"
 
 #include <array>
 #include <atomic>
@@ -37,6 +38,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 #if defined(__linux__)
   #include <pthread.h>
   #include <sched.h>
@@ -58,6 +60,9 @@ constexpr int kZoomN = 4;
 constexpr int kNumLists = 14;        // 2026-11-25: + Restart Rate
 //        // 1.3: + Ratio, Lane Rate, Lane Ratio       // 1.1: drawn pop-up lists: Entry Len, Op 1-4, PTN 1-4, Rate           // 1.1: Steps/Page 8, 16, 32, 64
 constexpr int kStepLines = 65, kSnapLines = 89, kGrpLines = 65, kNums = 64;
+
+constexpr int kTrRowsN = 9, kPrRowsN = 11, kBarPieces = 10;   // 2026-11-28 (user): list rows; position bar pieces
+constexpr int kTrRowsV = 7, kPrRowsV = 10;   // 2026-11-28 (user): rows on the page at 34 px (the parameters above stay)
 
 enum ParamIndex
 {
@@ -122,9 +127,30 @@ enum ParamIndex
     kShadeX0, kLnShadeX = kShadeX0 + kRows,
     // 2026-11-26 (user): SEQ header COPY (the selected hit) and PASTE (armed; the next roll touch places it)
     kHitCopy, kHitPaste,
-    kNumParams
+    // direct-params: locks 5-8 of the selected hit, the Drum Track of row-pad targets, the paramBridge status text
+    kLock4, kDrumTrack = kLock4 + 4, kPbStatus,
+    // direct-params: ASSIGN page: which slot of the selected row, its mode and target, LEARN (move-to-assign),
+    // All Rows (the slot's target to the same slot of every row), the status text
+    kAsSlot, kAsMode, kAsTrack, kAsTarget, kAsParam, kAsLearn, kAsAll, kAsText, kAsPopulate,
+    // direct-params (user 2026-11-29): the Track and Param lists: row texts, row touches, page buttons
+    kTrRow0, kTrPick0 = kTrRow0 + 6, kTrUp = kTrPick0 + 6, kTrDn,
+    kPrRow0, kPrPick0 = kPrRow0 + 10, kPrUp = kPrPick0 + 10, kPrDn,
+    // 2026-11-28 (user): finger-scrolled lists (the pick and UP / DOWN parameters above stay, inert): the touch
+    // pads, the rows beyond 6 / 10, the position bar pieces (x, y of each)
+    kLtTX, kLtTY, kLpTX, kLpTY,
+    kTrRowX0, kPrRowX0 = kTrRowX0 + (kTrRowsN - 6), kTrBar0 = kPrRowX0 + (kPrRowsN - 10),
+    kPrBar0 = kTrBar0 + 2 * kBarPieces,
+    // 2026-11-28 round 3 (user): the picked rows (amber), the Q-Link scroll knobs, the assign panel, REV / CC
+    kTrSel0 = kPrBar0 + 2 * kBarPieces, kPrSel0 = kTrSel0 + kTrRowsV, kTrQS = kPrSel0 + kPrRowsV, kPrQS,
+    kAsOpen, kAsTitle, kAsOp, kLaneAs, kLockAs0, kAsHint = kLockAs0 + 8,
+    // user 2026-11-28: assigned slots: lock / lane target names, amber ASSIGN, the pad marks
+    kLockName0, kLaneName = kLockName0 + 8, kLockOn0, kLaneOn = kLockOn0 + 8, kLaneMark0, kOpMark0 = kLaneMark0 + 4,
+    // user 2026-11-29: Target hidden (always Plug) while the browsed track is a plugin track
+    kTgtOn = kOpMark0 + 2, kNumParams = kTgtOn + 1
 };
 constexpr int kFirstEdit = kGroup, kLastEdit = kCCRest;
+// direct-params: parameter index of lock k (0-3 kept from 1.3, 4-7 appended)
+constexpr int lockParam(int k) { return k < 4 ? kLock0 + k : kLock4 + (k - 4); }
 // MIDI notes 60-91 on this track select sequences 1-32. The 16 pad rows (Pad 1 Note .. +15) must
 // not overlap them, so Pad 1 Note cannot be 45-91.
 constexpr int kSeqNote0 = 60;
@@ -172,9 +198,12 @@ struct Touch
 struct Ev
 {
     double t = 0;            // song position (quarter notes)
-    uint8_t type = 0;        // 0 note on, 1 note off, 2 CC
+    uint8_t type = 0;        // 0 note on, 1 note off, 2 CC, 3 parameter (direct-params)
     uint8_t a = 0, b = 0;    // note / velocity, or CC number / value
     int8_t row = -1;         // the row whose note it is (note on / off)
+    int8_t track = 0;        // 3: the resolved target (paramBridge)
+    int16_t inst = 0, id = 0;
+    uint16_t val = 0;        // 3: 0..1000
 };
 
 std::atomic<int> g_instances{0};
@@ -316,9 +345,9 @@ public:
         addParam(mpc::choiceParam("rmode",     "Rate Mode",  {"Musical", "Ratio"}, 0));
         addParam(mpc::choiceParam("rratio",    "Ratio",      ratios, kDefRatio));
         addParam(mpc::intParam   ("rfine",     "Fine",       -10, 10, 0));
-        for (int k = 0; k < 4; ++k) addParam(mpc::intParam(num("lock", k).c_str(), num("Lock ", k).c_str(), -1, 127, -1));
+        for (int k = 0; k < 4; ++k) addParam(mpc::intParam(num("lock", k).c_str(), num("Lock ", k).c_str(), -1, kValMax, -1));
         for (int k = 0; k < 4; ++k) addParam(mpc::intParam(num("lockcc", k).c_str(), num("Lock CC ", k).c_str(), 0, numCCChoices() - 1, 0));
-        addParam(mpc::choiceParam("lanesel",   "Lane",       {"VEL", "CC 1", "CC 2"}, 0));
+        addParam(mpc::choiceParam("lanesel",   "Lane",       {"VEL", "L1", "L2", "L3", "L4"}, 0));
         addParam(mpc::intParam   ("lncc",      "Lane CC",    0, numCCChoices() - 1, 0));   // the LANE page shows it as "CC Num"
         addParam(mpc::intParam   ("lnsteps",   "Lane Steps", 1, kMaxSteps, 16));
         addParam(mpc::choiceParam("lnrate",    "Lane Rate",  rates, kDefRate));
@@ -326,7 +355,7 @@ public:
         addParam(mpc::choiceParam("lnratio",   "Lane Ratio", ratios, kDefRatio));
         addParam(mpc::intParam   ("lnfine",    "Lane Fine",  -10, 10, 0));
         addParam(mpc::choiceParam("lndir",     "Lane Dir",   {"Fwd", "Rev", "Rnd"}, 0));
-        addParam(mpc::intParam   ("lnrest",    "Rest",       0, 127, 64));
+        addParam(mpc::intParam   ("lnrest",    "Rest",       0, kValMax, 500));
         for (int k = 0; k < kZoomN; ++k) disp(num("lnplayx", k), num("Lane Play X ", k), 0);
         for (int j = 0; j < kMaxSteps; ++j) disp(num("lnbary", j), num("Lane Bar Y ", j), 0);
         addParam(mpc::boolParam  ("seqcopy",   "Copy",       false));
@@ -339,7 +368,7 @@ public:
         for (int r = 0; r < kRows; ++r) disp(num("notetext", r), num("Note Text ", r), 0);
         // 2026-11-24: LANE drawing knobs and the cursor (one marker per Steps/Page size)
         addParam(mpc::intParam   ("lnstep",    "Lane Step",  1, kMaxSteps, 1));
-        addParam(mpc::intParam   ("lnvalue",   "Lane Value", 0, 127, 64));
+        addParam(mpc::intParam   ("lnvalue",   "Lane Value", 0, kValMax, 500));
         for (int k = 0; k < kZoomN; ++k) disp(num("lncurx", k), num("Lane Cur X ", k), 0);
         addParam(mpc::boolParam  ("lnprev",    "Lane Prev",  false));   // 2026-11-25: < > of Lane Step
         addParam(mpc::boolParam  ("lnnext",    "Lane Next",  false));
@@ -359,11 +388,64 @@ public:
         disp("lnshadex", "Lane Shade X", 1);
         addParam(mpc::boolParam  ("hitcopy",   "Copy Hit",   false));
         addParam(mpc::boolParam  ("hitpaste",  "Paste Hit",  false));
+        for (int k = 4; k < kLocks; ++k) addParam(mpc::intParam(num("lock", k).c_str(), num("Lock ", k).c_str(), -1, kValMax, -1));
+        addParam(mpc::intParam   ("drumtrack", "Drum Track", 1, 64, 1));
+        disp("pbstatus", "paramBridge", 0);
+        addParam(mpc::choiceParam("asslot",   "Slot",       {"L1", "L2", "L3", "L4", "Lock 1", "Lock 2", "Lock 3", "Lock 4",
+                                                             "Lock 5", "Lock 6", "Lock 7", "Lock 8", "REV", "CC"}, 0));
+        addParam(mpc::choiceParam("asmode",   "Mode",       {"Off", "Fixed", "Row Pad"}, 0));
+        addParam(mpc::intParam   ("astrack",  "Track",      1, 64, 1));
+        addParam(mpc::intParam   ("astarget", "Target",     0, 129, 0));
+        addParam(mpc::intParam   ("asparam",  "Param",      0, 4095, 0));
+        addParam(mpc::boolParam  ("aslearn",  "Learn",      false));
+        addParam(mpc::boolParam  ("asall",    "All Rows",   false));
+        disp("astext", "Assign", 0);
+        addParam(mpc::boolParam  ("aspopulate", "Populate", false));   // user 2026-11-29: fetch the names on a press
+        for (int r = 0; r < 6; ++r) disp(num("trrow", r), num("Track Row ", r), 0);
+        for (int r = 0; r < 6; ++r) addParam(mpc::boolParam(num("trpick", r).c_str(), num("Track Pick ", r).c_str(), false));
+        addParam(mpc::boolParam  ("trup",     "Track Up",   false));
+        addParam(mpc::boolParam  ("trdn",     "Track Down", false));
+        for (int r = 0; r < 10; ++r) disp(num("prrow", r), num("Param Row ", r), 0);
+        for (int r = 0; r < 10; ++r) addParam(mpc::boolParam(num("prpick", r).c_str(), num("Param Pick ", r).c_str(), false));
+        addParam(mpc::boolParam  ("prup",     "Param Up",   false));
+        addParam(mpc::boolParam  ("prdn",     "Param Down", false));
+        // 2026-11-28 (user): finger-scrolled lists
+        for (const char* t : {"trk", "prm"})
+        {
+            addParam(mpc::floatParam((std::string("l") + t + "tx").c_str(), (std::string("Touch ") + t + " X").c_str(), 0, 1, 0, "", 4));
+            addParam(mpc::floatParam((std::string("l") + t + "ty").c_str(), (std::string("Touch ") + t + " Y").c_str(), 0, 1, 0, "", 4));
+        }
+        for (int r = 6; r < kTrRowsN; ++r) disp(num("trrow", r), num("Track Row ", r), 0);
+        for (int r = 10; r < kPrRowsN; ++r) disp(num("prrow", r), num("Param Row ", r), 0);
+        for (const char* b : {"trbar", "prbar"})
+            for (int k = 0; k < kBarPieces; ++k)
+            {
+                disp(std::string(b) + "x" + std::to_string(k), std::string(b) + " X" + std::to_string(k), 0);
+                disp(std::string(b) + "y" + std::to_string(k), std::string(b) + " Y" + std::to_string(k), 0);
+            }
+        // 2026-11-28 round 3 (user)
+        for (int r = 0; r < kTrRowsV; ++r) addParam(mpc::choiceParam(num("trsel", r).c_str(), num("Track Sel ", r).c_str(), {"Off", "On"}, 0));
+        for (int r = 0; r < kPrRowsV; ++r) addParam(mpc::choiceParam(num("prsel", r).c_str(), num("Param Sel ", r).c_str(), {"Off", "On"}, 0));
+        addParam(mpc::floatParam ("trqs",     "Track Scroll", 0, 1, 0.5f, "", 4));
+        addParam(mpc::floatParam ("prqs",     "Param Scroll", 0, 1, 0.5f, "", 4));
+        addParam(mpc::choiceParam("asopen",   "Assign Open", {"Off", "On"}, 0));
+        disp("astitle", "Assign Title", 0);
+        addParam(mpc::choiceParam("asop",     "As Op",      {"REV", "CC"}, 0));
+        addParam(mpc::boolParam  ("laneas",   "Lane Assign", false));
+        for (int k = 0; k < 8; ++k) addParam(mpc::boolParam(num("lockas", k).c_str(), num("Lock Assign ", k).c_str(), false));
+        disp("ashint", "Assign Hint", 0);   // user 2026-11-28: which Q-Link scrolls
+        for (int k = 0; k < 8; ++k) disp(num("lockname", k), num("Lock Name ", k), 0);   // user 2026-11-28: assigned slots
+        disp("lanename", "Lane Name", 0);
+        for (int k = 0; k < 8; ++k) addParam(mpc::choiceParam(num("lockon", k).c_str(), num("Lock On ", k).c_str(), {"Off", "On"}, 0));
+        addParam(mpc::choiceParam("laneon", "Lane On", {"Off", "On"}, 0));
+        for (int k = 0; k < 4; ++k) addParam(mpc::choiceParam(num("lanemark", k).c_str(), num("Lane Mark ", k).c_str(), {"Off", "On"}, 0));
+        for (int k = 0; k < 2; ++k) addParam(mpc::choiceParam(num("opmark", k).c_str(), num("Op Mark ", k).c_str(), {"Off", "On"}, 0));
+        addParam(mpc::choiceParam("tgton", "Target On", {"Off", "On"}, 1));   // user 2026-11-29
 
         if (numParams() != kNumParams) std::abort();   // the index layout and the parameter list must match
         for (auto& f : notify_) f.store(false);
-        for (int r = 0; r < kRows; ++r) for (int l = 0; l < kCcLanes; ++l) { lnN_[r][l] = kNoStep; lnIdx_[r][l] = -1; }
-        for (int& c : ccSent_) c = -1;
+        for (int r = 0; r < kRows; ++r) for (int l = 0; l < kParamLanes; ++l) { lnN_[r][l] = kNoStep; lnIdx_[r][l] = -1; laneSent_[r][l] = -1; }
+        pb_ = pb_load();   // direct-params: paramBridge, loaded by the plugin itself (NULL: lanes and locks set nothing)
         for (int i = 0; i < kNumParams; ++i) { lastSeen_[i] = getNormalised(i); computed_[i] = -1; }
         for (int& k : keyNote_) k = -1;
         for (int r = 0; r < kRows; ++r) { engines_[r].home = r; engines_[r].reset(); }
@@ -476,6 +558,7 @@ public:
         const double sr = ctx.sampleRate > 0 ? ctx.sampleRate : 44100.0;
         const double bpm = (tr.tempoValid && tr.bpm > 1) ? tr.bpm : 120.0;
         const double qps = bpm / 60.0 / sr;   // quarter notes per sample
+        bpm_ = bpm;
         // The MPC reports the song position rounded to small ticks; the plugin runs its own steady
         // clock and follows the MPC only slowly (forward only); a jump restarts every row (scalaSeq 2.0.1).
         const bool jump = !wasPlaying_ || std::fabs(tr.ppqPos - expectPpq_) > 0.05;
@@ -696,6 +779,48 @@ public:
         const int v = (int)std::lround(plain);
         switch (index)
         {
+            // direct-params: ASSIGN texts (cached by the worker thread; no paramBridge call here)
+            case kAsTrack: { std::lock_guard<std::mutex> l(asMutex_); out = std::to_string(v) + " " + trackText_[std::max(1, std::min(64, v)) - 1]; return true; }
+            case kAsTarget:
+                if (browsedKeygroup()) { out = kgStepName(v); return true; }   // user 2026-11-29: keygroup steps
+                if (v >= 128) out = v == 128 ? "Prog" : "Plug";
+                else { std::snprintf(b, sizeof b, "%c%02d", 'A' + v / 16, v % 16 + 1); out = b; }
+                return true;
+            case kAsParam: { std::lock_guard<std::mutex> l(asMutex_); out = paramText(v); return true; }
+            case kAsText: { std::lock_guard<std::mutex> l(asMutex_); out = asStatus_; return true; }
+            case kAsTitle:   // user 2026-11-28: "ASSIGN L2", "ASSIGN LOCK 5"
+            {
+                std::string nm = param(kAsSlot).choices[std::max(0, std::min((int)param(kAsSlot).choices.size() - 1, choiceAt(kAsSlot)))];
+                for (auto& c : nm) c = (char)std::toupper((unsigned char)c);
+                out = "ASSIGN " + nm;
+                return true;
+            }
+            case kAsHint:   // user 2026-11-28: the MPC's numbering (page x 4 + knob; LOCK 15 seen by the user)
+                if (choiceAt(kAsOpen) == 0) out = "Q-Link 5: TRACK, Q-Link 9: PARAM";
+                else out = choiceAt(kAsSlot) < 4 ? "Q-Link 14: scroll, Q-Link 3: Target" : "Q-Link 15: scroll, Q-Link 11: Target";   // 2026-11-29 (user)
+                return true;
+            case kLaneName:
+            {
+                const int ls = choiceAt(kLaneSel);
+                std::lock_guard<std::mutex> l(asMutex_);
+                out = ls > 0 ? targetName(slotMirror_[ls - 1]) : std::string();
+                return true;
+            }
+            case kTrQS: case kPrQS:   // user 2026-11-28: the first shown row / the entries
+            {
+                const bool pr = index == kPrQS;
+                const int n = (pr ? prCount_ : trCount_).load();
+                out = std::to_string(std::min(n, (pr ? prScroll_ : trScroll_).load() + 1)) + " / " + std::to_string(n);
+                return true;
+            }
+            default: break;
+        }
+        if (index >= kLockName0 && index < kLockName0 + 8) { std::lock_guard<std::mutex> l(asMutex_); out = targetName(slotMirror_[4 + index - kLockName0]); return true; }
+        for (int r = 0; r < kTrRows; ++r) if (index == trRowIdx(r)) { std::lock_guard<std::mutex> l(asMutex_); out = trackRowText(r); return true; }
+        for (int r = 0; r < kPrRows; ++r) if (index == prRowIdx(r)) { std::lock_guard<std::mutex> l(asMutex_); out = paramRowText(r); return true; }
+        switch (index)
+        {
+            case kPbStatus: out = pb_ ? "paramBridge loaded" : "paramBridge not loaded"; return true;
             case kHitSel:
                 if (tSel_.load() == 0) out = "none";
                 else { std::snprintf(b, sizeof b, "%d/%d", tSel_.load(), tCount_.load()); out = b; }
@@ -721,6 +846,7 @@ public:
                 return true;
             // 1.3
             case kLock0: case kLock0 + 1: case kLock0 + 2: case kLock0 + 3:
+            case kLock4: case kLock4 + 1: case kLock4 + 2: case kLock4 + 3:
                 if (v < 0) out = "off"; else { std::snprintf(b, sizeof b, "%d", v); out = b; }
                 return true;
             case kLockCC0: case kLockCC0 + 1: case kLockCC0 + 2: case kLockCC0 + 3: case kLnCC:
@@ -778,13 +904,17 @@ public:
         return false;
     }
 
-    // Project state (format PSQ4; 1.1 PSQ2: + row on/off; 1.3 PSQ3: + rate mode, lock CCs, CC lanes, hit locks;
-    // 2026-11-25 PSQ4: + Max Steps, Restart, Restart Rate per sequence; PSQ1-PSQ3 still load): the 32 sequences (16 rows each) and the pool.
+    // Project state (format PSQ5; 1.1 PSQ2: + row on/off; 1.3 PSQ3: + rate mode, lock CCs, CC lanes, hit locks;
+    // 2026-11-25 PSQ4: + Max Steps, Restart, Restart Rate; direct-params PSQ5: parameter targets instead of CC
+    // numbers, 8 locks 0..1000, 4 parameter lanes 0..1000; PSQ1-PSQ4 still load: lane and lock values are
+    // scaled to 0..1000, CC numbers are dropped, targets start unassigned).
     void saveExtraState(std::vector<uint8_t>& out) override
     {
         auto put32 = [&](uint32_t x) { for (int i = 0; i < 4; ++i) out.push_back((uint8_t)(x >> (8 * i))); };
+        auto put16 = [&](uint16_t x) { out.push_back((uint8_t)x); out.push_back((uint8_t)(x >> 8)); };
         auto putF = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); put32(u); };
-        out.insert(out.end(), {'P', 'S', 'Q', '4'});
+        auto putT = [&](const Target& t) { const uint8_t* b = reinterpret_cast<const uint8_t*>(&t); out.insert(out.end(), b, b + sizeof(Target)); };
+        out.insert(out.end(), {'P', 'S', 'Q', '5'});
         put32((uint32_t)edSeq_); put32((uint32_t)selRow_); put32((uint32_t)sel_); put32((uint32_t)viewStart_);
         std::lock_guard<std::mutex> l(savedMutex_);
         for (int r = 0; r < kRows; ++r) out.push_back(saved_->pool[r] ? 1 : 0);
@@ -797,11 +927,14 @@ public:
                 put32((uint32_t)q.revCC); put32((uint32_t)q.ccNum); put32((uint32_t)q.ccRest);
                 put32(q.on ? 1u : 0u);
                 put32((uint32_t)q.mode); put32((uint32_t)q.ratio); put32((uint32_t)q.fine);
-                for (int k = 0; k < 4; ++k) out.push_back(q.lockCC[k]);
-                for (const CcLane& L : q.lane)
+                for (const Target& t : q.lockTgt) putT(t);
+                putT(q.revTgt); putT(q.ccTgt); put16(q.ccRestV);
+                for (const ParamLane& L : q.lane)
                 {
-                    out.insert(out.end(), {L.cc, L.steps, L.rate, L.mode, L.ratio, L.dir, L.rest, (uint8_t)L.fine});
-                    out.insert(out.end(), L.val, L.val + kMaxSteps);
+                    putT(L.tgt);
+                    out.insert(out.end(), {L.steps, L.rate, L.mode, L.ratio, L.dir, (uint8_t)L.fine});
+                    put16(L.rest);
+                    for (uint16_t v : L.val) put16(v);
                 }
                 // 2026-11-22: all hits at full length, also the kept ones (the load splits them again)
                 const int n = q.logical(saveList_);
@@ -809,7 +942,6 @@ public:
                 const uint8_t* p = reinterpret_cast<const uint8_t*>(saveList_);
                 out.insert(out.end(), p, p + sizeof(Hit) * (size_t)n);
             }
-        // 2026-11-25 PSQ4: per sequence Max Steps, Restart, Restart Rate
         for (int s = 0; s < kSeqs; ++s)
         {
             const Sequence& q = saved_->seqs[s];
@@ -817,14 +949,25 @@ public:
         }
     }
 
+    static Target cleanTarget(Target t)
+    {
+        if (t.mode > 2) t.mode = 0;
+        if (t.mode == 0) return Target();
+        t.inst = (int16_t)std::max(0, std::min(257, (int)t.inst));
+        if (t.track < 0) t.track = 0;
+        return t;
+    }
+
     void loadExtraState(const uint8_t* data, size_t size) override
     {
         size_t pos = 0;
         auto get32 = [&](uint32_t& x) { if (pos + 4 > size) return false; x = 0; for (int i = 0; i < 4; ++i) x |= (uint32_t)data[pos + i] << (8 * i); pos += 4; return true; };
+        auto get16 = [&](uint16_t& x) { if (pos + 2 > size) return false; x = (uint16_t)(data[pos] | (data[pos + 1] << 8)); pos += 2; return true; };
         auto getF = [&](float& f) { uint32_t u; if (!get32(u)) return false; std::memcpy(&f, &u, 4); return true; };
-        if (size < 4 || std::memcmp(data, "PSQ", 3) != 0 || data[3] < '1' || data[3] > '4') return;
+        auto getT = [&](Target& t) { if (pos + sizeof(Target) > size) return false; std::memcpy(&t, data + pos, sizeof(Target)); pos += sizeof(Target); t = cleanTarget(t); return true; };
+        if (size < 4 || std::memcmp(data, "PSQ", 3) != 0 || data[3] < '1' || data[3] > '5') return;
         const int fmt = data[3] - '0';
-        const bool v2 = fmt >= 2, v3 = fmt >= 3;
+        const bool v2 = fmt >= 2, v3 = fmt >= 3, v5 = fmt >= 5;
         pos = 4;
         int view[4] = {0, 0, 0, 0};
         for (int& x : view) { uint32_t u; if (!get32(u)) return; x = (int)u; }
@@ -841,32 +984,58 @@ public:
                     || !getF(vel) || !get32(rc) || !get32(cn) || !get32(cr)) return;
                 uint32_t on = 1;
                 if (v2 && !get32(on)) return;
-                Row fresh;   // 1.3 settings of older projects: defaults
+                Row fresh;   // settings of older projects: defaults
                 q.mode = fresh.mode; q.ratio = fresh.ratio; q.fine = fresh.fine;
-                for (int k = 0; k < 4; ++k) q.lockCC[k] = 0;
-                for (int l = 0; l < kCcLanes; ++l) q.lane[l] = CcLane();
+                for (Target& t : q.lockTgt) t = Target();
+                q.revTgt = Target(); q.ccTgt = Target();
+                for (int l = 0; l < kParamLanes; ++l) q.lane[l] = ParamLane();
+                q.ccRestV = valOf127((int)cr);
                 if (v3)
                 {
                     uint32_t md, ra, fi;
                     if (!get32(md) || !get32(ra) || !get32((fi))) return;
                     q.mode = std::max(0, std::min(1, (int)md)); q.ratio = std::max(0, std::min(kNumRatios - 1, (int)ra));
                     q.fine = std::max(-10, std::min(10, (int)(int32_t)fi));
+                }
+                if (v5)
+                {
+                    for (Target& t : q.lockTgt) if (!getT(t)) return;
+                    if (!getT(q.revTgt) || !getT(q.ccTgt) || !get16(q.ccRestV)) return;
+                    q.ccRestV = std::min<uint16_t>(kValMax, q.ccRestV);
+                    for (ParamLane& L : q.lane)
+                    {
+                        if (!getT(L.tgt) || pos + 6 > size) return;
+                        const uint8_t* b = data + pos;
+                        L.steps = (uint8_t)std::max(1, std::min(kMaxSteps, (int)b[0]));
+                        L.rate = (uint8_t)std::min(kNumRates - 1, (int)b[1]); L.mode = (uint8_t)std::min(1, (int)b[2]);
+                        L.ratio = (uint8_t)std::min(kNumRatios - 1, (int)b[3]); L.dir = (uint8_t)std::min(2, (int)b[4]);
+                        L.fine = (int8_t)std::max(-10, std::min(10, (int)(int8_t)b[5]));
+                        pos += 6;
+                        if (!get16(L.rest)) return;
+                        L.rest = std::min<uint16_t>(kValMax, L.rest);
+                        for (uint16_t& v : L.val) { if (!get16(v)) return; v = std::min<uint16_t>(kValMax, v); }
+                    }
+                }
+                else if (v3)
+                {
+                    // PSQ3/PSQ4: 4 lock CCs (dropped), 2 CC lanes (values scaled to 0..1000, CC numbers dropped)
                     if (pos + 4 + kCcLanes * (8 + kMaxSteps) > size) return;
-                    for (int k = 0; k < 4; ++k) { const int c = data[pos++]; q.lockCC[k] = (uint8_t)(ccAllowed(c) ? c : 0); }
-                    for (CcLane& L : q.lane)
+                    pos += 4;
+                    for (int l = 0; l < kCcLanes; ++l)
                     {
                         const uint8_t* b = data + pos;
-                        L.cc = (uint8_t)(ccAllowed(b[0]) ? b[0] : 0); L.steps = (uint8_t)std::max(1, std::min(kMaxSteps, (int)b[1]));
+                        ParamLane& L = q.lane[l];
+                        L.steps = (uint8_t)std::max(1, std::min(kMaxSteps, (int)b[1]));
                         L.rate = (uint8_t)std::min(kNumRates - 1, (int)b[2]); L.mode = (uint8_t)std::min(1, (int)b[3]);
                         L.ratio = (uint8_t)std::min(kNumRatios - 1, (int)b[4]); L.dir = (uint8_t)std::min(2, (int)b[5]);
-                        L.rest = (uint8_t)std::min(127, (int)b[6]); L.fine = (int8_t)std::max(-10, std::min(10, (int)(int8_t)b[7]));
-                        for (int k = 0; k < kMaxSteps; ++k) L.val[k] = (uint8_t)std::min(127, (int)b[8 + k]);
+                        L.rest = valOf127(b[6]); L.fine = (int8_t)std::max(-10, std::min(10, (int)(int8_t)b[7]));
+                        for (int k = 0; k < kMaxSteps; ++k) L.val[k] = valOf127(b[8 + k]);
                         pos += 8 + kMaxSteps;
                     }
                 }
                 if (!get32(cnt)) return;
                 q.on = on != 0;
-                const size_t hsz = v3 ? sizeof(Hit) : sizeof(HitV2);
+                const size_t hsz = v5 ? sizeof(Hit) : (v3 ? sizeof(HitV3) : sizeof(HitV2));
                 if (cnt > (uint32_t)kMaxHits || pos + hsz * cnt > size) return;
                 q.steps = std::max(1, std::min(kMaxSteps, (int)st));
                 q.rStart = (int)rs; q.rEnd = (int)re; q.swing = std::max(50.0f, std::min(75.0f, sw));
@@ -875,19 +1044,30 @@ public:
                 q.revCC = std::max(0, std::min(127, (int)rc)); q.ccNum = std::max(0, std::min(127, (int)cn));
                 q.ccRest = std::max(0, std::min(127, (int)cr));
                 q.count = (int)cnt; q.kept = 0;
-                if (v3) std::memcpy(q.hits, data + pos, sizeof(Hit) * cnt);
+                if (v5) std::memcpy(q.hits, data + pos, sizeof(Hit) * cnt);
                 else
-                    for (uint32_t i = 0; i < cnt; ++i)   // PSQ1/PSQ2 hits: no locks
+                    for (uint32_t i = 0; i < cnt; ++i)
                     {
-                        HitV2 o;
-                        std::memcpy(&o, data + pos + i * sizeof(HitV2), sizeof(HitV2));
                         Hit& h = q.hits[i];
                         h = Hit();
-                        h.st = o.st; h.len = o.len; h.v = o.v; h.d = o.d; h.r = o.r; h.fd = o.fd; h.nd = o.nd;
-                        std::memcpy(h.ch, o.ch, sizeof h.ch);
+                        if (v3)   // PSQ3/PSQ4: 4 locks 0..127
+                        {
+                            HitV3 o;
+                            std::memcpy(&o, data + pos + i * sizeof(HitV3), sizeof(HitV3));
+                            h.st = o.st; h.len = o.len; h.v = o.v; h.d = o.d; h.r = o.r; h.fd = o.fd; h.nd = o.nd;
+                            std::memcpy(h.ch, o.ch, sizeof h.ch);
+                            for (int k = 0; k < 4; ++k) h.lock[k] = o.lock[k] < 0 ? (int16_t)-1 : (int16_t)valOf127(o.lock[k]);
+                        }
+                        else      // PSQ1/PSQ2: no locks
+                        {
+                            HitV2 o;
+                            std::memcpy(&o, data + pos + i * sizeof(HitV2), sizeof(HitV2));
+                            h.st = o.st; h.len = o.len; h.v = o.v; h.d = o.d; h.r = o.r; h.fd = o.fd; h.nd = o.nd;
+                            std::memcpy(h.ch, o.ch, sizeof h.ch);
+                        }
                     }
                 for (uint32_t i = 0; i < cnt; ++i)
-                    for (int8_t& lk : q.hits[i].lock) lk = std::max<int8_t>(-1, lk);
+                    for (int16_t& lk : q.hits[i].lock) lk = lk < 0 ? (int16_t)-1 : (int16_t)std::min<int>(kValMax, lk);
                 pos += hsz * cnt;
                 // 2026-11-22: the saved list has all hits at full length: split it (hits outside Steps are kept)
                 std::memcpy(loadList_, q.hits, sizeof(Hit) * cnt);
@@ -921,7 +1101,7 @@ private:
         info.name = "percSeq";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'P', 'q');
-        info.version = 1400;
+        info.version = 2000;
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -961,7 +1141,7 @@ private:
         {
             const Row& w = model_->seqs[edSeq_].rows[r];
             m = std::max(m, w.steps);
-            for (const CcLane& L : w.lane) m = std::max(m, (int)L.steps);   // 1.3: the LANE page pages too
+            for (const ParamLane& L : w.lane) m = std::max(m, (int)L.steps);   // 1.3: the LANE page pages too
         }
         return m;
     }
@@ -1036,10 +1216,10 @@ private:
                 for (int l = 0; l < kLanes; ++l)
                     if (tab(tIdx_, r).cells[i][l].op == O_SNDNEXT) sndNext = true;
             laneOn_[r] = false;
-            for (int l = 0; l < kCcLanes; ++l)
+            for (int l = 0; l < kParamLanes; ++l)
             {
-                const CcLane& L = w.lane[l];
-                if (L.cc == 0) { lnIdx_[r][l] = -1; laneSq_[r][l] = 0; continue; }
+                const ParamLane& L = w.lane[l];
+                if (!L.tgt.on()) { lnIdx_[r][l] = -1; laneSq_[r][l] = 0; continue; }
                 laneOn_[r] = true;
                 laneSq_[r][l] = stepQOf(L.rate, L.mode, L.ratio, L.fine);
             }
@@ -1088,7 +1268,7 @@ private:
             rowPend_[r] = false;
             // 1.3: CC lanes start at their step 1 at p (or follow the song / Reset grid after a jump)
             lnAnchor_[r] = atStart ? p : (grid >= 0 ? grid : 0.0);
-            for (int l = 0; l < kCcLanes; ++l) { lnN_[r][l] = kNoStep; lnIdx_[r][l] = -1; }
+            for (int l = 0; l < kParamLanes; ++l) { lnN_[r][l] = kNoStep; lnIdx_[r][l] = -1; laneSent_[r][l] = -1; }
             rowLive_[r] = playRow(r).on;
             if (!rowLive_[r]) continue;
             // catch up over the look-ahead
@@ -1102,7 +1282,7 @@ private:
         const Tables& T = tab(tIdx_, r);
         anchor_[r] = p - (startPos(T) + 1e-6) * stepQ(r);
         lnAnchor_[r] = p;
-        for (int l = 0; l < kCcLanes; ++l) { lnN_[r][l] = kNoStep; lnIdx_[r][l] = -1; }
+        for (int l = 0; l < kParamLanes; ++l) { lnN_[r][l] = kNoStep; lnIdx_[r][l] = -1; laneSent_[r][l] = -1; }
         engines_[r].restart();
         stepFifo_[r] = StepFifo();
         lastStep_[r] = -1;
@@ -1124,7 +1304,7 @@ private:
         if (rowNote_[r] >= 0) { Ev off; off.t = nowP_; off.type = 1; off.a = (uint8_t)rowNote_[r]; emit(off); rowNote_[r] = -1; }
         stepFifo_[r] = StepFifo();
         dispStep_[r] = -1;
-        for (int l = 0; l < kCcLanes; ++l) lnIdx_[r][l] = -1;
+        for (int l = 0; l < kParamLanes; ++l) lnIdx_[r][l] = -1;
     }
 
     // 1.3: the CC lanes of row r at song position p: a new step sends its value when it differs from
@@ -1132,10 +1312,10 @@ private:
     void tickLanes(int r, double p)
     {
         const Row& w = playRow(r);
-        for (int l = 0; l < kCcLanes; ++l)
+        for (int l = 0; l < kParamLanes; ++l)
         {
-            const CcLane& L = w.lane[l];
-            if (L.cc == 0) { lnIdx_[r][l] = -1; continue; }
+            const ParamLane& L = w.lane[l];
+            if (!L.tgt.on()) { lnIdx_[r][l] = -1; continue; }
             const double sq = laneSq_[r][l];   // cacheRows
             const long n = (long)std::floor((p - lnAnchor_[r]) / sq + 1e-9);
             if (n == lnN_[r][l]) continue;
@@ -1147,7 +1327,7 @@ private:
             else if (L.dir == 2) { rng_ ^= rng_ << 13; rng_ ^= rng_ >> 17; rng_ ^= rng_ << 5; idx = (int)(rng_ % (uint32_t)steps); }
             lnIdx_[r][l] = idx;
             const int v = L.val[idx];
-            if (ccSent_[L.cc] != v) { queue(p - 1e-7, 2, L.cc, (uint8_t)v, -1); ccSent_[L.cc] = v; }
+            if (laneSent_[r][l] != v) { queueParam(p - 1e-7, L.tgt, r, v); laneSent_[r][l] = v; }
         }
     }
 
@@ -1184,16 +1364,18 @@ private:
                 if (tg >= nowP_ - 1e-9) tMsg = tg;
             }
             // SMP REV and CC of the sound's row, before the hit (only when the state changes)
-            if (f.rev && revState_[dest] != 127) { queue(tMsg, 2, (uint8_t)dr.revCC, 127, -1); revState_[dest] = 127; }
-            else if (!f.rev && revState_[dest] == 127) { queue(tMsg, 2, (uint8_t)dr.revCC, 0, -1); revState_[dest] = 0; }
-            if (f.cc >= 0) { if (ccState_[dest] != f.cc) { queue(tMsg, 2, (uint8_t)dr.ccNum, (uint8_t)f.cc, -1); ccState_[dest] = f.cc; } }
-            else if (ccState_[dest] >= 0) { queue(tMsg, 2, (uint8_t)dr.ccNum, (uint8_t)dr.ccRest, -1); ccState_[dest] = -1; }
+            // direct-params: parameter changes go out kLeadMs before the hit (paramBridge latency: max about 3 ms)
+            const double tP = std::max(nowP_, tMsg - leadQ());
+            if (f.rev && revState_[dest] != 127) { queueParam(tP, dr.revTgt, dest, kValMax); revState_[dest] = 127; }
+            else if (!f.rev && revState_[dest] == 127) { queueParam(tP, dr.revTgt, dest, 0); revState_[dest] = 0; }
+            if (f.cc >= 0) { if (ccState_[dest] != f.cc) { queueParam(tP, dr.ccTgt, dest, valOf127(f.cc)); ccState_[dest] = f.cc; } }
+            else if (ccState_[dest] >= 0) { queueParam(tP, dr.ccTgt, dest, dr.ccRestV); ccState_[dest] = -1; }
             // 1.3: the hit's locks, on the Lock CCs of the sound's row (always sent, they win over a lane)
             if (f.hit >= 0 && f.hit < home.count)
-                for (int k = 0; k < 4; ++k)
+                for (int k = 0; k < kLocks; ++k)
                 {
-                    const int lv = home.hits[f.hit].lock[k], cc = dr.lockCC[k];
-                    if (lv >= 0 && cc > 0) { queue(tMsg, 2, (uint8_t)cc, (uint8_t)lv, -1); ccSent_[cc] = lv; }
+                    const int lv = home.hits[f.hit].lock[k];
+                    if (lv >= 0 && dr.lockTgt[k].on()) queueParam(tP, dr.lockTgt[k], dest, lv);
                 }
             if (tMsg < e)
             {
@@ -1220,6 +1402,38 @@ private:
         while (i > 0 && evq_[i - 1].t > t) { evq_[i] = evq_[i - 1]; --i; }
         evq_[i].t = t; evq_[i].type = type; evq_[i].a = a; evq_[i].b = b; evq_[i].row = (int8_t)row;
         ++evN_;
+    }
+    // direct-params: a parameter change at song position t; a row-pad target uses the pad of row `row`
+    static constexpr double kLeadMs = 3.0;
+    double leadQ() const { return kLeadMs / 1000.0 * bpm_ / 60.0; }
+    void queueParam(double t, const Target& tg, int row, int val)
+    {
+        if (!tg.on() || evN_ >= kMaxEv) return;
+        int track = tg.track, inst = tg.inst;
+        if (tg.mode == 2)
+        {
+            track = getInt(kDrumTrack);
+            inst = playRow(std::max(0, std::min(kRows - 1, row))).note - getInt(kPadNote);
+            if (inst < 0 || inst > 127) return;   // the row's note is not on a pad
+        }
+        if (track < 1) return;
+        int i = evN_;
+        while (i > 0 && evq_[i - 1].t > t) { evq_[i] = evq_[i - 1]; --i; }
+        Ev& e = evq_[i];
+        e = Ev();
+        e.t = t; e.type = 3; e.track = (int8_t)track; e.inst = (int16_t)inst; e.id = tg.id;
+        e.val = (uint16_t)std::max(0, std::min(kValMax, val));
+        ++evN_;
+    }
+    void sendParam(double t, int track, int inst, int id, int val)
+    {
+        prRing_.push(track, inst, id, val);
+        notifyPending_ = true;   // the end of the block wakes the MIDI thread (one post per block)
+#ifdef PERCSEQ_TEST
+        testParams_.push_back({t, track, inst, id, val});
+#else
+        (void)t;
+#endif
     }
     bool emitDue(double p)
     {
@@ -1251,9 +1465,12 @@ private:
             testEmits_.push_back({e.t, nowP_, 1, e.a, 0});
 #endif
         }
+        else if (e.type == 3)
+        {
+            sendParam(e.t, e.track, e.inst, e.id, e.val);
+        }
         else
         {
-            ccSent_[e.a & 127] = e.b;
             sendNow((uint8_t)(0xB0 | ch), e.a, e.b);
 #ifdef PERCSEQ_TEST
             testEmits_.push_back({e.t, nowP_, 2, e.a, e.b});
@@ -1277,13 +1494,24 @@ private:
         for (int r = 0; r < kRows; ++r)
         {
             const Row& w = playRow(r);
-            if (revState_[r] == 127) { sendNow((uint8_t)(0xB0 | ch), (uint8_t)w.revCC, 0); revState_[r] = 0; }
-            if (ccState_[r] >= 0) { sendNow((uint8_t)(0xB0 | ch), (uint8_t)w.ccNum, (uint8_t)w.ccRest); ccState_[r] = -1; }
-            for (const CcLane& L : w.lane)   // 1.3: lanes to their Rest value
-                if (L.cc > 0) sendNow((uint8_t)(0xB0 | ch), L.cc, L.rest);
-            for (int l = 0; l < kCcLanes; ++l) lnIdx_[r][l] = -1;
+            // direct-params: reversed pads back to forward, the CC-op target and the lanes to their rest values
+            if (revState_[r] == 127) { restParam(w.revTgt, r, 0); revState_[r] = 0; }
+            if (ccState_[r] >= 0) { restParam(w.ccTgt, r, w.ccRestV); ccState_[r] = -1; }
+            for (int l = 0; l < kParamLanes; ++l)
+            {
+                if (w.lane[l].tgt.on() && laneSent_[r][l] >= 0) restParam(w.lane[l].tgt, r, w.lane[l].rest);
+                lnIdx_[r][l] = -1;
+                laneSent_[r][l] = -1;   // the first lane step after a stop always sends
+            }
         }
-        for (int& c : ccSent_) c = -1;   // the first lane step after a stop always sends
+        (void)ch;
+    }
+
+    void restParam(const Target& tg, int row, int val)
+    {
+        const int n0 = evN_;
+        queueParam(nowP_, tg, row, val);
+        if (evN_ > n0) { const Ev e = evq_[--evN_]; sendParam(nowP_, e.track, e.inst, e.id, e.val); }   // at once, not queued
     }
 
     // SND NEXT: the row whose next hit starts first from now (forward, inside its play range;
@@ -1344,6 +1572,31 @@ private:
             closeList(i);
         }
         for (int i = kPagePrev; i <= kSelRowNext; ++i)
+        {
+            const float v = getNormalised(i);
+            if (v == lastSeen_[i]) continue;
+            lastSeen_[i] = v;
+            onEdit(i, plainOf(i, v));
+        }
+        for (int i = kAsSlot; i <= kAsPopulate; ++i)   // direct-params: ASSIGN
+        {
+            if (i == kAsText) continue;
+            const float v = getNormalised(i);
+            if (v == lastSeen_[i]) continue;
+            lastSeen_[i] = v;
+            onEdit(i, plainOf(i, v));
+        }
+        for (int i = kTrPick0; i <= kPrDn; ++i)   // direct-params: the ASSIGN lists
+        {
+            if (i >= kPrRow0 && i < kPrRow0 + 10) continue;
+            const float v = getNormalised(i);
+            if (v == lastSeen_[i]) continue;
+            lastSeen_[i] = v;
+            onListEdit(i, v >= 0.5f ? 1 : 0);
+        }
+        takeLearn();
+        if (rowsDirty_) { rowsDirty_ = false; cacheRows(); }
+        for (int i = kLock4; i < kLock4 + 4; ++i)   // direct-params: locks 5-8
         {
             const float v = getNormalised(i);
             if (v == lastSeen_[i]) continue;
@@ -1439,6 +1692,7 @@ private:
             }
         }
         pollTouch(0, kRollTX); pollTouch(1, kRulTX); pollTouch(2, kLabTX); pollTouch(3, kVelTX); pollTouch(4, kFreeTX);
+        pollList(0, kLtTX); pollList(1, kLpTX); listBars(); panelPass();   // 2026-11-28: the ASSIGN lists, the panel
     }
 
     // 1.1: a Q-Link writes values between two choices (measured on the MPC One G2: steps of 1/128 for
@@ -1521,8 +1775,8 @@ private:
     {
         viewDirty_ = true;
         Hit* h = selHit();
-        if (!h) { for (int l = 0; l < kLanes; ++l) laneOp_[l].store(0); for (int k = 0; k < 4; ++k) echo(kLock0 + k, -1); echoKnobs(); return; }
-        for (int k = 0; k < 4; ++k) echo(kLock0 + k, (float)h->lock[k]);   // 1.3
+        if (!h) { for (int l = 0; l < kLanes; ++l) laneOp_[l].store(0); for (int k = 0; k < kLocks; ++k) echo(lockParam(k), -1); echoKnobs(); return; }
+        for (int k = 0; k < kLocks; ++k) echo(lockParam(k), (float)h->lock[k]);   // direct-params: 8 locks
         echo(kVel, h->v * 100); echo(kRatch, h->r); echo(kFade, h->fd); echo(kDuty, h->d);
         for (int l = 0; l < kLanes; ++l)
         {
@@ -1557,7 +1811,7 @@ private:
         tLnMode_.store(ls);
         if (ls > 0)
         {
-            const CcLane& L = row().lane[ls - 1];
+            const ParamLane& L = row().lane[ls - 1];
             int& c = lnCur_[selRow_][ls - 1];
             c = std::max(0, std::min((int)L.steps - 1, c));
             tLnStep_.store(c + 1); tLnVal_.store(L.val[c]);
@@ -1569,7 +1823,7 @@ private:
             tLnStep_.store(h ? sel_ + 1 : 0);
             tSel_.store(h ? sel_ + 1 : 0); tCount_.store(row().count);   // the text of Lane Step reads these
             tLnVal_.store(h ? (int)std::lround(h->v * 100) : 0);
-            if (h) { echo(kLnStep, (float)(sel_ + 1)); echo(kLnValue, std::round(h->v * 127)); }
+            if (h) { echo(kLnStep, (float)(sel_ + 1)); echo(kLnValue, std::round(h->v * kValMax)); }
         }
         // texts and the cursor marker only when something changed (display traffic, see knownIssues)
         const long long key = (((long long)ls * 1000 + tLnStep_.load()) * 1000 + tLnVal_.load()) * 1000 + row().count;
@@ -1581,10 +1835,10 @@ private:
         const Row& w = row();
         echo(kRNote, (float)w.note); echo(kRVel, w.vel); echo(kRRate, (float)w.rate); echo(kRSteps, (float)w.steps);
         echo(kRStart, (float)(w.rStart + 1)); echo(kREnd, (float)(w.rEnd + 1)); echo(kRDir, (float)w.dir);
-        echo(kRSwing, w.swing); echo(kRevCC, (float)w.revCC); echo(kCCNum, (float)w.ccNum); echo(kCCRest, (float)w.ccRest);
+        echo(kRSwing, w.swing); echo(kRevCC, (float)w.revCC); echo(kCCNum, (float)w.ccNum); echo(kCCRest, std::round(w.ccRestV * 127.0f / kValMax));
         echo(kSelRow, (float)(selRow_ + 1));
         echo(kRMode, (float)w.mode); echo(kRRatio, (float)w.ratio); echo(kRFine, (float)w.fine); textNotify(kRFine);   // 1.3
-        for (int k = 0; k < 4; ++k) echo(kLockCC0 + k, (float)indexOfCC(w.lockCC[k]));
+        for (int k = 0; k < 4; ++k) echo(kLockCC0 + k, 0);   // direct-params: Lock CCs are gone (targets)
         echoLane();
         echoLaneKnobs();
         echo(kCursor, cursor_);
@@ -1599,8 +1853,8 @@ private:
     {
         const int ls = choiceAt(kLaneSel);
         if (ls <= 0) return;
-        const CcLane& L = row().lane[ls - 1];
-        echo(kLnCC, (float)indexOfCC(L.cc)); echo(kLnSteps, (float)L.steps); echo(kLnRate, (float)L.rate);
+        const ParamLane& L = row().lane[ls - 1];
+        echo(kLnCC, 0); echo(kLnSteps, (float)L.steps); echo(kLnRate, (float)L.rate);
         echo(kLnMode, (float)L.mode); echo(kLnRatio, (float)L.ratio); echo(kLnFine, (float)L.fine);
         echo(kLnDir, (float)L.dir); echo(kLnRest, (float)L.rest);
         textNotify(kLnFine);
@@ -1611,6 +1865,527 @@ private:
         if (r != selRow_) { selRow_ = r; sel_ = row().count > 0 ? 0 : -1; }
         echoRow();
         echoHit();
+        echoAssign();
+    }
+
+    // ===== direct-params: ASSIGN ===================================================================
+    // slot k of row w: 0-3 lanes, 4-11 locks, 12 REV, 13 CC
+    static Target& slotTarget(Row& w, int k)
+    {
+        if (k < 4) return w.lane[k].tgt;
+        if (k < 12) return w.lockTgt[k - 4];
+        return k == 12 ? w.revTgt : w.ccTgt;
+    }
+    static int targetKnobOf(int inst) { return inst == 257 ? 128 : (inst == 256 ? 129 : std::max(0, std::min(127, inst))); }
+    static int instOfKnob(int t) { return t == 128 ? 257 : (t == 129 ? 256 : std::max(0, std::min(127, t))); }
+    // ===== user 2026-11-29: keygroup LEARN, layer Target ==========================================================
+    // Keygroup tracks: Target steps 0 Program, 1 Keygroup, 2..9 Layer 1..8, 10 All Layers. A target with
+    // id | kAllLayers writes its parameter on all 8 layers. Layer families ("Layer n Level" for n = 1..8) come from
+    // paramBridge's full registry (API 3, param_name), built once on the worker thread.
+    static constexpr int kAllLayers = 0x4000, kKgAll = 10;
+    std::array<int8_t, 4096> layerOf_{};                 // 0 = not a layer parameter, else its layer 1..8
+    std::array<int16_t, 4096> famOf_{};                  // family index, -1 = none
+    std::vector<std::array<int16_t, 8>> fams_;           // ids of a family for layers 1..8 (0 = missing)
+    std::atomic<bool> layersReady_{false};
+    void buildLayers()   // worker thread, once
+    {
+        if (layersReady_.load() || !pb_ || pb_->version < 3) return;
+        famOf_.fill(-1);
+        std::vector<std::string> keys;
+        for (int id = 0; id < 4096; ++id)
+        {
+            char nm[96] = {0};
+            int n = 0, pos = 0;
+            if (pb_->param_name(id, nm, sizeof nm, nullptr, nullptr) != 0) continue;
+            if (std::sscanf(nm, "Layer %d %n", &n, &pos) != 1 || n < 1 || n > 8 || pos <= 0) continue;
+            const std::string key = nm + pos;
+            int f = -1;
+            for (int k = 0; k < (int)keys.size(); ++k) if (keys[k] == key) { f = k; break; }
+            if (f < 0) { f = (int)keys.size(); keys.push_back(key); fams_.push_back({}); }
+            if (fams_[f][n - 1] == 0) fams_[f][n - 1] = (int16_t)id;   // a name the registry has twice: the first id
+            layerOf_[id] = (int8_t)n;
+            famOf_[id] = (int16_t)f;
+        }
+        layersReady_.store(true, std::memory_order_release);
+    }
+    int layerOfId(int id) const { id &= kAllLayers - 1; return layersReady_.load(std::memory_order_acquire) && id >= 0 && id < 4096 ? layerOf_[id] : 0; }
+    int layerId(int id, int layer) const   // the same parameter on layer 1..8 (0 = none)
+    {
+        id &= kAllLayers - 1;
+        if (!layersReady_.load(std::memory_order_acquire) || id < 0 || id >= 4096 || famOf_[id] < 0) return 0;
+        return fams_[famOf_[id]][layer - 1];
+    }
+    // one parameter value to paramBridge (MIDI thread); All Layers: the same value on every layer of the family
+    void pbSend(int pt, int pi, int pid, int pv)
+    {
+        if (!pb_) return;
+        if (pid & kAllLayers) { for (int n = 1; n <= 8; ++n) if (const int lid = layerId(pid, n)) pb_->set(pt, pi, lid, pv / (float)kValMax); }   // user 2026-11-29
+        else pb_->set(pt, pi, pid, pv / (float)kValMax);
+    }
+    static std::string kgStepName(int v)
+    {
+        if (v <= 0) return "Program";
+        if (v == 1) return "Keygroup";
+        if (v >= kKgAll) return "All Layers";
+        return "Layer " + std::to_string(v - 1);
+    }
+    bool trackIs(int track, const char* ty) const   // under asMutex_ or from the audio thread with a copy: see callers
+    {
+        return trackType_[std::max(1, std::min(64, track)) - 1] == ty;
+    }
+    bool browsedKeygroup() const { std::lock_guard<std::mutex> l(asMutex_); return trackIs(asTrackKnob_, "keygroup"); }
+    int kgKnobOf(const Target& t) const
+    {
+        if (t.inst == 257) return 0;
+        if (t.id & kAllLayers) return kKgAll;
+        const int n = layerOfId(t.id);
+        return n ? 1 + n : 1;
+    }
+    // a Target turn on a keygroup track: switch the slot's layer (only between the steps its parameter allows)
+    void kgTargetEdit(int v)
+    {
+        Target& t = slotTarget(row(), choiceAt(kAsSlot));
+        bool kg;
+        { std::lock_guard<std::mutex> l(asMutex_); kg = trackIs(getInt(kAsTrack), "keygroup"); }
+        if (!kg) return;
+        if (!t.on() || t.mode != 1 || t.track != getInt(kAsTrack)) { echo(kAsTarget, (float)std::max(0, std::min(kKgAll, v))); return; }
+        const int cur = kgKnobOf(t), lo = cur <= 1 ? cur : 2, hi = cur <= 1 ? cur : kKgAll;
+        const int nv = std::max(lo, std::min(hi, v));
+        if (nv != cur && nv >= 2)
+        {
+            const int base = layerId(t.id, 1) ? layerId(t.id, 1) : (t.id & (kAllLayers - 1));
+            t.id = (int16_t)(nv == kKgAll ? (base | kAllLayers) : layerId(t.id, nv - 1));
+            markRow(selRow_); savedDirty_ = true; rowsDirty_ = true;
+        }
+        echo(kAsTarget, (float)nv);
+        assignStatus();
+    }
+    int tableIndexOf(int id) const
+    {
+        if (!pb_) return 0;
+        for (int i = 0; i < pb_->param_table_count(); ++i) { int pid = 0; pb_->param_table_entry(i, &pid, nullptr, nullptr, nullptr); if (pid == id) return i; }
+        return 0;
+    }
+    int idOfParamKnob(int inst, int k) const
+    {
+        if (inst == 256) return 4096 + std::max(0, std::min(4095, k));
+        if (!pb_) return 0;
+        int pid = 0;
+        if (pb_->param_table_entry(std::max(0, std::min(pb_->param_table_count() - 1, k)), &pid, nullptr, nullptr, nullptr) != 0) return 0;
+        return pid;
+    }
+    // the Param knob's text (under asMutex_): a table name, or a plugin parameter name from the cache
+    std::string paramText(int k) const
+    {
+        const int inst = instOfKnob(asTargetKnob_);
+        if (inst == 256)
+        {
+            const int ti = std::max(1, std::min(64, asTrackKnob_)) - 1;
+            if (ti < (int)plugNamesAll_.size() && k >= 0 && k < (int)plugNamesAll_[ti].size() && !plugNamesAll_[ti][k].empty())
+                return std::to_string(k) + " " + plugNamesAll_[ti][k];
+            return std::to_string(k);
+        }
+        if (!pb_) return std::to_string(k);
+        const char* nm = nullptr;
+        int pid = 0;
+        if (pb_->param_table_entry(k, &pid, &nm, nullptr, nullptr) != 0 || !nm) return std::to_string(k);
+        if (std::string(nm).find('%') != std::string::npos) return "id " + std::to_string(pid);   // an unnamed MPC parameter ("Parameter %03d")
+        return nm;
+    }
+    // user 2026-11-28: a target as text, "2 Warpline: Status" (under asMutex_; slotMirror_ holds the shown targets)
+    std::string targetName(const Target& t) const
+    {
+        if (!t.on()) return "-";
+        std::string pn;
+        if (t.inst == 256)
+        {
+            const int ti = t.track - 1, k = t.id - 4096;
+            if (ti >= 0 && ti < (int)plugNamesAll_.size() && k >= 0 && k < (int)plugNamesAll_[ti].size() && !plugNamesAll_[ti][k].empty()) pn = plugNamesAll_[ti][k];
+            else pn = std::to_string(k);
+        }
+        else
+        {
+            const int pid = t.id & (kAllLayers - 1);
+            pn = "id " + std::to_string(pid);
+            char nb[96] = {0};
+            if (pb_ && pb_->version >= 3 && pb_->param_name(pid, nb, sizeof nb, nullptr, nullptr) == 0) pn = nb;   // 2026-11-29: full registry
+            else if (pb_)
+                for (int i = 0; i < pb_->param_table_count(); ++i)
+                {
+                    int id = 0; const char* nm = nullptr;
+                    pb_->param_table_entry(i, &id, &nm, nullptr, nullptr);
+                    if (id == pid) { if (nm && !std::strchr(nm, '%')) pn = nm; break; }
+                }
+            int ln = 0, pos = 0;
+            if ((t.id & kAllLayers) && std::sscanf(pn.c_str(), "Layer %d %n", &ln, &pos) == 1 && pos > 0) pn = "All Layers " + pn.substr(pos);   // user 2026-11-29
+        }
+        if (t.mode == 2) return "Row Pad: " + pn;
+        const int ti = std::max(1, std::min(64, (int)t.track)) - 1;
+        std::string where = std::to_string(t.track) + (trackText_[ti].empty() ? std::string() : " " + trackText_[ti]);
+        if (t.inst == 257) where += " Prog";
+        else if (t.inst < 128 && trackType_[ti] == "keygroup") where += " KG " + std::to_string(t.inst + 1);   // user 2026-11-29
+        else if (t.inst < 128) { char b[8]; std::snprintf(b, sizeof b, " %c%02d", 'A' + t.inst / 16, t.inst % 16 + 1); where += b; }
+        return where + ": " + pn;
+    }
+    Target slotMirror_[14];   // the selected row's / edited sequence's slot targets, for the name texts (under asMutex_)
+    int lastLaneSel_ = -1;
+    // ===== direct-params: the Track and Param lists of the ASSIGN page (user, 2026-11-29) =========
+    static constexpr int kTrRows = kTrRowsV, kPrRows = kPrRowsV;   // 2026-11-28: rows on the page (34 px)
+    // the Param list's entries for the current Target (under asMutex_): table indices or plugin indices
+    // 2026-11-28 (user): the picked track's type when it has no measured parameters (keygroup, MIDI, CV, audio)
+    std::string unmeasuredType() const
+    {
+        const std::string& ty = trackType_[std::max(1, std::min(64, asTrackKnob_)) - 1];
+        return ty.empty() || ty == "drum" || ty == "plugin" ? std::string() : ty;
+    }
+    void paramEntries(std::vector<int>& out) const
+    {
+        out.clear();
+        if (!unmeasuredType().empty()) return;
+        const int inst = instOfKnob(asTargetKnob_);
+        if (inst == 256)
+        {
+            const int ti = std::max(1, std::min(64, asTrackKnob_)) - 1;
+            const int n = ti < (int)plugNamesAll_.size() && !plugNamesAll_[ti].empty() ? (int)plugNamesAll_[ti].size() : 256;
+            for (int i = 0; i < n; ++i) out.push_back(i);
+            return;
+        }
+        if (!pb_) return;
+        for (int i = 0; i < pb_->param_table_count(); ++i)
+        {
+            int id = 0;
+            pb_->param_table_entry(i, &id, nullptr, nullptr, nullptr);
+            const bool padId = id >= 512 && id <= 553;
+            if (inst < 128 ? padId : !padId) out.push_back(i);
+        }
+    }
+    std::string trackRowText(int r) const
+    {
+        const int t = trScroll_.load() + r;   // 0-based track
+        if (populatedTracks_ <= 0) return r == 0 ? "touch POPULATE" : "";
+        if (t >= populatedTracks_) return "";
+        return std::to_string(t + 1) + " " + trackText_[t];   // user 2026-11-28: the pick is amber, no ">"
+    }
+    std::string paramRowText(int r) const
+    {
+        const std::string ut = unmeasuredType();
+        if (ut == "keygroup" || ut == "cv")   // user 2026-11-29: LEARN-only tracks: the slot's parameter here, or a hint
+        {
+            if (r != 0) return "";
+            if (!(sigOn_.load() && sigMode_.load() == 1 && sigTrack_.load() == asTrackKnob_)) return "use LEARN";
+            Target t;
+            t.mode = 1; t.track = (int8_t)sigTrack_.load(); t.inst = (int16_t)sigInst_.load(); t.id = (int16_t)sigId_.load();
+            std::string nm = targetName(t);
+            const size_t p = nm.find(": ");
+            nm = p == std::string::npos ? nm : nm.substr(p + 2);
+            return ut == "keygroup" && t.inst < 128 ? "KG " + std::to_string(t.inst + 1) + ": " + nm : nm;
+        }
+        if (!ut.empty()) return r == 0 ? (ut == "empty" ? "empty" : "TODO") : "";   // user 2026-11-28
+        std::vector<int> e;
+        paramEntries(e);
+        const int k = prScroll_.load() + r;   // shown entry: 0 = [none], k = e[k - 1]
+        if (k == 0) return "[none]";
+        if (k - 1 >= (int)e.size()) return "";
+        return paramText(e[k - 1]);
+    }
+    void listsNotify()
+    {
+        notify_[kTrQS].store(true); notify_[kPrQS].store(true);
+        for (int r = 0; r < kTrRows; ++r) notify_[trRowIdx(r)].store(true);
+        for (int r = 0; r < kPrRows; ++r) notify_[prRowIdx(r)].store(true);
+        notifyPending_ = true;
+    }
+    // ===== 2026-11-28 (user): finger-scrolled lists (audio thread) =================================
+    // One touch pad per list (ResetOnGestureEnd: the MPC resets X, then Y, when the finger lifts). Under half a
+    // row of movement = a tap: it picks the row under the finger. More = a drag: the list moves in whole rows.
+    static constexpr float kLstPitch = 56, kLstPadB = 16;   // 34 px rows   // row pitch; the pad runs 16 px below the last row
+    static float listPadH(int rows) { return rows * kLstPitch - 4 + kLstPadB; }
+    static int trRowIdx(int r) { return r < 6 ? kTrRow0 + r : kTrRowX0 + (r - 6); }
+    static int prRowIdx(int r) { return r < 10 ? kPrRow0 + r : kPrRowX0 + (r - 10); }
+    struct ListTouch { bool down = false, moved = false; float y0 = 0; int s0 = 0; };
+    ListTouch lt_[2];
+    std::atomic<int> trCount_{0}, prCount_{0};   // entries in the lists (the worker sets them)
+    int barScroll_[2] = {-1, -1}, barCount_[2] = {-1, -1};
+    void pollList(int l, int px)
+    {
+        const float x = getNormalised(px), y = getNormalised(px + 1);
+        if (x == lastSeen_[px] && y == lastSeen_[px + 1]) return;
+        lastSeen_[px] = x; lastSeen_[px + 1] = y;
+        ListTouch& tc = lt_[l];
+        const bool rest = (x == 0.0f && y == 0.0f), half = (x == 0.0f || y == 0.0f);
+        const int rows = l == 0 ? kTrRows : kPrRows;
+        const float ph = listPadH(rows);
+        std::atomic<int>& sc = l == 0 ? trScroll_ : prScroll_;
+        if (!tc.down)
+        {
+            if (rest || half) return;   // the second value of a press has not arrived yet
+            tc = ListTouch();
+            tc.down = true; tc.y0 = ph - padPx(y, ph); tc.s0 = sc.load();
+            return;
+        }
+        if (rest)
+        {
+            tc.down = false;
+            if (!tc.moved)
+            {
+                const int r = (int)std::floor(tc.y0 / kLstPitch);
+                if (r >= 0 && r < rows) { if (l == 0) pickTrack(r); else pickParam(r); }
+            }
+            return;
+        }
+        if (half) return;   // the lift has begun
+        const float d = tc.y0 - (ph - padPx(y, ph));   // > 0: the finger moved up
+        if (std::fabs(d) >= (kLstPitch - 4) * 0.5f) tc.moved = true;   // half a row (22 px)
+        if (!tc.moved) return;
+        const int count = (l == 0 ? trCount_ : prCount_).load();
+        const int s = std::max(0, std::min(std::max(0, count - rows), tc.s0 + (int)(d / kLstPitch)));
+        if (s != sc.load()) { sc.store(s); listsNotify(); }
+    }
+    // the position bar of each list: length = visible rows / entries, place = the scroll position; built from
+    // pieces 1, 2, 4 .. 512 px high (x 1 = shown, 0 = parked off the screen; y 1 - top / list height)
+    int markTr_[2] = {-2, -2}, markPr_[2] = {-2, -2};   // the last (scroll, pick) the amber rows were set for
+    void listMarks()
+    {
+        const int ts = trScroll_.load(), th = trCount_.load() > 0 ? getInt(kAsTrack) - 1 : -1;
+        if (ts != markTr_[0] || th != markTr_[1])
+        {
+            markTr_[0] = ts; markTr_[1] = th;
+            for (int r = 0; r < kTrRows; ++r) setDisp(kTrSel0 + r, ts + r == th ? 1.0f : 0.0f);
+        }
+        const int ps = prScroll_.load(), ph = prHi_.load();
+        if (ps != markPr_[0] || ph != markPr_[1])
+        {
+            markPr_[0] = ps; markPr_[1] = ph;
+            for (int r = 0; r < kPrRows; ++r) setDisp(kPrSel0 + r, ps + r == ph ? 1.0f : 0.0f);
+        }
+    }
+    void listBars()
+    {
+        listMarks();
+        for (int l = 0; l < 2; ++l)
+        {
+            const int rows = l == 0 ? kTrRows : kPrRows, base = l == 0 ? kTrBar0 : kPrBar0;
+            const int count = (l == 0 ? trCount_ : prCount_).load(), s = (l == 0 ? trScroll_ : prScroll_).load();
+            bool stray = false;   // a touch moved a piece (marker pads are touchable): put it back
+            for (int p = 0; p < 2 * kBarPieces && !stray; ++p) stray = computed_[base + p] >= 0 && getNormalised(base + p) != computed_[base + p];
+            if (s == barScroll_[l] && count == barCount_[l] && !stray) continue;
+            barScroll_[l] = s; barCount_[l] = count;
+            const float H = rows * kLstPitch - 4;
+            int len = 0, top = 0;
+            if (count > 0)
+            {
+                len = std::max(6, (int)std::lround(H * std::min(rows, count) / count));
+                top = std::max(0, std::min((int)H - len, (int)std::lround(H * s / count)));
+            }
+            int off = top;
+            for (int p = kBarPieces - 1; p >= 0; --p)
+            {
+                const bool on = ((len >> p) & 1) != 0;
+                setDisp(base + 2 * p, on ? 1.0f : 0.0f);
+                setDisp(base + 2 * p + 1, on ? 1.0f - off / H : 0.0f);
+                if (on) off += 1 << p;
+            }
+        }
+    }
+    void pickTrack(int r)
+    {
+        const int t = trScroll_.load() + r;
+        int n;
+        { std::lock_guard<std::mutex> l(asMutex_); n = populatedTracks_; }
+        if (t < n)   // user 2026-11-28: a TRACK touch only browses
+        {
+            targetForTrack(t);
+            echo(kAsTrack, (float)(t + 1));
+            browseSync();
+        }
+        listsNotify();
+    }
+    // the browse state for the lists (the knobs) -> the cache the lists and the worker read
+    // user 2026-11-29: on a plugin track Target is always Plug and its control is hidden (Target On = Off)
+    void syncTarget()
+    {
+        bool plug, cv, kg;
+        { std::lock_guard<std::mutex> l(asMutex_); const int tr = getInt(kAsTrack); plug = trackIs(tr, "plugin"); cv = trackIs(tr, "cv"); kg = trackIs(tr, "keygroup"); }
+        if (plug && getInt(kAsTarget) != 129) echo(kAsTarget, 129);
+        if (cv && getInt(kAsTarget) != 128) echo(kAsTarget, 128);    // user 2026-11-29: CV: always program-level, Target hidden
+        if (kg && getInt(kAsTarget) > kKgAll) echo(kAsTarget, kKgAll);
+        setDisp(kTgtOn, plug || cv ? 0.0f : 1.0f);
+    }
+    void browseSync()
+    {
+        syncTarget();
+        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asParamKnob_ = getInt(kAsParam); }
+        listsNotify();
+    }
+    // user 2026-11-28: a TRACK pick or a Q-Link change of Track sets Target: a plugin track -> Plug; a drum track
+    // while Target is Plug -> the slot's last pad / Prog target (A01 if none)
+    void targetForTrack(int t)
+    {
+        std::string ty;
+        { std::lock_guard<std::mutex> l(asMutex_); ty = trackType_[std::max(0, std::min(63, t))]; }
+        const int k = std::max(0, std::min(15, choiceAt(kAsSlot))), cur = getInt(kAsTarget);
+        if (ty == "plugin" && cur != 129) { lastDrumTgt_[k] = cur; echo(kAsTarget, 129); }
+        else if (ty == "drum" && cur == 129) echo(kAsTarget, (float)lastDrumTgt_[k]);
+    }
+    // user 2026-11-28: a PARAM touch assigns ([none] clears the slot; Mode Off becomes Fixed)
+    void pickParam(int r)
+    {
+        std::vector<int> e;
+        bool special;
+        { std::lock_guard<std::mutex> l(asMutex_); paramEntries(e); special = !unmeasuredType().empty(); }
+        if (special) return;
+        const int k = prScroll_.load() + r;
+        if (k == 0) { echo(kAsMode, 0); applyAssign(); return; }
+        if (k - 1 >= (int)e.size()) return;
+        echo(kAsParam, (float)e[k - 1]);
+        if (choiceAt(kAsMode) == 0) echo(kAsMode, 1);
+        applyAssign();
+    }
+    // user 2026-11-28: Mode Off clears the slot; Fixed / Row Pad change only an assigned slot (an empty slot waits
+    // for a PARAM touch)
+    void applyMode(int m)
+    {
+        Target& t = slotTarget(row(), choiceAt(kAsSlot));
+        if (m == 0) t = Target();
+        else if (!t.on()) { assignStatus(); return; }
+        else if (m == 2 && t.mode != 2) { t.mode = 2; t.inst = 0; }
+        else if (m == 1 && t.mode == 2)
+        {
+            t.mode = 1; t.track = (int8_t)getInt(kDrumTrack);
+            t.inst = (int16_t)std::max(0, std::min(127, row().note - getInt(kPadNote)));
+        }
+        markRow(selRow_); savedDirty_ = true; rowsDirty_ = true;
+        assignStatus();
+        listsNotify();
+    }
+    // 2026-11-28 round 3: the Q-Link scroll knobs, REV / CC, the assign panel (audio thread)
+    bool asInit_ = false;
+    void panelPass()
+    {
+        if (popGenA_.load() != popGenSeen_) { popGenSeen_ = popGenA_.load(); browseSync(); }
+        if (!asInit_)   // the CHANCE ASSIGN sub-page edits REV / CC; the panel starts closed
+        {
+            asInit_ = true;
+            echo(kAsOpen, 0);
+            echo(kAsSlot, (float)(12 + choiceAt(kAsOp)));
+            echoAssign();
+        }
+        {   // user 2026-11-28: the assigned slots (amber ASSIGN, the pad marks)
+            auto& w = row();
+            for (int k = 0; k < 8; ++k) setDisp(kLockOn0 + k, slotTarget(w, 4 + k).on() ? 1.0f : 0.0f);
+            const int ls = choiceAt(kLaneSel);
+            setDisp(kLaneOn, ls > 0 && slotTarget(w, ls - 1).on() ? 1.0f : 0.0f);
+            for (int k = 0; k < 4; ++k) setDisp(kLaneMark0 + k, slotTarget(w, k).on() ? 1.0f : 0.0f);
+            for (int k = 0; k < 2; ++k) setDisp(kOpMark0 + k, slotTarget(w, 12 + k).on() ? 1.0f : 0.0f);
+            if (ls != lastLaneSel_) { lastLaneSel_ = ls; textNotify(kLaneName); }
+        }
+        for (int i = kTrQS; i < kLockName0; ++i)
+        {
+            if (i == kAsTitle || i == kAsHint) continue;
+            const float v = getNormalised(i);
+            if (v == lastSeen_[i]) continue;
+            lastSeen_[i] = v;
+            if (i == kTrQS || i == kPrQS)
+            {
+                if (v == 0.5f) continue;
+                const bool pr = i == kPrQS;
+                const int rows = pr ? kPrRows : kTrRows, count = (pr ? prCount_ : trCount_).load();
+                std::atomic<int>& sc = pr ? prScroll_ : trScroll_;
+                sc.store(std::max(0, std::min(std::max(0, count - rows), sc.load() + (v > 0.5f ? 1 : -1))));
+                echo(i, 0.5f);   // back to the middle: the next Q-Link step is again one row
+                listsNotify();
+            }
+            else if (i == kAsOp) { echo(kAsSlot, (float)(12 + choiceAt(kAsOp))); echoAssign(); }
+            else if (i == kAsOpen)
+            {
+                if (choiceAt(kAsOpen) == 0) { echo(kAsSlot, (float)(12 + choiceAt(kAsOp))); echoAssign(); }
+                textNotify(kAsTitle); textNotify(kAsHint);
+            }
+            else if (v >= 0.5f)   // Lane Assign, Lock Assign 1-8
+            {
+                echo(i, 0);
+                int slot;
+                if (i == kLaneAs) { const int ls = choiceAt(kLaneSel); if (ls <= 0) continue; slot = ls - 1; }
+                else slot = 4 + (i - kLockAs0);
+                echo(kAsSlot, (float)slot);
+                echoAssign();
+                echo(kAsOpen, 1);
+                textNotify(kAsTitle); textNotify(kAsHint);
+            }
+        }
+    }
+    // the old pick buttons and UP / DOWN (2026-11-28: not on the page any more; they do nothing)
+    void onListEdit(int i, int) { echo(i, 0); }
+
+    void echoAssign()
+    {
+        const int k = choiceAt(kAsSlot);
+        const Target& t = slotTarget(row(), k);
+        echo(kAsMode, (float)t.mode);
+        if (t.on())
+        {
+            if (t.mode == 1) echo(kAsTrack, (float)std::max(1, (int)t.track));
+            bool kg;
+            { std::lock_guard<std::mutex> l(asMutex_); kg = t.mode == 1 && trackIs(t.track, "keygroup"); }
+            const int tk = t.mode == 2 ? 0 : (kg ? kgKnobOf(t) : targetKnobOf(t.inst));   // user 2026-11-29: keygroup steps
+            echo(kAsTarget, (float)tk);
+            echo(kAsParam, (float)(t.inst == 256 && t.mode == 1 ? t.id - 4096 : tableIndexOf(t.id)));
+        }
+        syncTarget();
+        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asParamKnob_ = getInt(kAsParam); }
+        listsNotify();
+        assignStatus();
+    }
+    // the slot's target from the Mode, Track, Target and Param knobs
+    void applyAssign()
+    {
+        const int k = choiceAt(kAsSlot);
+        Target& t = slotTarget(row(), k);
+        const int mode = choiceAt(kAsMode);
+        if (mode == 0) t = Target();
+        else
+        {
+            const int inst = instOfKnob(getInt(kAsTarget));
+            t.mode = (uint8_t)mode;
+            t.track = (int8_t)getInt(kAsTrack);
+            t.inst = (int16_t)(mode == 2 ? 0 : inst);
+            t.id = (int16_t)idOfParamKnob(mode == 2 ? 0 : inst, getInt(kAsParam));
+        }
+        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asParamKnob_ = getInt(kAsParam); }
+        listsNotify();
+        markRow(selRow_); savedDirty_ = true; rowsDirty_ = true;
+        assignStatus();
+    }
+    void assignStatus()
+    {
+        const Target& t = slotTarget(row(), choiceAt(kAsSlot));
+        sigOn_.store(t.on()); sigMode_.store(t.mode); sigInst_.store(t.inst); sigId_.store(t.id);
+        sigTrack_.store(t.mode == 2 ? getInt(kDrumTrack) : t.track);
+        sigGen_.fetch_add(1);
+        { std::lock_guard<std::mutex> l(asMutex_); for (int k = 0; k < 14; ++k) slotMirror_[k] = slotTarget(row(), k); }
+        for (int k = 0; k < 8; ++k) textNotify(kLockName0 + k);
+        textNotify(kLaneName);
+        textNotify(kAsTitle); textNotify(kAsHint);
+        std::string st;
+        if (!pb_) st = "paramBridge not loaded";
+        else if (asArmed_.load()) st = "LEARN: move a parameter";
+        else if (!t.on()) st = "no target";
+        else { std::lock_guard<std::mutex> l(asMutex_); st = targetName(t); }   // user 2026-11-29: the same name as under ASSIGN
+        { std::lock_guard<std::mutex> l(asMutex_); asStatus_ = st; }
+        textNotify(kAsText);
+    }
+    // LEARN result from the worker thread (audio thread)
+    void takeLearn()
+    {
+        if (!learnReady_.load(std::memory_order_acquire)) return;
+        learnReady_.store(false);
+        const int tr = learnTrack_.load(), in = learnInst_.load(), id = learnId_.load();
+        Target& t = slotTarget(row(), choiceAt(kAsSlot));
+        if (t.mode == 2 && in >= 0 && in < 128) t.id = (int16_t)id;   // row pad: only the parameter
+        else { t.mode = 1; t.track = (int8_t)tr; t.inst = (int16_t)in; t.id = (int16_t)id; }
+        markRow(selRow_); savedDirty_ = true; rowsDirty_ = true;
+        echo(kAsLearn, 0);
+        echoAssign();
     }
 
     // keep the selected hit on screen
@@ -1659,47 +2434,10 @@ private:
         if (i == kSeqPaste) { pastePending_ = true; doPaste(); }
         else { ed() = Sequence(); afterSeqChange(); }
     }
-    // 1.3: SEND k: 0-3 Lock CC 1-4 of the selected row, 4 the shown lane, 5 Rev CC, 6 CC Num (nothing while off)
-    void sendLearn(int k)
-    {
-        const Row& w = row();
-        int cc = 0;
-        if (k < 4) cc = w.lockCC[k];
-        else if (k == 4) { const int ls = choiceAt(kLaneSel); cc = ls > 0 ? w.lane[ls - 1].cc : 0; }
-        else cc = k == 5 ? w.revCC : w.ccNum;
-        if (k < 5 && cc <= 0) { echo(kSend0 + k, 0); return; }   // the CC is off: nothing
-        // measured 2026-11-22: MIDI Learn ignores a single CC, learns a moving CC, and turns off when its
-        // page is left; so SEND keeps sending until it is touched again (or 15 s), then sends 64
-        if (burstSend_ >= 0) stopBurst(true);
-        burstSend_ = k; burstCC_ = cc & 127; burstStep_ = 0; burstMs_ = msNow();
-        tickBurst();
-    }
-    void burstOut(int v)
-    {
-        const uint8_t ch = (uint8_t)(std::max(1, std::min(16, getInt(kOutCh))) - 1);
-        sendNow((uint8_t)(0xB0 | ch), (uint8_t)burstCC_, (uint8_t)v);
-        ccSent_[burstCC_] = v;
-        previewSent_ = true;   // wake the MIDI thread
-    }
-    // SEND zigzag: 0 and 127 in turn every 250 ms; ends after 15 s or on a second touch with 64
-    void tickBurst()
-    {
-        if (burstSend_ < 0) return;
-        if (msNow() - burstMs_ >= 15000.0) { stopBurst(true); return; }
-        while (msNow() >= burstMs_ + 250.0 * burstStep_)
-        {
-            burstOut((burstStep_ & 1) ? 127 : 0);
-            ++burstStep_;
-        }
-    }
-    // end the zigzag at 64; setOff: also switch the SEND button off (time limit, or another SEND started)
-    void stopBurst(bool setOff)
-    {
-        if (burstSend_ < 0) return;
-        burstOut(64);
-        if (setOff) echo(kSend0 + burstSend_, 0);
-        burstSend_ = -1;
-    }
+    // direct-params: the SEND buttons of 1.3 (MIDI Learn helpers) do nothing; the parameters stay for old projects
+    void sendLearn(int k) { echo(kSend0 + k, 0); }
+    void tickBurst() {}
+    void stopBurst(bool) {}
     void doPaste()
     {
         if (!g_clipMutex.try_lock()) return;   // another instance is copying: try again in the next block
@@ -1789,6 +2527,31 @@ private:
         {
             case kSequence: setEdSeq(std::max(0, std::min(kSeqs - 1, iv - 1))); break;
             case kSelRow: selectRow(iv - 1); keepVisible(); break;
+            // direct-params: ASSIGN
+            case kAsSlot: echoAssign(); break;
+            case kAsPopulate:   // user 2026-11-29: fetch the track texts and plugin parameter names now
+                if (iv && pb_) { populateReq_.store(true); wake_.post(); }
+                echo(kAsPopulate, 0);
+                break;
+            case kAsTrack: targetForTrack(iv - 1); browseSync(); break;   // user 2026-11-28: browse only
+            case kAsTarget: kgTargetEdit(iv); browseSync(); break;   // user 2026-11-29: a keygroup slot switches its layer
+            case kAsParam: browseSync(); break;
+            case kAsMode: applyMode(iv); break;
+            case kAsLearn:
+                if (iv && pb_) { asArmed_.store(true); wake_.post(); }
+                else { asArmed_.store(false); echo(kAsLearn, 0); }
+                assignStatus();
+                break;
+            case kAsAll:
+                if (iv)
+                {
+                    const int k = choiceAt(kAsSlot);
+                    const Target t = slotTarget(row(), k);
+                    for (int r = 0; r < kRows; ++r) { slotTarget(ed().rows[r], k) = t; markRow(r); }
+                    savedDirty_ = true; rowsDirty_ = true;
+                    echo(kAsAll, 0);
+                }
+                break;
             case kHitRow:
                 if (h && iv - 1 != selRow_ && moveToRow(std::max(0, std::min(kRows - 1, iv - 1)), h->st)) { echoRow(); echoHit(); preview(); }
                 else echo(kHitRow, (float)(selRow_ + 1));   // no hit, or it does not fit there
@@ -1800,7 +2563,7 @@ private:
             case kRDir: s.dir = std::max(0, std::min(2, iv)); echo(kRDir, (float)s.dir); savedDirty_ = true; break;
             case kRevCC: s.revCC = std::max(0, std::min(127, iv)); savedDirty_ = true; break;
             case kCCNum: s.ccNum = std::max(0, std::min(127, iv)); savedDirty_ = true; break;
-            case kCCRest: s.ccRest = std::max(0, std::min(127, iv)); savedDirty_ = true; break;
+            case kCCRest: s.ccRest = std::max(0, std::min(127, iv)); s.ccRestV = valOf127(s.ccRest); markRow(selRow_); savedDirty_ = true; break;   // direct-params: the CC op's rest value
             case kRSteps:
             {
                 // 2026-11-22 (user): a Range End at the last step follows Steps (16 -> 1 -> 16 gives 16 again);
@@ -1887,11 +2650,15 @@ private:
             case kRFine: s.fine = std::max(-10, std::min(10, iv)); savedDirty_ = true; textNotify(kRFine); break;
             // 1.3: locks of the selected hit, lock CCs of the selected row
             case kLock0: case kLock0 + 1: case kLock0 + 2: case kLock0 + 3:
-                if (h) { h->lock[i - kLock0] = (int8_t)std::max(-1, std::min(127, iv)); markRow(selRow_); }
+            case kLock4: case kLock4 + 1: case kLock4 + 2: case kLock4 + 3:
+            {
+                const int k = i < kLock4 ? i - kLock0 : 4 + (i - kLock4);
+                if (h) { h->lock[k] = (int16_t)std::max(-1, std::min(kValMax, iv)); markRow(selRow_); }
                 else echo(i, -1);
                 break;
+            }
             case kLockCC0: case kLockCC0 + 1: case kLockCC0 + 2: case kLockCC0 + 3:
-                s.lockCC[i - kLockCC0] = (uint8_t)ccOfIndex(iv); savedDirty_ = true;
+                echo(i, 0);   // direct-params: Lock CCs are gone (targets)
                 break;
             // 1.3: LANE
             case kLaneSel: echo(kLaneSel, (float)choiceAt(kLaneSel)); echoLane(); echoLaneKnobs(); viewDirty_ = true; break;
@@ -1907,8 +2674,8 @@ private:
             case kLnValue:
             {
                 const int ls = choiceAt(kLaneSel);
-                if (ls > 0) { row().lane[ls - 1].val[lnCur_[selRow_][ls - 1]] = (uint8_t)std::max(0, std::min(127, iv)); savedDirty_ = true; }
-                else if (h) { h->v = std::max(0.01f, std::min(1.0f, iv / 127.0f)); markRow(selRow_); echo(kVel, h->v * 100); }
+                if (ls > 0) { row().lane[ls - 1].val[lnCur_[selRow_][ls - 1]] = (uint16_t)std::max(0, std::min(kValMax, iv)); savedDirty_ = true; }
+                else if (h) { h->v = std::max(0.01f, std::min(1.0f, iv / (float)kValMax)); markRow(selRow_); echo(kVel, h->v * 100); }
                 echoLaneKnobs();
                 break;
             }
@@ -1916,17 +2683,17 @@ private:
             {
                 const int ls = choiceAt(kLaneSel);
                 if (ls <= 0) break;   // VEL has no settings
-                CcLane& L = s.lane[ls - 1];
+                ParamLane& L = s.lane[ls - 1];
                 switch (i)
                 {
-                    case kLnCC: L.cc = (uint8_t)ccOfIndex(iv); break;
+                    case kLnCC: echo(kLnCC, 0); break;   // direct-params: the lane has a target, not a CC
                     case kLnSteps: L.steps = (uint8_t)std::max(1, std::min(kMaxSteps, iv)); viewDirty_ = true; break;
                     case kLnRate: L.rate = (uint8_t)std::max(0, std::min(kNumRates - 1, iv)); break;
                     case kLnMode: L.mode = (uint8_t)std::max(0, std::min(1, iv)); break;
                     case kLnRatio: L.ratio = (uint8_t)std::max(0, std::min(kNumRatios - 1, iv)); textNotify(kLnFine); break;
                     case kLnFine: L.fine = (int8_t)std::max(-10, std::min(10, iv)); textNotify(kLnFine); break;
                     case kLnDir: L.dir = (uint8_t)std::max(0, std::min(2, iv)); break;
-                    case kLnRest: L.rest = (uint8_t)std::max(0, std::min(127, iv)); break;
+                    case kLnRest: L.rest = (uint16_t)std::max(0, std::min(kValMax, iv)); break;
                 }
                 savedDirty_ = true;
                 break;
@@ -2286,17 +3053,17 @@ private:
     {
         const int ls = choiceAt(kLaneSel);
         if (ls <= 0) return;
-        CcLane& L = row().lane[ls - 1];
+        ParamLane& L = row().lane[ls - 1];
         const int step = (int)std::floor(posOfPx(padPx(tc.x, kLW) / kLK));
-        const int v = (int)std::lround(std::max(0.0f, std::min(1.0f, padPx(tc.y, kVelH) / kVelH)) * 127.0f);
+        const int v = (int)std::lround(std::max(0.0f, std::min(1.0f, padPx(tc.y, kVelH) / kVelH)) * (float)kValMax);
         if (step < 0 || step >= L.steps) return;
         if (gLnLast_ >= 0 && gLnLast_ != step)
         {
             const int a = gLnLast_, va = L.val[a], d = step > a ? 1 : -1;
             for (int k = a + d; k != step; k += d)
-                L.val[k] = (uint8_t)std::lround(va + (v - va) * (double)(k - a) / (step - a));
+                L.val[k] = (uint16_t)std::lround(va + (v - va) * (double)(k - a) / (step - a));
         }
-        L.val[step] = (uint8_t)v;
+        L.val[step] = (uint16_t)v;
         gLnLast_ = step;
         lnCur_[selRow_][ls - 1] = step;   // 2026-11-24: a touch sets the cursor
         echoLaneKnobs();
@@ -2591,11 +3358,11 @@ private:
         // 1.3: LANE: the bars of the shown CC lane on this page (0 = no bar)
         {
             const int ls = choiceAt(kLaneSel);
-            const CcLane* L = ls > 0 ? &row().lane[ls - 1] : nullptr;
+            const ParamLane* L = ls > 0 ? &row().lane[ls - 1] : nullptr;
             for (int j = 0; j < kMaxSteps; ++j)
             {
                 const int step = viewStart_ + j;
-                setDisp(kLnBarY0 + j, (L && j < (int)z && step < L->steps) ? L->val[step] / 127.0f : 0.0f);
+                setDisp(kLnBarY0 + j, (L && j < (int)z && step < L->steps) ? L->val[step] / (float)kValMax : 0.0f);
             }
             // 2026-11-24: the cursor of the CC lane: a see-through column as wide as the step, behind the bars
             const int cs = L ? lnCur_[selRow_][ls - 1] : -1;
@@ -2627,6 +3394,8 @@ private:
             int n = 0;
             while (ring_.pop(m, t)) { deliver(m); ++n; }
             if (n) alsa_.flush();
+            int pt, pi, pid, pv;
+            while (prRing_.pop(pt, pi, pid, pv)) pbSend(pt, pi, pid, pv);   // direct-params
         }
         uint8_t m[3];
         int64_t t;
@@ -2649,8 +3418,123 @@ private:
 #ifdef PERCSEQ_TEST
             if (testHoldNotify.load()) continue;
 #endif
+            assignWork();
+            listWork();
             notifyPass();
         }
+        if (pb_ && watching_) pb_->watch_end();
+    }
+    // 2026-11-28 (worker thread): the entry counts, the highlighted PARAM entry and the scroll of the lists
+    // (user round 3: after a browse change PARAM shows the slot's parameter at the top if it is on that track,
+    // else the top of the list). Works only when something changed.
+    int lwTgt_ = -1, lwTrk_ = -1, lwPop_ = -1;
+    unsigned lwGen_ = ~0u, lwSig_ = ~0u, populateGen_ = 0;
+    std::atomic<int> sigOn_{0}, sigMode_{0}, sigTrack_{0}, sigInst_{0}, sigId_{0}, prHi_{-1};
+    std::atomic<unsigned> sigGen_{0};
+    void listWork()
+    {
+        int tgt, trk, pop;
+        unsigned gen;
+        { std::lock_guard<std::mutex> l(asMutex_); tgt = asTargetKnob_; trk = asTrackKnob_; pop = populatedTracks_; gen = populateGen_; }
+        const unsigned sg = sigGen_.load();
+        if (tgt == lwTgt_ && trk == lwTrk_ && pop == lwPop_ && gen == lwGen_ && sg == lwSig_) return;
+        const bool browsed = tgt != lwTgt_ || trk != lwTrk_ || pop != lwPop_ || gen != lwGen_;
+        lwTgt_ = tgt; lwTrk_ = trk; lwPop_ = pop; lwGen_ = gen; lwSig_ = sg;
+        std::vector<int> e;
+        bool special;
+        { std::lock_guard<std::mutex> l(asMutex_); paramEntries(e); special = !unmeasuredType().empty(); }
+        const int count = special ? 1 : (int)e.size() + 1;   // + [none]
+        int hi = special ? -1 : 0;
+        if (special && sigOn_.load() && sigMode_.load() == 1 && sigTrack_.load() == trk)   // user 2026-11-29: the LEARN-only row amber
+        {
+            std::lock_guard<std::mutex> l(asMutex_);
+            const std::string& ty = trackType_[std::max(1, std::min(64, trk)) - 1];
+            if (ty == "keygroup" || ty == "cv") hi = 0;
+        }
+        const int inst = instOfKnob(tgt), sInst = sigInst_.load(), sMode = sigMode_.load();
+        const bool instOk = sMode == 2 ? inst < 128 : inst == sInst;
+        if (!special && sigOn_.load() && sigTrack_.load() == trk && instOk)
+            for (int k = 0; k < (int)e.size(); ++k)
+            {
+                int id = 4096 + e[k];
+                if (inst != 256 && pb_) pb_->param_table_entry(e[k], &id, nullptr, nullptr, nullptr);
+                if (id == sigId_.load()) { hi = k + 1; break; }
+            }
+        trCount_.store(pop); prCount_.store(count); prHi_.store(hi);
+        auto clampS = [](int s, int rows, int n) { return std::max(0, std::min(std::max(0, n - rows), s)); };
+        int ps = prScroll_.load();
+        if (browsed) ps = hi > 0 ? hi : 0;   // the slot's parameter at the top, or the top of the list
+        else if (hi >= 0) { if (hi < ps) ps = hi; else if (hi >= ps + kPrRows) ps = hi - kPrRows + 1; }
+        prScroll_.store(clampS(ps, kPrRows, count));
+        int ts = trScroll_.load(), t = trk - 1;
+        if (t >= 0 && t < pop) { if (t < ts) ts = t; else if (t >= ts + kTrRows) ts = t - kTrRows + 1; }
+        trScroll_.store(clampS(ts, kTrRows, pop));
+        for (int r = 0; r < kTrRows; ++r) notify_[trRowIdx(r)].store(true);
+        for (int r = 0; r < kPrRows; ++r) notify_[prRowIdx(r)].store(true);
+        notify_[kTrQS].store(true); notify_[kPrQS].store(true);
+    }
+    // direct-params (worker thread): LEARN polling and the name caches of the ASSIGN page
+    void assignWork()
+    {
+        if (!pb_) return;
+        buildLayers();   // user 2026-11-29: layer families for the keygroup Target (once)
+        if (asArmed_.load())
+        {
+            if (!watching_) { pb_->watch_begin(); watching_ = true; }
+            else
+            {
+                int tr = 0, in = 0, id = 0;
+                float v = 0;
+                const int rc = pb_->watch_poll(&tr, &in, &id, &v);
+                if (rc == -1) pb_->watch_begin();
+                else if (rc == 1)
+                {
+                    char ty[16] = {0}, pn[64] = {0};
+                    pb_->track_info(tr, ty, sizeof ty, pn, sizeof pn);
+                    if (!(in == 256 && std::strcmp(pn, "percSeq") == 0))   // our own knobs echo: not a move
+                    {
+                        if (tr >= 1 && tr <= 64)   // 2026-11-29: the learned track's type and text, also without POPULATE
+                        {
+                            std::lock_guard<std::mutex> l(asMutex_);
+                            if (trackType_[tr - 1].empty()) trackType_[tr - 1] = ty;
+                            if (trackText_[tr - 1].empty()) trackText_[tr - 1] = pn[0] ? std::string(pn) : std::string(ty);
+                        }
+                        learnTrack_.store(tr); learnInst_.store(in); learnId_.store(id);
+                        learnReady_.store(true, std::memory_order_release);
+                        asArmed_.store(false);
+                        pb_->watch_end(); watching_ = false;
+                    }
+                }
+            }
+        }
+        else if (watching_) { pb_->watch_end(); watching_ = false; }
+        // the knob texts: only when POPULATE was pressed (user, 2026-11-29: no fetch on a timer)
+        if (!populateReq_.exchange(false)) return;
+        const int n = pb_->track_count();
+        std::array<std::string, 64> tt, ty64;
+        std::vector<std::vector<std::string>> names(64);
+        int plugTracks = 0;
+        for (int i = 0; i < 64; ++i)
+        {
+            if (i >= n) { tt[i] = "-"; continue; }
+            char ty[16] = {0}, pn[64] = {0};
+            pb_->track_info(i + 1, ty, sizeof ty, pn, sizeof pn);
+            tt[i] = pn[0] ? std::string(pn) : std::string(ty);   // user 2026-11-28: number + name (no "plugin")
+            ty64[i] = std::strcmp(ty, "plugin") == 0 && std::strcmp(pn, "(empty)") == 0 ? std::string("empty") : std::string(ty);
+            const int np = pb_->plug_param_count(i + 1);
+            if (np > 0) ++plugTracks;
+            for (int k = 0; k < np && k < 4096; ++k) { char nm[64] = {0}; pb_->plug_param_name(i + 1, k, nm, sizeof nm); names[i].emplace_back(nm); }
+        }
+        char st[64];
+        std::snprintf(st, sizeof st, "populated: %d tracks, %d plugins", n, plugTracks);
+        { std::lock_guard<std::mutex> l(asMutex_); trackText_ = tt; trackType_ = ty64; plugNamesAll_.swap(names); asStatus_ = st; populatedTracks_ = std::min(64, n); ++populateGen_; }
+        popGenA_.fetch_add(1);   // user 2026-11-29: the audio thread re-checks Target (track types are known now)
+        for (int r = 0; r < kTrRows; ++r) notify_[trRowIdx(r)].store(true);
+        for (int r = 0; r < kPrRows; ++r) notify_[prRowIdx(r)].store(true);
+        notify_[kAsText].store(true);
+        for (int k = 0; k < 8; ++k) notify_[kLockName0 + k].store(true);
+        notify_[kLaneName].store(true);
+        notify_[kAsTrack].store(true); notify_[kAsParam].store(true);
     }
     // At most kMaxNotify reports to the host for each pass, round-robin from where the last pass
     // stopped; the rest go out in the next passes. Every report is an audioMasterAutomate, which the
@@ -2715,7 +3599,7 @@ public:
     long testSkips = 0;                            // row-blocks ticked once (idle)
 private:
 #endif
-    double laneSq_[kRows][kCcLanes] = {};          // 2026-11-25: its step length in quarter notes (cacheRows)
+    double laneSq_[kRows][kParamLanes] = {};          // 2026-11-25: its step length in quarter notes (cacheRows)
     bool rowLive_[kRows] = {}, rowPend_[kRows] = {}, rowStarted_[kRows] = {};   // 1.1: row on/off while playing
     int tIdx_ = 0, edSeq_ = 0, engSeq_ = 0, selRow_ = 0, sel_ = -1, viewStart_ = 0;
     // 2026-11-25: the drawing slots of the shown hits (refreshView): in use, row, start
@@ -2742,9 +3626,9 @@ private:
     // 1.3: CC lanes and locks
     static constexpr long kNoStep = -2147483647L;
     double lnAnchor_[kRows] = {};
-    long lnN_[kRows][kCcLanes];
-    int lnIdx_[kRows][kCcLanes];
-    int ccSent_[128];
+    long lnN_[kRows][kParamLanes];
+    int lnIdx_[kRows][kParamLanes];
+    int laneSent_[kRows][kParamLanes];   // direct-params: last value each lane set (-1 = none since stop)
     uint32_t rng_ = 0x9e3779b9u;
     int gLnLast_ = -1;
     int ccState_[kRows] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
@@ -2764,7 +3648,7 @@ private:
     std::atomic<int> tSel_{0}, tCount_{0}, tView0_{0}, tZoom_{16}, tPages_{1};
     std::atomic<int> tLnMode_{0}, tLnStep_{1}, tLnVal_{0};   // 2026-11-24: LANE knob texts
     long long lnKey_ = -1;   // 2026-11-24: the last LANE knob state that was shown
-    int lnCur_[kRows][kCcLanes] = {};   // 2026-11-24: the cursor step of each row's CC lanes (not saved)
+    int lnCur_[kRows][kParamLanes] = {};   // 2026-11-24: the cursor step of each row's CC lanes (not saved)
     std::atomic<bool> tMore_{false};
     std::atomic<int> tKept_{0};   // 2026-11-22: kept hits of the selected row
     std::atomic<int> tChOp_[kLanes] = {}, tChProb_[kLanes] = {}, tChAmt_[kLanes] = {};
@@ -2772,8 +3656,7 @@ private:
     bool clearArmed_ = false;
     bool seqArmed_[2] = {false, false}, pastePending_ = false;   // 1.3: PASTE, CLEAR armed
     double seqArmMs_[2] = {0, 0};
-    int burstSend_ = -1, burstCC_ = 0, burstStep_ = 0;   // SEND zigzag: which SEND is on (-1 = none)
-    double burstMs_ = 0;
+    int burstSend_ = -1;   // direct-params: SEND is inert (always -1)
     double clearArmMs_ = 0;
     std::atomic<bool> notify_[kNumParams];
     // 2026-11-22: scratch lists for kept hits: Steps changes (audio thread), save and load (UI thread)
@@ -2802,6 +3685,52 @@ private:
     std::atomic<int> laneOp_[kLanes] = {};
 
     rt::TimedRing ring_;
+    // direct-params: parameter changes from the audio thread to the MIDI thread, which hands them to paramBridge
+    class ParamRing
+    {
+    public:
+        bool push(int t, int i, int id, int v)
+        {
+            const uint32_t h = head_.load(std::memory_order_relaxed);
+            if (h - tail_.load(std::memory_order_acquire) >= kSize) return false;
+            M& m = buf_[h & (kSize - 1)];
+            m.t = (int16_t)t; m.i = (int16_t)i; m.id = (int16_t)id; m.v = (uint16_t)v;
+            head_.store(h + 1, std::memory_order_release);
+            return true;
+        }
+        bool pop(int& t, int& i, int& id, int& v)
+        {
+            const uint32_t tl = tail_.load(std::memory_order_relaxed);
+            if (tl == head_.load(std::memory_order_acquire)) return false;
+            const M& m = buf_[tl & (kSize - 1)];
+            t = m.t; i = m.i; id = m.id; v = m.v;
+            tail_.store(tl + 1, std::memory_order_release);
+            return true;
+        }
+    private:
+        struct M { int16_t t, i, id; uint16_t v; };
+        static constexpr uint32_t kSize = 2048;
+        M buf_[kSize];
+        std::atomic<uint32_t> head_{0}, tail_{0};
+    };
+    ParamRing prRing_;
+    // direct-params: ASSIGN state
+    mutable std::mutex asMutex_;
+    std::array<std::string, 64> trackText_;
+    std::atomic<unsigned> popGenA_{0};
+    unsigned popGenSeen_ = 0;
+    std::array<std::string, 64> trackType_;   // POPULATE: drum, plugin, keygroup, midi, cv, audio
+    int lastDrumTgt_[16] = {};   // per slot: the last pad / Prog target before a plugin track was picked
+    std::vector<std::vector<std::string>> plugNamesAll_;   // plugin parameter names per track (POPULATE)
+    std::atomic<bool> populateReq_{false};
+    std::string asStatus_;
+    int asTargetKnob_ = 0, asTrackKnob_ = 1, asParamKnob_ = 0, populatedTracks_ = 0;
+    std::atomic<int> trScroll_{0}, prScroll_{0};
+    std::atomic<bool> asArmed_{false}, learnReady_{false};
+    std::atomic<int> learnTrack_{0}, learnInst_{0}, learnId_{0};
+    bool watching_ = false, rowsDirty_ = false;
+    const PbApi* pb_ = nullptr;      // paramBridge (NULL: not loaded)
+    double bpm_ = 120.0;
     rt::Wakeup wake_;
     alsa::Output alsa_;
     char clientName_[48] = {};
@@ -2814,6 +3743,10 @@ public:
     std::mutex testMutex_;
     std::vector<std::array<uint8_t, 3>> testLog_;
     struct TestEmit { double t, at; int type, a, b; };
+    struct TestParam { double t; int track, inst, id, val; };
+    void testSetPb(const PbApi* a) { pb_ = a; }   // direct-params: a fake paramBridge
+    void testPbSend(int t, int in, int id, int v) { pbSend(t, in, id, v); }   // 2026-11-29: All Layers
+    std::vector<TestParam> testParams_;   // direct-params: parameter changes (time, resolved target, 0..1000)
     std::vector<TestEmit> testEmits_;   // emitted queue events (audio thread, test build only)
     struct TestStep { double t; int row, step; };
     std::vector<TestStep> testSteps_;

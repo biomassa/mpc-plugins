@@ -33,9 +33,9 @@ constexpr float kEps = 1e-6f;
 constexpr float kMinLen = 0.05f;
 
 // ---- chance ops (index = op number, same as dingus.pgRoll.js) ------------------------------------
-enum Unit : uint8_t { U_NONE, U_ST, U_TO, U_PTS, U_GATE, U_X, U_DEG, U_REP, U_RND, U_PCT };
+enum Unit : uint8_t { U_NONE, U_ST, U_TO, U_PTS, U_GATE, U_X, U_DEG, U_REP, U_RND, U_PCT, U_CC };
 struct OpInfo { const char* name; int lo, hi, def; Unit unit; };
-constexpr int kNumOps = 31;   // 2.4: GLIDE, NO GLIDE, DELAY % appended (not in the Max original)
+constexpr int kNumOps = 33;   // direct-params 2026-11-28: + PARAM, P MAX (user)   // 2.4: GLIDE, NO GLIDE, DELAY % appended (not in the Max original)
 inline const OpInfo& opInfo(int op)
 {
     static const OpInfo ops[kNumOps] = {
@@ -51,13 +51,14 @@ inline const OpInfo& opInfo(int op)
         {"HOLD", 0, 0, 0, U_NONE}, {"P PREV", 0, 0, 0, U_NONE}, {"P NEXT", 0, 0, 0, U_NONE},
         {"VEL?", 1, 100, 20, U_RND},
         {"GLIDE", 10, 100, 50, U_PCT}, {"NO GLIDE", 0, 0, 0, U_NONE},
-        {"DELAY %", 1, 100, 25, U_PCT}};
+        {"DELAY %", 1, 100, 25, U_PCT},
+        {"PARAM", 0, 127, 64, U_CC}, {"P MAX", 0, 0, 0, U_NONE}};
     return ops[(op >= 0 && op < kNumOps) ? op : 0];
 }
 // Op knob order (2.4.0). The sequence stores the op id; the knob shows the ops in this order,
 // so DELAY % sits after DELAY and saved sequences keep their ops.
 constexpr int kOpOrder[kNumOps] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-                                   21, 30, 22, 23, 24, 25, 26, 27, 28, 29};
+                                   21, 30, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32};
 inline int opOfChoice(int c) { return kOpOrder[(c >= 0 && c < kNumOps) ? c : 0]; }
 inline int choiceOfOp(int op)
 {
@@ -140,6 +141,33 @@ struct CcLane
     CcLane() { std::memset(val, 64, sizeof val); }
 };
 
+// direct-params: p-locks and parameter lanes drive MPC parameters through paramBridge (no CC, no MIDI Learn)
+constexpr int kLocks = 8;           // p-locks per note (was 4 Lock CCs)
+constexpr int kValMax = 1000;       // lane and lock values 0..1000 (was 0..127) = parameter 0..1
+// A parameter target (common/param_bridge_api.h): mode 0 = none, 1 = fixed (track, inst, id). (percSeq also has
+// mode 2 = row pad; scalaSeq has no rows.)
+struct Target
+{
+    uint8_t mode = 0;
+    int8_t track = 0;        // 1-based normal track
+    int16_t inst = 0;        // 0..127 pad, 256 plugin, 257 program
+    int16_t id = 0;          // MPC parameter id (plugin: 4096 + index)
+    int16_t pad = 0;
+    bool on() const { return mode == 1; }
+};
+inline uint16_t valOf127(int v) { return (uint16_t)std::lround(std::max(0, std::min(127, v)) * (double)kValMax / 127.0); }
+// direct-params: a parameter lane: one value (0..1000) per step; sets its target when the value changes
+constexpr int kParamLanes = 4;
+struct ParamLane
+{
+    Target tgt;
+    uint8_t steps = 16, rate = kDefLaneRate, mode = 0, ratio = kDefRatio, dir = 0;
+    int8_t fine = 0;
+    uint16_t rest = 500;
+    uint16_t val[kMaxSteps];
+    ParamLane() { for (uint16_t& v : val) v = 500; }
+};
+
 struct Note
 {
     float st = 0, len = 1;   // steps
@@ -150,7 +178,17 @@ struct Note
     float gl = 0;            // glide 0..1 steps
     float d = 0.5f;          // duty 0.05..0.95
     Cell ch[kLanes];
-    int8_t lock[4] = {-1, -1, -1, -1};   // 2.8: p-lock values 0..127, -1 = off (sent with Lock CC 1-4)
+    int16_t lock[kLocks] = {-1, -1, -1, -1, -1, -1, -1, -1};   // direct-params: p-lock values 0..1000, -1 = off
+};
+// the note layout of project format SSQ5 (4 locks 0..127)
+struct NoteV5
+{
+    float st, len;
+    int16_t pitch;
+    int8_t r, fd;
+    float v, gl, d;
+    Cell ch[kLanes];
+    int8_t lock[4];
 };
 // the note layout of project format SSQ4 (no locks)
 struct NoteV4
@@ -168,8 +206,10 @@ struct Sequence
     int rStart = 0, rEnd = 15;   // play range, whole steps
     float swing = 50;            // 50..75 %
     int mode = 0, ratio = kDefRatio, fine = 0;   // 2.8: Rate Mode (0 musical, 1 ratio), Ratio, Fine (1/100)
-    uint8_t lockCC[4] = {0, 0, 0, 0};            // 2.8: CC numbers of the locks (0 = off)
-    CcLane lane[kCcLanes];                       // 2.8
+    Target lockTgt[kLocks];                      // direct-params: the targets of the 8 locks
+    ParamLane lane[kParamLanes];                 // direct-params: 4 parameter lanes (were 2 CC lanes)
+    Target parTgt, maxTgt;                       // 2026-11-28: PARAM sets parTgt to Amount; P MAX sets maxTgt to 1000
+    uint8_t parRest = 64;                        // parTgt after a note without PARAM (0..127)
     int count = 0;
     int kept = 0;                // 2026-11-22: kept notes after the active ones (common/kept_hits.h)
     Note notes[kMaxNotes];
@@ -249,7 +289,7 @@ struct Sequence
         for (int l = 0; l < kLanes; ++l)
             if (a.ch[l].op != b.ch[l].op || a.ch[l].ptn != b.ch[l].ptn || a.ch[l].amt != b.ch[l].amt
                 || a.ch[l].prob != b.ch[l].prob) return false;
-        for (int k = 0; k < 4; ++k) if (a.lock[k] != b.lock[k]) return false;
+        for (int k = 0; k < kLocks; ++k) if (a.lock[k] != b.lock[k]) return false;
         return true;
     }
     // all notes at full length (sorted) into out[kMaxNotes]; returns how many
@@ -346,7 +386,7 @@ inline float opValue(const Cell& c, const Sequence& s, const Tuning& t, int note
     if (o.unit == U_DEG) { hi = std::min(o.hi, t.periodDegrees()); if (!a) a = t.periodDegrees(); }
     if (o.unit == U_TO) hi = std::min(o.hi, s.steps);
     if (o.unit == U_ST) hi = std::max(1, std::min(o.hi, s.rEnd - s.rStart));
-    if (!a && o.unit != U_GATE) a = o.def;
+    if (!a && o.unit != U_GATE && o.unit != U_CC) a = o.def;
     a = std::max(o.lo, std::min(hi, a));
     return o.unit == U_GATE ? gateSteps(a) : (float)a;
 }

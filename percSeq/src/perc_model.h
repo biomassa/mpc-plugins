@@ -159,6 +159,22 @@ struct Cell
     float prob = 0.0f;   // 0..1
 };
 
+// direct-params: p-locks and parameter lanes drive MPC parameters through paramBridge (no CC, no MIDI Learn)
+constexpr int kLocks = 8;           // p-locks per hit (was 4 Lock CCs)
+constexpr int kValMax = 1000;       // lane and lock values 0..1000 (was 0..127) = parameter 0..1
+
+// A parameter target (common/param_bridge_api.h): mode 0 = none, 1 = fixed (track, inst, id),
+// 2 = row pad (inst = the pad of the playing row: its note - Pad 1 Note; track = the Drum Track; id fixed).
+struct Target
+{
+    uint8_t mode = 0;
+    int8_t track = 0;        // 1-based normal track (fixed)
+    int16_t inst = 0;        // 0..127 pad, 256 plugin, 257 program (fixed)
+    int16_t id = 0;          // MPC parameter id (plugin: 4096 + index)
+    int16_t pad = 0;
+    bool on() const { return mode == 1 || mode == 2; }
+};
+
 struct Hit
 {
     float st = 0, len = 1;   // steps of its row
@@ -168,7 +184,16 @@ struct Hit
     int8_t fd = 0;           // fade -50..50
     int16_t nd = 0;          // 1.1: Nudge in 1/96 step; the hit's Move position is st - nd / 96
     Cell ch[kLanes];
-    int8_t lock[4] = {-1, -1, -1, -1};   // 1.3: p-lock values 0..127, -1 = off (sent with Lock CC 1-4 of the sound's row)
+    int16_t lock[kLocks] = {-1, -1, -1, -1, -1, -1, -1, -1};   // p-lock values 0..1000, -1 = off (Lock targets of the sound's row)
+};
+// the hit layout of project formats PSQ3 and PSQ4 (4 locks 0..127)
+struct HitV3
+{
+    float st, len, v, d;
+    int8_t r, fd;
+    int16_t nd;
+    Cell ch[kLanes];
+    int8_t lock[4];
 };
 // the hit layout of project formats PSQ1 and PSQ2 (no locks)
 struct HitV2
@@ -179,7 +204,7 @@ struct HitV2
     Cell ch[kLanes];
 };
 
-// 1.3: a CC lane: one value per step, its own length, rate and direction; sends CC `cc` (0 = off)
+// 1.3 CC lane of PSQ3/PSQ4 (load only)
 constexpr int kCcLanes = 2;
 struct CcLane
 {
@@ -188,6 +213,20 @@ struct CcLane
     uint8_t val[kMaxSteps];
     CcLane() { std::memset(val, 64, sizeof val); }
 };
+
+// direct-params: a parameter lane: one value (0..1000) per step, its own length, rate and direction; sets its
+// target when the value changes; Rest is set when the MPC stops
+constexpr int kParamLanes = 4;
+struct ParamLane
+{
+    Target tgt;
+    uint8_t steps = 16, rate = kDefRate, mode = 0, ratio = kDefRatio, dir = 0;
+    int8_t fine = 0;
+    uint16_t rest = 500;
+    uint16_t val[kMaxSteps];
+    ParamLane() { for (uint16_t& v : val) v = 500; }
+};
+inline uint16_t valOf127(int v) { return (uint16_t)std::lround(std::max(0, std::min(127, v)) * (double)kValMax / 127.0); }
 
 struct Row
 {
@@ -198,11 +237,13 @@ struct Row
     int dir = 0;                 // 0 forward, 1 reverse, 2 random
     int note = 36;               // the MIDI note the row plays
     float vel = 100;             // 0..100 %: scales the velocity of its hits
-    int revCC = 102, ccNum = 14, ccRest = 64;
+    int revCC = 102, ccNum = 14, ccRest = 64;   // 1.x CC numbers: loaded, not used (direct-params)
+    Target revTgt, ccTgt;        // direct-params: SMP REV sets revTgt to 1000 (rest 0); CC sets ccTgt to Amount
+    uint16_t ccRestV = 500;      // value of ccTgt after a hit without the CC op (0..1000)
     bool on = true;              // 1.1: an off row stops and sends nothing
     int mode = 0, ratio = kDefRatio, fine = 0;   // 1.3: Rate Mode (0 musical, 1 ratio), Ratio, Fine (1/100)
-    uint8_t lockCC[4] = {0, 0, 0, 0};            // 1.3: CC numbers of the locks (0 = off)
-    CcLane lane[kCcLanes];                       // 1.3
+    Target lockTgt[kLocks];                      // direct-params: the targets of the 8 locks
+    ParamLane lane[kParamLanes];                 // direct-params: 4 parameter lanes (were 2 CC lanes)
     int count = 0;
     int kept = 0;                // 2026-11-22: kept hits after the active ones (common/kept_hits.h)
     Hit hits[kMaxHits];
@@ -263,7 +304,7 @@ struct Row
         for (int l = 0; l < kLanes; ++l)
             if (a.ch[l].op != b.ch[l].op || a.ch[l].ptn != b.ch[l].ptn || a.ch[l].amt != b.ch[l].amt
                 || a.ch[l].prob != b.ch[l].prob) return false;
-        for (int k = 0; k < 4; ++k) if (a.lock[k] != b.lock[k]) return false;
+        for (int k = 0; k < kLocks; ++k) if (a.lock[k] != b.lock[k]) return false;
         return true;
     }
     // all hits at full length (sorted) into out[kMaxHits]; returns how many

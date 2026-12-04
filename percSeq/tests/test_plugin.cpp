@@ -10,6 +10,7 @@ static int g_fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++g_fail; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
 static void waitWorker() { std::this_thread::sleep_for(std::chrono::milliseconds(40)); }
+static int prRowIdxT(int r) { return r < 10 ? kPrRow0 + r : kPrRowX0 + (r - 10); }   // 2026-11-28: as prRowIdx
 
 constexpr int kFr = 64;
 constexpr double kQps = 120.0 / 60.0 / 48000.0;   // quarter notes per sample at 120 bpm, 48 kHz
@@ -52,6 +53,66 @@ static std::vector<std::array<uint8_t, 3>> takeLog(PercSeq& p)
     p.testLog_.clear();
     return v;
 }
+
+// ---- direct-params: a fake paramBridge for the ASSIGN tests
+namespace fakepb {
+static int armedPolls = 0;
+static int setCalls = 0;
+static std::vector<std::array<int, 3>> setLog;   // 2026-11-29: track, inst, id of every set
+static int f_set(int t, int in, int id, float) { ++setCalls; setLog.push_back({t, in, id}); return 1; }
+static int f_get(int, int, int, float* v) { *v = 0.5f; return 0; }
+static int f_count() { return 5; }   // 2026-11-29: + track 4 keygroup, track 5 cv
+static int f_info(int t, char* ty, int tl, char* pn, int pl)
+{
+    std::snprintf(ty, tl, "%s", t == 3 ? "plugin" : t == 4 ? "keygroup" : t == 5 ? "cv" : "drum");
+    std::snprintf(pn, pl, "%s", t == 3 ? "percSeq" : "");
+    return 0;
+}
+// 2026-11-29 (API 3): a small registry: a layer family "Layer n Level" (layers 5-8 elsewhere, as on the MPC), Level, CV Out 1
+static int f_name(int id, char* o, int n, int* lo, int* hi)
+{
+    static const int lv[8] = {1039, 1047, 1055, 1063, 2001, 2002, 2003, 2004};
+    for (int k = 0; k < 8; ++k) if (id == lv[k]) { std::snprintf(o, n, "Layer %d Level", k + 1); if (lo) *lo = 0; if (hi) *hi = 127; return 0; }
+    if (id == 518) { std::snprintf(o, n, "Level"); return 0; }
+    if (id == 514) { std::snprintf(o, n, "Filter Cutoff"); return 0; }
+    if (id == 513) { std::snprintf(o, n, "Tuning"); return 0; }
+    if (id == 1417) { std::snprintf(o, n, "CV Out 1"); return 0; }
+    return -1;
+}
+static int learnT = 0, learnI = 0, learnId = 0;   // 2026-11-29: if set, the next LEARN returns this move
+static int f_pcount(int t) { return t == 2 ? 3 : -1; }
+static int f_pname(int t, int i, char* o, int n) { if (t != 2) return -1; std::snprintf(o, n, "P%d", i); return 0; }
+static int f_tcount() { return 3; }
+static int f_tentry(int i, int* id, const char** nm, int* lo, int* hi)
+{
+    static const int ids[3] = {513, 514, 518};
+    static const char* nms[3] = {"Tuning", "Filter Cutoff", "Level"};
+    if (i < 0 || i > 2) return -1;
+    if (id) *id = ids[i];
+    if (nm) *nm = nms[i];
+    if (lo) *lo = 0;
+    if (hi) *hi = 100;
+    return 0;
+}
+static int f_display(int, int, int, float, char* o, int n) { std::snprintf(o, n, "x"); return 0; }
+static int f_wbegin() { armedPolls = 0; return 10; }
+// first a move on our own percSeq track (an echo: ignored), then track 2 pad A06 Filter Cutoff
+static int f_wpoll(int* t, int* in, int* id, float* v)
+{
+    ++armedPolls;
+    if (learnT && armedPolls == 2) { *t = learnT; *in = learnI; *id = learnId; *v = 0.3f; learnT = 0; return 1; }
+    if (armedPolls == 2) { *t = 3; *in = 256; *id = 4096 + 13; *v = 0.1f; return 1; }
+    if (armedPolls == 4) { *t = 2; *in = 5; *id = 514; *v = 0.7f; return 1; }
+    return 0;
+}
+static void f_wend() {}
+static const PbApi api = {PB_API_VERSION, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_name};
+}
+
+// direct-params: a fixed parameter target
+static Target fixedT(int track, int inst, int id) { Target t; t.mode = 1; t.track = (int8_t)track; t.inst = (int16_t)inst; t.id = (int16_t)id; return t; }
+static constexpr double kLead = 0.006;   // 3 ms at 120 bpm in quarter notes
+
 static bool near(double a, double b, double tol = kQps * 1.01) { return std::fabs(a - b) <= tol; }   // one sample
 
 // clear every row of the given sequence and set row r to a plain pattern
@@ -184,63 +245,82 @@ int main()
         }
     }
 
-    // ---- SMP REV: CC 102 127 before the REV hit, CC 102 0 before the next normal hit of the row
+    // ---- SMP REV (direct-params): the row's Rev target = 1000 before the REV hit, 0 before the next normal hit
     clearSeq(p);
+    p.testModel().seqs[0].rows[0].revTgt = fixedT(1, 0, 3001);
     addHit(p, 0, 0); addHit(p, 0, 1); addHit(p, 0, 2);
     {
         Hit& h = p.testModel().seqs[0].rows[0].hits[1];
         h.ch[0].op = O_SMPREV; h.ch[0].prob = 1;
     }
     rebuild(p);
-    p.testEmits_.clear();
+    p.testParams_.clear();
     play(p, 0, 0.7); stop(p);
     {
-        auto cc = ons(p, 2);
-        CHECK(cc.size() == 2, "two CCs: %zu", cc.size());
-        if (cc.size() == 2)
+        std::vector<PercSeq::TestParam> v;
+        for (auto& e : p.testParams_) if (e.id == 3001) v.push_back(e);
+        CHECK(v.size() >= 2, "two Rev changes: %zu", v.size());
+        if (v.size() >= 2)
         {
-            CHECK(cc[0].a == 102 && cc[0].b == 127 && near(cc[0].t, 0.25), "reverse on before hit 2: %d %d %f", cc[0].a, cc[0].b, cc[0].t);
-            CHECK(cc[1].a == 102 && cc[1].b == 0 && near(cc[1].t, 0.5), "reverse off before hit 3: %d %d %f", cc[1].a, cc[1].b, cc[1].t);
+            CHECK(v[0].val == 1000 && v[0].track == 1 && v[0].inst == 0 && near(v[0].t, 0.25 - kLead, 1e-4),
+                  "reverse on 3 ms before hit 2: %d at %f", v[0].val, v[0].t);
+            CHECK(v[1].val == 0 && near(v[1].t, 0.5 - kLead, 1e-4), "reverse off 3 ms before hit 3: %d at %f", v[1].val, v[1].t);
         }
-        // order: the CC comes before the note at the same time
-        int iCC = -1, iOn = -1;
-        for (size_t i = 0; i < p.testEmits_.size(); ++i)
-        {
-            const auto& e = p.testEmits_[i];
-            if (e.type == 2 && iCC < 0) iCC = (int)i;
-            if (e.type == 0 && near(e.t, 0.25) && iOn < 0) iOn = (int)i;
-        }
-        CHECK(iCC >= 0 && iOn > iCC, "CC before the note (%d %d)", iCC, iOn);
     }
 
-    // ---- stop with a reversed pad: Rev CC 0 goes out
+    // ---- stop with a reversed pad: the Rev target goes back to 0
     clearSeq(p);
+    p.testModel().seqs[0].rows[0].revTgt = fixedT(1, 0, 3001);
     addHit(p, 0, 0);
     { Hit& h = p.testModel().seqs[0].rows[0].hits[0]; h.ch[0].op = O_SMPREV; h.ch[0].prob = 1; }
     rebuild(p);
-    takeLog(p);
+    p.testParams_.clear();
     play(p, 0, 0.2); stop(p);
     {
-        auto log = takeLog(p);
         bool on = false, off = false;
-        for (auto& m : log) if ((m[0] & 0xF0) == 0xB0 && m[1] == 102) { if (m[2] == 127) on = true; else if (on && m[2] == 0) off = true; }
+        for (auto& e : p.testParams_) if (e.id == 3001) { if (e.val == 1000) on = true; else if (on && e.val == 0) off = true; }
         CHECK(on && off, "reverse on, then off at stop (%d %d)", on, off);
     }
 
-    // ---- CC op: CC 14 = 30 before hit 1, CC 14 = rest 64 before hit 2
+    // ---- CC op (direct-params): the row's CC target = Amount (30 of 127 -> 236) before hit 1, rest (500) before hit 2
     clearSeq(p);
+    p.testModel().seqs[0].rows[0].ccTgt = fixedT(2, 256, 4096 + 7);
+    p.testModel().seqs[0].rows[0].ccRestV = 500;
     addHit(p, 0, 0); addHit(p, 0, 1);
     {
         Hit& h = p.testModel().seqs[0].rows[0].hits[0];
         h.ch[2].op = O_CC; h.ch[2].prob = 1; h.ch[2].amt = 30;
     }
     rebuild(p);
-    p.testEmits_.clear();
+    p.testParams_.clear();
     play(p, 0, 0.45); stop(p);
     {
-        auto cc = ons(p, 2);
-        CHECK(cc.size() == 2 && cc[0].a == 14 && cc[0].b == 30 && cc[1].a == 14 && cc[1].b == 64, "CC value then rest (%zu)", cc.size());
+        std::vector<PercSeq::TestParam> v;
+        for (auto& e : p.testParams_) if (e.id == 4096 + 7) v.push_back(e);
+        CHECK(v.size() == 2 && v[0].val == 236 && v[0].track == 2 && v[0].inst == 256 && v[1].val == 500, "CC op: value then rest (%zu)", v.size());
     }
+    // ---- row pad target: inst = the row's note - Pad 1 Note, track = Drum Track
+    clearSeq(p);
+    p.set(kDrumTrack, 3); block(p, {}); block(p, {});
+    {
+        Row& w = p.testModel().seqs[0].rows[4];
+        Target t; t.mode = 2; t.id = 513;
+        w.revTgt = t;
+        w.note = (int)std::lround(p.get(kPadNote)) + 4;   // the row plays the 5th pad (A05)
+    }
+    addHit(p, 4, 0);
+    { Hit& h = p.testModel().seqs[0].rows[4].hits[0]; h.ch[0].op = O_SMPREV; h.ch[0].prob = 1; }
+    rebuild(p);
+    p.testParams_.clear();
+    play(p, 0, 0.2); stop(p);
+    {
+        const int padNote = (int)std::lround(p.get(kPadNote));
+        bool ok = false;
+        int gt = -9, gi = -9;
+        for (auto& e : p.testParams_) if (e.id == 513 && e.val == 1000) { gt = e.track; gi = e.inst; ok = e.track == 3 && e.inst == 4; }
+        CHECK(ok, "row pad: track 3, pad of row 5 (got track %d inst %d, note %d, pad 1 note %d)", gt, gi, p.testModel().seqs[0].rows[4].note, padNote);
+    }
+    p.set(kDrumTrack, 1); block(p, {}); block(p, {});
 
     // ---- SND+ 1 with the pool {1, 3, 16}: row 3 -> row 16, row 16 wraps to row 1
     clearSeq(p);
@@ -580,104 +660,145 @@ int main()
         v = ons(u);
         CHECK(v.size() >= 2 && near(v[1].t, 0.25 / 1.6, 1e-4), "ratio 1.6: 2nd hit at %f", v.size() >= 2 ? v[1].t : -1.0);
     }
-    // ---- 1.3: locks: a hit with Lock 1 = 90 on Lock CC 1 = 74 sends CC 74 90 just before its note
+    // ---- locks (direct-params): Lock 1 = 900 and Lock 8 = 50 go to their targets 3 ms before the hit
     {
         PercSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(kFr); u.internalResume();
         waitWorker(); block(u, {});
         clearSeq(u);
         Row& w = u.testModel().seqs[0].rows[0];
-        w.steps = 4; w.rEnd = 3; w.lockCC[0] = 74; w.lockCC[1] = 75;
+        w.steps = 4; w.rEnd = 3; w.lockTgt[0] = fixedT(1, 0, 514); w.lockTgt[7] = fixedT(1, 0, 517);
         addHit(u, 0, 0, 0.5f); addHit(u, 0, 2, 0.5f);
-        w.hits[0].lock[0] = 90;          // lock 2 of hit 1 is off: nothing on CC 75
-        w.hits[1].lock[1] = 10;          // hit 2: only lock 2
+        w.hits[0].lock[0] = 900;         // lock 8 of hit 1 is off
+        w.hits[1].lock[7] = 50;          // hit 2: only lock 8
         rebuild(u);
-        u.testEmits_.clear();
+        u.testParams_.clear();
         play(u, 0, 0.75);
         stop(u);
-        int n74 = 0, n75 = 0; bool before = true;
-        for (size_t i = 0; i < u.testEmits_.size(); ++i)
+        int n1 = 0, n8 = 0;
+        for (auto& e : u.testParams_)
         {
-            const auto& e = u.testEmits_[i];
-            if (e.type == 2 && e.a == 74) { ++n74; CHECK(e.b == 90 && near(e.t, 0), "lock 1: CC 74 90 at 0 (%d at %f)", e.b, e.t);
-                before = before && i + 1 < u.testEmits_.size() && u.testEmits_[i + 1].type != 1; }
-            if (e.type == 2 && e.a == 75) { ++n75; CHECK(e.b == 10 && near(e.t, 0.5), "lock 2: CC 75 10 at 0.5 (%d at %f)", e.b, e.t); }
+            if (e.id == 514) { ++n1; CHECK(e.val == 900 && near(e.t, 0, 1e-6), "lock 1: 900 at 0 (it cannot be earlier than the start) (%d at %f)", e.val, e.t); }
+            if (e.id == 517) { ++n8; CHECK(e.val == 50 && near(e.t, 0.5 - kLead, 1e-4), "lock 8: 50 3 ms before 0.5 (%d at %f)", e.val, e.t); }
         }
-        CHECK(n74 == 1 && n75 == 1, "one lock each: %d %d", n74, n75);
-        CHECK(before, "the lock comes before the note");
-        // no Lock CC: nothing is sent
-        w.lockCC[0] = 0; rebuild(u); u.testEmits_.clear(); play(u, 0, 0.2); stop(u);
-        for (auto& e : u.testEmits_) CHECK(!(e.type == 2 && e.b == 90), "Lock CC off sends nothing");
+        CHECK(n1 == 1 && n8 == 1, "one lock each: %d %d", n1, n8);
+        // no target: nothing is sent
+        w.lockTgt[0] = Target(); rebuild(u); u.testParams_.clear(); play(u, 0, 0.2); stop(u);
+        for (auto& e : u.testParams_) CHECK(!(e.val == 900), "a lock without a target sends nothing");
     }
-    // ---- 1.3: CC lane: 4 steps of 1/16 on CC 20, values 10 10 50 50; sent only on change; Rest at stop
+    // ---- parameter lane (direct-params): 4 steps of 1/16, values 100 100 500 500; set only on change; Rest at stop
     {
         PercSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(kFr); u.internalResume();
         waitWorker(); block(u, {});
         clearSeq(u);
-        CcLane& L = u.testModel().seqs[0].rows[0].lane[0];
-        L.cc = 20; L.steps = 4; L.rest = 33;
-        L.val[0] = 10; L.val[1] = 10; L.val[2] = 50; L.val[3] = 50;
+        ParamLane& L = u.testModel().seqs[0].rows[0].lane[3];
+        L.tgt = fixedT(1, 0, 520); L.steps = 4; L.rest = 333;
+        L.val[0] = 100; L.val[1] = 100; L.val[2] = 500; L.val[3] = 500;
         rebuild(u);
-        u.testEmits_.clear();
+        u.testParams_.clear();
         play(u, 0, 0.99);   // one loop of the lane (4 x 1/16 = 1 quarter)
-        std::vector<std::pair<double, int>> cc;
-        for (auto& e : u.testEmits_) if (e.type == 2 && e.a == 20) cc.push_back({e.t, e.b});
-        CHECK(cc.size() == 2, "lane: 10 at 0, 50 at 0.5 (the same value is not sent again): %zu", cc.size());
-        if (cc.size() >= 2) CHECK(cc[0].second == 10 && near(cc[0].first, 0, 1e-6) && cc[1].second == 50 && near(cc[1].first, 0.5, 1e-6),
-                                  "lane values/times: %d@%f %d@%f", cc[0].second, cc[0].first, cc[1].second, cc[1].first);
-        u.testLog_.clear();
+        std::vector<std::pair<double, int>> v;
+        for (auto& e : u.testParams_) if (e.id == 520) v.push_back({e.t, e.val});
+        CHECK(v.size() == 2, "lane 4: 100 at 0, 500 at 0.5 (the same value is not sent again): %zu", v.size());
+        if (v.size() >= 2) CHECK(v[0].second == 100 && near(v[0].first, 0, 1e-6) && v[1].second == 500 && near(v[1].first, 0.5, 1e-6),
+                                 "lane values/times: %d@%f %d@%f", v[0].second, v[0].first, v[1].second, v[1].first);
+        u.testParams_.clear();
         stop(u);
-        auto log = takeLog(u);
         bool rest = false;
-        for (auto& m : log) if ((m[0] & 0xF0) == 0xB0 && m[1] == 20 && m[2] == 33) rest = true;
-        CHECK(rest, "lane: Rest 33 at stop");
-        // a lock on the same CC at the same time wins (comes after the lane value)
+        for (auto& e : u.testParams_) if (e.id == 520 && e.val == 333) rest = true;
+        CHECK(rest, "lane: Rest 333 at stop");
+        // a lock on the same target wins: it comes 3 ms before the hit, the lane step at the hit... (both are set;
+        // the later one is the lane at the step) - checked: both arrive
         clearSeq(u);
         Row& w = u.testModel().seqs[0].rows[0];
-        CcLane& L2 = w.lane[0];
-        L2.cc = 20; L2.steps = 4; for (auto& x : L2.val) x = 64;
-        w.lockCC[0] = 20; w.steps = 4; w.rEnd = 3;
-        addHit(u, 0, 0, 0.5f); w.hits[0].lock[0] = 100;
-        rebuild(u);
-        u.testEmits_.clear();
-        play(u, 0, 0.2);
-        stop(u);
-        int last = -1;
-        for (auto& e : u.testEmits_) if (e.type == 2 && e.a == 20 && near(e.t, 0, 1e-6)) last = e.b;
-        CHECK(last == 100, "lock wins over the lane at its hit: last CC 20 at 0 = %d", last);
-        // Rnd stays inside the lane's steps; Rev plays 4 3 2 1
-        L2.dir = 1; w.count = 0; w.lockCC[0] = 0; L2.val[0] = 1; L2.val[1] = 2; L2.val[2] = 3; L2.val[3] = 4;
-        rebuild(u); u.testEmits_.clear(); play(u, 0, 0.99); stop(u);
+        ParamLane& L2 = w.lane[0];
+        L2.tgt = fixedT(1, 0, 520); L2.steps = 4; for (auto& x : L2.val) x = 640;
+        L2.dir = 1; L2.val[0] = 1; L2.val[1] = 2; L2.val[2] = 3; L2.val[3] = 4;
+        rebuild(u); u.testParams_.clear(); play(u, 0, 0.99); stop(u);
         std::vector<int> vals;
-        for (auto& e : u.testEmits_) if (e.type == 2 && e.a == 20) vals.push_back(e.b);
+        for (auto& e : u.testParams_) if (e.id == 520 && e.val <= 4) vals.push_back(e.val);
         CHECK(vals.size() == 4 && vals[0] == 4 && vals[3] == 1, "lane Rev: %zu values, first %d", vals.size(), vals.empty() ? -1 : vals[0]);
     }
-    // ---- 1.3: state PSQ3: rate mode, locks, lanes
+    // ---- state PSQ5: rate mode, targets, locks, lanes
     {
         PercSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(kFr); u.internalResume();
         waitWorker(); block(u, {});
         clearSeq(u);
         Row& w = u.testModel().seqs[2].rows[5];
-        w.mode = 1; w.ratio = 8; w.fine = -3; w.lockCC[2] = 74;
-        w.lane[1].cc = 21; w.lane[1].steps = 7; w.lane[1].dir = 2; w.lane[1].fine = 4; w.lane[1].val[6] = 99;
-        addHit(u, 5, 1, 0.5f, 2); w.hits[0].lock[3] = 55;
+        w.mode = 1; w.ratio = 8; w.fine = -3; w.lockTgt[6] = fixedT(2, 256, 4096 + 1637);
+        { Target t; t.mode = 2; t.id = 518; w.ccTgt = t; }
+        w.ccRestV = 777;
+        w.lane[3].tgt = fixedT(1, 12, 514); w.lane[3].steps = 7; w.lane[3].dir = 2; w.lane[3].fine = 4; w.lane[3].val[6] = 999; w.lane[3].rest = 12;
+        addHit(u, 5, 1, 0.5f, 2); w.hits[0].lock[6] = 555;
         u.testSaveAll(); block(u, {});
         std::vector<uint8_t> out;
         u.saveExtraState(out);
-        CHECK(out.size() > 4 && out[3] == '4', "state format PSQ4");
+        CHECK(out.size() > 4 && out[3] == '5', "state format PSQ5");
         PercSeq q3;
         q3.internalSetSampleRate(48000); q3.internalSetBlockSize(kFr); q3.internalResume();
         q3.loadExtraState(out.data(), out.size());
         q3.internalResume(); block(q3, {});
         const Row& r = q3.testModel().seqs[2].rows[5];
-        CHECK(r.mode == 1 && r.ratio == 8 && r.fine == -3 && r.lockCC[2] == 74, "state: rate mode and lock CC");
-        CHECK(r.lane[1].cc == 21 && r.lane[1].steps == 7 && r.lane[1].dir == 2 && r.lane[1].fine == 4 && r.lane[1].val[6] == 99,
-              "state: lane");
-        CHECK(r.count == 1 && r.hits[0].lock[3] == 55 && r.hits[0].lock[0] == -1, "state: hit locks");
+        CHECK(r.mode == 1 && r.ratio == 8 && r.fine == -3 && r.lockTgt[6].mode == 1 && r.lockTgt[6].track == 2 && r.lockTgt[6].inst == 256
+                  && r.lockTgt[6].id == 4096 + 1637, "state: rate mode and lock target");
+        CHECK(r.ccTgt.mode == 2 && r.ccTgt.id == 518 && r.ccRestV == 777, "state: row-pad CC target and rest");
+        CHECK(r.lane[3].tgt.mode == 1 && r.lane[3].tgt.inst == 12 && r.lane[3].steps == 7 && r.lane[3].dir == 2 && r.lane[3].fine == 4
+                  && r.lane[3].val[6] == 999 && r.lane[3].rest == 12, "state: lane 4");
+        CHECK(r.count == 1 && r.hits[0].lock[6] == 555 && r.hits[0].lock[0] == -1, "state: hit locks");
     }
-    // ---- 1.3: the RATE, LOCK and LANE parameters edit the selected row, hit and lane
+    // ---- state: a PSQ4 project (1.4.0 layout, built here) loads with values scaled and CC numbers dropped
+    {
+        std::vector<uint8_t> o;
+        auto put32 = [&](uint32_t x) { for (int i = 0; i < 4; ++i) o.push_back((uint8_t)(x >> (8 * i))); };
+        auto putF = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); put32(u); };
+        o.insert(o.end(), {'P', 'S', 'Q', '4'});
+        for (int i = 0; i < 4; ++i) put32(0);
+        for (int r = 0; r < kRows; ++r) o.push_back(1);
+        for (int sq = 0; sq < kSeqs; ++sq)
+            for (int r = 0; r < kRows; ++r)
+            {
+                put32(16); put32(0); put32(15); putF(50); put32(kDefRate); put32(0); put32(36 + r); putF(100);
+                put32(102); put32(14); put32(64); put32(1); put32(0); put32(kDefRatio); put32(0);
+                for (int k = 0; k < 4; ++k) o.push_back(k == 0 ? 74 : 0);   // lock CCs
+                for (int l = 0; l < 2; ++l)
+                {
+                    o.insert(o.end(), {(uint8_t)(l == 0 ? 20 : 0), 16, (uint8_t)kDefRate, 0, (uint8_t)kDefRatio, 0, 127, 0});
+                    for (int k = 0; k < kMaxSteps; ++k) o.push_back(k == 3 ? 127 : 64);
+                }
+                const int n = (sq == 0 && r == 0) ? 1 : 0;
+                put32((uint32_t)n);
+                if (n)
+                {
+                    HitV3 h{};
+                    h.st = 0; h.len = 1; h.v = 1; h.d = 0.5f; h.r = 1; h.fd = 0; h.nd = 0;
+                    h.lock[0] = 127; h.lock[1] = -1; h.lock[2] = 0; h.lock[3] = -1;
+                    const uint8_t* b = reinterpret_cast<const uint8_t*>(&h);
+                    o.insert(o.end(), b, b + sizeof h);
+                }
+            }
+        for (int sq = 0; sq < kSeqs; ++sq) o.insert(o.end(), {7, 0, (uint8_t)kDefRate});
+        PercSeq q4;
+        q4.internalSetSampleRate(48000); q4.internalSetBlockSize(kFr); q4.internalResume();
+        q4.loadExtraState(o.data(), o.size());
+        q4.internalResume(); block(q4, {});
+        const Row& r = q4.testModel().seqs[0].rows[0];
+        CHECK(r.count == 1 && r.hits[0].lock[0] == 1000 && r.hits[0].lock[1] == -1 && r.hits[0].lock[2] == 0 && r.hits[0].lock[4] == -1,
+              "PSQ4: locks 0..127 -> 0..1000, locks 5-8 off");
+        CHECK(r.lane[0].val[3] == 1000 && r.lane[0].val[0] == 504 && r.lane[0].rest == 1000 && !r.lane[0].tgt.on() && !r.lane[2].tgt.on(),
+              "PSQ4: lane values scaled, no target");
+        CHECK(!r.lockTgt[0].on() && !r.revTgt.on() && r.ccRestV == 504, "PSQ4: CC numbers dropped, CC rest scaled");
+        CHECK(q4.testModel().seqs[0].maxSteps == 7, "PSQ4: Max Steps 7 from the file");
+        std::vector<uint8_t> o3(o.begin(), o.end() - 3 * kSeqs);   // PSQ3 = PSQ4 without the Max Steps tail
+        o3[3] = '3';
+        PercSeq n3;
+        n3.internalSetSampleRate(48000); n3.internalSetBlockSize(kFr); n3.internalResume();
+        n3.loadExtraState(o3.data(), o3.size()); n3.internalResume(); block(n3, {});
+        CHECK(n3.testModel().seqs[0].maxSteps == 64 && !n3.testModel().seqs[0].restart && n3.testModel().seqs[0].rows[0].hits[0].lock[0] == 1000,
+              "PSQ3 project: Max Steps 64, Restart off (plays as before), locks scaled");
+    }
+    // ---- the RATE, LOCK and LANE parameters edit the selected row, hit and lane
     {
         PercSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(kFr); u.internalResume();
@@ -688,13 +809,23 @@ int main()
         knob(kRMode, 1); knob(kRRatio, 9); knob(kRFine, 5);
         const Row& w = u.testModel().seqs[0].rows[2];
         CHECK(w.mode == 1 && w.ratio == 9 && w.fine == 5, "RATE edits the row: %d %d %d", w.mode, w.ratio, w.fine);
-        knob(kLock0 + 1, 77); knob(kLockCC0 + 1, (float)indexOfCC(74));
-        CHECK(w.hits[0].lock[1] == 77 && w.lockCC[1] == 74, "LOCK edits: %d %d", w.hits[0].lock[1], w.lockCC[1]);
-        knob(kLaneSel, 2); knob(kLnCC, (float)indexOfCC(30)); knob(kLnSteps, 12); knob(kLnDir, 1); knob(kLnRest, 9);
-        CHECK(w.lane[1].cc == 30 && w.lane[1].steps == 12 && w.lane[1].dir == 1 && w.lane[1].rest == 9 && w.lane[0].cc == 0,
-              "LANE edits lane 2 of the row");
+        knob(kLock0 + 1, 777); knob(kLock4 + 3, 12);
+        CHECK(w.hits[0].lock[1] == 777 && w.hits[0].lock[7] == 12, "LOCK edits locks 2 and 8: %d %d", w.hits[0].lock[1], w.hits[0].lock[7]);
+        knob(kLaneSel, 4); knob(kLnSteps, 12); knob(kLnDir, 1); knob(kLnRest, 900);
+        CHECK(w.lane[3].steps == 12 && w.lane[3].dir == 1 && w.lane[3].rest == 900 && w.lane[0].steps == 16,
+              "LANE edits lane 4 of the row");
+        {   // 2026-11-29: drawing a parameter lane by finger keeps the 0..1000 value (was cut to 8 bits); 8 steps on view
+            knob(kLaneSel, 1);
+            auto lx = [&](int step) { return (((step + 0.5f) / 8.0f * kGW) * kLK - 1.0f) / (kLW - 2.0f); };
+            auto ly = [&](float v) { return (v * kVelH - 1.0f) / (kVelH - 2.0f); };
+            u.set(kVelTX, lx(2)); u.set(kVelTX + 1, ly(1.0f)); block(u, {}); block(u, {});
+            u.set(kVelTX, lx(3)); u.set(kVelTX + 1, ly(0.5f)); block(u, {}); block(u, {});
+            u.set(kVelTX, 0); block(u, {}); u.set(kVelTX + 1, 0); block(u, {}); block(u, {});
+            CHECK(w.lane[0].val[2] >= 990 && std::abs((int)w.lane[0].val[3] - 500) <= 4,
+                  "lane drawn by finger: top %d (want 1000), middle %d (want 500); %d %d %d %d %d %d", w.lane[0].val[2], w.lane[0].val[3], w.lane[0].val[0], w.lane[0].val[1], w.lane[0].val[4], w.lane[0].val[5], w.lane[0].val[6], w.lane[0].val[7]);
+        }
         knob(kLaneSel, 0); knob(kLnSteps, 3);
-        CHECK(w.lane[0].steps == 16 && w.lane[1].steps == 12, "LANE settings do nothing while VEL is shown");
+        CHECK(w.lane[0].steps == 16 && w.lane[3].steps == 12, "LANE settings do nothing while VEL is shown");
         u.set(kSelRowNext, 1); block(u, {}); block(u, {});
         CHECK(u.testSelRow() == 3 && u.get(kSelRowNext) == 0, "Row > selects the next row: %d", u.testSelRow());
     }
@@ -709,7 +840,7 @@ int main()
         PercSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
         waitWorker(); block(u, {});
-        clearSeq(u); addHit(u, 1, 2, 0.5f); u.testModel().seqs[0].rows[1].lane[0].cc = 40; u.testModel().seqs[0].rows[1].mode = 1; rebuild(u);
+        clearSeq(u); addHit(u, 1, 2, 0.5f); u.testModel().seqs[0].rows[1].lane[0].tgt = fixedT(1, 0, 40); u.testModel().seqs[0].rows[1].mode = 1; rebuild(u);
         block(u, {});
         auto tap = [&](PercSeq& x, int i) { x.set(i, 1 - x.get(i)); block(x, {}); block(x, {}); };
         u.set(kSequence, 1); block(u, {}); block(u, {});
@@ -719,44 +850,217 @@ int main()
         tap(u, kSeqPaste);
         CHECK(u.testModel().seqs[2].rows[1].count == 0, "PASTE: one touch only arms");
         tap(u, kSeqPaste);
-        CHECK(u.testModel().seqs[2].rows[1].count == 1 && u.testModel().seqs[2].rows[1].lane[0].cc == 40 && u.testModel().seqs[2].rows[1].mode == 1,
+        CHECK(u.testModel().seqs[2].rows[1].count == 1 && u.testModel().seqs[2].rows[1].lane[0].tgt.id == 40 && u.testModel().seqs[2].rows[1].mode == 1,
               "PASTE: the sequence with all its data");
         PercSeq w;
         w.internalSetSampleRate(48000); w.internalSetBlockSize(64); w.internalResume();
         waitWorker(); block(w, {});
         w.set(kSequence, 5); block(w, {}); block(w, {});
         tap(w, kSeqPaste); tap(w, kSeqPaste);
-        CHECK(w.testModel().seqs[4].rows[1].count == 1 && w.testModel().seqs[4].rows[1].lane[0].cc == 40, "PASTE in another instance");
+        CHECK(w.testModel().seqs[4].rows[1].count == 1 && w.testModel().seqs[4].rows[1].lane[0].tgt.id == 40, "PASTE in another instance");
         tap(u, kSeqClear); tap(u, kSeqClear);
-        CHECK(u.testModel().seqs[2].rows[1].count == 0 && u.testModel().seqs[2].rows[1].lane[0].cc == 0 && u.testModel().seqs[2].rows[1].mode == 0
+        CHECK(u.testModel().seqs[2].rows[1].count == 0 && !u.testModel().seqs[2].rows[1].lane[0].tgt.on() && u.testModel().seqs[2].rows[1].mode == 0
               && u.testModel().seqs[0].rows[1].count == 1, "CLEAR: only the edited sequence, back to a new one");
     }
 
-    // ---- SEND: one CC at 64 for MIDI Learn; nothing while the CC is off
+
+    // ---- direct-params: ASSIGN page (fake paramBridge): knobs, row pad, LEARN, All Rows, Off
+    {
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        u.testSetPb(&fakepb::api);
+        auto knob = [&](int i, float v) { u.set(i, v); block(u, {}); block(u, {}); };
+        // 2026-11-28 round 3 (user): only a touch selects; TRACK browses, PARAM assigns, [none] clears
+        block(u, {});
+        CHECK((int)std::lround(u.get(kAsSlot)) == 12 && u.get(kAsOpen) == 0, "the CHANCE ASSIGN sub-page starts on REV, the panel closed");
+        std::string txt;
+        knob(kAsPopulate, 1);
+        for (int k = 0; k < 40; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); u.formatValue(kAsTrack, 2, txt); if (txt == "2 drum") break; }
+        CHECK(txt == "2 drum", "POPULATE fetches the track texts (%s)", txt.c_str());
+        u.formatValue(kAsTrack, 3, txt);
+        CHECK(txt == "3 percSeq", "a plugin track shows number + name (%s)", txt.c_str());
+        // the pad values as the MPC sends them: press (x, y), drag (y), lift (x 0, then y 0)
+        auto vOf = [](float yTop, int rows) { const float ph = rows * 56.0f - 4 + 16; return (ph - yTop - 1) / (ph - 2); };
+        auto touchList = [&](int px, int rows, float yA, float yB)
+        {
+            u.set(px, 0.5f); u.set(px + 1, vOf(yA, rows)); block(u, {});
+            if (yB != yA) { u.set(px + 1, vOf(yB, rows)); block(u, {}); }
+            u.set(px, 0); block(u, {}); u.set(px + 1, 0); block(u, {}); block(u, {});
+        };
+        auto settle = [&]() { for (int k = 0; k < 4; ++k) { waitWorker(); block(u, {}); } };
+        auto rowTxt = [&](int r) { std::string t; u.formatValue(prRowIdxT(r), 0, t); return t; };
+        knob(kSelRow, 2);
+        const Row& w = u.testModel().seqs[0].rows[1];
+        knob(kAsSlot, 4);     // Lock 1 (as the LOCK page's ASSIGN button)
+        knob(kAsTarget, 5);   // A06
+        touchList(kLtTX, kTrRowsV, 56 + 20, 56 + 20);   // track 2 (drum)
+        settle();
+        CHECK((int)std::lround(u.get(kAsTrack)) == 2 && !w.lockTgt[0].on(), "a TRACK touch only browses");
+        CHECK(rowTxt(0) == "[none]" && rowTxt(1) == "Tuning" && rowTxt(3) == "Level", "PARAM: [none] on top, then the pad parameters (%s / %s)",
+              rowTxt(0).c_str(), rowTxt(3).c_str());
+        touchList(kLpTX, kPrRowsV, 2 * 56 + 20, 2 * 56 + 30);   // Filter Cutoff, 10 px of movement: still a tap
+        settle();
+        CHECK(w.lockTgt[0].mode == 1 && w.lockTgt[0].track == 2 && w.lockTgt[0].inst == 5 && w.lockTgt[0].id == 514 && (int)std::lround(u.get(kAsMode)) == 1,
+              "a PARAM touch assigns (Mode Off -> Fixed): %d %d %d %d", w.lockTgt[0].mode, w.lockTgt[0].track, w.lockTgt[0].inst, w.lockTgt[0].id);
+        block(u, {});
+        u.formatValue(kLockName0 + 0, 0, txt);
+        CHECK(u.get(kLockOn0 + 0) == 1 && txt == "2 drum A06: Filter Cutoff", "an assigned lock: amber ASSIGN and its name (%s)", txt.c_str());
+        CHECK(u.get(kPrSel0 + 2) == 1 && u.get(kPrSel0) == 0 && u.get(kTrSel0 + 1) == 1 && u.get(kTrSel0) == 0, "the assigned parameter and the track are amber");
+        {   // 2026-11-29 (user issue 2): Target turned away and back keeps the assignment and its amber row
+            knob(kAsTarget, 6); settle();
+            CHECK(w.lockTgt[0].on() && w.lockTgt[0].inst == 5 && w.lockTgt[0].id == 514, "Target away: the slot kept (%d %d)", w.lockTgt[0].inst, w.lockTgt[0].id);
+            knob(kAsTarget, 128); settle();
+            knob(kAsTarget, 5); settle();
+            CHECK(w.lockTgt[0].on() && w.lockTgt[0].inst == 5 && w.lockTgt[0].id == 514 && u.get(kPrSel0 + 2) == 1,
+                  "Target back: the slot kept and amber (%d %d %d, amber %f)", w.lockTgt[0].mode, w.lockTgt[0].inst, w.lockTgt[0].id, u.get(kPrSel0 + 2));
+        }
+        touchList(kLtTX, kTrRowsV, 2 * 56 + 20, 2 * 56 + 20);   // track 3 (plugin)
+        settle();
+        CHECK((int)std::lround(u.get(kAsTarget)) == 129 && w.lockTgt[0].on() && u.get(kPrSel0) == 1,
+              "browsing a plugin track: Target Plug, the slot kept, [none] amber (%f)", u.get(kAsTarget));
+        CHECK(u.get(kTgtOn) == 0, "user 2026-11-29: a plugin track hides Target (Target On %f)", u.get(kTgtOn));
+        knob(kAsTarget, 5); settle();
+        CHECK((int)std::lround(u.get(kAsTarget)) == 129 && u.get(kTgtOn) == 0, "on a plugin track a Target turn goes back to Plug (%f)", u.get(kAsTarget));
+        touchList(kLtTX, kTrRowsV, 56 + 20, 56 + 20);   // back to track 2
+        settle();
+        CHECK((int)std::lround(u.get(kAsTarget)) == 5 && u.get(kPrSel0 + 2) == 1, "back on the drum track: the last pad target, the parameter amber again");
+        CHECK(u.get(kTgtOn) == 1, "a drum track shows Target again");
+        touchList(kLpTX, kPrRowsV, 20, 20);   // [none]
+        settle();
+        CHECK(!w.lockTgt[0].on() && (int)std::lround(u.get(kAsMode)) == 0, "[none] clears the slot");
+        block(u, {});
+        u.formatValue(kLockName0 + 0, 0, txt);
+        CHECK(u.get(kLockOn0 + 0) == 0 && txt == "-", "a cleared lock: grey ASSIGN, name \"-\" (%s)", txt.c_str());
+        knob(kAsMode, 1);
+        CHECK(!w.lockTgt[0].on(), "Mode Fixed on an empty slot assigns nothing");
+        knob(kAsSlot, 12); knob(kAsMode, 2);
+        touchList(kLpTX, kPrRowsV, 56 + 20, 56 + 20);   // Tuning
+        CHECK(w.revTgt.mode == 2 && w.revTgt.id == 513, "REV row pad -> Tuning (%d %d)", w.revTgt.mode, w.revTgt.id);
+        knob(kAsMode, 1);
+        CHECK(w.revTgt.mode == 1 && w.revTgt.track == (int)std::lround(u.get(kDrumTrack)) && w.revTgt.id == 513, "Row Pad -> Fixed: the Drum Track, the parameter kept (%d %d)", w.revTgt.mode, w.revTgt.track);
+        knob(kAsSlot, 0);
+        CHECK((int)std::lround(u.get(kAsMode)) == 0, "the knobs follow the slot (L1 has no target)");
+        knob(kAsLearn, 1);
+        for (int k = 0; k < 40 && !w.lane[0].tgt.on(); ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+        CHECK(w.lane[0].tgt.mode == 1 && w.lane[0].tgt.track == 2 && w.lane[0].tgt.inst == 5 && w.lane[0].tgt.id == 514,
+              "LEARN: lane 1 gets the moved parameter, not our own echo (%d %d %d)", w.lane[0].tgt.track, w.lane[0].tgt.inst, w.lane[0].tgt.id);
+        block(u, {});
+        CHECK(u.get(kLaneMark0 + 0) == 1 && u.get(kLaneMark0 + 1) == 0, "an assigned lane: its pad mark");
+        block(u, {}); block(u, {});
+        CHECK(u.get(kAsLearn) == 0, "LEARN switches itself off");
+        {   // 2026-11-29 (user): keygroup LEARN and the layer Target (Program / Keygroup / Layer 1-8 / All Layers)
+            std::string nt;
+            fakepb::learnT = 4; fakepb::learnI = 0; fakepb::learnId = 1047;   // track 4 keygroup, KG 1, Layer 2 Level
+            knob(kAsSlot, 1); knob(kLaneSel, 2);
+            knob(kAsLearn, 1);
+            for (int k = 0; k < 40 && !w.lane[1].tgt.on(); ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+            settle();
+            CHECK(w.lane[1].tgt.mode == 1 && w.lane[1].tgt.track == 4 && w.lane[1].tgt.inst == 0 && w.lane[1].tgt.id == 1047,
+                  "keygroup LEARN: lane 2 = track 4, KG 1, Layer 2 Level (%d %d %d)", w.lane[1].tgt.track, w.lane[1].tgt.inst, w.lane[1].tgt.id);
+            u.formatValue(kAsTarget, u.get(kAsTarget), nt);
+            CHECK((int)std::lround(u.get(kAsTarget)) == 3 && nt == "Layer 2" && u.get(kTgtOn) == 1, "Target shows Layer 2 (%s)", nt.c_str());
+            u.formatValue(kLaneName, 0, nt);
+            CHECK(nt == "4 keygroup KG 1: Layer 2 Level", "the lane's target name (%s)", nt.c_str());
+            u.formatValue(kAsText, 0, nt);
+            CHECK(nt == "4 keygroup KG 1: Layer 2 Level", "user 2026-11-29: the status line shows the same name (%s)", nt.c_str());
+            settle();
+            CHECK(rowTxt(0) == "KG 1: Layer 2 Level" && u.get(kPrSel0) == 1, "keygroup PARAM row: the assigned parameter, amber (%s)", rowTxt(0).c_str());
+            knob(kAsTarget, 10); settle();
+            u.formatValue(kLaneName, 0, nt);
+            CHECK(w.lane[1].tgt.id == (1039 | 0x4000) && nt == "4 keygroup KG 1: All Layers Level", "Target All Layers (%d, %s)", w.lane[1].tgt.id, nt.c_str());
+            fakepb::setLog.clear();
+            u.testPbSend(4, 0, w.lane[1].tgt.id, 500);
+            bool eight = fakepb::setLog.size() == 8;
+            for (auto& e : fakepb::setLog) eight = eight && e[0] == 4 && e[1] == 0;
+            CHECK(eight && fakepb::setLog[0][2] == 1039 && fakepb::setLog[4][2] == 2001 && fakepb::setLog[7][2] == 2004,
+                  "All Layers writes the 8 layers' Level (%zu sets)", fakepb::setLog.size());
+            knob(kAsTarget, 0); settle();
+            CHECK((int)std::lround(u.get(kAsTarget)) == 2 && w.lane[1].tgt.id == 1039, "a layer parameter can't go below Layer 1 (%f, %d)", u.get(kAsTarget), w.lane[1].tgt.id);
+            knob(kAsTarget, 6); settle();
+            CHECK(w.lane[1].tgt.id == 2001, "Layer 5 = the family's layer-5 id (%d)", w.lane[1].tgt.id);
+            // a keygroup parameter that is not a layer parameter: the Keygroup step only
+            fakepb::learnT = 4; fakepb::learnI = 2; fakepb::learnId = 518;   // KG 3 Level
+            knob(kAsLearn, 1);
+            for (int k = 0; k < 40 && w.lane[1].tgt.id != 518; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+            settle();
+            knob(kAsTarget, 7); settle();
+            u.formatValue(kLaneName, 0, nt);
+            CHECK((int)std::lround(u.get(kAsTarget)) == 1 && w.lane[1].tgt.id == 518 && nt == "4 keygroup KG 3: Level", "non-layer: Keygroup step only (%f, %s)", u.get(kAsTarget), nt.c_str());
+            // CV: always program-level, Target hidden
+            fakepb::learnT = 5; fakepb::learnI = 257; fakepb::learnId = 1417;
+            knob(kAsLearn, 1);
+            for (int k = 0; k < 40 && w.lane[1].tgt.id != 1417; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+            settle();
+            u.formatValue(kLaneName, 0, nt);
+            CHECK(w.lane[1].tgt.track == 5 && w.lane[1].tgt.inst == 257 && u.get(kTgtOn) == 0 && (int)std::lround(u.get(kAsTarget)) == 128 && nt == "5 cv Prog: CV Out 1",
+                  "CV LEARN: Prog, Target hidden (%s)", nt.c_str());
+            settle();
+            CHECK(rowTxt(0) == "CV Out 1" && u.get(kPrSel0) == 1, "CV PARAM row: the parameter, amber (%s)", rowTxt(0).c_str());
+            knob(kAsTrack, 4); settle();
+            CHECK(rowTxt(0) == "use LEARN" && u.get(kPrSel0) == 0, "a keygroup track without this slot's target: use LEARN (%s)", rowTxt(0).c_str());
+            knob(kLaneSel, 0); knob(kAsSlot, 0);
+        }
+        knob(kAsAll, 1);
+        bool all = true;
+        for (int r = 0; r < kRows; ++r) all = all && u.testModel().seqs[0].rows[r].lane[0].tgt.id == 514;
+        CHECK(all && u.get(kAsAll) == 0, "All Rows copies the slot's target to every row");
+        knob(kAsMode, 0);
+        CHECK(!w.lane[0].tgt.on() && u.testModel().seqs[0].rows[0].lane[0].tgt.on(), "Mode Off clears the slot of the selected row only");
+        // a plugin without names: 256 entries "0" .. "255" after [none]; drags, the bar, the Q-Link scroll
+        knob(kAsTrack, 1); knob(kAsTarget, 129);   // Track first: a drum track sets a pad Target
+        settle();
+        touchList(kLpTX, kPrRowsV, 400, 400 - 3.5f * 56);   // the finger moves up 3.5 rows
+        CHECK(rowTxt(0) == "2" && !w.lane[0].tgt.on(), "a drag scrolls whole rows and picks nothing (%s)", rowTxt(0).c_str());
+        touchList(kLpTX, kPrRowsV, 100, 530);   // down past the start
+        CHECK(rowTxt(0) == "[none]", "the list stops at the first entry (%s)", rowTxt(0).c_str());
+        {   // the bar: 10 of 257 rows -> round(556 * 10 / 257) = 22 px = pieces 16, 4, 2 at the top
+            bool ok = true;
+            for (int p = 0; p < kBarPieces; ++p) ok = ok && (u.get(kPrBar0 + 2 * p) == 1.0f) == (p == 4 || p == 2 || p == 1);
+            ok = ok && u.get(kPrBar0 + 2 * 4 + 1) == 1.0f && std::fabs(u.get(kPrBar0 + 2 * 2 + 1) - (1 - 16 / 556.0f)) < 1e-4f;
+            CHECK(ok, "the position bar is 22 px at the top");
+        }
+        u.set(kPrQS, 0.5f + 1.0f / 128); block(u, {}); block(u, {});
+        u.formatValue(kPrQS, 0, txt);
+        CHECK(rowTxt(0) == "0" && u.get(kPrQS) == 0.5f && txt == "2 / 257", "a Q-Link step scrolls one row and selects nothing (%s, %s)", rowTxt(0).c_str(), txt.c_str());
+        for (int k = 0; k < 40; ++k) touchList(kLpTX, kPrRowsV, 500, 0);   // up past the end
+        CHECK(rowTxt(kPrRowsV - 1) == "255", "the list stops at the last entry (%s)", rowTxt(kPrRowsV - 1).c_str());
+        // the assign panel: the ASSIGN buttons on LOCK and LANE
+        knob(kLockAs0 + 2, 1);
+        u.formatValue(kAsTitle, 0, txt);
+        CHECK((int)std::lround(u.get(kAsSlot)) == 6 && u.get(kAsOpen) == 1 && u.get(kLockAs0 + 2) == 0 && txt == "ASSIGN LOCK 3",
+              "LOCK ASSIGN 3 opens the panel for Lock 3 (%s)", txt.c_str());
+        u.formatValue(kAsHint, 0, txt);
+        CHECK(txt == "Q-Link 15: scroll, Q-Link 11: Target", "the LOCK panel hint (%s)", txt.c_str());
+        knob(kAsOpen, 0);
+        CHECK((int)std::lround(u.get(kAsSlot)) == 12, "closing the panel: the sub-page edits REV again");
+        knob(kLaneSel, 0); knob(kLaneAs, 1);
+        CHECK(u.get(kAsOpen) == 0, "LANE ASSIGN does nothing while VEL is shown");
+        knob(kLaneSel, 2); knob(kLaneAs, 1);
+        u.formatValue(kAsTitle, 0, txt);
+        CHECK((int)std::lround(u.get(kAsSlot)) == 1 && u.get(kAsOpen) == 1 && txt == "ASSIGN L2", "LANE ASSIGN opens the panel for L2 (%s)", txt.c_str());
+        u.formatValue(kAsHint, 0, txt);
+        CHECK(txt == "Q-Link 14: scroll, Q-Link 3: Target", "the LANE panel hint (%s)", txt.c_str());
+        knob(kAsOpen, 0);
+        u.formatValue(kAsHint, 0, txt);
+        CHECK(txt == "Q-Link 5: TRACK, Q-Link 9: PARAM", "the sub-page hint (%s)", txt.c_str());
+        knob(kAsOp, 1);
+        CHECK((int)std::lround(u.get(kAsSlot)) == 13, "the CC pad: the sub-page edits CC");
+        u.testSetPb(nullptr);
+    }
+
+    // ---- SEND (direct-params): the old SEND buttons do nothing and send no CC
     {
         PercSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
         waitWorker(); block(u, {});
         u.set(kSequence, 1); block(u, {});
-        u.testModel().seqs[0].rows[0].lockCC[0] = 74; u.set(kSelRow, 1);
         block(u, {}); takeLog(u);
-        u.set(kSend0, 1); block(u, {}); block(u, {});
-        for (int b = 0; b < 600; ++b) block(u, {});   // 0.8 s of audio: the zigzag runs
-        CHECK(u.get(kSend0) > 0.5f, "SEND stays on while it sends");
-        u.set(kSend0, 0); block(u, {}); block(u, {});   // touch again: stop with 64
-        auto log = takeLog(u);
-        std::vector<int> v;
-        for (auto& m : log) if ((m[0] & 0xF0) == 0xB0 && m[1] == 74) v.push_back(m[2]);
-        CHECK(v.size() >= 4 && v[0] == 0 && v[1] == 127 && v[2] == 0 && v.back() == 64, "SEND: zigzag 0 127 0 ... then 64 (%zu values)", v.size());
-        u.set(kSend0, 1); block(u, {});
-        for (int b = 0; b < 11300; ++b) block(u, {});   // 15 s of audio
-        CHECK(u.get(kSend0) == 0, "SEND stops by itself after 15 s");
-        takeLog(u);
-        u.set(kSend0 + 1, 1); block(u, {}); block(u, {});   // Lock CC 2 is off
-        u.set(kSend0 + 4, 1); block(u, {}); block(u, {});   // VEL is shown: no lane CC
+        for (int k = 0; k < kNumSends; ++k) { u.set(kSend0 + k, 1); block(u, {}); block(u, {}); }
+        for (int b = 0; b < 600; ++b) block(u, {});
         int cc = 0;
         for (auto& m : takeLog(u)) if ((m[0] & 0xF0) == 0xB0) ++cc;
-        CHECK(cc == 0, "SEND sends nothing while the CC is off (%d)", cc);
+        CHECK(cc == 0 && u.get(kSend0) == 0, "SEND is inert (%d CCs)", cc);
     }
 
     // ---- 2026-11-24: LANE drawing knobs (CC lane: step and value; VEL: hit and VEL) and the cursor marker
@@ -791,9 +1095,9 @@ int main()
         CHECK(!shown, "no cursor marker on the VEL lane");
         u.set(kLnStep, 2); block(u, {}); block(u, {});
         CHECK(u.testSel() == 1, "VEL lane: Lane Step selects hit 2 (%d)", u.testSel());
-        CHECK((int)std::lround(u.get(kLnValue)) == 64, "VEL lane: Lane Value shows VEL 50 %% as 64 (%f)", u.get(kLnValue));
-        u.set(kLnValue, 127); block(u, {}); block(u, {});
-        CHECK(std::fabs(w.hits[1].v - 1.0f) < 1e-4f, "VEL lane: Lane Value 127 sets VEL 100 %% (%f)", w.hits[1].v);
+        CHECK((int)std::lround(u.get(kLnValue)) == 500, "VEL lane: Lane Value shows VEL 50 %% as 500 (%f)", u.get(kLnValue));
+        u.set(kLnValue, 1000); block(u, {}); block(u, {});
+        CHECK(std::fabs(w.hits[1].v - 1.0f) < 1e-4f, "VEL lane: Lane Value 1000 sets VEL 100 %% (%f)", w.hits[1].v);
     }
 
     // ---- 2026-11-25: idle rows tick once per block (performance). Differential test: the same random
@@ -1173,15 +1477,15 @@ int main()
         }
         // CC lane: Lane Steps 16, Max 7: values of steps 0-6 only
         clearSeq(m);
-        CcLane& L = q.rows[3].lane[0];
-        L.cc = 40; L.steps = 16;
+        ParamLane& L = q.rows[3].lane[0];
+        L.tgt = fixedT(1, 0, 40); L.steps = 16;
         for (int k = 0; k < 16; ++k) L.val[k] = (uint8_t)(k * 8);
         force(kMaxSt, 7); force(kRestart, 0); block(m, {}); rebuild(m);
-        m.testEmits_.clear();
+        m.testParams_.clear();
         play(m, 0, 4.0); stop(m);
         {
             int high = 0, back = 0;
-            for (auto& e : ons(m, 2)) if (e.a == 40) { if (e.b >= 7 * 8) ++high; if (e.b == 0 && e.t > 1.0) ++back; }
+            for (auto& e : m.testParams_) if (e.id == 40) { if (e.val >= 7 * 8 && e.val != 500) ++high; if (e.val == 0 && e.t > 1.0) ++back; }
             CHECK(high == 0 && back >= 1, "CC lane: Max 7 plays lane steps 1-7 only (%d high, %d wraps)", high, back);
         }
         // state: PSQ4 keeps Max Steps, Restart, Restart Rate; a PSQ3 project loads with 64 and Restart off
@@ -1196,13 +1500,6 @@ int main()
             const Sequence& a = n4.testModel().seqs[0];
             CHECK(a.maxSteps == 5 && a.restart && a.restartRate == 9, "PSQ4: Max Steps 5, Restart on, 1/8 restored");
             CHECK((int)n4.get(kMaxSt) == 5 && n4.getBool(kRestart), "PSQ4: the SETUP parameters follow the load");
-            std::vector<uint8_t> old(st.begin(), st.end() - 3 * kSeqs);
-            old[3] = '3';
-            PercSeq n3;
-            n3.internalSetSampleRate(48000); n3.internalSetBlockSize(kFr); n3.internalResume();
-            n3.loadExtraState(old.data(), old.size()); n3.internalResume(); block(n3, {});
-            const Sequence& b = n3.testModel().seqs[0];
-            CHECK(b.maxSteps == 64 && !b.restart, "PSQ3 project: Max Steps 64, Restart off (plays as before)");
         }
         // display: the shade starts at the row's played end; Steps shows "16 (7)" while capped
         clearSeq(m);

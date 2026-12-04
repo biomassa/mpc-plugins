@@ -389,9 +389,18 @@ def pictures():
     png_pixels(os.path.join(OUT, "ssq_end.png"), 3, GH, lambda x, y: hexc("8a8885"))
     png_pixels(os.path.join(OUT, "ssq_play.png"), 2, GH, lambda x, y: hexc("d31145"))
     png_pixels(os.path.join(OUT, "ssq_lnplay.png"), 2, VH, lambda x, y: hexc("d31145"))   # 2.8: LANE current step
-    for i, nm in enumerate(("VEL", "CC 1", "CC 2")):
-        skin_ui.text_png(os.path.join(OUT, f"ssq_lane{i}_on.png"), 100, HBH, nm, skin_ui.ON_C, skin_ui.DARK_C, 24)
-        skin_ui.text_png(os.path.join(OUT, f"ssq_lane{i}_off.png"), 100, HBH, nm, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
+    asz = 24
+    while asz > 14 and skin_ui._text_w("ASSIGN", asz) > 84:
+        asz -= 1
+    skin_ui.text_png(os.path.join(OUT, "ssq_asgn_off.png"), 90, 40, "ASSIGN", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), asz)
+    skin_ui.text_png(os.path.join(OUT, "ssq_asgn_on.png"), 90, 40, "ASSIGN", skin_ui.ON_C, skin_ui.DARK_C, asz)
+    skin_ui.text_png(os.path.join(OUT, "ssq_lasgn_off.png"), 248, 48, "ASSIGN", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), skin_ui.NAME_PX)
+    skin_ui.text_png(os.path.join(OUT, "ssq_lasgn_on.png"), 248, 48, "ASSIGN", skin_ui.ON_C, skin_ui.DARK_C, skin_ui.NAME_PX)
+    for k in range(10):   # 2026-11-28 (user): the list position bar pieces, 6 px wide, grey
+        png_pixels(os.path.join(OUT, f"ssq_bar{k}.png"), 6, 1 << k, lambda x, y: (0x8a, 0x88, 0x85, 255))
+    for i, nm in enumerate(("VEL", "L1", "L2", "L3", "L4")):   # direct-params: 4 parameter lanes
+        skin_ui.text_png(os.path.join(OUT, f"ssq_lane{i}_on.png"), 70, HBH, nm, skin_ui.ON_C, skin_ui.DARK_C, 24)
+        skin_ui.text_png(os.path.join(OUT, f"ssq_lane{i}_off.png"), 70, HBH, nm, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
     for nm, t in (("ncopy", "COPY"), ("npaste", "PASTE")):   # 2026-11-26
         skin_ui.text_png(os.path.join(OUT, f"ssq_{nm}on.png"), NCP_W, 40, t, skin_ui.ON_C, skin_ui.DARK_C, 18)
         skin_ui.text_png(os.path.join(OUT, f"ssq_{nm}off.png"), NCP_W, 40, t, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 18)
@@ -424,7 +433,7 @@ LIST_IDS = {"Entry Len": 1, "Op 1": 2, "Op 2": 3, "Op 3": 4, "Op 4": 5, "PTN 1":
 N_LISTS = 15   # list ids 1-14 and 0 = none (the plugin's "List Open" range)
 TEAL = (0x5d, 0xca, 0xa5)
 RATIOS = ["0.25", "0.33", "0.5", "0.67", "0.75", "0.8", "1", "1.25", "1.33", "1.5", "1.67", "2", "2.5", "3", "4"]
-NOT_VEL = "RangedEnabling/1/2/3/{Lane}"            # LANE settings: hidden while VEL is shown
+NOT_VEL = "RangedEnabling/1/4/5/{Lane}"   # direct-params: lanes L1-L4 (choices 1-4 of 5)            # LANE settings: hidden while VEL is shown
 # 2.8: per list: (title shown, visibility handles, lit colour of each choice); handles use {param name}
 LIST_OPTS = {
     "Rate Mode": ("Mode", [], [skin_ui.ON_C, TEAL]),
@@ -435,11 +444,13 @@ LIST_OPTS = {
     "Lane Dir": ("Direction", [NOT_VEL], None),
 }
 GEN_OPTS = {
+    "ASSIGN": {"Param Rest": ("REST", ["IndexedEnabling/0/2/{As Op}"])},   # user 2026-11-28: shown while PARAM is selected
     "LANE": {"Lane CC": ("CC Num", [NOT_VEL]), "Lane Steps": ("Steps", [NOT_VEL]), "Rest": (None, [NOT_VEL]),
              "Lane Fine": ("Fine", [NOT_VEL, "IndexedEnabling/1/2/{Lane Mode}"])},
 }
 # 2026-11-24 (user): new slots (slot k = 4 * row + column)
 LISTS = {
+    "ASSIGN": [(4, "pads", "Mode"), (0, "pads", "As Op")],   # 2026-11-28: PARAM / P MAX instead of Slot   # 2026-11-28: pads (the kit switch drew no captions on the G2)
     # 2026-11-25 (user): Snap above Entry Len; the tall pads were cut in the bottom slot (seen on the MPC One G2)
     "NOTE": [(11, "tallpads", "Snap"), (15, "popup", "Entry Len")],
     "CHANCE": [(0, "popup", "Op 1"), (1, "popup", "Op 2"), (2, "popup", "Op 3"), (3, "popup", "Op 4"),
@@ -522,13 +533,13 @@ def lane_parts():
     c.append(image("lanebg", "ff1a1a1a", f"{LX} {VY} {LW} {VH}"))
     # 2026-11-24: the cursor of the CC lane (Lane Step, or the last touch), see-through teal, behind the bars
     c.append(vis(xypad("lncur", prm("Lane Cur X"), prm("Line Y"), "ssq_lncur.png", xpark_lane(LX, 13, VY, VH)),
-                 [f"RangedEnabling/1/2/3/{lane}"]))
+                 [f"RangedEnabling/1/4/5/{lane}"]))
     c.append(vis(xypad("lnplay", prm("Lane Play X"), fixed0, "ssq_lnplay.png", f"{LX} {VY} {LW + PARK} {VH}"),
-                 [f"RangedEnabling/1/2/3/{lane}"]))
+                 [f"RangedEnabling/1/4/5/{lane}"]))
     for j in range(64):
         c.append(vis(xypad(f"lnbar{j + 1}", prm(f"Lane Bar X {j + 1}"), prm(f"Lane Bar Y {j + 1}"), "ssq_vel.png",
-                           xpark_lane(LX, VELW, VY, 2 * VH)), [f"RangedEnabling/1/2/3/{lane}"]))
-    vv = f"IndexedEnabling/0/3/{lane}"
+                           xpark_lane(LX, VELW, VY, 2 * VH)), [f"RangedEnabling/1/4/5/{lane}"]))
+    vv = f"IndexedEnabling/0/5/{lane}"
     for j in range(SHOWN):
         c.append(vis(xypad(f"vel{j + 1}", prm(f"Vel X {j + 1}"), prm(f"Vel Y {j + 1}"), "ssq_vel.png", xpark_lane(LX, VELW, VY, 2 * VH)), [vv]))
     c.append(vis(xypad("selvel", prm("Sel Vel X"), prm("Sel Vel Y"), "ssq_svel.png", xpark_lane(LX, VELW, VY, 2 * VH)), [vv]))
@@ -539,11 +550,10 @@ def lane_parts():
     c.append(xypad("t_lane", f"ResetOnGestureEnd/{prm('Touch lane X')}", f"ResetOnGestureEnd/{prm('Touch lane Y')}", "ssq_none.png",
                    f"{LX} {VY} {LW} {VH}"))
     # 2026-11-25 (user): bigger header buttons, 56 px tall (were 40); lane pads 100 wide (were 90)
-    c.append(button("sendlane", prm("Send Lane"), "ssq_lsend_on.png", "ssq_lsend_off.png", 1, 1, f"{LX + LW - 90} 0 90 {HBH}"))
-    x = LX
-    for i, nm in enumerate(("VEL", "CC 1", "CC 2")):
-        c.append(button(f"lanesel{i}", lane, f"ssq_lane{i}_on.png", f"ssq_lane{i}_off.png", i, 3, f"{x} 0 100 {HBH}"))
-        x += 106
+    x = LX   # direct-params: no SEND; 5 lane pads
+    for i, nm in enumerate(("VEL", "L1", "L2", "L3", "L4")):
+        c.append(button(f"lanesel{i}", lane, f"ssq_lane{i}_on.png", f"ssq_lane{i}_off.png", i, 5, f"{x} 0 70 {HBH}"))
+        x += 74
     return c
 
 
@@ -552,8 +562,8 @@ def lane_controls(lists):
     Lane Step as a < value > control and Lane Value as a fader, named STEP / VALUE (CC lane) or NOTE / VEL."""
     lane = prm("Lane")
     out = []
-    for tag, vis, t_step, t_val in (("cc", f"RangedEnabling/1/2/3/{lane}", "STEP", "VALUE"),
-                                    ("vel", f"IndexedEnabling/0/3/{lane}", "NOTE", "VEL")):
+    for tag, vis, t_step, t_val in (("cc", f"RangedEnabling/1/4/5/{lane}", "STEP", "VALUE"),
+                                    ("vel", f"IndexedEnabling/0/5/{lane}", "NOTE", "VEL")):
         out += lists.step_control(f"ls_{tag}", P["Lane Step"], P["Lane Prev"], P["Lane Next"], 0, t_step, [vis])
         x, y = skin_ui.slot_xy(4)
         e = entry(f"lv_{tag}", "faderUni", {"version": 1, "handleName": "Data"}, f"{x} {y} {skin_ui.SLOT_W} {skin_ui.SLOT_H}",
@@ -567,7 +577,7 @@ def lane_controls(lists):
 # 2026-11-24 (user): the order of the function keys; a tuple = one key with sub-tabs (press the key again).
 # SUBTABS = False gives each page its own key in the same order (the fallback if sub-tabs fail on the MPC).
 SUBTABS = True
-TAB_ORDER = ["SEQ", "NOTE", "CHANCE", "LANE", "LOCK", "RATE", "SETUP", "OUTPUT", ("MASK", "MASK 2")]
+TAB_ORDER = ["SEQ", "NOTE", ("CHANCE", "ASSIGN"), "LANE", "LOCK", "RATE", "SETUP", "OUTPUT", ("MASK", "MASK 2")]   # 2026-11-28 (user): ASSIGN under CHANCE
 # Program Mode Q-Links (knobs banked to the plugin), one column per set, top to bottom (user, 2026-11-24)
 PROGRAM_COLUMNS = [["Sequence", "Range Start", "Range End", "Direction"], ["Rate", "Swing", "Ratio", "Fine"],
                    ["Prob 1", "Prob 2", "Prob 3", "Prob 4"], ["VEL", "RATCH", "GLIDE", "Nudge"]]
@@ -588,6 +598,15 @@ def chance_header(lists):
     return c
 
 
+def lock_short(tab):
+    """2026-11-28 (user): the Lock 1-8 faders get the short strip, for ASSIGN at the right."""
+    ids = {f"Parameter {P[f'Lock {k + 1}']}" for k in range(8)}
+    for e in tab["componentDefinition"]["componentsData"]:
+        vals = [m["value"].split("/")[-1] for m in e["handle remapping"]["map"]]
+        if e["componentData"]["type"] == "faderUni" and any(v in ids for v in vals):
+            e["componentData"]["type"] = "faderUniShort"
+
+
 def lock_cc_short(tab):
     """2026-11-24: the Lock CC faders get the short strip (the header stays full width), for SEND at the right."""
     ids = {f"Parameter {P[f'Lock CC {k + 1}']}" for k in range(4)}
@@ -595,6 +614,80 @@ def lock_cc_short(tab):
         vals = [m["value"].split("/")[-1] for m in e["handle remapping"]["map"]]
         if e["componentData"]["type"] == "faderUni" and any(v in ids for v in vals):
             e["componentData"]["type"] = "faderUniShort"
+
+
+def vise(e, hs):
+    """2026-11-28: visibility handles on one entry (all must hold), as vis() on the LANE page."""
+    if hs:
+        e["bounds"]["version"] = 2
+        e["bounds"]["additionalInvalidatingHandles"] = list(hs)
+    return e
+
+
+def assign_lists(tag="", vis=None):
+    """direct-params: the ASSIGN lists (the CHANCE ASSIGN sub-page and the assign panel). 2026-11-28 (user):
+    finger-scrolled (one touch pad per list: a tap picks the row under the finger, a drag scrolls in whole rows);
+    34 px rows (10 Track, 10 Param); the picked row amber with dark text; a thin grey position bar right of each
+    list. tag: a name suffix (the panel), vis: visibility handles of every part. Returns (on top, under)."""
+    V = list(vis or [])
+    out, under = [], []
+    TRW, PRW, ROWH, PITCH, PADB, PADL = 300, 300, 52, 56, 16, 16   # 34 px rows   # PITCH, PADB as kLstPitch, kLstPadB in the code
+    tx, px, y0 = skin_ui.SLOT_X[1] - 6, skin_ui.SLOT_X[2] - 6, 52
+    out.append(vise(name_label(f"tr_hdr{tag}", named("TRACK", "Track"), f"{tx} 6 {TRW} 40", 24, "ff8a8885"), V))
+    out.append(vise(name_label(f"pr_hdr{tag}", named("PARAM", "Param"), f"{px} 6 {PRW} 40", 24, "ff8a8885"), V))
+    for kind, x, w, n, tp, bar in (("Track", tx, TRW, 10, "trk", "trbar"), ("Param", px, PRW, 10, "prm", "prbar")):
+        for r in range(n):
+            y = y0 + r * PITCH
+            sel = f"IndexedEnabling/1/2/{prm(f'{kind} Sel {r + 1}')}"
+            out.append(vise(image(f"{kind[0]}bg{r}{tag}", "ff242426", f"{x} {y} {w} {ROWH}"), V))
+            out.append(vise(value_label(f"{kind[0]}row{r}{tag}", prm(f"{kind} Row {r + 1}"), f"{x + 10} {y} {w - 14} {ROWH}", 34), V))
+            # user 2026-11-28: the picked row amber with dark text, as the other selections
+            out.append(vise(image(f"{kind[0]}hi{r}{tag}", "ffd9a64d", f"{x} {y} {w} {ROWH}"), V + [sel]))
+            out.append(vise(value_label(f"{kind[0]}rowd{r}{tag}", prm(f"{kind} Row {r + 1}"), f"{x + 10} {y} {w - 14} {ROWH}", 34, "ff1e1d1e"), V + [sel]))
+        h = n * PITCH - 4
+        # the touch pad over the rows: PADL px further left and PADB px lower, so no touch on a row gives 0
+        out.append(vise(xypad(f"{kind[0]}touch{tag}", f"ResetOnGestureEnd/{prm(f'Touch {tp} X')}", f"ResetOnGestureEnd/{prm(f'Touch {tp} Y')}",
+                              "ssq_none.png", f"{x - PADL} {y0} {w + PADL} {h + PADB}"), V))
+        bx = x + w + 4   # the position bar, 6 px wide, in the gap right of the list
+        for k in range(10):
+            under.append(vise(xypad(f"{bar}{k}{tag}", prm(f"{bar} X{k}"), prm(f"{bar} Y{k}"), f"ssq_bar{k}.png",
+                                    f"{-30} {y0} {bx + 30 + 6} {h + (1 << k)}"), V))
+    # column 4 (user 2026-11-28): the scroll hint, the target text and the paramBridge state, 28 px, up to 2 lines
+    c4 = skin_ui.SLOT_X[3]
+    out.append(vise(value_label(f"as_hint{tag}", prm("Assign Hint"), f"{c4} 312 {skin_ui.SLOT_W} 60", 28, "ffb4b2a9"), V))
+    out.append(vise(value_label(f"as_text{tag}", prm("Assign"), f"{c4} 376 {skin_ui.SLOT_W} 60", 28), V))
+    out.append(vise(value_label(f"as_pb{tag}", prm("paramBridge"), f"{c4} 440 {skin_ui.SLOT_W} 34", 28, "ff8a8885"), V))
+    return out, under
+
+
+TGT_ON = None   # set in main() (needs the parameter indices)
+GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
+         "displayString '' name '' value 0")
+
+
+def assign_panel(lists, tab, target_e, learn_e, choices):
+    """2026-11-28 (user): the assign panel over LANE / LOCK, shown while Assign Open = On: as the ASSIGN sub-page
+    without the slot choice (the ASSIGN button chose the slot), title "ASSIGN L2", X closes it."""
+    import copy
+    op = f"IndexedEnabling/1/2/{prm('Assign Open')}"
+    bg = lists._img("aspanel_bg", 1280, 628, "", skin_ui.PANEL_C, (0, 0, 0))
+    x_img = lists._img("close", 44, 44, "X", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
+    x0, y0 = skin_ui.slot_xy(0)
+    base = [button(f"asp_bg{tab}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
+            value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffb4b2a9")]
+    out = lists._container(f"ssq_aspanel_{tab}", base, "0 0 1280 628", [op], hide_qlink=True)
+    lf, under = assign_lists(f"_{tab}", [op])
+    out += under + [vise(xypad(f"asp_guard{tab}", GUARD, GUARD, "ssq_none.png", "0 0 1280 628"), [op])] + lf
+    out += lists.pad_list(f"asp_m{tab}", P["Mode"], choices["Mode"], 4, None, [op])
+    for e, nm in ((target_e, "Target"), (learn_e, "Learn")):
+        c = copy.deepcopy(e)
+        c["componentData"]["name"] = f"asp_{nm}{tab}"
+        out.append(vise(c, [op] + ([TGT_ON] if nm == "Target" else [])))   # user 2026-11-29: no Target on plugin tracks
+    for pname, label, k in (("Populate", "POPULATE", 3),):
+        out += [vise(e, [op]) for e in lists.text_button(f"t{P[pname]}{tab}", P[pname], label, k)]
+    # 2026-11-28: X last, on top (the touch guard over the bar pieces covered it inside the panel layer)
+    out.append(vise(button(f"asp_x{tab}", prm("Assign Open"), x_img, x_img, 0, 2, "1226 0 44 44"), [op]))
+    return out
 
 
 def main():
@@ -621,6 +714,8 @@ def main():
         head = skin_ui.enlarge_kit(head)   # 2.7 text sizes of the generated faders and switches
         head = skin_ui.short_fader_definition(head, LOCK_FADER_W)
         ui = json.load(open(os.path.join(PROJECT, "ui.json")))
+        global TGT_ON
+        TGT_ON = f"IndexedEnabling/1/2/{prm('Target On')}"
         lists = skin_ui.Lists(OUT, "ssq", P["List Open"], N_LISTS)
         ql = json.load(open(os.path.join(tmp, "Q-Links.json")))
         # the generated Q-Link map of each page, by page name (generated Tab n = ui.json page n)
@@ -628,6 +723,7 @@ def main():
                 for ti, t in enumerate(tabs)}
         def set_q(page, k, pidx):
             qmap[page][f"Q-Link {skin_ui.qlink_of_slot(k)}"] = pidx
+        assign_src, panel_tabs = {}, []   # 2026-11-28: the ASSIGN controls the panel copies; the tabs that get it
         for t in tabs:
             name = t["tabName"]
             page = next(pg for pg in ui["pages"] if pg["name"] == name)
@@ -659,13 +755,45 @@ def main():
                 set_q(name, 4, P["Lane Value"])
                 fields += lane_controls(lists)
                 slots |= {0, 4}
-            if name == "LOCK":   # SEND (one CC for MIDI Learn) right of each short Lock CC fader
-                lock_cc_short(t)
-                for k in range(4):
-                    sk = 1 + 4 * k
-                    x, y = skin_ui.slot_xy(sk)
-                    fields.append(button(f"sendlock{k + 1}", prm(f"Send Lock {k + 1}"), "ssq_send_on.png", "ssq_send_off.png", 1, 1,
-                                         f"{x + 15 + LOCK_FADER_W + 8} {y + 52} 90 40"))
+                # 2026-11-28 (user): ASSIGN for the shown lane (only while L1-L4 is shown); Q-Link 12 scrolls the panel's PARAM
+                # user 2026-11-28: half-height ASSIGN (amber while the shown lane has a target) and the target name under it
+                x8, y8 = skin_ui.slot_xy(8)
+                lon, loff = f"IndexedEnabling/1/2/{prm('Lane On')}", f"IndexedEnabling/0/2/{prm('Lane On')}"
+                fields.append(vise(button("laneas", prm("Lane Assign"), "ssq_lasgn_off.png", "ssq_lasgn_off.png", 1, 1, f"{x8 + 15} {y8 + 4} 248 48"), [handles(NOT_VEL), loff]))
+                fields.append(vise(button("laneasa", prm("Lane Assign"), "ssq_lasgn_on.png", "ssq_lasgn_on.png", 1, 1, f"{x8 + 15} {y8 + 4} 248 48"), [handles(NOT_VEL), lon]))
+                fields.append(vise(value_label("lanename", prm("Lane Name"), f"{x8 + 15} {y8 + 56} 248 64", 28), [handles(NOT_VEL)]))
+                for i in range(4):   # a thin amber line under each assigned lane pad
+                    fields.append(vise(image(f"lanemark{i + 1}", "ffd9a64d", f"{LX + 74 * (i + 1)} 56 70 3"), [f"IndexedEnabling/1/2/{prm(f'Lane Mark {i + 1}')}"]))
+                set_q(name, 7, P["Param Scroll"])
+                set_q(name, 8, P["Target"])   # 2026-11-29 (user, parity): MPC Q-Link 3 drives the panel's Target
+            if name == "ASSIGN":   # direct-params (user 2026-11-29): Track and Param as scrollable lists
+                lf, under = assign_lists()
+                fields += lf
+                for i in range(2):   # user 2026-11-28: a thin amber line under an assigned REV / CC pad
+                    fields.append(vise(image(f"opmark{i + 1}", "ffd9a64d", f"{38 + i * 127} 143 121 3"), [f"IndexedEnabling/1/2/{prm(f'Op Mark {i + 1}')}"]))
+                assign_src.update({e["componentData"]["name"]: e for e in t["componentDefinition"]["componentsData"]})
+                vise(assign_src["Target"], [TGT_ON])   # user 2026-11-29: Target hidden while the browsed track is a plugin track
+                # the bar pieces under everything, and a fixed guard pad over them (marker pads are touchable)
+                guard = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
+                         "displayString '' name '' value 0")
+                t["componentDefinition"]["componentsData"][0:0] = under + [xypad("as_guard", guard, guard, "ssq_none.png", "0 0 1280 628")]
+                fields += lists.text_button(f"t{P['Populate']}", P["Populate"], "POPULATE", 3)
+                set_q(name, 1, P["Track Scroll"])   # 2026-11-28 (user): Q-Links scroll, only a touch selects
+                set_q(name, 2, P["Param Scroll"])
+                slots |= {1, 2, 5, 6, 9, 10, 13, 14}
+            if name == "LOCK":   # 2026-11-28 (user): ASSIGN right of each short Lock fader; Q-Link 8 scrolls the panel's PARAM
+                lock_short(t)
+                for k in range(8):
+                    x, y = skin_ui.slot_xy([0, 4, 8, 12, 1, 5, 9, 13][k])
+                    on = f"IndexedEnabling/1/2/{prm(f'Lock On {k + 1}')}"
+                    off = f"IndexedEnabling/0/2/{prm(f'Lock On {k + 1}')}"
+                    r = f"{x + 15 + LOCK_FADER_W + 8} {y + 52} 90 40"
+                    # user 2026-11-28: amber while the lock has a target; its name under the fader (in the gap under the slot)
+                    fields.append(vise(button(f"lockas{k + 1}", prm(f"Lock Assign {k + 1}"), "ssq_asgn_off.png", "ssq_asgn_off.png", 1, 1, r), [off]))
+                    fields.append(vise(button(f"lockasa{k + 1}", prm(f"Lock Assign {k + 1}"), "ssq_asgn_on.png", "ssq_asgn_on.png", 1, 1, r), [on]))
+                    fields.append(value_label(f"lockname{k + 1}", prm(f"Lock Name {k + 1}"), f"{x + 15} {y + 97} 248 34", 28))
+                set_q(name, 11, P["Param Scroll"])
+                set_q(name, 10, P["Target"])   # 2026-11-29 (user, parity): MPC Q-Link 11 drives the panel's Target
             if name == "SETUP":   # COPY, PASTE, CLEAR of the edited sequence (PASTE, CLEAR: touch twice)
                 for k, pname, label in ((4, "Copy", "COPY"), (8, "Paste", "PASTE"), (12, "Clear Seq", "CLEAR")):
                     fields += lists.text_button(f"t{P[pname]}", P[pname], label, k)
@@ -680,6 +808,8 @@ def main():
                 skin_ui.add_to_tab(t, chance_header(lists) + panels)
             else:
                 skin_ui.add_to_tab(t, fields + panels)
+            if name in ("LANE", "LOCK"):
+                panel_tabs.append(t)
             if name == "CHANCE":
                 qb = qlink_bounds(slots, top_min=HDR_H + 1)
                 t["qlinkBoundsData"] = [" ".join([r.split()[0], str(int(r.split()[1]) + (CHANCE_SHIFT if int(r.split()[1]) > HDR_H + 1 else 0)),
@@ -687,6 +817,9 @@ def main():
                                         for r in qb]
             else:
                 t["qlinkBoundsData"] = qlink_bounds(slots, tall)
+        # 2026-11-28 (user): the assign panel on top of LANE and LOCK (after the loop: it copies the ASSIGN controls)
+        for pt in panel_tabs:
+            skin_ui.add_to_tab(pt, assign_panel(lists, pt["tabName"], assign_src["Target"], assign_src["Learn"], CHOICES))
         by_name = {t["tabName"]: t for t in tabs}
         by_name["SEQ"] = seq_tab(lists)
         seq_q = {f"Q-Link {n}": -1 for n in range(1, 17)}
