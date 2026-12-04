@@ -1,0 +1,171 @@
+# scalaMPE
+
+scalaMPE is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It lets you play a LinnStrument in MPE mode (one MIDI channel for each note) on the MPC, in a Scala tuning (.scl and .kbm).
+
+> **The plugins are in a VERY EARLY DEVELOPMENT STAGE.** Expect bugs, missing features and changes that break saved projects. A plugin bug can freeze the MPC: save your work often.
+
+## How it works
+
+- The plugin makes no sound.
+- The MPC has no MPE support. scalaMPE puts each LinnStrument note on one of 1-4 voices. Each voice has its own MIDI channel (voice 1 = channel 1) and its own target track.
+- For each note, scalaMPE sends the nearest 12-TET note and a pitch bend for the difference, through its own MIDI port. The MPC shows this port as "scalaMPE MIDI Out".
+- X (the pitch bend of the LinnStrument) counts in pads: one pad is one scale step. A slide ends on the pitch of the pad where your finger stops. Between two pads the pitch changes linearly.
+- Y (CC 74) and Z (channel pressure) go to the channel of the voice. The 8 faders of the LinnStrument (CC 1-8 on channel 1) go to the channels of all voices, as the CC numbers set on the CC OUT page.
+- With paramBridge (an add-in on the MPC), X, Y, Z and the faders can also move parameters of the voice tracks. One assignment sets the same parameter on all voice tracks. The expression of voice 1 moves the parameter on the track of voice 1, and so on.
+
+The MPC ignores MIDI that a plugin sends to the host. Thus scalaMPE opens its own ALSA sequencer port, as Scala Retuner does. This is not part of the official SDK host contract.
+
+## Requirements
+
+- An Akai MPC with MPC OS 3.10.1 or later. The plugin runs only on standalone hardware.
+- Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support set to on.
+- A LinnStrument, set up for MPE (from its own menu or from a computer):
+  - Left split: MIDI mode Channel Per Note, main channel 1, per-note channels 2-16 (scalaMPE accepts any of them).
+  - Bend Range 24. scalaMPE reads X with a range of 24 pads.
+  - Right split (optional): 8 faders, CC 1 (bottom row) to CC 8 (top row), channel 1.
+- The scale files in `/storage/Scales` on the MPC (see [Scales](#scales)).
+- For the parameter assignments: paramBridge (an add-in for the MPC app). Install it as the [root README](../README.md#parambridge) tells. Without it, scalaMPE sends MIDI only.
+
+## Setup on the MPC
+
+1. Preferences → MIDI / Sync → Input Ports → LinnStrument: set **Track** on, so that tracks can select it as their MIDI input. Set **Global** off. With Global on, the MPC sends the LinnStrument to the current track (MPC user guide); the effect on scalaMPE's setup is not measured.
+2. Put scalaMPE on a track (for example track 1). Set its MIDI input to the LinnStrument, channel All, and set MIDI Monitor to **In**. With MIDI Monitor Auto, the track gets MIDI only while it is armed (measured on the MPC One G2).
+3. Make one target track for each voice (default: 3 voices on tracks 2-4). For example, use keygroup tracks with the same sample, or OPx-4 tracks with the same preset. On each target track set:
+   - MIDI Input Port: scalaMPE MIDI Out.
+   - MIDI Input Channel: 1 for voice 1, 2 for voice 2, and so on.
+   - MIDI Monitor: In.
+4. In Preferences → Hardware → Global Pitch Bend, set the bend range (24 recommended). Set Bend Up and Bend Down in scalaMPE to the same values.
+5. Set Curve: Symmetric for keygroups, OPx-4 for OPx-4.
+6. Set First Track to the track of voice 1 (only for paramBridge assignments).
+
+## Pages
+
+The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button selects a bank: bank 1 is the top row of controls, bank 2 the next row, and so on. The top knob controls the leftmost control of the row, the next knob the second control, and so on. A frame shows the selected row. Touching a control selects its row.
+
+- TUNE: bank 1 Root, Root Tune, Scale, Mapping; bank 2 Pattern, Primes, Harm, Subharm; bank 3 Bottom-Left, Row Offset.
+- SETUP: bank 1 Voices, First Track, Velocity, Smooth; bank 2 Bend Up, Bend Down, Curve.
+- EXPR: banks 1-3 = rows X, Y, Z (Min, Max of slot 1, Min, Max of slot 2).
+- FADERS: banks 1-4 = the four fader rows. CC OUT: bank 1 F1-F4 CC, bank 2 F5-F8 CC.
+
+### TUNE
+
+- **SCALE** list: the .scl files in `/storage/Scales`. Touch a row to choose it. Drag to scroll, or use the Scale cell.
+- **MAPPING** list: Linear, or the .kbm files in `/storage/Scales`. The Mapping cell scrolls it.
+- Bank 1: **Root** (0-127, the key of scale degree 0, Linear only), **Root Tune** (-100 to +100 cents, Linear only), **Scale** and **Mapping** (scroll the lists).
+- Bank 2, the LinnStrument pad lights (ported from the Max patch linn.lights.js):
+  - **Pattern**: root, ji (colour by prime limit), kite (Kite's colour notation), factors (primes 3 / 5 / 7 as red / green / blue), steps (step sizes), consonance (odd limit), harmonics (the root's harmonic series). Default ji.
+  - **Primes**: the highest prime for ji, kite and factors (3, 5, 7, 11, 13; default 7). Shows only for these patterns.
+  - **Harm**: harmonics 1-16 or 16-32. **Subharm**: also the subharmonic series. Show only for harmonics.
+- Bank 3, the pad layout: **Bottom-Left** (MIDI note of the bottom-left pad; Auto = the root on row 4, column 1) and **Row Offset** (pads between rows, in scale steps; set to the step count nearest a fourth when you choose a scale).
+- **SEND**: sends to the LinnStrument the MIDI setup of both splits (Channel Per Note, main channel 1, per-note channels 2-16, Y = CC 74, Z = channel pressure), bend range 24, the row layout, and the light pattern into custom light slot 2, then shows and saves it. The columns of a split with CC faders stay dark (scalaMPE reads the split from the LinnStrument first).
+- **DEFAULT**: switches the LinnStrument back to its own note lights (light slot 2 keeps the last pattern).
+- The text right of the buttons: the colours of the pattern (2 lines), and under the buttons the result of the last send.
+- The pads show the scale degree that scalaMPE plays for each pad, also with a .kbm mapping. Root colour: magenta.
+- While scalaMPE runs, it reads the LinnStrument's split about one time each second. When the split changes and light slot 2 shows, it paints the lights again (not saved).
+
+### SETUP
+
+- Bank 1: **Voices** (1-4, default 3), **First Track** (1-32, default 2: the track of voice 1, for paramBridge), **Velocity** (1-200 %), **Smooth** (Off, 1-50 ms, default 20: the paramBridge targets glide to each new value in steps of 10 ms; below 20 ms no glide; the MIDI output is not smoothed).
+- Bank 2: **Bend Up**, **Bend Down** (1-24 semitones, must be equal to the targets' bend range), **Curve** (Symmetric for keygroups, OPx-4 for OPx-4).
+- **SEND CONFIG**: sends the LinnStrument global settings stored in `Content/LinnStrument/linnstrument-globals.json` (65 settings, not the split), then saves them in the LinnStrument.
+- **FADERS**: turns the LinnStrument's right split into 8 CC faders, or off again. Lit while the LinnStrument shows the faders.
+- The status lines: the voice tracks and their names, or a problem:
+  - "Voices on tracks 2-4" / "Solina x3"
+  - "paramBridge not loaded: MIDI only"
+  - "No /storage/Scales: 12-EDO only"
+
+### EXPR
+
+Three rows: X, Y, Z. Each row has two assignment slots (for example X1 and X2). Each slot has:
+
+- **ASSIGN**: opens the assign panel for the slot. The button is amber when the slot has a target.
+- The name of the target parameter under the button ("-" = no target).
+- **Min** and **Max** faders (0-1000): the target range. The fader shows the value as the target shows it. Max lower than Min inverts the direction.
+
+The source values:
+
+- X: the slide from the pad that you struck. The middle of the range is the struck pad. Min is 24 pads down, Max is 24 pads up.
+- Y: CC 74, 0-127.
+- Z: channel pressure, 0-127.
+
+### FADERS
+
+Press FADERS one time for faders 1-4, two times for faders 5-8. Each fader has two slots (for example F3.1 and F3.2), as on EXPR. A fader moves its targets on all voice tracks.
+
+Press FADERS a third time for **CC OUT**: F1 CC .. F8 CC, the CC number that each fader sends to the voice channels (Off, 0-119; default: fader n sends CC n). Off: the fader sends no MIDI, but its slots still move their targets. Use this when CC 1-8 have a function on the target (for example CC 7 = volume).
+
+### Assign panel
+
+- **PARAM** list: the parameters of the track of voice 1. Touch a row to assign it. "[none]" removes the target.
+  - Plugin tracks: the parameters of the plugin.
+  - Drum tracks: the program parameters.
+  - Built-in MPC synths: "built-in: use LEARN".
+  - Other tracks (keygroup, CV ...): use LEARN.
+  - "touch POPULATE": the names are not read yet.
+- **LEARN**: touch it, then move a parameter on one of the voice tracks. The slot gets that parameter. On built-in MPC synths (TubeSynth ...) paramBridge has no parameter names: the slot shows "Param" and the parameter number (for example "Param 30").
+- **UNLINK**: removes the target of the slot (as "[none]"). Min and Max stay.
+- **POPULATE**: reads the track and parameter names again (for example after you change a plugin).
+- The status text shows the target, "no target", or "LEARN: move a parameter".
+- **X** closes the panel. Drag the PARAM list to scroll it.
+
+## Voices
+
+- A new note uses a free voice. The free voice that stopped first gets the note. Its release tail had the most time to fade (a new bend also bends the tail on that track).
+- When all voices are in use, the oldest note stops and the new note takes its voice.
+- With Voices 1, the last note plays (monophonic).
+- All Notes Off (CC 120 or 123) stops all voices.
+
+## Scales
+
+All scala plugins of blackdingus read the scales from one shared folder on the MPC: `/storage/Scales`. Put .scl and .kbm files there. scalaMPE reads the list when it loads.
+
+- If the folder is missing or empty, scalaMPE uses a built-in 12-EDO scale.
+- The project stores the scale and the mapping. A project keeps its tuning if you rename or delete the files.
+
+## paramBridge
+
+paramBridge is an add-in for the MPC app. Install it as the [root README](../README.md#parambridge) tells. scalaMPE loads it from `/data/mpc-addins/paramBridge/param_bridge.so` when it starts.
+
+With paramBridge, X, Y, Z and the 8 faders can move parameters of the voice tracks (EXPR and FADERS pages).
+
+Without paramBridge:
+
+- The EXPR and FADERS assignments do nothing.
+- scalaMPE still plays the notes, the pitch bend, Y, Z and the fader CCs as MIDI.
+
+- scalaMPE writes a target at most one time each 10 ms (100 times per second), and only when the value changes. With Smooth, a new value is reached in steps over the Smooth time.
+- A slot writes nothing until its source sends a value (a note for X, Y, Z; a fader move for the faders). Thus loading a project does not change the target parameters.
+
+## CPU
+
+- The plugin does no work for each audio sample.
+- For each MIDI event, it reads a table and interpolates between two values.
+- A control thread does the rest each 10 ms: scale changes, the lists, paramBridge writes.
+
+## Build and test
+
+From `sdk/plugins`:
+
+```sh
+python3 ../tools/build.py scalaMPE
+python3 scalaMPE/skin/make_skin.py
+python3 ../tools/build.py scalaMPE
+sh scalaMPE/tests/run.sh
+../.sdk-tools/host_sim scalaMPE/build/native/scalampe.dylib test
+```
+
+The skin in `skins/` is hand-written by `skin/make_skin.py`. Run it after each change to `ui.json` or to the parameters. It needs `build/params.json`, so build one time before you run it.
+
+The host simulator reports silence. This is correct, because the plugin makes no sound.
+
+`tests/run.sh` tests:
+
+- Slides: one pad is one scale step, a slide ends on the pitch of the target pad, half pads interpolate.
+- The clamp at the bend range of the target.
+- The order at note-on (bend, CC 74, pressure, then the note), the voice rules, stealing, mono, faders and their output CC (and Off), All Notes Off.
+- paramBridge writes (with a fake paramBridge): one write per target each 10 ms, Min and Max, voice tracks, faders on all voice tracks, the status line.
+- The SCALE list (a touch picks a scale), the state, and the missing scale folder.
+
+## License
+
+MIT. The test scales come from the author's LinnStrument project. ji_7.scl is from the Scala archive (Manuel Op de Coul).

@@ -1,0 +1,256 @@
+{
+  "kit": "mono",
+  "qlinkGroups": "rows",
+  "pages": [
+    {
+      "name": "TUNE",
+      "controls": [
+        {
+          "param": "Root",
+          "widget": "knob"
+        },
+        {
+          "param": "Root Tune",
+          "widget": "knob"
+        },
+        {
+          "param": "Voices",
+          "widget": "knob"
+        },
+        {
+          "param": "First Track",
+          "widget": "knob"
+        },
+        {
+          "param": "Bend Up",
+          "widget": "knob"
+        },
+        {
+          "param": "Bend Down",
+          "widget": "knob"
+        },
+        {
+          "param": "Curve",
+          "widget": "switch"
+        },
+        {
+          "param": "Velocity",
+          "widget": "fader"
+        },
+        {
+          "param": "Pattern",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Primes",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Harm",
+          "widget": "switch"
+        },
+        {
+          "param": "Subharm",
+          "widget": "switch"
+        },
+        {
+          "param": "Faders",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
+      "name": "EXPR",
+      "controls": [
+        {
+          "param": "X1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "X1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "X2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "X2 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "Y1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "Y1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "Y2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "Y2 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "Z1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "Z1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "Z2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "Z2 Max",
+          "widget": "fader"
+        }
+      ]
+    },
+    {
+      "name": "FADERS",
+      "controls": [
+        {
+          "param": "F1.1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F1.1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F1.2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F1.2 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F2.1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F2.1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F2.2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F2.2 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F3.1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F3.1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F3.2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F3.2 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F4.1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F4.1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F4.2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F4.2 Max",
+          "widget": "fader"
+        }
+      ]
+    },
+    {
+      "name": "FADERS 5-8",
+      "controls": [
+        {
+          "param": "F5.1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F5.1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F5.2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F5.2 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F6.1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F6.1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F6.2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F6.2 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F7.1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F7.1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F7.2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F7.2 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F8.1 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F8.1 Max",
+          "widget": "fader"
+        },
+        {
+          "param": "F8.2 Min",
+          "widget": "fader"
+        },
+        {
+          "param": "F8.2 Max",
+          "widget": "fader"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "scalaMPE",
+  "manufacturer": "blackdingus",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "BxSm",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/scalampe-arm32.so",
+  "file64": "VST/scalampe-arm64.so",
+  "description": "Silent MIDI processor for a LinnStrument in MPE mode: folds per-note channels onto 1-4 voices, retunes them to a Scala tuning (note + bend, slides in scale steps) and sends them through its own MIDI port; X/Y/Z and faders can drive parameters of the voice tracks via paramBridge.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}

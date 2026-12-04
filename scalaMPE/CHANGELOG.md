@@ -1,0 +1,24 @@
+# Changelog
+
+This file records all notable changes to scalaMPE.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-01
+
+### Added
+
+- First version. A silent instrument for a LinnStrument in MPE mode (one MIDI channel for each note).
+- 1-4 voices (default 3). Voice n plays on output channel n of the port "scalaMPE MIDI Out". A free voice that stopped first gets a new note; when all voices are in use, the oldest note stops.
+- Scala tuning (.scl, .kbm) from the shared folder `/storage/Scales`, with a built-in 12-EDO scale if the folder is missing. The project stores the scale and the mapping.
+- X in pads: one pad is one scale step, so a slide ends on the pitch of the target pad. The bend stops at the bend range of the target.
+- Y (CC 74) and Z (channel pressure) go to the channel of the voice; the faders (CC 1-8 on channel 1) go to all voice channels.
+- With paramBridge: EXPR (X1, X2, Y1, Y2, Z1, Z2) and FADERS (F1.1 to F8.2) slots move the same parameter on all voice tracks, with Min and Max, at most 100 writes per second per target. Assign panel with PARAM list, LEARN, UNLINK and POPULATE. Targets on built-in MPC synths show as "Param <number>".
+- TUNE page with finger-scrolled SCALE and MAPPING lists.
+- Smooth (Off, 1-50 ms, default 20 ms): the paramBridge targets glide to each new value.
+- SETUP page: Voices, First Track, Velocity, Smooth, Bend Up / Down, Curve (moved from TUNE), SEND CONFIG (the LinnStrument global settings), FADERS (the right split as CC faders), the status lines.
+- LinnStrument pad lights on TUNE (from the Max patch linn.lights.js): patterns root, ji, kite, factors, steps, consonance, harmonics; Primes, Harm, Subharm, Bottom-Left, Row Offset; SEND (MIDI setup, bend range, row layout, lights) and DEFAULT. Tested against linnkit's reference grids (81 grids, all pads and colours equal).
+- CC OUT page (third FADERS sub-page): the CC number each fader sends (F1 CC .. F8 CC: Off, 0-119; default 1-8).
