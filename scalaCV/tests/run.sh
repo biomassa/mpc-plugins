@@ -1,0 +1,7 @@
+#!/bin/sh
+# Build and run the unit tests on this machine. Usage: sh tests/run.sh (from the project folder)
+set -e
+cd "$(dirname "$0")/.."
+OUT="${TMPDIR:-/tmp}/scalacv_tests"
+c++ -std=c++17 -O2 -Wall -Wextra -I../../framework -Isrc -o "$OUT" tests/test_scalacv.cpp -lpthread
+"$OUT"

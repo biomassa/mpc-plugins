@@ -14,6 +14,7 @@ Plugins for Akai MPC standalone hardware, made with the official [MPC Plugin SDK
 | [scalaSeq](scalaSeq/) | Instrument (silent) | A monophonic pitch and gate sequencer for Scala tunings, with lanes, chance operations, parameter lanes and locks (with paramBridge). It plays MIDI on keygroup and OPx-4 tracks. |
 | [scalaMPE](scalaMPE/) | Instrument (silent) | Plays a LinnStrument in MPE mode on the MPC, in a Scala tuning, with 1-4 voices on their own tracks. With paramBridge, the finger expression (X, Y, Z) and 8 faders move parameters of the voice tracks. |
 | [percSeq](percSeq/) | Instrument (silent) | A 16-row step sequencer for drum tracks and chopped samples. Each row has its own playhead, rate and length. Chance operations with a sound pool, FLAM, sample reverse, parameter lanes and locks (with paramBridge). It plays MIDI on a drum track. |
+| [scalaCV](scalaCV/) | Instrument (silent) | Changes the notes and pitch bend of scalaSeq, percSeq or Scala Retuner into pitch, gate and velocity on the CV outputs of the MPC. Needs paramBridge and a CV track. |
 | [driftLoop](driftLoop/) | Instrument | A free-running looper with 4 voices that do not follow the tempo, for live performance. Loops of WAV files from any drive or recorded live (LOOP with overdub, or a ROLLING buffer), start and length on the waveform, voices moved in a pan / level field, envelopes for level and pan, a gesture recorder on the pads, time-stretch (Bungee), MOD (2 LFOs and 2 drawn envelopes per voice), pad colours, and effects per voice: a resonator from Mutable Instruments Rings, filter, drive, crush, SRR, AM, Beads granular (Mutable Instruments) and a tape delay. |
 | [driftLoop In](driftLoopIn/) | Effect | Live input for driftLoop. Put it on an audio track that carries the live sound; driftLoop records from it on its REC page. |
 
@@ -32,7 +33,7 @@ Code that more than one plugin uses is in `common/`.
 
 paramBridge is an add-in for the MPC app. It lets a plugin set and read MPC parameters directly. It works on pad parameters of drum tracks, program parameters, keygroup parameters and the parameters of plugins (VST plugins and the MPC's own plugins). You do not need MIDI Learn.
 
-These plugins use paramBridge: percSeq, scalaSeq and scalaMPE. Each plugin README tells what paramBridge adds and what does not work without it.
+These plugins use paramBridge: percSeq, scalaSeq, scalaMPE and scalaCV. Each plugin README tells what paramBridge adds and what does not work without it.
 
 Save your project before you install, update or remove paramBridge: the MPC app restarts.
 

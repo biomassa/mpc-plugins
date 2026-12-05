@@ -1,0 +1,17 @@
+{
+  "name": "scalaCV",
+  "manufacturer": "blackdingus",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "BxCv",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/scalacv-arm32.so",
+  "file64": "VST/scalacv-arm64.so",
+  "description": "Pitch, gate and velocity on the CV outputs from MIDI notes and pitch bend (Scala tunings), through paramBridge.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}
