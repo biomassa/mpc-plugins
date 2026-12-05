@@ -175,7 +175,7 @@ int main(int argc, char** argv)
     for (int i = 0; i < 50 && cmd("HELLO") == "NOCONNECT"; ++i) sleep_ms(50);
 
     std::string r = cmd("HELLO");
-    check(has(r, "OK version=0.3.6") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
+    check(has(r, "OK version=0.3.7") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
 
     r = cmd("TRACKS");
     check(has(r, "TRACK n=1 type=drum") && has(r, "TRACK n=2 type=plugin plugin=\"percSeq\"")
@@ -393,6 +393,7 @@ int main(int argc, char** argv)
         check(has(r, "TRACK n=3 type=plugin plugin=\"Fm6Synth\""), "no display name: the class name", r);
         empty->plugin = nullptr;
     }
+    std::vector<Track*>* restored = nullptr;
     // After an app restart the MPC restores the project after paramBridge's first search. Measured on the MPC
     // (memread trackruns): paramBridge kept a 2-slot array that held the selected track twice, not the track list, and
     // never searched again. Arrays that repeat a track, or that hold no MasterOutput track, are not track lists.
@@ -410,7 +411,7 @@ int main(int argc, char** argv)
         r = cmd("HELLO");
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         check(has(r, "ready=0") && ms < 200, "no new search within 5 s of a failed one", r + " " + std::to_string(ms) + " ms");
-        auto* restored = new std::vector<Track*>();
+        restored = new std::vector<Track*>();
         for (int i = 0; i < 5; ++i) restored->push_back(saved[2 * i]);
         std::printf("restored tracks array %p\n", (void*)restored->data());
         sleep_ms(5200);
@@ -418,6 +419,31 @@ int main(int argc, char** argv)
         check(has(r, "ready=1 tracks=5"), "the restored list is found on the next search", r);
         r = cmd("TRACKS");
         check(has(r, "TRACK n=2 type=plugin plugin=\"") && has(r, "END count=3"), "TRACKS after the restore", r);
+    }
+    // Measured on the MPC (memread trackruns, project with 5 normal tracks): the track list had one stale slot after its
+    // end that repeats its last track (the block holds 64 slots), and an array of the 28 master tracks (with the
+    // MasterOutput track) started a heap block too. 0.3.6 rejected the list for the repeat and took the master array:
+    // TRACKS listed nothing. The list is the run up to its first repeated track.
+    {
+        auto* stale = new std::vector<Track*>();
+        stale->reserve(8);
+        for (int i = 0; i < 5; ++i) stale->push_back((*restored)[i]);
+        stale->push_back((*restored)[4]);
+        stale->pop_back();   // the slot after the end keeps the last track
+        auto* masters = new std::vector<Track*>{ (*restored)[3], (*restored)[4] };   // master tracks only
+        restored->clear();
+        restored->shrink_to_fit();
+        std::printf("list with a stale slot %p, masters %p\n", (void*)stale->data(), (void*)masters->data());
+        sleep_ms(5200);
+        r = cmd("HELLO");
+        check(has(r, "ready=1 tracks=5"), "a list with a stale slot after its end is found (not the master array)", r);
+        r = cmd("TRACKS");
+        check(has(r, "TRACK n=1 type=") && has(r, "END count=3"), "TRACKS lists the 3 normal tracks", r);
+        auto t1 = std::chrono::steady_clock::now();
+        r = cmd("HELLO");
+        auto ms1 = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
+        check(has(r, "ready=1 tracks=5") && ms1 < 200, "the list stays valid: no new search on the next command",
+              r + " " + std::to_string(ms1) + " ms");
     }
     e->dispatcher(e, effClose, 0, 0, nullptr, 0);
     std::printf("%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);

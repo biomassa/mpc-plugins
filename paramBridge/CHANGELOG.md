@@ -2,6 +2,12 @@
 
 All notable changes to paramBridge are in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.7] - 2026-12-05
+
+### Fixed
+
+- 0.3.6 regression: `TRACKS` listed no tracks, and plugins could not assign parameters (LEARN, POPULATE). Cause (measured): the track list had a stale slot after its end that repeats its last track. 0.3.6 rejected the list because of the repeat and took an array of the master tracks only. paramBridge now counts a run of track pointers up to its first repeated track. A stale slot after the list does not start a new search. The test host `v1test` has this case: it failed with 0.3.6 and passes with 0.3.7.
+
 ## [0.3.6] - 2026-12-05
 
 ### Fixed

@@ -1,4 +1,4 @@
-// paramBridge 0.3.6: control MPC parameters directly, without MIDI Learn.
+// paramBridge 0.3.7: control MPC parameters directly, without MIDI Learn.
 //
 // MIT licence, see LICENSE in the repository root.
 //
@@ -53,7 +53,7 @@
 
 typedef struct AEffect AEffect;
 
-#define PB_VERSION      "0.3.6"
+#define PB_VERSION      "0.3.7"
 #define PB_MPC_VERSION  "3.10.1.12"
 #define PB_DEFAULT_SOCK "/run/paramBridge.sock"
 #define PB_DISABLE_FILE "/data/mpc-addins/paramBridge/disabled"
@@ -359,27 +359,29 @@ static int build_track_list(void)
     // The track list is the longest run that starts a heap block, holds each track once and holds the MasterOutput track.
     // Measured on the MPC: other arrays hold the selected track twice, or normal tracks only; at app start, before the
     // project is restored, such an array was the longest run and paramBridge kept it.
+    // A run counts up to its first repeated track (0.3.7). Measured on the MPC: the track list (5 normal + 28 master
+    // tracks) had a stale slot after its end that repeats its last track, and an array of the 28 master tracks also
+    // started a heap block; 0.3.6 rejected the whole list and took the master array.
     int best = -1, blen = 0;
     static unsigned char seen[PB_MAXTRACKS];
     for (int i = 0; i < nt;) {
         int j = i + 1;
         while (j < nt && tptr[j].at == tptr[j - 1].at + 8) j++;
+        int len = 0, master = 0;
+        memset(seen, 0, sizeof seen);
+        while (i + len < j && !seen[tptr[i + len].idx]) { seen[tptr[i + len].idx] = 1; len++; }
         // A list starts at the start of its heap block: the word before it is the glibc block size (measured: 0x211 before
         // the MPC's list of 37). A freed list keeps its tail (glibc overwrites only the first two words), which fails here.
         uintptr_t head = 0;
-        const int at_block = safe_read(tptr[i].at - 8, &head, 8) && (head & ~(uintptr_t)7) >= (uintptr_t)(j - i) * 8 + 8
+        const int at_block = safe_read(tptr[i].at - 8, &head, 8) && (head & ~(uintptr_t)7) >= (uintptr_t)len * 8 + 8
                              && (head & ~(uintptr_t)7) <= (uintptr_t)PB_MAXTRACKS * 16;
-        if (j - i > blen && at_block) {
-            memset(seen, 0, sizeof seen);
-            int distinct = 1, master = 0;
-            for (int k = i; k < j && distinct; ++k) {
-                if (seen[tptr[k].idx]) { distinct = 0; break; }
-                seen[tptr[k].idx] = 1;
+        if (len > blen && at_block) {
+            for (int k = i; k < i + len; ++k) {
                 char cls[128];
                 uintptr_t prog = rd_ptr(trk_obj[tptr[k].idx] + OFF_TRACK_PROG);
                 if (!master && prog && class_of_obj(prog, cls, sizeof cls) && strcmp(cls, "19MasterOutputProgram") == 0) master = 1;
             }
-            if (distinct && master) { blen = j - i; best = i; }
+            if (master) { blen = len; best = i; }
         }
         i = j;
     }
@@ -409,8 +411,13 @@ static int track_list_valid(void)
     ssize_t got = process_vm_readv(getpid(), loc, n, rem, n, 0);
     if (got < (ssize_t)((size_t)run_len * 8)) return 0;
     for (int i = 0; i < run_len; ++i) if (first[i] != trk_vptr) return 0;
-    // One more Track right after the run means the list grew in place.
-    if (n == (size_t)run_len + 1 && got == (ssize_t)(n * 8) && first[run_len] == trk_vptr) return 0;
+    // One more Track right after the run means the list grew in place, unless that track is already in the list (a stale
+    // slot after the end, see build_track_list).
+    if (n == (size_t)run_len + 1 && got == (ssize_t)(n * 8) && first[run_len] == trk_vptr) {
+        int dup = 0;
+        for (int i = 0; i < run_len && !dup; ++i) dup = w[i] == w[run_len];
+        if (!dup) return 0;
+    }
     return 1;
 }
 
