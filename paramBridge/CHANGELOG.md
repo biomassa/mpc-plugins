@@ -2,6 +2,16 @@
 
 All notable changes to paramBridge are in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.6] - 2026-12-05
+
+### Fixed
+
+- After an MPC app restart, paramBridge used a wrong track list. `TRACKS` showed 2 tracks, both with the plugin of the selected track, and paramBridge did not search again. Cause (measured): at app start, before the MPC restored the project, the longest array of tracks was an array that holds the selected track twice. paramBridge now takes the longest array that starts a memory block, holds each track only once and holds the master output track. The test host `v1test` has this case: it failed with 0.3.5 and passes with 0.3.6.
+
+### Changed
+
+- If paramBridge finds no track list, it searches again after 5 s or more (a search takes about 1 s). Until then a command answers at once with no tracks. The log shows "no track list found yet" one time.
+
 ## [0.3.5] - 2026-12-04
 
 ### Added

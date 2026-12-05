@@ -18,6 +18,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -52,6 +53,7 @@ struct VSTPluginInstance { virtual ~VSTPluginInstance() {} char pad[0x140]; AEff
 static_assert(offsetof(juce::VSTPluginInstance, effect) == 0x148, "AEffect at +0x148");
 struct PluginProgram : Big, AutomationParameterSettable { char pad2[0x2f10 - 7064]; juce::VSTPluginInstance* plugin = nullptr; };
 struct SubmixProgram : Big, AutomationParameterSettable {};
+struct MasterOutputProgram : Big, AutomationParameterSettable {};
 // 0.3.1: a built-in plugin (not a VST): its display name is a text pointer at +0x150 (measured: "OPx-4" in Fm6Synth)
 struct Fm6Synth { virtual ~Fm6Synth() {} char pad[0x148 - 8]; const char* vendor = "AIR Music Technology"; const char* name = "OPx-4"; };
 static_assert(offsetof(Fm6Synth, name) == 0x150, "display name at +0x150");
@@ -150,7 +152,7 @@ int main(int argc, char** argv)
     e->dispatcher(e, effGetEffectName, 0, 0, nb, 0);
 
     auto* tracks = new std::vector<Track*>();
-    for (int i = 0; i < 4; ++i) tracks->push_back(new Track());
+    for (int i = 0; i < 5; ++i) tracks->push_back(new Track());
     auto* drum = new DrumProgram();
     auto* plug = new PluginProgram();
     auto* empty = new PluginProgram();
@@ -161,6 +163,7 @@ int main(int argc, char** argv)
     (*tracks)[1]->program = plug;
     (*tracks)[2]->program = empty;
     (*tracks)[3]->program = new SubmixProgram();   // a master track: not listed by TRACKS
+    (*tracks)[4]->program = new MasterOutputProgram();   // every MPC track list has it (measured); paramBridge needs it
     std::printf("tracks array %p\n", (void*)tracks->data());
     void* lib = dlopen(argv[4], RTLD_NOW | RTLD_NODELETE);
     check(lib != nullptr, "dlopen param_bridge.so");
@@ -172,7 +175,7 @@ int main(int argc, char** argv)
     for (int i = 0; i < 50 && cmd("HELLO") == "NOCONNECT"; ++i) sleep_ms(50);
 
     std::string r = cmd("HELLO");
-    check(has(r, "OK version=0.3.5") && has(r, "ready=1 tracks=4"), "HELLO: ready, 4 tracks (3 normal + 1 master)", r);
+    check(has(r, "OK version=0.3.6") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
 
     r = cmd("TRACKS");
     check(has(r, "TRACK n=1 type=drum") && has(r, "TRACK n=2 type=plugin plugin=\"percSeq\"")
@@ -348,7 +351,7 @@ int main(int argc, char** argv)
     sleep_ms(200);
     check(val(0, 521) == frozen && frozen < 0.5f, "ramp stops when the track list changes", std::to_string(frozen));
     r = cmd("HELLO");
-    check(has(r, "ready=1 tracks=4 project=2"), "track list found again (project counter 2)", r);
+    check(has(r, "ready=1 tracks=5 project=2"), "track list found again (project counter 2)", r);
 
     std::string pc = std::string(argv[3]) + " get 1 A01 Tuning > /tmp/pbctl_out.txt 2>&1";
     int rc = system(pc.c_str());
@@ -389,6 +392,32 @@ int main(int argc, char** argv)
         r = cmd("TRACKS");
         check(has(r, "TRACK n=3 type=plugin plugin=\"Fm6Synth\""), "no display name: the class name", r);
         empty->plugin = nullptr;
+    }
+    // After an app restart the MPC restores the project after paramBridge's first search. Measured on the MPC
+    // (memread trackruns): paramBridge kept a 2-slot array that held the selected track twice, not the track list, and
+    // never searched again. Arrays that repeat a track, or that hold no MasterOutput track, are not track lists.
+    {
+        Track* saved[10] = {};   // with gaps, so that this copy is not a run of Track pointers
+        for (int i = 0; i < 5; ++i) saved[2 * i] = (*fresh)[i];
+        auto* dup = new std::vector<Track*>{ saved[2], saved[2] };          // the selected track twice
+        auto* normals = new std::vector<Track*>{ saved[0], saved[2], saved[4] };   // normal tracks only
+        fresh->clear();
+        fresh->shrink_to_fit();   // the project's list is freed; only the two other arrays are left
+        std::printf("dup %p normals %p\n", (void*)dup->data(), (void*)normals->data());
+        r = cmd("HELLO");
+        check(has(r, "ready=0"), "no track list while only a repeated array and a normal-tracks array exist", r);
+        auto t0 = std::chrono::steady_clock::now();
+        r = cmd("HELLO");
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        check(has(r, "ready=0") && ms < 200, "no new search within 5 s of a failed one", r + " " + std::to_string(ms) + " ms");
+        auto* restored = new std::vector<Track*>();
+        for (int i = 0; i < 5; ++i) restored->push_back(saved[2 * i]);
+        std::printf("restored tracks array %p\n", (void*)restored->data());
+        sleep_ms(5200);
+        r = cmd("HELLO");
+        check(has(r, "ready=1 tracks=5"), "the restored list is found on the next search", r);
+        r = cmd("TRACKS");
+        check(has(r, "TRACK n=2 type=plugin plugin=\"") && has(r, "END count=3"), "TRACKS after the restore", r);
     }
     e->dispatcher(e, effClose, 0, 0, nullptr, 0);
     std::printf("%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);

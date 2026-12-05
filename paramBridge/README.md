@@ -139,6 +139,7 @@ A plugin loads paramBridge with `pb_load()` from [`src/param_bridge_api.h`](src/
 - Never call an API function from the audio thread.
 - `set()` does not block: it puts the change in a queue. Call it from a worker thread of your plugin.
 - The other functions can block for up to about 1 s: at the first call and after a project change (paramBridge searches for the track list).
+- If paramBridge finds no track list (for example while the MPC app starts), it does not search again for 5 s. In this time the functions return at once with no tracks.
 - Addressing: track = the normal track number, from 1. inst = pad 0 to 127, 256 = the plugin, 257 = the program. id = the MPC parameter id; plugin parameters use 4096 + index. Values are from 0 to 1.
 - API versions:
   - Version 2: `set`, `get`, the track functions, the plugin parameter names, the parameter table, `display`, and move-to-assign (`watch_begin`, `watch_poll`, `watch_end`).
