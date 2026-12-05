@@ -2,7 +2,8 @@
 
 ## Release velocity
 
-- The MPC sends every note-off to the plugin with velocity 64. The real release velocity of the LinnStrument does not arrive (measured on the MPC One G2, MPC OS 3.10.1, 2026-12-01). scalaMPE sends note-offs with velocity 0.
+- Input Track: the MPC sends every note-off to the plugin with velocity 64 (measured on the MPC One G2, MPC OS 3.10.1). scalaMPE sends note-offs with velocity 0, and R writes nothing.
+- Input Direct gets the real release velocity (measured with a test plugin: the same events as the track input, plus the release velocity; about 1 ms earlier than the track input).
 
 ## Release tails and the bend
 
@@ -13,6 +14,15 @@
 - The pages, the lists and the assign panel (built from the percSeq parts, which work on the MPC One G2).
 - The CPU use of paramBridge writes with 3 voices and dense pressure.
 - The LinnStrument Bend Range 24 against the plugin's fixed 24 pads.
+
+## Input Direct (not tested on the MPC)
+
+- The connection: scalaMPE's input port is not open for connections from other programs, and scalaMPE connects the LinnStrument to it itself. The test plugin used an open port, and the MPC app connected to it as a MIDI output. The closed port is not tested on the MPC.
+- scalaMPE looks for the LinnStrument two times each second and reads its input each 1 ms. The CPU use of this is not measured on the MPC.
+- With Input Direct: is the setting Preferences → MIDI / Sync → Input Ports → LinnStrument → Track necessary? Unknown (the test plugin was measured with Track on).
+- When the LinnStrument disconnects while notes are held, their note-offs do not arrive and the voices keep playing until All Notes Off, a voice steal or a change of Input.
+- The EXPR page with four rows (layout not seen on the MPC).
+- Two scalaMPE instances with Input Direct both read the LinnStrument. Not tested.
 
 ## Q-Link list scroll
 
@@ -29,8 +39,8 @@
 ## LinnStrument setup from the MPC
 
 - scalaMPE talks to the LinnStrument through the ALSA sequencer port; the raw MIDI device is busy while the MPC app runs.
-- The replies of the LinnStrument (split read, faders state) come in through scalaMPE's track input (works on the MPC One G2). Without them, SEND paints all columns and says "split not read: all lit".
-- The split read about once a second sends a few messages to the LinnStrument and its replies come in on the scalaMPE track (MIDI channel 1). If the track records, the MPC may record them. Not tested.
+- The replies of the LinnStrument (split read, faders state) come in through scalaMPE's input: with Input Track the track input (works on the MPC One G2), with Input Direct the ALSA input (not tested on the MPC). Without them, SEND paints all columns and says "split not read: all lit".
+- The split read about once a second sends a few messages to the LinnStrument. With Input Track its replies come in on the scalaMPE track (MIDI channel 1). If the track records, the MPC may record them. Not tested.
 - DEFAULT does not save: after a power cycle the LinnStrument shows the saved lights again.
 
 ## Other

@@ -4,10 +4,11 @@
 Pages (user, 2026-12-01; Q-Link groups are ROWS, bank direction RowTopDown):
 - TUNE: SCALE list (7 rows) over MAPPING list (2 rows) on the left; on the right two rows of four value cells
   (Root, Root Tune, Voices, First Track / Bend Up, Bend Down, Curve, Velocity); the status line at the bottom.
+- SETUP row 2 (0.2.0): Bend Up, Bend Down, Curve, Input.
   Q-Links 13-16 and 9-12: the cells; Q-Link 5 scrolls SCALE, Q-Link 6 scrolls MAPPING.
-- EXPR: rows X, Y, Z; FADERS (sub-pages F1-F4, F5-F8): rows F1 .. F8. Each row: two slots, each a half-height ASSIGN
+- EXPR: rows X, Y, Z, R (R = release velocity, 0.2.0; rows as on FADERS); FADERS (sub-pages F1-F4, F5-F8): rows F1 .. F8. Each row: two slots, each a half-height ASSIGN
   button (amber while assigned), the target name under it, and a Min and a Max fader. Row Q-Links: 1 Min, 1 Max,
-  2 Min, 2 Max. EXPR: Q-Link 1 scrolls the PARAM list of the assign panel.
+  2 Min, 2 Max (EXPR bank 4 = row R, 0.2.0).
 - CC OUT (third FADERS sub-page): F1 CC .. F8 CC, the CC each fader sends (Off = none).
 - The assign panel (over EXPR and FADERS while Assign Open = On): title "ASSIGN X1", PARAM list (9 rows); right column
   LEARN, the status text, UNLINK, POPULATE; X closes it.
@@ -38,8 +39,8 @@ ASSIGN_W, ASSIGN_H = 130, 44
 SLOT_GAP = 8
 LABEL_X, LABEL_W = 10, 48
 SLOT_X0 = (64, 630)        # the two slots of a row
-EXPR_Y = (44, 244, 444)    # row tops (a fader is 107 px tall)
-FADERS_Y = (40, 190, 340, 490)
+FADERS_Y = (40, 190, 340, 490)   # row tops (a fader is 107 px tall)
+EXPR_Y = FADERS_Y          # 0.2.0: four rows X, Y, Z, R (was 44, 244, 444 for three)
 GREY, WHITE, DARK = "ff8a8885", "ffffffff", "ff1e1d1e"
 
 
@@ -169,11 +170,11 @@ def tune_tab(lists, none, bars):
 
 
 def setup_tab(lists):
-    """SETUP (user 2026-12-02): row 1 Voices, First Track, Velocity, Smooth; row 2 Bend Up, Bend Down, Curve; row 3
+    """SETUP (user 2026-12-02): row 1 Voices, First Track, Velocity, Smooth; row 2 Bend Up, Bend Down, Curve, Input; row 3
     SEND CONFIG, FADERS (lit while the LinnStrument shows faders) and their status; the voice-track status lines."""
     c = []
     cols = [40, 340, 640, 940]
-    rows = [(40, ["Voices", "First Track", "Velocity", "Smooth"]), (210, ["Bend Up", "Bend Down", "Curve", None])]
+    rows = [(40, ["Voices", "First Track", "Velocity", "Smooth"]), (210, ["Bend Up", "Bend Down", "Curve", "Input"])]
     for y, names in rows:
         for x, nm in zip(cols, names):
             if nm:
@@ -292,7 +293,7 @@ def main():
         head = narrow_fader(head)
         lists = skin_ui.Lists(OUT, TAG, 0, 1)
         none, bars = skin_ui.bar_pictures(OUT, TAG)
-        expr_rows = [("X", ["X1", "X2"]), ("Y", ["Y1", "Y2"]), ("Z", ["Z1", "Z2"])]
+        expr_rows = [("X", ["X1", "X2"]), ("Y", ["Y1", "Y2"]), ("Z", ["Z1", "Z2"]), ("R", ["R1", "R2"])]
         fa = [(f"F{f}", [f"F{f}.1", f"F{f}.2"]) for f in (1, 2, 3, 4)]
         fb = [(f"F{f}", [f"F{f}.1", f"F{f}.2"]) for f in (5, 6, 7, 8)]
         built = [tune_tab(lists, none, bars),

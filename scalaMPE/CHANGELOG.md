@@ -7,6 +7,21 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- Input (SETUP bank 2): Direct (default) or Track. Direct reads the LinnStrument through scalaMPE's own ALSA sequencer input; from its track scalaMPE then uses only the MPC's All Notes Off. Track reads the LinnStrument from the track's MIDI input, as in 0.1.0.
+- Release velocity (Input Direct): the note-offs to the voice tracks carry the LinnStrument's release velocity.
+- R, a new expression source on EXPR (row 4, slots R1 and R2): the release velocity, written at note-off and kept until the next note-off on that voice.
+- Status "Direct: no LinnStrument" when Input is Direct and the LinnStrument is not connected.
+- A change of Input releases the held notes.
+
+### Changed
+
+- EXPR has four rows (X, Y, Z, R) with less space between them.
+- Projects from 0.1.0 load with Input Direct. Set Input to Track to keep the 0.1.0 behaviour.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

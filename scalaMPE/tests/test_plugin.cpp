@@ -22,6 +22,9 @@ static std::vector<Msg> takeLog(ScalaMPE& p)
     return v;
 }
 
+// the 0.1.0 tests use the track input (0.2.0 default: Direct)
+static void trackInput(ScalaMPE& p) { p.setNormalised(ScalaMPE::kTestInput, 1.0f); }
+
 static void run(ScalaMPE& p, std::vector<mpc::MidiEvent> ev)
 {
     float l[64] = {}, r[64] = {};
@@ -125,6 +128,7 @@ int main()
     // --- 3. plugin: voices, order, stealing, expression --------------------------------------------------------
     {
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         p.ctlTick(++tick);
         takeLog(p);
@@ -204,6 +208,7 @@ int main()
     // --- 4. paramBridge: Z1 -> parameter 2 of each voice track, at most one write per tick ------------------------
     {
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
         p.ctlTick(++tick);
@@ -274,6 +279,7 @@ int main()
     // --- 5. the SCALE list: a tap picks a scale; state round trip ------------------------------------------------
     {
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
         // the shared folder (sorted): 12-edo, 22edo, 31-edo, ji_7 (test fixture)
@@ -287,6 +293,7 @@ int main()
         std::vector<uint8_t> st;
         p.saveExtraState(st);
         ScalaMPE q;
+        trackInput(q);
         q.loadExtraState(st.data(), st.size());
         for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
         CHECK(std::fabs(q.tableForTest().pitch[61 + MpeTable::kExt] - (60 + 1200.0 / 22 / 100)) < 1e-3, "state keeps 22edo");
@@ -297,6 +304,7 @@ int main()
     {
         setenv("MPC_SCALES_DIR", "/nonexistent-scalampe", 1);
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
         CHECK(p.testText(ScalaMPE::kTestStatus) == "No /storage/Scales: 12-EDO only", "status '%s'", p.testText(ScalaMPE::kTestStatus).c_str());
@@ -307,6 +315,7 @@ int main()
     // --- 7. the assign path: ASSIGN button -> panel -> PARAM row; [none]; save / load of the targets ----------------
     {
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
         for (int k = 0; k < 6; ++k) p.ctlTick(++tick);   // names fetched (track 2 = voice 1)
@@ -326,6 +335,7 @@ int main()
         p.ctlTick(++tick);
         CHECK(p.getInt(ScalaMPE::kTestAsOn0 + 2) == 0 && p.testText(ScalaMPE::kTestAsName0 + 2) == "-", "[none] clears");
         ScalaMPE q;
+        trackInput(q);
         q.testSetBridge(&g_fake);
         q.loadExtraState(st.data(), st.size());
         for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
@@ -340,6 +350,7 @@ int main()
     // --- 8. LEARN: a move on a voice track is taken, a move on another track is not ---------------------------------
     {
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
         for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
@@ -364,6 +375,7 @@ int main()
     {
         setenv("MPC_SCALES_DIR", scales.c_str(), 1);
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
         CHECK(p.getInt(ScalaMPE::kTestMpSel0) == 1, "Linear at start");
@@ -387,6 +399,7 @@ int main()
     {
         g_builtin = true;
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
         for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
@@ -406,6 +419,7 @@ int main()
     {
         setenv("MPC_SCALES_DIR", scales.c_str(), 1);
         ScalaMPE p;
+        trackInput(p);
         int tick = 0;
         p.ctlTick(++tick);
         // an NRPN reply (param 202 = 18) on channel 1, as the LinnStrument sends it
@@ -435,6 +449,121 @@ int main()
         p.testLegend();
         const std::string l1 = p.testText(ScalaMPE::kTestLegend1), l2 = p.testText(ScalaMPE::kTestLegend1 + 1);
         CHECK(!l1.empty() && l1.size() <= 31 && l2.size() <= 31, "legend '%s' / '%s'", l1.c_str(), l2.c_str());
+    }
+
+    // --- 12. Input Direct (0.2.0): the LinnStrument read through the plugin's own ALSA input -------------------------
+    {
+        ScalaMPE p;   // default Input: Direct
+        int tick = 0;
+        p.testSetBridge(&g_fake);
+        p.ctlTick(++tick);
+        CHECK(p.getInt(ScalaMPE::kTestInput) == 0, "default Input is Direct");
+        CHECK(p.testText(ScalaMPE::kTestStatus) == "Direct: no LinnStrument", "status '%s'", p.testText(ScalaMPE::kTestStatus).c_str());
+        p.testDirectConnected(true);
+        p.ctlTick(++tick);
+        CHECK(p.testText(ScalaMPE::kTestStatus) == "Voices on tracks 2-4", "connected: status '%s'", p.testText(ScalaMPE::kTestStatus).c_str());
+        p.testAssign(22, PB_INST_PLUG, PB_PLUG_ID_BASE + 3, "P3");   // R1
+        p.ctlTick(++tick);
+        takeLog(p);
+        // the track's notes are ignored
+        run(p, {on(2, 60)});
+        CHECK(takeLog(p).empty(), "Direct: a note from the track is ignored");
+        // the direct input plays; the note-off carries the release velocity
+        p.testDirect(0x92, 60, 100);
+        run(p, {});
+        auto log = takeLog(p);
+        CHECK(!log.empty() && log.back()[0] == 0x90 && log.back()[1] == 60 && log.back()[2] == 100, "Direct: note-on on voice 1");
+        g_sets.clear();
+        p.ctlTick(++tick);
+        CHECK(g_sets.empty(), "R: no write before a note-off");
+        p.testDirect(0x82, 60, 37);
+        run(p, {});
+        log = takeLog(p);
+        CHECK(log.size() == 1 && log[0][0] == 0x80 && log[0][1] == 60 && log[0][2] == 37, "note-off with release velocity 37");
+        p.ctlTick(++tick);
+        CHECK(g_sets.size() == 1, "R: one write after the note-off, got %zu", g_sets.size());
+        if (!g_sets.empty())
+            CHECK((int)g_sets[0][0] == 2 && (int)g_sets[0][1] == PB_PLUG_ID_BASE + 3 && std::fabs(g_sets[0][2] - 37 / 127.0f) < 1e-5,
+                  "R: track 2, id, 37/127 (%.4f)", g_sets[0][2]);
+        g_sets.clear();
+        p.ctlTick(++tick);
+        CHECK(g_sets.empty(), "R: held, no further writes");
+        // the MPC's All Notes Off from the track still releases the direct notes
+        p.testDirect(0x93, 64, 90);
+        run(p, {});
+        takeLog(p);
+        run(p, {cc(0, 123, 0)});
+        log = takeLog(p);
+        bool released = false;
+        for (auto& m : log) released |= (m[0] & 0xF0) == 0x80 && m[1] == 64 && m[2] == 0;
+        CHECK(released, "Direct: the track's All Notes Off releases the voice");
+        // Input Track: a held direct note is released at the switch; the direct input is dropped; the note-off has
+        // velocity 0; the held R value is not written again (also when Min changes)
+        p.testDirect(0x94, 65, 80);
+        run(p, {});
+        takeLog(p);
+        p.setNormalised(ScalaMPE::kTestInput, 1.0f);
+        run(p, {});
+        log = takeLog(p);
+        bool rel = false;
+        for (auto& m : log) rel |= (m[0] & 0xF0) == 0x80 && m[1] == 65;
+        CHECK(rel, "Input switch: the held note is released");
+        g_sets.clear();
+        p.setNormalised(ScalaMPE::kTestRMin0, 0.1f);
+        p.ctlTick(++tick);
+        bool rHeld = false;
+        for (auto& w : g_sets) rHeld |= (int)w[1] == PB_PLUG_ID_BASE + 3;
+        CHECK(!rHeld, "Track: the held R value is not written after R1 Min changes");
+        p.testDirect(0x92, 61, 100);
+        run(p, {});
+        CHECK(takeLog(p).empty(), "Track: the direct input is dropped");
+        run(p, {on(5, 62)});
+        takeLog(p);
+        g_sets.clear();
+        run(p, {off(5, 62)});
+        log = takeLog(p);
+        CHECK(log.size() == 1 && (log[0][0] & 0xF0) == 0x80 && log[0][1] == 62 && log[0][2] == 0, "Track: note-off velocity 0");
+        p.ctlTick(++tick);
+        bool rWrite = false;
+        for (auto& w : g_sets) rWrite |= (int)w[1] == PB_PLUG_ID_BASE + 3;
+        CHECK(!rWrite, "Track: no R writes");
+        CHECK(p.testText(ScalaMPE::kTestStatus) == "Voices on tracks 2-4", "Track: status '%s'", p.testText(ScalaMPE::kTestStatus).c_str());
+        // the R parameters exist with the right names and ranges
+        CHECK(p.param(ScalaMPE::kTestRMin0).name == std::string("R1 Min") && p.param(ScalaMPE::kTestRMax0 + 1).name == std::string("R2 Max"),
+              "R names '%s' '%s'", p.param(ScalaMPE::kTestRMin0).name.c_str(), p.param(ScalaMPE::kTestRMax0 + 1).name.c_str());
+        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("asname24"), "last id '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());
+        run(p, {cc(0, 123, 0)});
+    }
+
+    // --- 13. a 0.1.0 state (22 slots) loads: Z1 keeps its target, R1 / R2 have none ------------------------------------
+    {
+        std::vector<uint8_t> st = {'S', 'M', 'P', '1'};
+        auto put32 = [&](uint32_t n) { for (int b = 0; b < 4; ++b) st.push_back((uint8_t)(n >> (8 * b))); };
+        auto putStr = [&](const std::string& x) { put32((uint32_t)x.size()); st.insert(st.end(), x.begin(), x.end()); };
+        putStr("12-EDO"); putStr("! 12\n12\n!\n12\n 100.\n 200.\n 300.\n 400.\n 500.\n 600.\n 700.\n 800.\n 900.\n 1000.\n 1100.\n 2/1\n"); putStr(""); putStr("");
+        st.push_back(22);
+        for (int i = 0; i < 22; ++i)
+        {
+            if (i == 4) { put32((uint32_t)PB_INST_PLUG); put32((uint32_t)(PB_PLUG_ID_BASE + 2)); putStr("P2"); }
+            else { put32((uint32_t)-1); put32((uint32_t)-1); putStr(""); }
+        }
+        ScalaMPE q;
+        int tick = 0;
+        q.testSetBridge(&g_fake);
+        q.loadExtraState(st.data(), st.size());
+        q.testDirectConnected(true);
+        for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
+        g_sets.clear();
+        q.testDirect(0x92, 60, 100);
+        q.testDirect(0xD2, 90, 0);
+        q.testDirect(0x82, 60, 50);
+        run(q, {});
+        q.ctlTick(++tick);
+        bool z = false, r = false;
+        for (auto& w : g_sets) { z |= (int)w[1] == PB_PLUG_ID_BASE + 2; r |= (int)w[1] != PB_PLUG_ID_BASE + 2; }
+        CHECK(z, "0.1.0 state: Z1 target loaded");
+        CHECK(!r, "0.1.0 state: R1 / R2 have no target");
+        run(q, {cc(0, 123, 0)});
     }
 
     std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);

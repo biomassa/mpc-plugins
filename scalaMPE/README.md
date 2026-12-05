@@ -11,9 +11,10 @@ scalaMPE is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1
 - For each note, scalaMPE sends the nearest 12-TET note and a pitch bend for the difference, through its own MIDI port. The MPC shows this port as "scalaMPE MIDI Out".
 - X (the pitch bend of the LinnStrument) counts in pads: one pad is one scale step. A slide ends on the pitch of the pad where your finger stops. Between two pads the pitch changes linearly.
 - Y (CC 74) and Z (channel pressure) go to the channel of the voice. The 8 faders of the LinnStrument (CC 1-8 on channel 1) go to the channels of all voices, as the CC numbers set on the CC OUT page.
-- With paramBridge (an add-in on the MPC), X, Y, Z and the faders can also move parameters of the voice tracks. One assignment sets the same parameter on all voice tracks. The expression of voice 1 moves the parameter on the track of voice 1, and so on.
+- Input **Direct** (default): scalaMPE reads the LinnStrument through its own ALSA sequencer input. Thus it gets the real release velocity of each note (the MPC track input gives 64). From its track it uses only the MPC's All Notes Off. Input **Track**: scalaMPE reads the LinnStrument from its track's MIDI input.
+- With paramBridge (an add-in on the MPC), X, Y, Z, R (the release velocity) and the faders can also move parameters of the voice tracks. One assignment sets the same parameter on all voice tracks. The expression of voice 1 moves the parameter on the track of voice 1, and so on.
 
-The MPC ignores MIDI that a plugin sends to the host. Thus scalaMPE opens its own ALSA sequencer port, as Scala Retuner does. This is not part of the official SDK host contract.
+The MPC ignores MIDI that a plugin sends to the host. Thus scalaMPE opens its own ALSA sequencer port, as Scala Retuner does. With Input Direct it also opens an ALSA input and connects the LinnStrument to it. This is not part of the official SDK host contract.
 
 ## Requirements
 
@@ -29,7 +30,9 @@ The MPC ignores MIDI that a plugin sends to the host. Thus scalaMPE opens its ow
 ## Setup on the MPC
 
 1. Preferences → MIDI / Sync → Input Ports → LinnStrument: set **Track** on, so that tracks can select it as their MIDI input. Set **Global** off. With Global on, the MPC sends the LinnStrument to the current track (MPC user guide); the effect on scalaMPE's setup is not measured.
-2. Put scalaMPE on a track (for example track 1). Set its MIDI input to the LinnStrument, channel All, and set MIDI Monitor to **In**. With MIDI Monitor Auto, the track gets MIDI only while it is armed (measured on the MPC One G2).
+2. Put scalaMPE on a track (for example track 1).
+   - Input Direct (default): scalaMPE finds the LinnStrument itself. The status line shows "Direct: no LinnStrument" until it is connected.
+   - Input Track: set the track's MIDI input to the LinnStrument, channel All, and set MIDI Monitor to **In**. With MIDI Monitor Auto, the track gets MIDI only while it is armed (measured on the MPC One G2).
 3. Make one target track for each voice (default: 3 voices on tracks 2-4). For example, use keygroup tracks with the same sample, or OPx-4 tracks with the same preset. On each target track set:
    - MIDI Input Port: scalaMPE MIDI Out.
    - MIDI Input Channel: 1 for voice 1, 2 for voice 2, and so on.
@@ -43,8 +46,8 @@ The MPC ignores MIDI that a plugin sends to the host. Thus scalaMPE opens its ow
 The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button selects a bank: bank 1 is the top row of controls, bank 2 the next row, and so on. The top knob controls the leftmost control of the row, the next knob the second control, and so on. A frame shows the selected row. Touching a control selects its row.
 
 - TUNE: bank 1 Root, Root Tune, Scale, Mapping; bank 2 Pattern, Primes, Harm, Subharm; bank 3 Bottom-Left, Row Offset.
-- SETUP: bank 1 Voices, First Track, Velocity, Smooth; bank 2 Bend Up, Bend Down, Curve.
-- EXPR: banks 1-3 = rows X, Y, Z (Min, Max of slot 1, Min, Max of slot 2).
+- SETUP: bank 1 Voices, First Track, Velocity, Smooth; bank 2 Bend Up, Bend Down, Curve, Input.
+- EXPR: banks 1-4 = rows X, Y, Z, R (Min, Max of slot 1, Min, Max of slot 2).
 - FADERS: banks 1-4 = the four fader rows. CC OUT: bank 1 F1-F4 CC, bank 2 F5-F8 CC.
 
 ### TUNE
@@ -66,17 +69,18 @@ The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button
 ### SETUP
 
 - Bank 1: **Voices** (1-4, default 3), **First Track** (1-32, default 2: the track of voice 1, for paramBridge), **Velocity** (1-200 %), **Smooth** (Off, 1-50 ms, default 20: the paramBridge targets glide to each new value in steps of 10 ms; below 20 ms no glide; the MIDI output is not smoothed).
-- Bank 2: **Bend Up**, **Bend Down** (1-24 semitones, must be equal to the targets' bend range), **Curve** (Symmetric for keygroups, OPx-4 for OPx-4).
+- Bank 2: **Bend Up**, **Bend Down** (1-24 semitones, must be equal to the targets' bend range), **Curve** (Symmetric for keygroups, OPx-4 for OPx-4), **Input** (Direct or Track, default Direct; see [How it works](#how-it-works)).
 - **SEND CONFIG**: sends the LinnStrument global settings stored in `Content/LinnStrument/linnstrument-globals.json` (65 settings, not the split), then saves them in the LinnStrument.
 - **FADERS**: turns the LinnStrument's right split into 8 CC faders, or off again. Lit while the LinnStrument shows the faders.
 - The status lines: the voice tracks and their names, or a problem:
   - "Voices on tracks 2-4" / "Solina x3"
+  - "Direct: no LinnStrument" (Input Direct: the LinnStrument is not found, or the connection failed)
   - "paramBridge not loaded: MIDI only"
   - "No /storage/Scales: 12-EDO only"
 
 ### EXPR
 
-Three rows: X, Y, Z. Each row has two assignment slots (for example X1 and X2). Each slot has:
+Four rows: X, Y, Z, R. Each row has two assignment slots (for example X1 and X2). Each slot has:
 
 - **ASSIGN**: opens the assign panel for the slot. The button is amber when the slot has a target.
 - The name of the target parameter under the button ("-" = no target).
@@ -87,6 +91,7 @@ The source values:
 - X: the slide from the pad that you struck. The middle of the range is the struck pad. Min is 24 pads down, Max is 24 pads up.
 - Y: CC 74, 0-127.
 - Z: channel pressure, 0-127.
+- R: the release velocity, 0-127. scalaMPE writes it when the note stops and keeps it until the next note-off on that voice. Only with Input Direct; with Input Track, R writes nothing.
 
 ### FADERS
 
@@ -126,15 +131,15 @@ All scala plugins of blackdingus read the scales from one shared folder on the M
 
 paramBridge is an add-in for the MPC app. Install it as the [root README](../README.md#parambridge) tells. scalaMPE loads it from `/data/mpc-addins/paramBridge/param_bridge.so` when it starts.
 
-With paramBridge, X, Y, Z and the 8 faders can move parameters of the voice tracks (EXPR and FADERS pages).
+With paramBridge, X, Y, Z, R and the 8 faders can move parameters of the voice tracks (EXPR and FADERS pages).
 
 Without paramBridge:
 
 - The EXPR and FADERS assignments do nothing.
-- scalaMPE still plays the notes, the pitch bend, Y, Z and the fader CCs as MIDI.
+- scalaMPE still plays the notes (with the release velocity in the note-off, Input Direct), the pitch bend, Y, Z and the fader CCs as MIDI.
 
 - scalaMPE writes a target at most one time each 10 ms (100 times per second), and only when the value changes. With Smooth, a new value is reached in steps over the Smooth time.
-- A slot writes nothing until its source sends a value (a note for X, Y, Z; a fader move for the faders). Thus loading a project does not change the target parameters.
+- A slot writes nothing until its source sends a value (a note for X, Y, Z; a note-off for R; a fader move for the faders). Thus loading a project does not change the target parameters.
 
 ## CPU
 
@@ -165,6 +170,7 @@ The host simulator reports silence. This is correct, because the plugin makes no
 - The order at note-on (bend, CC 74, pressure, then the note), the voice rules, stealing, mono, faders and their output CC (and Off), All Notes Off.
 - paramBridge writes (with a fake paramBridge): one write per target each 10 ms, Min and Max, voice tracks, faders on all voice tracks, the status line.
 - The SCALE list (a touch picks a scale), the state, and the missing scale folder.
+- Input Direct (with a test queue in place of ALSA): track notes ignored, the track's All Notes Off, the release velocity in the note-off, R writes (one, then held), no R with Input Track, the status line, a 0.1.0 state (22 slots).
 
 ## License
 

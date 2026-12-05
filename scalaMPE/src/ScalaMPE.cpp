@@ -1,8 +1,10 @@
 // scalaMPE - an MPC instrument plugin by blackdingus
 //
 // What it does
-//   A silent instrument for a LinnStrument in channel-per-note (MPE) mode. Put it on a track whose MIDI input is
-//   the LinnStrument (channel All, MIDI Monitor In). It folds the per-note channels (2-16) onto 1-4 voices and
+//   A silent instrument for a LinnStrument in channel-per-note (MPE) mode. Input Direct (default, 0.2.0): it reads the
+//   LinnStrument itself through its own ALSA sequencer input (the real release velocity arrives this way; the MPC
+//   track input gives 64); from the track it takes only the MPC's All Notes Off. Input Track: put it on a track whose
+//   MIDI input is the LinnStrument (channel All, MIDI Monitor In), as in 0.1.0. It folds the per-note channels (2-16) onto 1-4 voices and
 //   sends each voice out of its own ALSA MIDI port ("scalaMPE MIDI Out") on channel 1..4, as the nearest 12-TET
 //   note + pitch bend in a Scala tuning. The target tracks (keygroups, OPx-4 ...) listen to that port, one channel
 //   each. X (the pitch bend of a note's channel) is read in pads: one pad = one scale step, so a slide lands on
@@ -13,12 +15,13 @@
 //   parameter on every voice track, and voice n's expression moves it on voice n's track.
 //
 // Signal flow
-//   MIDI in (this track) -> per input channel: last bend / CC 74 / pressure (the LinnStrument sends them just
+//   MIDI in (Direct: ALSA input thread -> lock-free queue -> process(); Track: this track) -> per input channel: last bend / CC 74 / pressure (the LinnStrument sends them just
 //   before the note-on; the MPC passes them on in order, measured 2026-12-01)
 //   -> voice allocation (free voice idle longest; all held: the oldest is stolen)
 //   -> pitch of (key + slide in pads), interpolated through the scale -> bend from the voice's 12-TET note,
 //      clamped to Bend Up / Down, with the target's bend curve
 //   -> lock-free queue -> MIDI thread -> ALSA port -> target tracks
+//   Release velocity (Direct only) -> the voice's note-off and the R source (written at note-off, held).
 //   Expression sources -> control thread (every 10 ms, so at most 100 writes per second per target) -> paramBridge.
 //
 // CPU
@@ -28,6 +31,7 @@
 // Threads
 //   audio:   process(); MIDI only.
 //   MIDI:    sends the queued messages to ALSA; sleeps on a semaphore.
+//   input:   Direct: connects to the LinnStrument's sequencer port, polls it every 1 ms, queues its messages.
 //   control: every 10 ms: table rebuild, the touch lists and buttons, paramBridge writes, LEARN, name fetches,
 //            and the reports of changed display parameters to the host (at most 30 every 50 ms).
 //
@@ -36,6 +40,7 @@
 #include "mpc_plugin.h"
 #include "../../common/scala.h"
 #include "../../common/alsa_out.h"
+#include "../../common/alsa_in.h"
 #include "../../common/rt_util.h"
 #include "../../common/finger_list.h"
 #include "../../common/param_bridge_api.h"
@@ -55,7 +60,8 @@
 namespace {
 
 constexpr int kMaxVoices = 4;
-constexpr int kSlots = 22;                 // X1 X2 Y1 Y2 Z1 Z2, F1.1 F1.2 .. F8.1 F8.2
+constexpr int kSlots = 24;                 // X1 X2 Y1 Y2 Z1 Z2, F1.1 F1.2 .. F8.1 F8.2, R1 R2 (0.2.0)
+constexpr int kOldSlots = 22;              // slots 0-21: their parameters are contiguous blocks (0.1.0)
 constexpr int kScRows = 7, kMpRows = 2, kPrRows = 9;    // rows on the screen (34 px rows)
 constexpr int kBar = flist::kBarPieces;
 constexpr float kSlidePads = 24.0f;        // the LinnStrument's Bend Range (user, 2026-12-01: fixed 24)
@@ -67,9 +73,9 @@ enum ParamIndex
     kScaleQS, kMapQS, kStatus,
     kScRow0, kScSel0 = kScRow0 + kScRows, kScTX = kScSel0 + kScRows, kScTY, kScBar0,
     kMpRow0 = kScBar0 + 2 * kBar, kMpSel0 = kMpRow0 + kMpRows, kMpTX = kMpSel0 + kMpRows, kMpTY, kMpBar0,
-    kMin0 = kMpBar0 + 2 * kBar, kMax0 = kMin0 + kSlots, kAsBtn0 = kMax0 + kSlots, kAsOn0 = kAsBtn0 + kSlots,
-    kAsName0 = kAsOn0 + kSlots,
-    kAsOpen = kAsName0 + kSlots, kAsTitle, kLearn, kPopulate, kAsText,
+    kMin0 = kMpBar0 + 2 * kBar, kMax0 = kMin0 + kOldSlots, kAsBtn0 = kMax0 + kOldSlots, kAsOn0 = kAsBtn0 + kOldSlots,
+    kAsName0 = kAsOn0 + kOldSlots,
+    kAsOpen = kAsName0 + kOldSlots, kAsTitle, kLearn, kPopulate, kAsText,
     kPrRow0, kPrSel0 = kPrRow0 + kPrRows, kPrTX = kPrSel0 + kPrRows, kPrTY, kPrBar0, kPrQS = kPrBar0 + 2 * kBar,
     kOutCC0,                      // F1 CC .. F8 CC: the CC each fader sends (-1 = Off); user 2026-12-01
     kStatus2 = kOutCC0 + 8,       // the second status line: the names of the voice tracks (user 2026-12-01: two lines)
@@ -86,13 +92,31 @@ enum ParamIndex
     kLegend1, kLegend2, kLightStatus,
     kSendConfig, kConfigStatus,   // SETUP: SEND CONFIG (the global settings), its status
     kFaders,                      // SETUP: FADERS on/off (shows the state read from the LinnStrument)
-    kNumParams
+    // 0.2.0 (user 2026-12-05)
+    kInput,                       // Direct (own ALSA input, real release velocity) / Track (the track's MIDI input)
+    kRMin0, kRMax0 = kRMin0 + 2, kRAsBtn0 = kRMax0 + 2, kRAsOn0 = kRAsBtn0 + 2, kRAsName0 = kRAsOn0 + 2,   // R1, R2
+    kNumParams = kRAsName0 + 2
 };
 
 const char* kBuiltin12 = "! built-in\n12-EDO\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n";
 
+// the parameter of slot s in each per-slot block (R1 / R2 were appended in 0.2.0)
+inline int minIdx(int s)    { return s < kOldSlots ? kMin0 + s    : kRMin0 + s - kOldSlots; }
+inline int maxIdx(int s)    { return s < kOldSlots ? kMax0 + s    : kRMax0 + s - kOldSlots; }
+inline int asBtnIdx(int s)  { return s < kOldSlots ? kAsBtn0 + s  : kRAsBtn0 + s - kOldSlots; }
+inline int asOnIdx(int s)   { return s < kOldSlots ? kAsOn0 + s   : kRAsOn0 + s - kOldSlots; }
+inline int asNameIdx(int s) { return s < kOldSlots ? kAsName0 + s : kRAsName0 + s - kOldSlots; }
+// the slot of a parameter in one of the blocks, or -1
+inline int slotOf(int i, int base0, int rBase0)
+{
+    if (i >= base0 && i < base0 + kOldSlots) return i - base0;
+    if (i >= rBase0 && i < rBase0 + 2) return kOldSlots + i - rBase0;
+    return -1;
+}
+
 std::string slotName(int s)
 {
+    if (s >= kOldSlots) return "R" + std::to_string(s - kOldSlots + 1);
     if (s < 6) { const char src[3] = {'X', 'Y', 'Z'}; return std::string(1, src[s / 2]) + std::to_string(s % 2 + 1); }
     const int f = (s - 6) / 2, t = (s - 6) % 2;
     return "F" + std::to_string(f + 1) + "." + std::to_string(t + 1);
@@ -187,11 +211,7 @@ public:
         disp("status", "Status");
         listParams("sc", "Scale", kScRows);
         listParams("mp", "Mapping", kMpRows);
-        for (int s = 0; s < kSlots; ++s) addParam(mpc::intParam(("min" + id(s)).c_str(), (slotName(s) + " Min").c_str(), 0, kValMax, 0));
-        for (int s = 0; s < kSlots; ++s) addParam(mpc::intParam(("max" + id(s)).c_str(), (slotName(s) + " Max").c_str(), 0, kValMax, kValMax));
-        for (int s = 0; s < kSlots; ++s) addParam(mpc::boolParam(("as" + id(s)).c_str(), (slotName(s) + " Assign").c_str(), false));
-        for (int s = 0; s < kSlots; ++s) addParam(mpc::choiceParam(("ason" + id(s)).c_str(), (slotName(s) + " On").c_str(), {"Off", "On"}, 0));
-        for (int s = 0; s < kSlots; ++s) disp(("asname" + id(s)).c_str(), (slotName(s) + " Name").c_str());
+        slotParams(0, kOldSlots);
         addParam(mpc::choiceParam("asopen", "Assign Open", {"Off", "On"}, 0));
         disp("astitle", "Assign Title");
         addParam(mpc::boolParam("learn", "Learn", false));
@@ -217,6 +237,8 @@ public:
         addParam(mpc::boolParam("sendconfig", "Send Config", false));
         disp("configstatus", "Config");
         addParam(mpc::choiceParam("faders", "Faders", {"Off", "On"}, 0));
+        addParam(mpc::choiceParam("input", "Input", {"Direct", "Track"}, 0));   // 0.2.0
+        slotParams(kOldSlots, kSlots);                                            // R1, R2 (0.2.0)
 
         for (auto& n : notify_) n.store(false);
         for (auto& r : replyVal_) r.store(-1);
@@ -228,6 +250,8 @@ public:
         for (auto& a : srcX_) a.store(0.5f);
         for (auto& a : srcY_) a.store(0.0f);
         for (auto& a : srcZ_) a.store(0.0f);
+        for (auto& a : srcR_) a.store(0.0f);
+        for (auto& a : srcRSeen_) a.store(false);
         for (auto& a : fader_) a.store(0.0f);
         for (auto& a : srcSeen_) a.store(false);
         for (auto& a : faderSeen_) a.store(false);
@@ -247,6 +271,7 @@ public:
         else        std::snprintf(clientName_, sizeof clientName_, "scalaMPE %d", n + 1);
         midiThread_ = std::thread([this] { midiLoop(); });
 #ifndef SCALAMPE_TEST
+        inThread_ = std::thread([this] { inLoop(); });
         ctlThread_ = std::thread([this] { ctlLoop(); });   // the tests call ctlTick() themselves
         linnThread_ = std::thread([this] { linnLoop(); });
 #endif
@@ -259,6 +284,7 @@ public:
         if (midiThread_.joinable()) midiThread_.join();
         if (ctlThread_.joinable()) ctlThread_.join();
         if (linnThread_.joinable()) linnThread_.join();
+        if (inThread_.joinable()) inThread_.join();
     }
 
     void prepare(double, int) override {}
@@ -286,19 +312,55 @@ public:
             for (int v = 0; v < count; ++v) if (voices_[v].active) { sendBend(v, bendFor(t, v)); sent = true; }
         }
         const float velScale = get(kVelocity) * 0.01f;
+        const bool direct = getInt(kInput) == 0;
+        // Input changed: the held notes' note-offs would come from the other input, so release them now
+        if (direct != lastDirect_)
+        {
+            lastDirect_ = direct;
+            for (int v = 0; v < kMaxVoices; ++v) if (voices_[v].active) { releaseVoice(v); sent = true; }
+            for (InCh& c : in_) c = InCh();
+        }
+        // the track: everything (Track), or only the MPC's All Notes Off (Direct; user 2026-12-05)
         for (int i = 0; i < ctx.numMidiEvents; ++i)
         {
             const mpc::MidiEvent& e = ctx.midi[i];
-            const int type = e.data[0] & 0xF0, ch = e.channel();
-            if (e.isNoteOn()) { noteOn(t, ch, e.note(), e.velocity(), velScale, count); sent = true; }
-            else if (e.isNoteOff())
+            const int type = e.data[0] & 0xF0;
+            if (direct && !(type == 0xB0 && (e.data[1] == 120 || e.data[1] == 123))) continue;
+            sent |= handle(t, e.data, false, velScale, count);
+        }
+        // the direct input (queued by the input thread); in Track mode it is emptied and dropped
+        uint8_t m[3];
+        while (inRing_.pop(m)) if (direct) sent |= handle(t, m, true, velScale, count);
+        if (sent) wake_.post();
+    }
+
+    // One MIDI message from the LinnStrument (or the MPC's All Notes Off). direct: from the ALSA input, so a note-off
+    // carries the real release velocity. Returns true if something was queued for the output.
+    bool handle(const MpeTable& t, const uint8_t* d, bool direct, float velScale, int count)
+    {
+        bool sent = false;
+        {
+            const int type = d[0] & 0xF0, ch = d[0] & 0x0F;
+            if (type == 0x90 && d[2] > 0) { noteOn(t, ch, d[1], d[2], velScale, count); sent = true; }
+            else if (type == 0x80 || type == 0x90)
             {
                 const int v = in_[ch].voice;
-                if (v >= 0 && voices_[v].key == e.note()) { releaseVoice(v); sent = true; }
+                if (v >= 0 && voices_[v].key == d[1])
+                {
+                    // release velocity (Direct only, user 2026-12-05): to the note-off and the R source (held)
+                    const int rv = direct && type == 0x80 ? d[2] : 0;
+                    if (direct)
+                    {
+                        srcR_[v].store(rv / 127.0f, std::memory_order_relaxed);
+                        srcRSeen_[v].store(true, std::memory_order_release);
+                    }
+                    releaseVoice(v, rv);
+                    sent = true;
+                }
             }
             else if (type == 0xE0)
             {
-                in_[ch].bend = e.pitchBend();
+                in_[ch].bend = (d[1] | (d[2] << 7)) - 8192;
                 const int v = in_[ch].voice;
                 if (v >= 0)
                 {
@@ -309,13 +371,13 @@ public:
             }
             else if (type == 0xD0)
             {
-                in_[ch].at = e.data[1];
+                in_[ch].at = d[1];
                 const int v = in_[ch].voice;
                 if (v >= 0) { sendAt(v, in_[ch].at); srcZ_[v].store(in_[ch].at / 127.0f, std::memory_order_relaxed); sent = true; }
             }
             else if (type == 0xB0)
             {
-                const int cc = e.data[1], val = e.data[2];
+                const int cc = d[1], val = d[2];
                 if (cc == 120 || cc == 123)
                 {
                     for (int v = 0; v < kMaxVoices; ++v) if (voices_[v].active) releaseVoice(v);
@@ -351,7 +413,7 @@ public:
                 }
             }
         }
-        if (sent) wake_.post();
+        return sent;
     }
 
     void parameterChanged(int index, float) override
@@ -409,11 +471,11 @@ public:
         if (index >= kScRow0 && index < kScRow0 + kScRows) { out = scRowText_[index - kScRow0]; return true; }
         if (index >= kMpRow0 && index < kMpRow0 + kMpRows) { out = mpRowText_[index - kMpRow0]; return true; }
         if (index >= kPrRow0 && index < kPrRow0 + kPrRows) { out = prRowText_[index - kPrRow0]; return true; }
-        if (index >= kMin0 && index < kMin0 + kSlots) { out = minText_[index - kMin0]; return !out.empty(); }
-        if (index >= kMax0 && index < kMax0 + kSlots) { out = maxText_[index - kMax0]; return !out.empty(); }
-        if (index >= kAsName0 && index < kAsName0 + kSlots)
+        if (const int s = slotOf(index, kMin0, kRMin0); s >= 0) { out = minText_[s]; return !out.empty(); }
+        if (const int s = slotOf(index, kMax0, kRMax0); s >= 0) { out = maxText_[s]; return !out.empty(); }
+        if (const int si = slotOf(index, kAsName0, kRAsName0); si >= 0)
         {
-            const Slot& s = slots_[index - kAsName0];
+            const Slot& s = slots_[(size_t)si];
             out = s.on() ? s.name : "-";
             return true;
         }
@@ -484,7 +546,7 @@ private:
         info.name         = "scalaMPE";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 100;             // 0.1.0
+        info.version      = 200;             // 0.2.0
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -495,6 +557,15 @@ private:
 
     static std::string id(int s) { return std::to_string(s + 1); }
     void disp(const char* idv, const char* name) { addParam(mpc::floatParam(idv, name, 0.0f, 1.0f, 0.0f, "", 2)); }
+    // the five per-slot blocks (Min, Max, Assign, On, Name) for slots a .. b-1 (0.1.0 ids unchanged)
+    void slotParams(int a, int b)
+    {
+        for (int s = a; s < b; ++s) addParam(mpc::intParam(("min" + id(s)).c_str(), (slotName(s) + " Min").c_str(), 0, kValMax, 0));
+        for (int s = a; s < b; ++s) addParam(mpc::intParam(("max" + id(s)).c_str(), (slotName(s) + " Max").c_str(), 0, kValMax, kValMax));
+        for (int s = a; s < b; ++s) addParam(mpc::boolParam(("as" + id(s)).c_str(), (slotName(s) + " Assign").c_str(), false));
+        for (int s = a; s < b; ++s) addParam(mpc::choiceParam(("ason" + id(s)).c_str(), (slotName(s) + " On").c_str(), {"Off", "On"}, 0));
+        for (int s = a; s < b; ++s) disp(("asname" + id(s)).c_str(), (slotName(s) + " Name").c_str());
+    }
     void listParams(const char* tag, const char* name, int rows)
     {
         const std::string t = tag, n = name;
@@ -573,11 +644,11 @@ private:
         ov = ov < 1 ? 1 : (ov > 127 ? 127 : ov);
         ring_.push((uint8_t)(0x90 | v), (uint8_t)note, (uint8_t)ov);
     }
-    void releaseVoice(int v)
+    void releaseVoice(int v, int vel = 0)
     {
         Voice& w = voices_[v];
         if (!w.active) return;
-        ring_.push((uint8_t)(0x80 | v), (uint8_t)w.note, 0);
+        ring_.push((uint8_t)(0x80 | v), (uint8_t)w.note, (uint8_t)vel);
         w.active = false;
         w.released = ++clock_;
         if (w.inCh >= 0 && in_[w.inCh].voice == v) in_[w.inCh].voice = -1;
@@ -637,6 +708,43 @@ private:
         std::lock_guard<std::mutex> l(testMutex_);
         testLog_.push_back({m[0], m[1], m[2]});
 #endif
+    }
+
+    // ===== input thread (Direct) =================================================================
+    // Measured on the MPC (2026-12-05, mpeProbe): own ALSA input connected from the LinnStrument, polled every 1 ms,
+    // gets the same events as the track input and the real release velocity. Input Track: disconnected, sleeps.
+    void inLoop()
+    {
+        alsa::Input in;
+        char name[64];
+        std::snprintf(name, sizeof name, "%s In", clientName_);
+        const bool opened = in.open(name, "LinnStrument In");
+        auto lastFind = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+        while (!quit_.load())
+        {
+            if (!opened || getInt(kInput) != 0)
+            {
+                if (in.connectedClient() >= 0) in.disconnect();
+                inConnected_.store(false);
+                uint8_t m[3];
+                while (opened && in.read(m)) {}
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                continue;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastFind >= std::chrono::milliseconds(500))
+            {
+                lastFind = now;
+                const int client = alsa::Output::findClient("LinnStrument");
+                if (client < 0) { if (in.connectedClient() >= 0) in.disconnect(); }
+                else if (client != in.connectedClient()) { if (in.connectFrom(client, 0) < 0) in.disconnect(); }
+                inConnected_.store(in.connectedClient() >= 0);
+            }
+            uint8_t m[3];
+            while (in.read(m)) inRing_.push(m[0], m[1], m[2]);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        in.close();
     }
 
     // ===== control thread =======================================================================
@@ -745,9 +853,9 @@ private:
             }
         // ASSIGN buttons: open the panel for that slot
         for (int s = 0; s < kSlots; ++s)
-            if (changed(kAsBtn0 + s) && getNormalised(kAsBtn0 + s) >= 0.5f)
+            if (changed(asBtnIdx(s)) && getNormalised(asBtnIdx(s)) >= 0.5f)
             {
-                echo(kAsBtn0 + s, 0);
+                echo(asBtnIdx(s), 0);
                 openPanel(s);
             }
         if (changed(kAsOpen) && getInt(kAsOpen) == 0) { learnArmed_ = false; echo(kLearn, 0); }
@@ -774,7 +882,7 @@ private:
             statusAssign();
         }
         for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
-        for (int s = 0; s < kSlots; ++s) { const bool a = changed(kMin0 + s), b = changed(kMax0 + s); if (a || b) slotDirty_[s] = textsDirty_ = true; }
+        for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) slotDirty_[s] = textsDirty_ = true; }
         if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
     }
     void openPanel(int s)
@@ -938,11 +1046,16 @@ private:
         for (int s = 0; s < kSlots; ++s)
         {
             if (!sl[(size_t)s].on()) continue;
-            const float lo = getInt(kMin0 + s) / (float)kValMax, hi = getInt(kMax0 + s) / (float)kValMax;
+            const float lo = getInt(minIdx(s)) / (float)kValMax, hi = getInt(maxIdx(s)) / (float)kValMax;
             for (int v = 0; v < count; ++v)
             {
                 float src;
-                if (s < 6)
+                if (s >= kOldSlots)   // R: the release velocity of the voice's last note-off (Direct only)
+                {
+                    if (getInt(kInput) != 0 || !srcRSeen_[v].load(std::memory_order_acquire)) continue;
+                    src = srcR_[v].load(std::memory_order_relaxed);
+                }
+                else if (s < 6)
                 {
                     if (!srcSeen_[v].load(std::memory_order_relaxed)) continue;
                     src = (s < 2 ? srcX_ : (s < 4 ? srcY_ : srcZ_))[v].load(std::memory_order_relaxed);
@@ -1054,19 +1167,19 @@ private:
             {
                 if (!slotDirty_[s]) continue;   // only the slots whose Min, Max or target changed
                 slotDirty_[s] = false;
-                setDisp(kAsOn0 + s, sl[(size_t)s].on() ? 1.0f : 0.0f);
+                setDisp(asOnIdx(s), sl[(size_t)s].on() ? 1.0f : 0.0f);
                 std::string mn, mx;
                 if (sl[(size_t)s].on() && pb_)
                 {
                     char b[64] = {0};
-                    if (pb_->display(first, sl[(size_t)s].inst, sl[(size_t)s].id, getInt(kMin0 + s) / (float)kValMax, b, sizeof b) == 0) mn = b;
+                    if (pb_->display(first, sl[(size_t)s].inst, sl[(size_t)s].id, getInt(minIdx(s)) / (float)kValMax, b, sizeof b) == 0) mn = b;
                     b[0] = 0;
-                    if (pb_->display(first, sl[(size_t)s].inst, sl[(size_t)s].id, getInt(kMax0 + s) / (float)kValMax, b, sizeof b) == 0) mx = b;
+                    if (pb_->display(first, sl[(size_t)s].inst, sl[(size_t)s].id, getInt(maxIdx(s)) / (float)kValMax, b, sizeof b) == 0) mx = b;
                 }
                 std::lock_guard<std::mutex> l(textMutex_);
-                if (mn != minText_[s]) { minText_[s] = mn; textNotify(kMin0 + s); }
-                if (mx != maxText_[s]) { maxText_[s] = mx; textNotify(kMax0 + s); }
-                textNotify(kAsName0 + s);
+                if (mn != minText_[s]) { minText_[s] = mn; textNotify(minIdx(s)); }
+                if (mx != maxText_[s]) { maxText_[s] = mx; textNotify(maxIdx(s)); }
+                textNotify(asNameIdx(s));
             }
             statusAssign();
         }
@@ -1074,6 +1187,7 @@ private:
         std::string st, st2;
         if (!haveFolder_) st = "No /storage/Scales: 12-EDO only";
         else if (!pb_) st = "paramBridge not loaded: MIDI only";
+        else if (getInt(kInput) == 0 && !inConnected_.load()) st = "Direct: no LinnStrument";   // user 2026-12-05
         else
         {
             const int first = getInt(kFirstTrack), count = getInt(kVoices);
@@ -1331,10 +1445,13 @@ private:
     Voice voices_[kMaxVoices];
     InCh in_[16];
     uint32_t clock_ = 0;
+    bool lastDirect_ = true;                                  // the Input of the last block (Direct = default)
 
     // expression sources (audio thread -> control thread)
     std::atomic<float> srcX_[kMaxVoices], srcY_[kMaxVoices], srcZ_[kMaxVoices], fader_[8];
     std::atomic<bool> srcSeen_[kMaxVoices], faderSeen_[8];
+    std::atomic<float> srcR_[kMaxVoices];                     // release velocity of the voice's last note-off (Direct)
+    std::atomic<bool> srcRSeen_[kMaxVoices];
 
     // shared texts and targets (textMutex_)
     std::mutex textMutex_;
@@ -1377,6 +1494,10 @@ private:
     std::mutex linnTextMutex_;
     std::string legend1_, legend2_, lightStatus_, configStatus_;
     std::thread linnThread_;
+    // direct input (0.2.0): input thread -> audio thread
+    rt::MsgRing inRing_;
+    std::atomic<bool> inConnected_{false};
+    std::thread inThread_;
     rt::Wakeup wake_;
     alsa::Output alsa_;
     char clientName_[48] = {};
@@ -1394,6 +1515,9 @@ public:
     void testPattern(int col[8][25], int rows[8]) { buildPattern(col, rows); }
     void testLegend() { updateLegend(); }
     void testSetBridge(const PbApi* api) { pb_ = api; tracksReq_ = true; }
+    // the direct input: a message as the input thread queues it; the connection state the status shows
+    void testDirect(uint8_t a, uint8_t b, uint8_t c) { inRing_.push(a, b, c); }
+    void testDirectConnected(bool on) { inConnected_.store(on); }
     void testAssign(int s, int inst, int idv, const char* name)
     {
         { std::lock_guard<std::mutex> l(textMutex_); slots_[(size_t)s].inst = inst; slots_[(size_t)s].id = idv; slots_[(size_t)s].name = name; }
@@ -1403,7 +1527,7 @@ public:
     static constexpr int kTestMin0 = kMin0, kTestMax0 = kMax0, kTestScTX = kScTX, kTestScRow0 = kScRow0,
                          kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
                          kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumParams,
-                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1;
+                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumParams;
 #endif
 };
 
