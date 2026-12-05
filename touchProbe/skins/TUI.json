@@ -1914,10 +1914,1299 @@
     },
     "qlinkBoundsData": []
 },
+{
+    "version": 1,
+    "tabName": "AIM",
+    "fnKeyIndex": 1,
+    "fnKeySubIndex": 0,
+    "componentDefinition": {
+        "version": 2,
+        "actions": [],
+        "backgroundData": {
+            "version": 1,
+            "focussed": {
+                "version": 1,
+                "colour": "ff1e1d1e",
+                "image": ""
+            },
+            "unfocussed": {
+                "version": 1,
+                "colour": "ff1e1d1e",
+                "image": ""
+            }
+        },
+        "ignoreMousePresses": false,
+        "disableCoarseDataWheel": false,
+        "componentsData": [
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "rollbg",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff1a1a1a",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 880 540"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh1",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "138.0 177.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv1",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "157.5 158.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh2",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "314.0 177.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv2",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "333.5 158.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh3",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "490.0 177.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv3",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "509.5 158.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh4",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "666.0 177.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv4",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "685.5 158.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh5",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "842.0 177.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv5",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "861.5 158.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh6",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "138.0 357.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv6",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "157.5 338.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh7",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "314.0 357.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv7",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "333.5 338.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh8",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "490.0 357.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv8",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "509.5 338.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh9",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "666.0 357.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv9",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "685.5 338.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh10",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "842.0 357.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv10",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "861.5 338.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh11",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "138.0 537.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv11",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "157.5 518.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh12",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "314.0 537.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv12",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "333.5 518.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh13",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "490.0 537.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv13",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "509.5 518.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh14",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "666.0 537.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv14",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "685.5 518.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossh15",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "842.0 537.5 41 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "crossv15",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "861.5 518.0 1 41"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "ring",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "Parameter 42",
+                        "yPositionHandle": "Parameter 43",
+                        "image": "tp_ring.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "0 0 1280 728"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "info",
+                    "type": "Label",
+                    "data": {
+                        "version": 1,
+                        "textStyle": {
+                            "version": 1,
+                            "font": {
+                                "version": 1,
+                                "name": "Titillium Web",
+                                "style": "SemiBold",
+                                "height": 32.0
+                            },
+                            "colour": "ffffffff",
+                            "justification": "left verticallyCentred",
+                            "case": "Original"
+                        },
+                        "type": "Value",
+                        "handleName": "Parameter 44"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 20 880 50"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "touch",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "ResetOnGestureEnd/Parameter 40",
+                        "yPositionHandle": "ResetOnGestureEnd/Parameter 41",
+                        "image": "tp_none.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "0 0 1280 628"
+                }
+            }
+        ]
+    },
+    "qlinkBoundsData": []
+},
+{
+    "version": 1,
+    "tabName": "MULTI",
+    "fnKeyIndex": 2,
+    "fnKeySubIndex": 0,
+    "componentDefinition": {
+        "version": 2,
+        "actions": [],
+        "backgroundData": {
+            "version": 1,
+            "focussed": {
+                "version": 1,
+                "colour": "ff1e1d1e",
+                "image": ""
+            },
+            "unfocussed": {
+                "version": 1,
+                "colour": "ff1e1d1e",
+                "image": ""
+            }
+        },
+        "ignoreMousePresses": false,
+        "disableCoarseDataWheel": false,
+        "componentsData": [
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "rollbg",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff1a1a1a",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 880 540"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "splitv",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "510 88 1 540"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "splith",
+                    "type": "Image",
+                    "data": {
+                        "version": 2,
+                        "imageType": "Regular",
+                        "colour": "ff8a8885",
+                        "image": ""
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 358 880 1"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "dot0",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "Parameter 55",
+                        "yPositionHandle": "Parameter 56",
+                        "image": "tp_dot.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 880 640"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "dot1",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "Parameter 57",
+                        "yPositionHandle": "Parameter 58",
+                        "image": "tp_dot.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 880 640"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "dot2",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "Parameter 59",
+                        "yPositionHandle": "Parameter 60",
+                        "image": "tp_dot.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 880 640"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "dot3",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "Parameter 61",
+                        "yPositionHandle": "Parameter 62",
+                        "image": "tp_dot.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 880 640"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "dot4",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "Parameter 63",
+                        "yPositionHandle": "Parameter 64",
+                        "image": "tp_dotbig.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 880 640"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "big",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "ResetOnGestureEnd/Parameter 45",
+                        "yPositionHandle": "ResetOnGestureEnd/Parameter 46",
+                        "image": "tp_none.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 880 540"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "tile0",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "ResetOnGestureEnd/Parameter 47",
+                        "yPositionHandle": "ResetOnGestureEnd/Parameter 48",
+                        "image": "tp_none.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 88 440 270"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "tile1",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "ResetOnGestureEnd/Parameter 49",
+                        "yPositionHandle": "ResetOnGestureEnd/Parameter 50",
+                        "image": "tp_none.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "510 88 440 270"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "tile2",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "ResetOnGestureEnd/Parameter 51",
+                        "yPositionHandle": "ResetOnGestureEnd/Parameter 52",
+                        "image": "tp_none.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "70 358 440 270"
+                }
+            },
+            {
+                "version": 2,
+                "componentData": {
+                    "version": 1,
+                    "name": "tile3",
+                    "type": "XYPad",
+                    "data": {
+                        "version": 1,
+                        "xPositionHandle": "ResetOnGestureEnd/Parameter 53",
+                        "yPositionHandle": "ResetOnGestureEnd/Parameter 54",
+                        "image": "tp_none.png"
+                    }
+                },
+                "handle remapping": {
+                    "version": 1,
+                    "map": []
+                },
+                "bounds": {
+                    "version": 1,
+                    "acceptsHWFocus": "No",
+                    "showWhenDataModelInvalid": "Show",
+                    "whenVisible": "Always",
+                    "boundsType": "Absolute",
+                    "bounds": "510 358 440 270"
+                }
+            }
+        ]
+    },
+    "qlinkBoundsData": []
+},
             {
                 "version": 1,
                 "tabName": "INFO",
-                "fnKeyIndex": 1,
+                "fnKeyIndex": 3,
                 "fnKeySubIndex": 0,
                 "componentDefinition": {
                     "version": 2,

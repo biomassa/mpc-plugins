@@ -27,6 +27,14 @@ AX, AY, AW, AH = 40, 150, 600, 400      # touch area 1 (left)
 BX, BW = 660, 580                        # touch area 2 (right), multi-touch test
 P_TX2, P_TY2, P_STATE2, P_PRESS2, P_DOT2X, P_DOT2Y = range(23, 29)
 P_PIECEY0 = 29
+# 1.2: AIM and MULTI pages (must match src/TouchProbe.cpp)
+P_AIMX, P_AIMY, P_RINGX, P_RINGY, P_AIMINFO, P_BIGX, P_BIGY = range(40, 47)
+P_TILE0 = 47          # 4 tiles x (x, y)
+P_MDOT0 = 55          # 5 dots x (x, y): tiles 0-3, then the large pad
+RX, RY, RW, RH = 70, 88, 880, 540      # the SEQ roll area of scalaSeq / percSeq
+TABW, TABH, PARK = 1280, 628, 100      # ring and dot pads reach PARK px below the tab (value 0 = parked, clipped)
+RING, DOT = 48, 16
+CROSS_C, RING_C, ROLL_BG = "ff8a8885", "d9a64d", "ff1a1a1a"
 STRIP = 40   # strip below the areas where unused bar pieces park (masked)
 BG = "ff1e1d1e"
 FIXED_MID = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0.5 "
@@ -147,20 +155,82 @@ def touch_tab():
             "componentDefinition": root, "qlinkBoundsData": []}
 
 
+def xypad(name, xh, yh, img, rect):
+    return entry(name, "XYPad", {"version": 1, "xPositionHandle": xh, "yPositionHandle": yh, "image": img}, rect)
+
+
+def image(name, colour, rect):
+    return entry(name, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": ""}, rect)
+
+
+def tab(name, idx, c):
+    root = {"version": 2, "actions": [],
+            "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": BG, "image": ""},
+                               "unfocussed": {"version": 1, "colour": BG, "image": ""}},
+            "ignoreMousePresses": False, "disableCoarseDataWheel": False, "componentsData": c}
+    return {"version": 1, "tabName": name, "fnKeyIndex": idx, "fnKeySubIndex": 0,
+            "componentDefinition": root, "qlinkBoundsData": []}
+
+
+def aim_tab():
+    """1.2: 15 crosshairs in the roll area; an amber ring on the next target; the step as text; one touch pad
+    over the whole tab (on top, so it takes every touch). No dot at the finger (user 2026-12-05)."""
+    c = [image("rollbg", ROLL_BG, f"{RX} {RY} {RW} {RH}")]
+    for t in range(15):
+        x, y = RX + RW * ((t % 5) + 0.5) / 5, RY + RH * ((t // 5) + 0.5) / 3
+        c.append(image(f"crossh{t + 1}", CROSS_C, f"{x - 20:.1f} {y - 0.5:.1f} 41 1"))
+        c.append(image(f"crossv{t + 1}", CROSS_C, f"{x - 0.5:.1f} {y - 20:.1f} 1 41"))
+    c.append(xypad("ring", f"Parameter {P_RINGX}", f"Parameter {P_RINGY}", "tp_ring.png", f"0 0 {TABW} {TABH + PARK}"))
+    c.append(label_value("info", P_AIMINFO, f"{RX} 20 {RW} 50", 32, "ffffffff"))
+    c.append(xypad("touch", f"ResetOnGestureEnd/Parameter {P_AIMX}", f"ResetOnGestureEnd/Parameter {P_AIMY}", "tp_none.png",
+                   f"0 0 {TABW} {TABH}"))
+    return tab("AIM", 1, c)
+
+
+def multi_tab():
+    """1.2: the roll area as 2 x 2 tiles (own touch pads) over one large pad; a dot per pad at its finger."""
+    c = [image("rollbg", ROLL_BG, f"{RX} {RY} {RW} {RH}"),
+         image("splitv", CROSS_C, f"{RX + RW // 2} {RY} 1 {RH}"),
+         image("splith", CROSS_C, f"{RX} {RY + RH // 2} {RW} 1")]
+    for q in range(5):
+        c.append(xypad(f"dot{q}", f"Parameter {P_MDOT0 + 2 * q}", f"Parameter {P_MDOT0 + 2 * q + 1}",
+                       "tp_dot.png" if q < 4 else "tp_dotbig.png", f"{RX} {RY} {RW} {RH + PARK}"))
+    c.append(xypad("big", f"ResetOnGestureEnd/Parameter {P_BIGX}", f"ResetOnGestureEnd/Parameter {P_BIGY}", "tp_none.png",
+                   f"{RX} {RY} {RW} {RH}"))
+    for k in range(4):   # 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
+        x, y = RX + (k % 2) * RW // 2, RY + (k // 2) * RH // 2
+        c.append(xypad(f"tile{k}", f"ResetOnGestureEnd/Parameter {P_TILE0 + 2 * k}", f"ResetOnGestureEnd/Parameter {P_TILE0 + 2 * k + 1}",
+                       "tp_none.png", f"{x} {y} {RW // 2} {RH // 2}"))
+    return tab("MULTI", 2, c)
+
+
+def check_params(path):
+    """The indices above must match the plugin (build/params.json)."""
+    d = json.load(open(path))
+    lst = d if isinstance(d, list) else d.get("params", d.get("parameters", []))
+    names = [q["name"] for q in lst]
+    want = {P_AIMX: "Aim X", P_RINGX: "Ring X", P_AIMINFO: "Aim", P_BIGX: "Big X", P_TILE0: "Tile X 0",
+            P_TILE0 + 7: "Tile Y 3", P_MDOT0: "MDot X 0", P_MDOT0 + 9: "MDot Y 4"}
+    for i, n in want.items():
+        if names[i] != n:
+            sys.exit(f"parameter {i} is {names[i]!r}, expected {n!r}: update the indices in make_skin.py")
+
+
 def main():
     params = os.path.join(PROJECT, "build", "params.json")
     if not os.path.exists(params):
         sys.exit("build/params.json is missing: build the plugin first")
+    check_params(params)
     tmp = tempfile.mkdtemp()
     try:
         subprocess.run([sys.executable, os.path.join(SDK, "tools", "gen_ui.py"), "--params", params,
                         "--ui", os.path.join(PROJECT, "ui.json"), "--out", tmp,
                         "--kit-cache", os.path.join(PROJECT, "build"), "--quiet"], check=True)
         tui = open(os.path.join(tmp, "TUI.json")).read()
-        tui = re.sub(r'"fnKeyIndex": (\d+)', lambda m: f'"fnKeyIndex": {int(m.group(1)) + 1}', tui)
+        tui = re.sub(r'"fnKeyIndex": (\d+)', lambda m: f'"fnKeyIndex": {int(m.group(1)) + 3}', tui)
         key = '"tabs": ['
         assert tui.count(key) == 1
-        tui = tui.replace(key, key + "\n" + json.dumps(touch_tab(), indent=4) + ",", 1)
+        tui = tui.replace(key, key + "\n" + ",\n".join(json.dumps(x, indent=4) for x in (touch_tab(), aim_tab(), multi_tab())) + ",", 1)
         if os.path.isdir(OUT):
             shutil.rmtree(OUT)
         os.makedirs(OUT)
@@ -168,9 +238,10 @@ def main():
             f.write(tui)
         ql = json.load(open(os.path.join(tmp, "Q-Links.json")))
         for m in ql["Screen Mode Q-Links"]["map"]:
-            m["Tab"] += 1
-        ql["Screen Mode Q-Links"]["map"].insert(0, {"Tab": 1, "SubTab": 1, "Bank Direction": "Column",
-                                                    "Q-Links": {f"Q-Link {n}": -1 for n in range(1, 17)}})
+            m["Tab"] += 3
+        for tb in (3, 2, 1):
+            ql["Screen Mode Q-Links"]["map"].insert(0, {"Tab": tb, "SubTab": 1, "Bank Direction": "Column",
+                                                        "Q-Links": {f"Q-Link {n}": -1 for n in range(1, 17)}})
         with open(os.path.join(OUT, "Q-Links.json"), "w") as f:
             json.dump(ql, f, indent=4)
         for n in os.listdir(tmp):
@@ -181,6 +252,10 @@ def main():
         png_pixels(os.path.join(OUT, "tp_dot.png"), 16, 16,
                    lambda x, y: hexc("5dcaa5") if (x - 7.5) ** 2 + (y - 7.5) ** 2 <= 56 else (0, 0, 0, 0))
         png_pixels(os.path.join(OUT, "tp_none.png"), 2, 2, lambda x, y: (0, 0, 0, 0))
+        png_pixels(os.path.join(OUT, "tp_dotbig.png"), 16, 16,
+                   lambda x, y: hexc("d9a64d") if (x - 7.5) ** 2 + (y - 7.5) ** 2 <= 56 else (0, 0, 0, 0))
+        png_pixels(os.path.join(OUT, "tp_ring.png"), RING, RING,
+                   lambda x, y: hexc(RING_C) if 19.0 <= ((x - 23.5) ** 2 + (y - 23.5) ** 2) ** 0.5 <= 23.0 else (0, 0, 0, 0))
         print(f"skin written to {OUT}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
