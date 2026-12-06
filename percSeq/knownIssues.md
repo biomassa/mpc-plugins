@@ -1,5 +1,9 @@
 # Known issues
 
+## seqSwitch
+
+- Not tested on the MPC: the switch by a seqSwitch command. Tested in the unit tests only.
+
 ## Not tested on the MPC
 
 - **First check on the MPC:** do the pads of a drum track play the notes of "percSeq MIDI Out"? In the CC test a drum track did not play the notes of a test program on the same ALSA path (the cause is not known). scalaSeq's notes on this path play on keygroup and OPx-4 tracks. Check the Track switch of the port (Preferences → MIDI), the MIDI Input Channel and MIDI Monitor of the drum track, and which pad note 36 plays.

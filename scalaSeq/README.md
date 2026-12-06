@@ -104,6 +104,7 @@ MIDI notes 60-91 on the scalaSeq track select the sequences: note 60 is sequence
 - A sequence note does not sound and does not enter a note.
 - When the MPC jumps (Play, a loop back, a locate), the sequence plays from the step that the song position gives, until the next sequence note.
 - The Sequence knob also selects a sequence. While the MPC plays, the knob's sequence starts at the end of the current loop.
+- The seqSwitch plugin also selects the sequence. A seqSwitch command acts as a sequence note. The sequence notes work as before. See [seqSwitch](../seqSwitch/README.md).
 
 ## Controls on the pages
 

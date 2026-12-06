@@ -1,5 +1,6 @@
 // Recorder engine tests for gestureSeq (Mac/Linux build machine, no ALSA). Build + run: sh tests/run.sh
 #define GESTURESEQ_TEST 1
+#define SEQBUS_NAME "/blackdingus-seqbus-test-gsq"
 #include "../src/GestureSeq.cpp"
 
 #include <cstdio>
@@ -303,6 +304,36 @@ int main()
         r.runTo(at + 2000);
         CHECK(near(firstOn(r.p.testOut_, 60, at), at + 1000, 40), "sequence 1 starts at the note: replay at %llu, want %llu",
               (unsigned long long)firstOn(r.p.testOut_, 60, at), (unsigned long long)(at + 1000));
+    }
+
+    // --- 9b. seqSwitch: a bus command switches as a sequence note does; the notes still work ---------------------
+    {
+        shm_unlink(SEQBUS_NAME);
+        Rig r;
+        double noteAt;
+        recordOne(r, noteAt);
+        seqbus::Bus* b = seqbus::open();
+        bool joined = false;
+        for (int i = 0; i < 2000 && b && !joined; ++i) { r.block(); joined = seqbus::count(b, seqbus::nowNs(), 1000000000LL) >= 1; }
+        CHECK(joined, "seqSwitch: gestureSeq takes a slot and is counted");
+        seqbus::Cmd c; c.writer = 7; c.kind = seqbus::kNow; c.seq = 1;
+        if (b) seqbus::post(b, c);
+        r.block();
+        CHECK(r.p.testEng() == 1 && r.p.getInt(GestureSeq::kTestSequence) == 2, "seqSwitch NOW: sequence 2 playing (eng %d)", r.p.testEng());
+        // AT: back to sequence 1 at a song position; its take starts there (the note is 1000 samples after the take start)
+        const double qps = r.bpm / 60.0 / kSr;
+        const double atPpq = std::ceil((r.ppq + 0.25) * 100) / 100;
+        const double atSmp = std::ceil(atPpq / qps - 1e-6);
+        c.kind = seqbus::kAt; c.seq = 0; c.ppq = atPpq;
+        if (b) seqbus::post(b, c);
+        r.runTo(atSmp + 2000);
+        CHECK(r.p.testEng() == 0 && r.p.getInt(GestureSeq::kTestSequence) == 1, "seqSwitch AT: sequence 1 playing (eng %d)", r.p.testEng());
+        CHECK(near(firstOn(r.p.testOut_, 60, (uint64_t)atSmp - 64), atSmp + 1000, 40), "seqSwitch AT: replay at %llu, want %.0f",
+              (unsigned long long)firstOn(r.p.testOut_, 60, (uint64_t)atSmp - 64), atSmp + 1000);
+        r.p.setNormalised(GestureSeq::kTestInput, 1.0f);   // Track input: the sequence notes still work
+        r.block({ev3(0x90, 0, 61, 100)});
+        CHECK(r.p.testEng() == 1, "a sequence note still switches after a seqSwitch command");
+        seqbus::unmap(b);
     }
 
     // --- 10. state round trip -------------------------------------------------------------------------------------

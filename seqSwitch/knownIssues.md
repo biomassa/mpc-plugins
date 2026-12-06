@@ -3,7 +3,6 @@
 ## Not tested on the MPC
 
 - **Status (0.1.0):** tested in the unit tests and the host simulator only.
-- scalaSeq, percSeq and gestureSeq do not follow seqSwitch yet. gestureSeq is not released yet. FOLLOWING shows NO SEQS FOLLOWING.
 - Not measured: the order in which the MPC processes the plugins in one audio block. With AT ONCE, a seq that the MPC processes before seqSwitch can switch one audio block later than the others (about 2.9 ms at 128 frames).
 - Not measured: the switch timing of the seqs at the bar line on the MPC.
 - CPU on the MPC is not measured.

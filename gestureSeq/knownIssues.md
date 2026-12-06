@@ -1,5 +1,9 @@
 # Known issues
 
+## seqSwitch
+
+- Not tested on the MPC: the switch by a seqSwitch command. Tested in the unit tests only.
+
 ## Recorder
 
 - No SEQ page: Rec, Dub, Undo and the other recorder parameters have no touch controls or Q-Links yet.

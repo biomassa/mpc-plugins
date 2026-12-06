@@ -230,4 +230,59 @@ struct Follow
     }
 };
 
+// One follower instance (a seq): the bus, its slot and its Follow state. A seq uses it like this:
+//   worker thread, at least every 0.5 s:  client.tick()   (opens the bus, takes a slot, writes the time stamp)
+//   audio thread, once per block:         at = client.block(playing, ppq0, qps, frames, seq)
+//                                          at >= 0: start sequence `seq` at sample `at`, as a sequence note does
+//   destructor, after the threads stop:   client.close()
+// The audio thread makes no system call: it counts its blocks, and the worker writes the time stamp only while
+// that count moves (so a seq whose audio stops is no longer counted by seqSwitch).
+struct Client
+{
+    std::atomic<Bus*> bus{nullptr};
+    std::atomic<uint32_t> blocks{0};
+    int slot = -1;
+    uint32_t lastBlocks = 0;
+    int64_t nextOpenNs = 0;
+    Follow follow;
+
+    // worker thread
+    void tick()
+    {
+        const int64_t now = nowNs();
+        Bus* b = bus.load(std::memory_order_acquire);
+        if (!b)
+        {
+            if (now < nextOpenNs) return;
+            b = open();
+            if (!b) { nextOpenNs = now + 1000000000LL; return; }
+            follow.start(b);   // commands from before do not count
+            slot = join(b);
+            bus.store(b, std::memory_order_release);
+        }
+        if (slot < 0) slot = join(b);
+        const uint32_t n = blocks.load(std::memory_order_relaxed);
+        if (n != lastBlocks) { lastBlocks = n; alive(b, slot, now); }
+    }
+
+    // after the audio and worker threads have stopped
+    void close()
+    {
+        Bus* b = bus.exchange(nullptr);
+        if (!b) return;
+        leave(b, slot);
+        slot = -1;
+        unmap(b);
+    }
+
+    // audio thread: the sample (0..frames-1) at which sequence `seqOut` starts, or -1
+    int block(bool playing, double ppq0, double qps, int frames, int& seqOut)
+    {
+        blocks.fetch_add(1, std::memory_order_relaxed);
+        const Bus* b = bus.load(std::memory_order_acquire);
+        if (!b) return -1;
+        return follow.block(b, playing, ppq0, qps, frames, seqOut);
+    }
+};
+
 } // namespace seqbus

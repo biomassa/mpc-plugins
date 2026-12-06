@@ -1,5 +1,9 @@
 # Known issues
 
+## seqSwitch
+
+- Not tested on the MPC: the switch by a seqSwitch command. Tested in the unit tests only.
+
 ## Knob steps
 
 - All controls use the fine step without Shift (the `DisableCoarseIncrement` modifier and `disableCoarseDataWheel` in the skin). The SDK documents these for touch controls and the data wheel. Not known: if the hardware Q-Links also use the fine step.

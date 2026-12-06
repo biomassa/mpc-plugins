@@ -71,6 +71,9 @@ or MIDI Learn. The SEQ page comes in a later version.
 Notes 60-91 on MIDI channel 1 of gestureSeq's track select sequences 1-32. While the MPC plays, the sequence
 starts at that note. Thus the MPC sequence can switch the gestureSeq sequences.
 
+The seqSwitch plugin also selects the sequence. A seqSwitch command acts as a sequence note on channel 1, in both Input
+modes. The sequence notes work as before. See [seqSwitch](../seqSwitch/README.md).
+
 ### Voices
 
 Live notes and recorded notes share the 1-4 voices. A live note takes the voice of the oldest recorded note.

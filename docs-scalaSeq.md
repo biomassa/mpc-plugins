@@ -123,6 +123,7 @@ PARAM sets its target to Amount (0-127, sent as 0-1000), and to Param Rest after
 - There are 32 sequences. Select one with the Sequence knob (VIEW bank, LOCK page or SETUP page).
 - MIDI notes 60-91 on the scalaSeq track select sequences 1-32. Record these notes in the MPC sequence of the scalaSeq track to arrange a song.
 - While the MPC plays, a sequence note starts the new sequence at once. The Sequence knob starts it at the end of the current loop.
+- The seqSwitch plugin also selects the sequence (all seqs together). A seqSwitch command acts as a sequence note.
 - COPY copies the sequence. PASTE (touch two times) puts it into the selected sequence. CLEAR (touch two times) empties the sequence.
 
 ## Steps and kept notes

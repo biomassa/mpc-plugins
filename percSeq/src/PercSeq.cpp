@@ -29,6 +29,7 @@
 #include "../../common/alsa_out.h"
 #include "../../common/rt_util.h"
 #include "../../common/param_bridge_api.h"
+#include "../../common/seq_bus.h"
 
 #include <array>
 #include <atomic>
@@ -497,6 +498,7 @@ public:
         wakeMidi_.post();
         if (worker_.joinable()) worker_.join();
         if (midiThread_.joinable()) midiThread_.join();
+        seqBus_.close();
     }
 
     void prepare(double, int) override {}
@@ -612,6 +614,21 @@ public:
         const double resetQ = resetBars > 0 ? resetBars * barQ_ : 0;
         const double cycQ = cycleQ();   // 2026-11-25: Restart of the playing sequence (0 = off)
 
+        // seqSwitch (common/seq_bus.h): a command switches as a sequence note does (the notes stay)
+        {
+            int q = -1;
+            const int at = seqBus_.block(playing, base, qps, ctx.numFrames, q);
+            if (at >= 0 && q >= 0 && q < kSeqs)
+            {
+                if (!playing) selectSequence(q);
+                else if (seqEvN_ < kMaxSeqEv)
+                {
+                    int j = seqEvN_++;   // in sample order with the sequence notes of this block
+                    while (j > 0 && seqEv_[j - 1].at > at) { seqEv_[j] = seqEv_[j - 1]; --j; }
+                    seqEv_[j].at = at; seqEv_[j].seq = q;
+                }
+            }
+        }
         if (playing)
         {
             cacheRows();
@@ -4043,6 +4060,7 @@ private:
         while (!quit_.load())
         {
             wake_.waitMs(kDisplayMs);
+            seqBus_.tick();   // seqSwitch: the bus and this seq's time stamp
             const auto now = std::chrono::steady_clock::now();
             if (now - lastNotify < std::chrono::milliseconds(kDisplayMs)) continue;
             lastNotify = now;
@@ -4243,6 +4261,7 @@ private:
     struct SeqEv { int at = 0, seq = 0; };
     SeqEv seqEv_[kMaxSeqEv];
     int seqEvN_ = 0, padNote_ = 37;
+    seqbus::Client seqBus_;   // seqSwitch
     float cursor_ = 0;
     double expectPpq_ = 0, barQ_ = 4.0, nowP_ = 0, lastP_ = 0;
 

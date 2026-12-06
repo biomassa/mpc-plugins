@@ -1,6 +1,7 @@
 // Plugin-level tests for scalaSeq 2.0: step entry, knobs, playback to MIDI, the piano roll
 // display, the touch gestures (roll, ruler, labels, velocity lane, FREE) and state.
 #define SCALASEQ_TEST 1
+#define SEQBUS_NAME "/blackdingus-seqbus-test-ssq"
 #include "../src/ScalaSeq.cpp"
 
 #include <cstdio>
@@ -635,6 +636,36 @@ int main()
               && std::llabs(q.testSteps_[1].sample - q.testSteps_[0].sample - 7200) <= 1,
               "after a locate: step 3, then step 4 on the song grid (%lld)",
               q.testSteps_.size() >= 2 ? (long long)(q.testSteps_[1].sample - q.testSteps_[0].sample) : -1LL);
+    }
+    // ---- seqSwitch: a bus command switches as a sequence note does; the notes still work
+    {
+        shm_unlink(SEQBUS_NAME);
+        ScalaSeq q;
+        q.internalSetSampleRate(48000); q.internalSetBlockSize(64); q.internalResume();
+        seqbus::Bus* b = nullptr;
+        for (int i = 0; i < 100 && !b; ++i) { waitWorker(); b = seqbus::open(); }
+        bool joined = false;
+        for (int i = 0; i < 50 && !joined; ++i) { block(q, {}); waitWorker(); joined = seqbus::count(b, seqbus::nowNs(), 1000000000LL) == 1; }
+        CHECK(joined, "seqSwitch: the seq takes a slot and is counted");
+        seqbus::Cmd c; c.writer = 7;
+        c.kind = seqbus::kNow; c.seq = 5; seqbus::post(b, c);
+        block(q, {});
+        CHECK(q.testEdSeq() == 5 && q.testEngSeq() == 5 && (int)std::lround(q.get(kSequence)) == 6, "seqSwitch NOW while stopped selects sequence 6");
+        block(q, {mpc::MidiEvent::noteOn(0, 63, 100)});
+        CHECK(q.testEdSeq() == 3, "a sequence note still selects a sequence after a seqSwitch command");
+        block(q, {mpc::MidiEvent::noteOn(0, 60, 100)});
+        // playing from ppq 0; AT ppq 2: sequence 2 starts at its Range Start at sample 48000 (2 quarters at 120 bpm)
+        c.kind = seqbus::kAt; c.seq = 1; c.ppq = 2.0; seqbus::post(b, c);
+        const double spq = 120.0 / 60.0 / 48000.0;
+        q.testSteps_.clear();
+        double ppq = 0;
+        for (int i = 0; i < 1000; ++i) { block(q, {}, ppq); ppq += 64 * spq; }
+        const int64_t base = q.testSteps_.empty() ? 0 : q.testSteps_[0].sample;
+        int64_t at = -1; int stepAt = -1;
+        for (auto& t : q.testSteps_) if (t.seq == 1 && at < 0) { at = t.sample - base; stepAt = t.step; }
+        CHECK(at == 48000 && stepAt == 0, "seqSwitch AT ppq 2: sequence 2 starts at sample 48000 (%lld) at step 1 (%d)", (long long)at, stepAt + 1);
+        CHECK((int)std::lround(q.get(kSequence)) == 2, "the Sequence knob shows 2");
+        seqbus::unmap(b);
     }
     // ---- 2.5: an older project with Pad 1 Note in 45-91 moves it to 92
     {

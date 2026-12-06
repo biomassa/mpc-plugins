@@ -1,8 +1,6 @@
 # seqSwitch
 
-seqSwitch is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It switches all instances of scalaSeq, percSeq and gestureSeq (the LinnStrument gesture recorder, not released yet) in the project to the same sequence (1-32). You touch one button on seqSwitch, and all seqs switch together.
-
-**Status:** the seqs do not follow seqSwitch yet. scalaSeq, percSeq and gestureSeq get the part that reads seqSwitch commands in a later version. Until then, FOLLOWING shows NO SEQS FOLLOWING, and a touch changes only the seqSwitch screen.
+seqSwitch is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It switches all instances of scalaSeq, percSeq and gestureSeq (the LinnStrument gesture recorder) in the project to the same sequence (1-32). You touch one button on seqSwitch, and all seqs switch together.
 
 See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
@@ -44,7 +42,7 @@ You can use more than one seqSwitch. The last command wins. Each seqSwitch shows
 
 - An Akai MPC with MPC OS 3.10.1 or later. Tested in the unit tests and the host simulator only (see the [known issues](knownIssues.md)).
 - Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support set to on.
-- scalaSeq, percSeq or gestureSeq in a version that follows seqSwitch (not released yet).
+- scalaSeq, percSeq or gestureSeq in a version that follows seqSwitch (see their changelogs).
 
 ## Setup on the MPC
 

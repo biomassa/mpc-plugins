@@ -1,6 +1,7 @@
 // Tests for percSeq: step entry, playback per row (own rates and lengths), the look-ahead queue,
 // FLAM, SMP REV, CC, sound ops with the pool, sequence switching, Reset, touch and state.
 #define PERCSEQ_TEST 1
+#define SEQBUS_NAME "/blackdingus-seqbus-test-psq"
 #include "../src/PercSeq.cpp"
 
 #include <cstdio>
@@ -376,6 +377,38 @@ int main()
     block(p, {mpc::MidiEvent::noteOn(0, 60, 100, 0)});
     block(p, {});
     CHECK(p.testEdSeq() == 0 && p.testEngSeq() == 0, "note 60 selects sequence 1");
+
+    // ---- seqSwitch: a bus command AT ppq 0.5 starts sequence 2 there, as note 61 does; NOW while stopped selects
+    {
+        seqbus::Bus* b = seqbus::open();
+        bool joined = false;
+        for (int i = 0; i < 50 && b && !joined; ++i) { block(p, {}); waitWorker(); joined = seqbus::count(b, seqbus::nowNs(), 1000000000LL) >= 1; }
+        CHECK(joined, "seqSwitch: percSeq takes a slot and is counted");
+        clearSeq(p, 0); clearSeq(p, 1);
+        addHit(p, 0, 0, 0.5f, 0);
+        addHit(p, 3, 1, 0.5f, 1);
+        p.testModel().seqs[1].rows[3].rStart = 1;
+        rebuild(p);
+        p.testEmits_.clear();
+        seqbus::Cmd c; c.writer = 7; c.kind = seqbus::kAt; c.seq = 1; c.ppq = 0.5;
+        if (b) seqbus::post(b, c);
+        play(p, 0, 0.9);
+        stop(p);
+        CHECK(p.testEngSeq() == 1 && (int)std::lround(p.get(kSequence)) == 2, "seqSwitch: sequence 2 plays: %d", p.testEngSeq());
+        auto v = ons(p);
+        bool found = false;
+        for (auto& e : v) if (e.a == 39 && e.t >= 0.5 - 1e-9 && e.t < 0.5 + kQps) found = true;
+        CHECK(found, "seqSwitch: sequence 2 row 4 starts at its Range Start at ppq 0.5 (%zu notes)", v.size());
+        c.kind = seqbus::kNow; c.seq = 0;
+        if (b) seqbus::post(b, c);
+        block(p, {});
+        CHECK(p.testEdSeq() == 0 && p.testEngSeq() == 0, "seqSwitch NOW while stopped selects sequence 1");
+        block(p, {mpc::MidiEvent::noteOn(0, 61, 100, 0)});
+        CHECK(p.testEdSeq() == 1, "a sequence note still selects a sequence after a seqSwitch command");
+        block(p, {mpc::MidiEvent::noteOn(0, 60, 100, 0)});
+        block(p, {});
+        seqbus::unmap(b);
+    }
 
     // ---- Sequence knob while playing: switch at the next bar line (ppq 4)
     clearSeq(p, 0); clearSeq(p, 1);

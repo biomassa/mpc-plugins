@@ -93,6 +93,7 @@ MIDI notes 60-91 on the percSeq track select the sequences: note 60 is sequence 
 - While the MPC plays, all rows of the new sequence start at their Range Start at the time of the note. A note off does nothing.
 - While the MPC is stopped, the note selects the sequence. Play starts it.
 - The Sequence knob also selects a sequence. While the MPC plays, the knob's sequence starts at the next bar line.
+- The seqSwitch plugin also selects the sequence. A seqSwitch command acts as a sequence note. The sequence notes work as before. See [seqSwitch](../seqSwitch/README.md).
 - When the MPC jumps (Play, a loop back, a locate), each row plays from the step that the song position gives.
 
 ## Reset

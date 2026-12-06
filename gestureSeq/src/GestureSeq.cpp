@@ -55,6 +55,7 @@
 #include "../../common/rt_util.h"
 #include "../../common/finger_list.h"
 #include "../../common/param_bridge_api.h"
+#include "../../common/seq_bus.h"
 #include "linn_lights.h"
 #include "gesture_store.h"
 
@@ -347,6 +348,7 @@ public:
         if (ctlThread_.joinable()) ctlThread_.join();
         if (linnThread_.joinable()) linnThread_.join();
         if (inThread_.joinable()) inThread_.join();
+        seqBus_.close();
     }
 
     void prepare(double, int) override {}
@@ -440,6 +442,17 @@ public:
                 Item& it = items_[n++];
                 it.off = std::max(0, std::min(last, e.sampleOffset));
                 it.m[0] = e.data[0]; it.m[1] = e.data[1]; it.m[2] = e.data[2]; it.direct = false;
+            }
+            // seqSwitch (common/seq_bus.h): a command is a sequence note on channel 1 (the notes stay)
+            {
+                int q = -1;
+                const int at = seqBus_.block(playing, base_, qps_, frames_, q);
+                if (at >= 0 && q >= 0 && q < gs::kSeqs && n < kMaxItems)
+                {
+                    Item& it = items_[n++];
+                    it.off = std::min(last, at);
+                    it.m[0] = 0x90; it.m[1] = (uint8_t)(60 + q); it.m[2] = 127; it.direct = false;
+                }
             }
             for (int i = 1; i < n; ++i)   // stable insertion sort by offset (both lists are already in order)
             {
@@ -1611,6 +1624,7 @@ public:
     // one control step (public for the tests)
     void ctlTick(int tick)
     {
+        seqBus_.tick();   // seqSwitch: the bus and this seq's time stamp
         if (dirty_.exchange(false)) rebuild();
         uiPass();
         if (pb_) bridgePass();
@@ -2351,6 +2365,7 @@ private:
     alsa::Output alsa_;
     char clientName_[48] = {};
     std::thread midiThread_, ctlThread_;
+    seqbus::Client seqBus_;   // seqSwitch
 
     // ---- gestureSeq: the recorder ----
     // audio thread

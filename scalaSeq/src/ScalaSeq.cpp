@@ -36,6 +36,7 @@
 #include "../../common/alsa_out.h"
 #include "../../common/rt_util.h"
 #include "../../common/param_bridge_api.h"
+#include "../../common/seq_bus.h"
 
 #include <array>
 #include <atomic>
@@ -485,6 +486,7 @@ public:
         wakeMidi_.post();
         if (worker_.joinable()) worker_.join();
         if (midiThread_.joinable()) midiThread_.join();
+        seqBus_.close();
     }
 
     void prepare(double, int) override {}
@@ -635,6 +637,21 @@ public:
         engine_.barCount = (int)std::floor(tr.ppqPos / barQ);
         const double stepQ = kRateQ[std::max(0, std::min(7, choiceAt(kRate)))];
 
+        // seqSwitch (common/seq_bus.h): a command switches as a sequence note does (the notes stay)
+        {
+            int q = -1;
+            const int at = seqBus_.block(playing, base, qps, ctx.numFrames, q);
+            if (at >= 0 && q >= 0 && q < kSeqs)
+            {
+                if (!playing) selectSequence(q);
+                else if (seqEvN_ < kMaxSeqEv)
+                {
+                    int j = seqEvN_++;   // in sample order with the sequence notes of this block
+                    while (j > 0 && seqEv_[j - 1].at > at) { seqEv_[j] = seqEv_[j - 1]; --j; }
+                    seqEv_[j].at = at; seqEv_[j].seq = q;
+                }
+            }
+        }
         if (playing)
         {
             int ev = 0;
@@ -3762,6 +3779,7 @@ private:
         while (!quit_.load())
         {
             wake_.waitMs(kDisplayMs);
+            seqBus_.tick();   // seqSwitch: the bus and this seq's time stamp
             if (embedPending_.exchange(false))
             {
                 std::string t;
@@ -3943,6 +3961,7 @@ private:
     struct SeqEv { int at = 0, seq = 0; };
     SeqEv seqEv_[kMaxSeqEv];
     int seqEvN_ = 0, padNote_ = 37;
+    seqbus::Client seqBus_;   // seqSwitch
     double anchorQ_ = 0;
     // 2.8: CC lanes and locks
     static constexpr long kNoStep = -2147483647L;

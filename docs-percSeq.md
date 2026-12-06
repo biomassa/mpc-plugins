@@ -118,6 +118,7 @@ The targets belong to the selected row. All Rows copies the target to every row.
 - There are 32 sequences. Select one with the Sequence knob (ROW bank, LOCK page or SETUP page).
 - MIDI notes 60-91 on the percSeq track select sequences 1-32. Record these notes in the MPC sequence of the percSeq track to arrange a song.
 - While the MPC plays, a sequence note starts the new sequence at once. The Sequence knob starts it at the next bar line.
+- The seqSwitch plugin also selects the sequence (all seqs together). A seqSwitch command acts as a sequence note.
 - Reset (SETUP page) starts all rows again every N bars.
 - Max Steps (SETUP page, per sequence, default 7): no row plays more than this many of its own steps. The row keeps its Steps.
 - Restart (SETUP page) with Restart Rate: all rows start again every Max Steps x Restart Rate. Each row keeps its own rate.
