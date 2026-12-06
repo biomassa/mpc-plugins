@@ -554,6 +554,18 @@ def vis(e, hs):
     return e
 
 
+def one_step_per_detent(tui):
+    """Seq, Steps, Zoom and Page: one value per Q-Link detent and data wheel step (user). Without discrete steps a
+    detent moves about 1/128 of the range (measured on the MPC: Steps 1-1024 moved by 8). replacementStrings make the
+    parameter discrete (ui-reference 3.3); the strings are the plugin's own value texts."""
+    rs = '"replacementStrings": ['
+    assert rs in tui, "no replacementStrings in the generated TUI.json"
+    add = ""
+    for name, hi in (("Sequence", 32), ("Steps", 1024), ("Steps/Page", 1024), ("Page", 1024)):
+        add += "\n" + json.dumps({"key": prm(name), "value": [str(i) for i in range(1, hi + 1)]}) + ","
+    return tui.replace(rs, rs + add, 1)
+
+
 def fine_by_default(tui):
     """Knobs, faders and the data wheel move by the fine step without Shift (as the other blackdingus plugins)."""
     import re
@@ -615,7 +627,7 @@ def main():
               "Screen Mode Q-Links": {"version": 4, "map": entries},
               "Program Mode Q-Links": qmap(built[0][1])}
         tui = skin_ui.add_definitions(head, lists) + json.dumps(tabs, indent=4) + tail
-        tui = fine_by_default(tui)
+        tui = fine_by_default(one_step_per_detent(tui))
         with open(os.path.join(OUT, "TUI.json"), "w") as f:
             f.write(tui)
         with open(os.path.join(OUT, "Q-Links.json"), "w") as f:

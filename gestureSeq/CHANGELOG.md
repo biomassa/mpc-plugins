@@ -7,6 +7,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+
+- SEQ page: the Q-Link Seq moves by 1 for each detent. Steps, Zoom and Page move by about 8 for each detent (the MPC
+  gives a Q-Link about 128 detents for the full range); push SHIFT to move them by 1.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added
