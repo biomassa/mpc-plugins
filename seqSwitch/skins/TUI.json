@@ -1,0 +1,3563 @@
+{
+    "pageData": {
+        "version": 1,
+        "componentDefinitions": {
+            "version": 2,
+            "importFiles": [],
+            "localComponentDefinitions": [
+                {
+                    "key": "sliderWithFocus",
+                    "value": {
+                        "version": 2,
+                        "actions": [
+                            {
+                                "version": 1,
+                                "onAction": "Mouse Down",
+                                "handler": "Q-Link",
+                                "handleName": "Data",
+                                "additionalData": ""
+                            },
+                            {
+                                "version": 1,
+                                "onAction": "Double Click",
+                                "handler": "Show Overlay",
+                                "handleName": "Data",
+                                "additionalData": "knob overlay"
+                            },
+                            {
+                                "version": 1,
+                                "onAction": "Enter Pressed",
+                                "handler": "Show Overlay",
+                                "handleName": "Data",
+                                "additionalData": "knob overlay"
+                            }
+                        ],
+                        "backgroundData": {
+                            "version": 1,
+                            "focussed": {
+                                "version": 1,
+                                "colour": "00000000",
+                                "image": ""
+                            },
+                            "unfocussed": {
+                                "version": 1,
+                                "colour": "00000000",
+                                "image": ""
+                            }
+                        },
+                        "ignoreMousePresses": false,
+                        "disableCoarseDataWheel": false,
+                        "componentsData": [
+                            {
+                                "version": 2,
+                                "componentData": {
+                                    "version": 1,
+                                    "name": "focus",
+                                    "type": "Focus",
+                                    "data": {
+                                        "version": 1,
+                                        "backgroundColour": "19ffffff",
+                                        "outlineColour": "ffe4e4e6",
+                                        "backgroundInset": 4.0,
+                                        "outlineThickness": 1.0
+                                    }
+                                },
+                                "handle remapping": {
+                                    "version": 1,
+                                    "map": []
+                                },
+                                "bounds": {
+                                    "version": 1,
+                                    "acceptsHWFocus": "No",
+                                    "showWhenDataModelInvalid": "Show",
+                                    "whenVisible": "WhenFocussed",
+                                    "boundsType": "Absolute",
+                                    "bounds": "0 0 278 107"
+                                }
+                            },
+                            {
+                                "version": 2,
+                                "componentData": {
+                                    "version": 1,
+                                    "name": "slider",
+                                    "type": "Slider",
+                                    "data": {
+                                        "version": 1,
+                                        "handleName": "Data"
+                                    }
+                                },
+                                "handle remapping": {
+                                    "version": 1,
+                                    "map": []
+                                },
+                                "bounds": {
+                                    "version": 1,
+                                    "acceptsHWFocus": "No",
+                                    "showWhenDataModelInvalid": "Show",
+                                    "whenVisible": "Always",
+                                    "boundsType": "Absolute",
+                                    "bounds": "15 15 248 77"
+                                }
+                            }
+                        ]
+                    }
+                },
+                {
+                    "key": "knob overlay",
+                    "value": {
+                        "version": 2,
+                        "actions": [],
+                        "backgroundData": {
+                            "version": 1,
+                            "focussed": {
+                                "version": 1,
+                                "colour": "ff1e1d1e",
+                                "image": ""
+                            },
+                            "unfocussed": {
+                                "version": 1,
+                                "colour": "ff1e1d1e",
+                                "image": ""
+                            }
+                        },
+                        "ignoreMousePresses": true,
+                        "disableCoarseDataWheel": false,
+                        "componentsData": [
+                            {
+                                "version": 2,
+                                "componentData": {
+                                    "version": 1,
+                                    "name": "overlay",
+                                    "type": "KnobOverlay",
+                                    "data": {
+                                        "version": 2,
+                                        "version": 1,
+                                        "actions": [
+                                            {
+                                                "version": 1,
+                                                "onAction": "Focus Lost",
+                                                "handler": "Focus Lost",
+                                                "handleName": "Focus Lost",
+                                                "additionalData": ""
+                                            }
+                                        ],
+                                        "overlayType": "Knob With Header",
+                                        "scaleType": "Linear",
+                                        "polarityType": "Unipolar",
+                                        "showMinusSign": true,
+                                        "handleName": "Data"
+                                    }
+                                },
+                                "handle remapping": {
+                                    "version": 1,
+                                    "map": []
+                                },
+                                "bounds": {
+                                    "version": 1,
+                                    "acceptsHWFocus": "No",
+                                    "showWhenDataModelInvalid": "Show",
+                                    "whenVisible": "Always",
+                                    "boundsType": "Absolute",
+                                    "bounds": "0 0 1280 800"
+                                }
+                            }
+                        ]
+                    }
+                },
+                {
+                    "key": "knob overlay bipolar",
+                    "value": {
+                        "version": 2,
+                        "actions": [],
+                        "backgroundData": {
+                            "version": 1,
+                            "focussed": {
+                                "version": 1,
+                                "colour": "ff1e1d1e",
+                                "image": ""
+                            },
+                            "unfocussed": {
+                                "version": 1,
+                                "colour": "ff1e1d1e",
+                                "image": ""
+                            }
+                        },
+                        "ignoreMousePresses": true,
+                        "disableCoarseDataWheel": false,
+                        "componentsData": [
+                            {
+                                "version": 2,
+                                "componentData": {
+                                    "version": 1,
+                                    "name": "overlay",
+                                    "type": "KnobOverlay",
+                                    "data": {
+                                        "version": 2,
+                                        "version": 1,
+                                        "actions": [
+                                            {
+                                                "version": 1,
+                                                "onAction": "Focus Lost",
+                                                "handler": "Focus Lost",
+                                                "handleName": "Focus Lost",
+                                                "additionalData": ""
+                                            }
+                                        ],
+                                        "overlayType": "Knob With Header",
+                                        "scaleType": "Linear",
+                                        "polarityType": "Bipolar",
+                                        "showMinusSign": true,
+                                        "handleName": "Data"
+                                    }
+                                },
+                                "handle remapping": {
+                                    "version": 1,
+                                    "map": []
+                                },
+                                "bounds": {
+                                    "version": 1,
+                                    "acceptsHWFocus": "No",
+                                    "showWhenDataModelInvalid": "Show",
+                                    "whenVisible": "Always",
+                                    "boundsType": "Absolute",
+                                    "bounds": "0 0 1280 800"
+                                }
+                            }
+                        ]
+                    }
+                },
+                {
+                    "key": "menu overlay",
+                    "value": {
+                        "version": 2,
+                        "actions": [],
+                        "backgroundData": {
+                            "version": 1,
+                            "focussed": {
+                                "version": 1,
+                                "colour": "ff1e1d1e",
+                                "image": ""
+                            },
+                            "unfocussed": {
+                                "version": 1,
+                                "colour": "ff1e1d1e",
+                                "image": ""
+                            }
+                        },
+                        "ignoreMousePresses": true,
+                        "disableCoarseDataWheel": false,
+                        "componentsData": [
+                            {
+                                "version": 2,
+                                "componentData": {
+                                    "version": 1,
+                                    "name": "overlay",
+                                    "type": "MenuOverlay",
+                                    "data": {
+                                        "version": 1,
+                                        "version": 1,
+                                        "actions": [
+                                            {
+                                                "version": 1,
+                                                "onAction": "Focus Lost",
+                                                "handler": "Focus Lost",
+                                                "handleName": "Focus Lost",
+                                                "additionalData": ""
+                                            }
+                                        ],
+                                        "withNumbers": false,
+                                        "handleName": "Data"
+                                    }
+                                },
+                                "handle remapping": {
+                                    "version": 1,
+                                    "map": []
+                                },
+                                "bounds": {
+                                    "version": 1,
+                                    "acceptsHWFocus": "No",
+                                    "showWhenDataModelInvalid": "Show",
+                                    "whenVisible": "Always",
+                                    "boundsType": "Absolute",
+                                    "bounds": "0 0 1280 800"
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        "replacementStrings": [],
+        "info": {
+            "version": 1,
+            "type": "CompleteDescription"
+        },
+        "tabs": [
+    {
+        "version": 1,
+        "tabName": "SWITCH",
+        "fnKeyIndex": 0,
+        "fnKeySubIndex": 0,
+        "componentDefinition": {
+            "version": 2,
+            "actions": [],
+            "backgroundData": {
+                "version": 1,
+                "focussed": {
+                    "version": 1,
+                    "colour": "ff1e1d1e",
+                    "image": ""
+                },
+                "unfocussed": {
+                    "version": 1,
+                    "colour": "ff1e1d1e",
+                    "image": ""
+                }
+            },
+            "ignoreMousePresses": false,
+            "disableCoarseDataWheel": false,
+            "componentsData": [
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "timing_name",
+                        "type": "Label",
+                        "data": {
+                            "version": 1,
+                            "textStyle": {
+                                "version": 1,
+                                "font": {
+                                    "version": 1,
+                                    "name": "Titillium Web",
+                                    "style": "Regular",
+                                    "height": 30.0
+                                },
+                                "colour": "ff9a9a9c",
+                                "justification": "left verticallyCentred",
+                                "case": "Original"
+                            },
+                            "type": "Text",
+                            "handleName": "Invalid",
+                            "text": "TIMING"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 8 120 44"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "timing_0",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_t0_on.png",
+                            "offImage": "ssw_t0_off.png",
+                            "buttonId": 0,
+                            "numButtonsInGroup": 2,
+                            "handleName": "Parameter 2",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "150 8 180 44"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "timing_1",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_t1_on.png",
+                            "offImage": "ssw_t1_off.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 2,
+                            "handleName": "Parameter 2",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "338 8 180 44"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "following",
+                        "type": "Label",
+                        "data": {
+                            "version": 1,
+                            "textStyle": {
+                                "version": 1,
+                                "font": {
+                                    "version": 1,
+                                    "name": "Titillium Web",
+                                    "style": "Regular",
+                                    "height": 30.0
+                                },
+                                "colour": "ff9a9a9c",
+                                "justification": "right verticallyCentred",
+                                "case": "Original"
+                            },
+                            "type": "Value",
+                            "handleName": "Parameter 0"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "700 8 557 44"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s1_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_1_amber.png",
+                            "offImage": "ssw_1_grey.png",
+                            "buttonId": 0,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s1_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_1_blue.png",
+                            "offImage": "ssw_1_grey.png",
+                            "buttonId": 0,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s1_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_1_blue.png",
+                            "offImage": "ssw_1_amber.png",
+                            "buttonId": 0,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/0/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s2_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_2_amber.png",
+                            "offImage": "ssw_2_grey.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s2_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_2_blue.png",
+                            "offImage": "ssw_2_grey.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s2_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_2_blue.png",
+                            "offImage": "ssw_2_amber.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/1/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s3_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_3_amber.png",
+                            "offImage": "ssw_3_grey.png",
+                            "buttonId": 2,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s3_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_3_blue.png",
+                            "offImage": "ssw_3_grey.png",
+                            "buttonId": 2,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s3_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_3_blue.png",
+                            "offImage": "ssw_3_amber.png",
+                            "buttonId": 2,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/2/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s4_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_4_amber.png",
+                            "offImage": "ssw_4_grey.png",
+                            "buttonId": 3,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s4_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_4_blue.png",
+                            "offImage": "ssw_4_grey.png",
+                            "buttonId": 3,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s4_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_4_blue.png",
+                            "offImage": "ssw_4_amber.png",
+                            "buttonId": 3,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/3/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s5_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_5_amber.png",
+                            "offImage": "ssw_5_grey.png",
+                            "buttonId": 4,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s5_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_5_blue.png",
+                            "offImage": "ssw_5_grey.png",
+                            "buttonId": 4,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s5_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_5_blue.png",
+                            "offImage": "ssw_5_amber.png",
+                            "buttonId": 4,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/4/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s6_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_6_amber.png",
+                            "offImage": "ssw_6_grey.png",
+                            "buttonId": 5,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s6_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_6_blue.png",
+                            "offImage": "ssw_6_grey.png",
+                            "buttonId": 5,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s6_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_6_blue.png",
+                            "offImage": "ssw_6_amber.png",
+                            "buttonId": 5,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/5/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s7_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_7_amber.png",
+                            "offImage": "ssw_7_grey.png",
+                            "buttonId": 6,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s7_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_7_blue.png",
+                            "offImage": "ssw_7_grey.png",
+                            "buttonId": 6,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s7_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_7_blue.png",
+                            "offImage": "ssw_7_amber.png",
+                            "buttonId": 6,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/6/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s8_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_8_amber.png",
+                            "offImage": "ssw_8_grey.png",
+                            "buttonId": 7,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s8_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_8_blue.png",
+                            "offImage": "ssw_8_grey.png",
+                            "buttonId": 7,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s8_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_8_blue.png",
+                            "offImage": "ssw_8_amber.png",
+                            "buttonId": 7,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 70 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/7/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s9_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_9_amber.png",
+                            "offImage": "ssw_9_grey.png",
+                            "buttonId": 8,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s9_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_9_blue.png",
+                            "offImage": "ssw_9_grey.png",
+                            "buttonId": 8,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s9_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_9_blue.png",
+                            "offImage": "ssw_9_amber.png",
+                            "buttonId": 8,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/8/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s10_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_10_amber.png",
+                            "offImage": "ssw_10_grey.png",
+                            "buttonId": 9,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s10_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_10_blue.png",
+                            "offImage": "ssw_10_grey.png",
+                            "buttonId": 9,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s10_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_10_blue.png",
+                            "offImage": "ssw_10_amber.png",
+                            "buttonId": 9,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/9/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s11_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_11_amber.png",
+                            "offImage": "ssw_11_grey.png",
+                            "buttonId": 10,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s11_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_11_blue.png",
+                            "offImage": "ssw_11_grey.png",
+                            "buttonId": 10,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s11_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_11_blue.png",
+                            "offImage": "ssw_11_amber.png",
+                            "buttonId": 10,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/10/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s12_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_12_amber.png",
+                            "offImage": "ssw_12_grey.png",
+                            "buttonId": 11,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s12_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_12_blue.png",
+                            "offImage": "ssw_12_grey.png",
+                            "buttonId": 11,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s12_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_12_blue.png",
+                            "offImage": "ssw_12_amber.png",
+                            "buttonId": 11,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/11/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s13_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_13_amber.png",
+                            "offImage": "ssw_13_grey.png",
+                            "buttonId": 12,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s13_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_13_blue.png",
+                            "offImage": "ssw_13_grey.png",
+                            "buttonId": 12,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s13_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_13_blue.png",
+                            "offImage": "ssw_13_amber.png",
+                            "buttonId": 12,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/12/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s14_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_14_amber.png",
+                            "offImage": "ssw_14_grey.png",
+                            "buttonId": 13,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s14_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_14_blue.png",
+                            "offImage": "ssw_14_grey.png",
+                            "buttonId": 13,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s14_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_14_blue.png",
+                            "offImage": "ssw_14_amber.png",
+                            "buttonId": 13,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/13/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s15_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_15_amber.png",
+                            "offImage": "ssw_15_grey.png",
+                            "buttonId": 14,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s15_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_15_blue.png",
+                            "offImage": "ssw_15_grey.png",
+                            "buttonId": 14,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s15_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_15_blue.png",
+                            "offImage": "ssw_15_amber.png",
+                            "buttonId": 14,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/14/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s16_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_16_amber.png",
+                            "offImage": "ssw_16_grey.png",
+                            "buttonId": 15,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s16_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_16_blue.png",
+                            "offImage": "ssw_16_grey.png",
+                            "buttonId": 15,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s16_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_16_blue.png",
+                            "offImage": "ssw_16_amber.png",
+                            "buttonId": 15,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 208 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/15/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s17_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_17_amber.png",
+                            "offImage": "ssw_17_grey.png",
+                            "buttonId": 16,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s17_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_17_blue.png",
+                            "offImage": "ssw_17_grey.png",
+                            "buttonId": 16,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s17_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_17_blue.png",
+                            "offImage": "ssw_17_amber.png",
+                            "buttonId": 16,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/16/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s18_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_18_amber.png",
+                            "offImage": "ssw_18_grey.png",
+                            "buttonId": 17,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s18_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_18_blue.png",
+                            "offImage": "ssw_18_grey.png",
+                            "buttonId": 17,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s18_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_18_blue.png",
+                            "offImage": "ssw_18_amber.png",
+                            "buttonId": 17,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/17/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s19_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_19_amber.png",
+                            "offImage": "ssw_19_grey.png",
+                            "buttonId": 18,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s19_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_19_blue.png",
+                            "offImage": "ssw_19_grey.png",
+                            "buttonId": 18,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s19_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_19_blue.png",
+                            "offImage": "ssw_19_amber.png",
+                            "buttonId": 18,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/18/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s20_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_20_amber.png",
+                            "offImage": "ssw_20_grey.png",
+                            "buttonId": 19,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s20_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_20_blue.png",
+                            "offImage": "ssw_20_grey.png",
+                            "buttonId": 19,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s20_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_20_blue.png",
+                            "offImage": "ssw_20_amber.png",
+                            "buttonId": 19,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/19/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s21_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_21_amber.png",
+                            "offImage": "ssw_21_grey.png",
+                            "buttonId": 20,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s21_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_21_blue.png",
+                            "offImage": "ssw_21_grey.png",
+                            "buttonId": 20,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s21_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_21_blue.png",
+                            "offImage": "ssw_21_amber.png",
+                            "buttonId": 20,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/20/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s22_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_22_amber.png",
+                            "offImage": "ssw_22_grey.png",
+                            "buttonId": 21,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s22_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_22_blue.png",
+                            "offImage": "ssw_22_grey.png",
+                            "buttonId": 21,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s22_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_22_blue.png",
+                            "offImage": "ssw_22_amber.png",
+                            "buttonId": 21,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/21/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s23_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_23_amber.png",
+                            "offImage": "ssw_23_grey.png",
+                            "buttonId": 22,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s23_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_23_blue.png",
+                            "offImage": "ssw_23_grey.png",
+                            "buttonId": 22,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s23_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_23_blue.png",
+                            "offImage": "ssw_23_amber.png",
+                            "buttonId": 22,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/22/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s24_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_24_amber.png",
+                            "offImage": "ssw_24_grey.png",
+                            "buttonId": 23,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s24_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_24_blue.png",
+                            "offImage": "ssw_24_grey.png",
+                            "buttonId": 23,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s24_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_24_blue.png",
+                            "offImage": "ssw_24_amber.png",
+                            "buttonId": 23,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 346 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/23/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s25_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_25_amber.png",
+                            "offImage": "ssw_25_grey.png",
+                            "buttonId": 24,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s25_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_25_blue.png",
+                            "offImage": "ssw_25_grey.png",
+                            "buttonId": 24,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s25_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_25_blue.png",
+                            "offImage": "ssw_25_amber.png",
+                            "buttonId": 24,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "23 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/24/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s26_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_26_amber.png",
+                            "offImage": "ssw_26_grey.png",
+                            "buttonId": 25,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s26_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_26_blue.png",
+                            "offImage": "ssw_26_grey.png",
+                            "buttonId": 25,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s26_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_26_blue.png",
+                            "offImage": "ssw_26_amber.png",
+                            "buttonId": 25,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "177 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/25/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s27_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_27_amber.png",
+                            "offImage": "ssw_27_grey.png",
+                            "buttonId": 26,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s27_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_27_blue.png",
+                            "offImage": "ssw_27_grey.png",
+                            "buttonId": 26,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s27_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_27_blue.png",
+                            "offImage": "ssw_27_amber.png",
+                            "buttonId": 26,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "331 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/26/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s28_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_28_amber.png",
+                            "offImage": "ssw_28_grey.png",
+                            "buttonId": 27,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s28_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_28_blue.png",
+                            "offImage": "ssw_28_grey.png",
+                            "buttonId": 27,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s28_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_28_blue.png",
+                            "offImage": "ssw_28_amber.png",
+                            "buttonId": 27,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "485 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/27/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s29_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_29_amber.png",
+                            "offImage": "ssw_29_grey.png",
+                            "buttonId": 28,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s29_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_29_blue.png",
+                            "offImage": "ssw_29_grey.png",
+                            "buttonId": 28,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s29_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_29_blue.png",
+                            "offImage": "ssw_29_amber.png",
+                            "buttonId": 28,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "639 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/28/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s30_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_30_amber.png",
+                            "offImage": "ssw_30_grey.png",
+                            "buttonId": 29,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s30_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_30_blue.png",
+                            "offImage": "ssw_30_grey.png",
+                            "buttonId": 29,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s30_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_30_blue.png",
+                            "offImage": "ssw_30_amber.png",
+                            "buttonId": 29,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "793 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/29/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s31_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_31_amber.png",
+                            "offImage": "ssw_31_grey.png",
+                            "buttonId": 30,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s31_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_31_blue.png",
+                            "offImage": "ssw_31_grey.png",
+                            "buttonId": 30,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s31_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_31_blue.png",
+                            "offImage": "ssw_31_amber.png",
+                            "buttonId": 30,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "947 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/30/32/Parameter 3"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s32_normal",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_32_amber.png",
+                            "offImage": "ssw_32_grey.png",
+                            "buttonId": 31,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s32_waiting",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_32_blue.png",
+                            "offImage": "ssw_32_grey.png",
+                            "buttonId": 31,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "s32_playing",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "ssw_32_blue.png",
+                            "offImage": "ssw_32_amber.png",
+                            "buttonId": 31,
+                            "numButtonsInGroup": 32,
+                            "handleName": "Parameter 1",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1101 484 146 128",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 4",
+                            "IndexedEnabling/31/32/Parameter 3"
+                        ]
+                    }
+                }
+            ]
+        },
+        "qlinkBoundsData": []
+    }
+]
+    }
+}

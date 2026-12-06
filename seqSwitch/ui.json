@@ -1,0 +1,10 @@
+{
+  "kit": "mono",
+  "qlinkGroups": "rows",
+  "pages": [
+    {
+      "name": "SWITCH",
+      "controls": ["empty", "empty", "empty", "empty"]
+    }
+  ]
+}

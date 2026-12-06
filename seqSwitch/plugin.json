@@ -1,0 +1,17 @@
+{
+  "name": "seqSwitch",
+  "manufacturer": "blackdingus",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "BxSw",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/seqswitch-arm32.so",
+  "file64": "VST/seqswitch-arm64.so",
+  "description": "Switches all scalaSeq, percSeq and gestureSeq instances to the same sequence 1-32, at once or at the next bar line.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}
