@@ -38,7 +38,10 @@ NOTEH, NOTCHW, GAPW, BADGEW, NUMW, VELW = 24, 4, 2, 16, 40, 5
 RULER_PAD_H = 2628
 PANELX = GX + GW + PARK + 8             # 998: the Q-Link panel
 QCOLW = 68
-FREEX, FREEY, FREEW, FREEH = PANELX, 488, 4 * QCOLW, 50   # 2.3: moved up for the chance lines
+FREEX, FREEY, FREEW, FREEH = PANELX, 548, 4 * QCOLW, 50   # selection phase: under the tool buttons (was y 488)
+TOOLY, TOOLW, TOOLH, TOOL_C = 488, 88, 50, "6cc04a"        # selection phase: DRAW / SELECT / ERASE; the active tool green
+MARKW, MARKH, ARML, ARMT = 19, 34, 22, 4                   # selection phase: the bracket and the box corner arms
+SELBG_W = 130                                              # selection phase: the box behind "SEL n" (x 754-884)
 SHOWN, PIECES, GAPS, STEPLINES, SNAPLINES, GRPLINES, NUMS = 32, 11, 7, 65, 89, 65, 64
 BG = "ff1e1d1e"
 NOTE_C, SEL_C, DARK_C = "d9a64d", "5dcaa5", "1e1d1e"
@@ -163,7 +166,11 @@ BANKS = [("PITCH", ["Note", "Degree", "Period", "GLIDE"]),
 NO_DRAG = {"Note", "Move", "Length"}
 
 
-NCP_W = 100   # 2026-11-26 (user): the COPY and PASTE buttons of the header
+NCP_W = 100   # 2026-11-26 (user): the COPY and PASTE buttons of the header (before the selection phase)
+ACT_X, ACT_W, ACT_GAP = 688, 70, 4   # selection phase: ALL COPY PASTE DEL UNDO DUP
+ACTIONS = (("all", "ALL", "All"), ("ncopy", "COPY", "Copy Note"), ("npaste", "PASTE", "Paste Note"),
+           ("del", "DEL", "Del"), ("undo", "UNDO", "Undo"), ("dup", "DUP", "Dup"))
+TOOLS = ("DRAW", "SELECT", "ERASE")
 
 
 def seq_tab(lists):
@@ -177,11 +184,16 @@ def seq_tab(lists):
         c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ff8a8885"))
         c.append(value_label(f"v_{label}", prm(pname), f"{x + nw} 2 {vw} 40", 30))
         x += nw + vw + 10
-    # 2026-11-26 (user): COPY (the selected note) and PASTE (lit while armed; the next roll touch places the copy)
-    c.append(button("notecopy", prm("Copy Note"), "ssq_ncopyon.png", "ssq_ncopyoff.png", 1, 1, f"{x} 2 {NCP_W} 40"))
-    c.append(button("notepaste", prm("Paste Note"), "ssq_npasteon.png", "ssq_npasteoff.png", 1, 1, f"{x + NCP_W + 6} 2 {NCP_W} 40"))
-    c.append(name_label("h_entry", named("STEP ENTRY", "Step Entry"), f"{PANELX} 2 170 40", 24, "ff8a8885"))
-    c.append(value_label("v_entry", prm("Step Entry"), f"{PANELX + 170} 2 {1276 - PANELX - 170} 40", 30, "ff5dcaa5"))
+    # selection phase (user): ALL COPY PASTE DEL UNDO DUP where COPY and PASTE were (COPY, PASTE: the selection, or the
+    # lead note; PASTE lit while armed; ALL lit while every note is selected)
+    assert x == ACT_X
+    for k, (nm, t, pname) in enumerate(ACTIONS):
+        bx = ACT_X + k * (ACT_W + ACT_GAP)
+        c.append(button("notecopy" if nm == "ncopy" else "notepaste" if nm == "npaste" else f"act_{nm}", prm(pname),
+                        f"ssq_a{nm}on.png", f"ssq_a{nm}off.png", 1, 1, f"{bx} 2 {ACT_W} 40"))
+    ex = ACT_X + 6 * ACT_W + 5 * ACT_GAP + 6   # 1134: "ENTRY" (was STEP ENTRY at the panel) and its value
+    c.append(name_label("h_entry", named("ENTRY", "Step Entry"), f"{ex} 2 86 40", 24, "ff8a8885"))
+    c.append(value_label("v_entry", prm("Step Entry"), f"{ex + 86} 2 {1276 - ex - 86} 40", 30, "ff5dcaa5"))
     # Q-Link panel: the 4 banks as columns (the MPC frames the active bank). The names are labels here;
     # the values are touch cells on top of the page (end of this function)
     for b, (title, names) in enumerate(BANKS):
@@ -231,6 +243,15 @@ def seq_tab(lists):
         c.append(xypad(f"selgap{k + 1}", prm(f"Sel Gap {k + 1}"), prm("Sel Y"), "ssq_gap.png", xpark_rect(GX, GAPW, GY, GH)))
     c.append(xypad("selglide", prm("Sel Glide X"), prm("Sel Y"), "ssq_glide.png", xpark_rect(GX, BADGEW, GY, GH)))
     c.append(xypad("selchance", prm("Sel Chance X"), prm("Sel Y"), "ssq_chance.png", xpark_rect(GX, BADGEW, GY, GH)))
+    # selection phase (user, M2): a teal bracket [ around each selected note's start, 3 px outside the body; it uses the
+    # note's own Note Y (its pad is 5 px taller at each end, so the 34 px bracket stays centred on the 24 px note)
+    for j in range(SHOWN):
+        c.append(xypad(f"mark{j + 1}", prm(f"Mark X {j + 1}"), prm(f"Note Y {j + 1}"), "ssq_mark.png",
+                       xpark_rect(GX, MARKW, GY - (MARKH - NOTEH) // 2, GH + MARKH - NOTEH)))
+    # the box: two teal L corners (at the press and at the finger), arms pointing at each other, while a box is drawn
+    for k in (1, 2):
+        c.append(xypad(f"box{k}h", prm(f"Box {k} hx"), prm(f"Box {k} hy"), "ssq_boxh.png", xpark_rect(GX, ARML, GY, GH)))
+        c.append(xypad(f"box{k}v", prm(f"Box {k} vx"), prm(f"Box {k} vy"), "ssq_boxv.png", xpark_rect(GX, ARMT, GY, GH)))
     # degree labels left of the roll (park above, under a mask)
     lpad = f"2 {GY - PARKT} {GX - 6} {GH + PARKT}"
     for d in range(31):
@@ -243,6 +264,14 @@ def seq_tab(lists):
         c.append(xypad(f"num{m + 1}", prm(f"Num X {m + 1}"), ly, f"ssq_n{m + 1}.png", xpark_rect(GX, NUMW, RY, RH)))
     # (drawn after the ruler, so the ruler does not cover it)
     # 2026-11-22: "+N kept" (notes outside Steps) at the right end of the ruler (amber, as percSeq's "more")
+    # selection phase (user): "SEL n" left of "+N kept", teal, while notes are selected, on a ruler-coloured box that
+    # hides the step numbers under it (the box's x is Sel Text's value: 1 = in place, 0 = off the screen). The box
+    # reaches to x 884 (user: so that it also covers the number at x 843 at 16 steps/page); "+N kept" is drawn on it.
+    selx = GX + GW - 100 - 4 - 92
+    fixed0 = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
+              "displayString '' name '' value 0")
+    c.append(xypad("selbg", prm("Sel Text"), fixed0, "ssq_selbg.png", f"{selx - OFF} {RY} {OFF + SELBG_W} {RH}"))
+    c.append(value_label("v_sel", prm("Sel Text"), f"{selx} {RY} 92 {RH}", 22, "ff5dcaa5", "right verticallyCentred"))
     c.append(value_label("v_kept", prm("Kept Text"), f"{GX + GW - 100} {RY} 96 {RH}", 22, "ffd9a64d", "right verticallyCentred"))
     # cursor, Group lines, end line, playhead (on top of the notes)
     c.append(xypad("cursor", prm("Cursor X"), ly, "ssq_cursor.png", vpad))
@@ -257,11 +286,12 @@ def seq_tab(lists):
     c.append(xypad("freelit", prm("Free Lit"), ly, "ssq_freelit.png", xpark_rect(FREEX, FREEW, FREEY, FREEH)))
     c.append(name_label("freetext", named("FREE", "Free Lit"), f"{FREEX} {FREEY} {FREEW} {FREEH}", 26, "ffffffff",
                         "horizontallyCentred verticallyCentred", "SemiBold"))
+    # selection phase (user): the chance lines left the SEQ page (they stay on CHANCE); DRAW / SELECT / ERASE above FREE
+    for k, t in enumerate(TOOLS):
+        c.append(button(f"tool{k}", prm("Tool"), f"ssq_tool{k}on.png", f"ssq_tool{k}off.png", k, len(TOOLS),
+                        f"{PANELX + k * (TOOLW + 4)} {TOOLY} {TOOLW} {TOOLH}"))
     # touch surfaces: values return to 0 when the finger lifts. The ruler pad is tall (drags have
     # room); the others are on top of it.
-    # chance lanes of the selected note, 4 lines of 20 px under FREE
-    for l in range(4):
-        c.append(value_label(f"chance{l + 1}", prm(f"Chance {l + 1}"), f"{FREEX} {FREEY + FREEH + 10 + 20 * l} {FREEW} 20", 20, "ffb4b2a9"))
     # touch guard: an XYPad with constant (Fixed) values over the whole page, under the touch
     # surfaces, so a touch outside them cannot move a marker pad (marker pads are wide)
     fixed = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
@@ -281,7 +311,8 @@ def seq_tab(lists):
     # 2026-11-26 (user: the header buttons could not be pressed): the touch guard (whole page) and the ruler
     # pad (it reaches above the ruler) lay over them. The header buttons go on top of everything, as the
     # LANE header buttons do (those work on the MPC).
-    top = [e for e in c if e["componentData"]["name"] in ("notecopy", "notepaste")]
+    top = [e for e in c if e["componentData"]["name"] in ("notecopy", "notepaste")
+           or e["componentData"]["name"].startswith(("act_", "tool"))]
     c = [e for e in c if e not in top] + top
     root = {"version": 2, "actions": [],
             "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": BG, "image": ""},
@@ -401,9 +432,19 @@ def pictures():
     for i, nm in enumerate(("VEL", "L1", "L2", "L3", "L4")):   # direct-params: 4 parameter lanes
         skin_ui.text_png(os.path.join(OUT, f"ssq_lane{i}_on.png"), 70, HBH, nm, skin_ui.ON_C, skin_ui.DARK_C, 24)
         skin_ui.text_png(os.path.join(OUT, f"ssq_lane{i}_off.png"), 70, HBH, nm, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
-    for nm, t in (("ncopy", "COPY"), ("npaste", "PASTE")):   # 2026-11-26
-        skin_ui.text_png(os.path.join(OUT, f"ssq_{nm}on.png"), NCP_W, 40, t, skin_ui.ON_C, skin_ui.DARK_C, 18)
-        skin_ui.text_png(os.path.join(OUT, f"ssq_{nm}off.png"), NCP_W, 40, t, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 18)
+    for nm, t, _ in ACTIONS:   # selection phase: the header actions, 17 px
+        skin_ui.text_png(os.path.join(OUT, f"ssq_a{nm}on.png"), ACT_W, 40, t, skin_ui.ON_C, skin_ui.DARK_C, 17)
+        skin_ui.text_png(os.path.join(OUT, f"ssq_a{nm}off.png"), ACT_W, 40, t, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 17)
+    for k, t in enumerate(TOOLS):   # selection phase: the active tool green with dark text, the others grey
+        skin_ui.text_png(os.path.join(OUT, f"ssq_tool{k}on.png"), TOOLW, TOOLH, t, hexc(TOOL_C)[:3], skin_ui.DARK_C, 18)
+        skin_ui.text_png(os.path.join(OUT, f"ssq_tool{k}off.png"), TOOLW, TOOLH, t, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 18)
+
+    def bracket(x, y):   # 3 px bar at the left, 3 px arms at the top and bottom
+        return hexc(SEL_C) if x < 3 or y < 3 or y >= MARKH - 3 else (0, 0, 0, 0)
+    png_pixels(os.path.join(OUT, "ssq_mark.png"), MARKW, MARKH, bracket)
+    png_pixels(os.path.join(OUT, "ssq_selbg.png"), SELBG_W, RH, lambda x, y: hexc("262626"))   # the ruler's colour
+    png_pixels(os.path.join(OUT, "ssq_boxh.png"), ARML, ARMT, lambda x, y: hexc(SEL_C))
+    png_pixels(os.path.join(OUT, "ssq_boxv.png"), ARMT, ARML, lambda x, y: hexc(SEL_C))
     skin_ui.text_png(os.path.join(OUT, "ssq_lsend_on.png"), 90, HBH, "SEND", skin_ui.ON_C, skin_ui.DARK_C, 24)
     skin_ui.text_png(os.path.join(OUT, "ssq_lsend_off.png"), 90, HBH, "SEND", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
     skin_ui.text_png(os.path.join(OUT, "ssq_send_on.png"), 90, 40, "SEND", skin_ui.ON_C, skin_ui.DARK_C, 24)

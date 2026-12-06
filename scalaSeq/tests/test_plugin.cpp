@@ -38,7 +38,22 @@ static void block(ScalaSeq& p, std::vector<mpc::MidiEvent> ev, double ppq = -1, 
 
 // ---- touch helpers: pixels -> the XYPad value (the puck is 2 px: v = (px - 1) / (pad - 2))
 static float pv(float px, float pad) { return std::max(0.0f, std::min(1.0f, (px - 1) / (pad - 2))); }
-static void touchAt(ScalaSeq& p, int px, float x, float y) { p.set(px, x); p.set(px + 1, y); block(p, {}); }
+// selection phase (C9): on the roll a press waits 16 ms after the last release, and a drag goes in reports of at most
+// 14 px (one finger in the touchProbe 1.2 log: up to 34 px between two reports); a larger jump or a quicker press is a second finger
+static void touchAt(ScalaSeq& p, int px, float x, float y)
+{
+    if (px == kRollTX)
+    {
+        const float x0 = p.getNormalised(px), y0 = p.getNormalised(px + 1);
+        if (x0 == 0 && y0 == 0) for (int k = 0; k < 12; ++k) block(p, {});
+        else
+        {
+            const int n = (int)std::ceil(std::max(std::fabs(x - x0) * kGW, std::fabs(y - y0) * kGH) / 14);
+            for (int k = 1; k < n; ++k) { p.set(px, x0 + (x - x0) * k / n); p.set(px + 1, y0 + (y - y0) * k / n); block(p, {}); }
+        }
+    }
+    p.set(px, x); p.set(px + 1, y); block(p, {});
+}
 static void lift(ScalaSeq& p, int px) { p.set(px, 0); block(p, {}); p.set(px + 1, 0); block(p, {}); }
 // the roll: position in steps (view start 0, 16 steps on the page) and row (centre of 12-edo rows)
 static float rx(float step) { return pv(step / 16 * kGW, kGW); }
@@ -271,16 +286,17 @@ int main()
         moved = -1;
         for (int i = 0; i < s.count; ++i) if (std::fabs(s.notes[i].st - 9) < 1e-5) moved = i;
         CHECK(moved >= 0 && std::fabs(s.notes[moved].len - 3) < 1e-5, "length by the right end: %f", moved >= 0 ? s.notes[moved].len : -1);
-        // double tap the note at 12 (row 3): deleted; a slow second tap only selects
+        // selection phase: a double tap does not delete; ERASE does
         const int before = s.count;
         idle(400);
         touchAt(p, kRollTX, rx(12.3f), ry(3)); lift(p, kRollTX);
-        idle(500);
-        touchAt(p, kRollTX, rx(12.3f), ry(3)); lift(p, kRollTX);
-        CHECK(s.count == before, "slow second tap does not delete");
         idle(100);
         touchAt(p, kRollTX, rx(12.3f), ry(3)); lift(p, kRollTX);
-        CHECK(s.count == before - 1, "double tap deletes: %d", s.count);
+        CHECK(s.count == before, "a double tap does not delete");
+        p.set(kTool, 2); block(p, {});
+        touchAt(p, kRollTX, rx(12.3f), ry(3)); lift(p, kRollTX);
+        p.set(kTool, 0); block(p, {});
+        CHECK(s.count == before - 1, "ERASE deletes: %d", s.count);
         // FREE held (second finger): drawing does not snap
         idle(400);
         touchAt(p, kFreeTX, 0.5f, 0.5f);
@@ -1073,10 +1089,11 @@ int main()
         touchAt(v, kRollTX, rx(0.2f), ry(12)); lift(v, kRollTX); block(v, {});
         const int nNew = v.testTakePending();
         CHECK(q.count == 16, "slots: a new note at step 0: %d notes", q.count);
-        touchAt(v, kRollTX, rx(0.2f), ry(12)); lift(v, kRollTX);
+        v.set(kTool, 2); block(v, {}); v.testTakePending();   // selection phase: ERASE deletes (no double tap)
         touchAt(v, kRollTX, rx(0.2f), ry(12)); lift(v, kRollTX); block(v, {});
         const int nDel = v.testTakePending();
-        CHECK(q.count == 15, "slots: the double tap deletes it: %d notes", q.count);
+        v.set(kTool, 0); block(v, {});
+        CHECK(q.count == 15, "slots: ERASE deletes it: %d notes", q.count);
         CHECK(nNew <= 60 && nDel <= 60, "slots: few display reports: new note %d, delete %d", nNew, nDel);
     }
     // ---- 2026-11-26 (user): SEQ header COPY / PASTE of a note
@@ -1121,6 +1138,377 @@ int main()
         bool shortOne = false;
         for (int i = 0; i < q.count; ++i) if (q.notes[i].pitch == kCenter + vl + 5 && std::fabs(q.notes[i].st - (5 + 6 / 96.0f)) < 1e-4 && std::fabs(q.notes[i].len - 1) < 1e-4) shortOne = true;
         CHECK(q.count == 3 && shortOne, "PASTE: shortened to the room before the next note (%d)", q.count);
+    }
+    // ---- selection phase (user 2026-12-05): tools, selection, box, group edits, DEL / DUP / ALL / UNDO / PASTE, C9
+    {
+        ScalaSeq e;
+        e.internalSetSampleRate(48000); e.internalSetBlockSize(64); e.internalResume(); block(e, {});
+        Sequence& q = e.testModel().seqs[0];
+        q = Sequence(); e.internalResume(); block(e, {});
+        const int vl = e.testViewLow();
+        const float vlParam = e.get(kViewLow);
+        auto P = [&](int row) { return kCenter + vl + row; };   // the pitch of row r (12-EDO: equal rows)
+        auto at = [&](float st, int row) { for (int i = 0; i < q.count; ++i) if (q.notes[i].pitch == P(row) && std::fabs(q.notes[i].st - st) < 1e-4) return i; return -1; };
+        auto add = [&](float st, int row, float len = 0.5f) { Note n; n.st = st; n.len = len; n.pitch = (int16_t)P(row); q.insert(n); };
+        auto tapAt = [&](float st, int row) { touchAt(e, kRollTX, rx(st), ry(row)); lift(e, kRollTX); };
+        auto dragTo = [&](float st0, int r0, float st1, int r1) { touchAt(e, kRollTX, rx(st0), ry(r0)); touchAt(e, kRollTX, rx(st1), ry(r1)); lift(e, kRollTX); };
+        auto btn = [&](int i) { e.set(i, 1 - e.get(i)); block(e, {}); block(e, {}); };
+        auto tool = [&](int t) { e.set(kTool, (float)t); block(e, {}); block(e, {}); };
+        auto nSel = [&]() { int n = 0; for (int i = 0; i < q.count; ++i) n += isSel(q.notes[i]) ? 1 : 0; return n; };
+        auto text = [&](int i) { std::string x; e.formatValue(i, e.get(i), x); return x; };
+        auto none = [&]() { tool(1); btn(kSelAll); if (nSel() > 0) btn(kSelAll); };
+        CHECK(kNumParams < 2000, "selection phase: parameter count %d", (int)kNumParams);
+        add(1, 2); add(3, 2); add(2, 4); add(5, 7);
+        e.internalResume(); block(e, {});
+        CHECK(e.getInt(kTool) == 0 && nSel() == 0 && text(kSelText).empty(), "start: DRAW, nothing selected");
+        // SELECT: tap toggles; tolerance 15 px beside the note
+        tool(1);
+        tapAt(1.25f, 2);
+        CHECK(q.count == 4 && nSel() == 1 && isSel(q.notes[at(1, 2)]) && e.testSel() == at(1, 2), "SELECT tap: selected, the lead");
+        CHECK(text(kSelText) == "SEL 1", "SEL text: %s", text(kSelText).c_str());
+        tapAt(1.25f, 2);
+        CHECK(nSel() == 0, "SELECT tap again: not selected");
+        tapAt(1 - 0.25f, 2);   // 13.75 px left of the start
+        CHECK(q.count == 4 && nSel() == 1, "SELECT tap 14 px beside the note: selected");
+        tapAt(10, 10);
+        CHECK(nSel() == 0, "SELECT tap on an empty place: cleared");
+        // box from (0.5, row 1) to (3.75, row 5): notes at 1, 3 (row 2) and 2 (row 4)
+        touchAt(e, kRollTX, rx(0.5f), ry(1)); touchAt(e, kRollTX, rx(3.75f), ry(5));
+        CHECK(e.getNormalised(kBoxX0) > 0 && nSel() == 3, "box: corners shown, live selection %d", nSel());
+        lift(e, kRollTX);
+        CHECK(nSel() == 3 && !isSel(q.notes[at(5, 7)]) && e.getNormalised(kBoxX0) == 0, "box: 3 selected, corners hidden");
+        CHECK(e.testSel() == at(1, 2), "box: the first selected note is the lead");
+        // box corners for the 4 drag directions: corner 1 at the press, corner 2 at the finger
+        {
+            const float dirs[4][4] = {{8, 9, 11, 13}, {11, 13, 8, 9}, {8, 13, 11, 9}, {11, 9, 8, 13}};   // empty places
+            for (auto& d : dirs)
+            {
+                touchAt(e, kRollTX, rx(d[0]), ry((int)d[1])); touchAt(e, kRollTX, rx(d[2]), ry((int)d[3]));
+                auto leftPx = [&](float v) { return v * (kOFF + kGW) - kOFF; };
+                const float px = d[0] / 16 * kGW, fx = d[2] / 16 * kGW;
+                const float l1 = leftPx(e.getNormalised(kBoxX0)), l2 = leftPx(e.getNormalised(kBoxX0 + 4));
+                const bool ok1 = d[2] > d[0] ? std::fabs(l1 - px) < 3 : std::fabs(l1 + kArmL - px) < 3;
+                const bool ok2 = d[0] > d[2] ? std::fabs(l2 - fx) < 3 : std::fabs(l2 + kArmL - fx) < 3;
+                CHECK(ok1 && ok2, "box corners at the press and the finger (%g,%g -> %g,%g): %f %f / %f %f mode sel %d", d[0], d[1], d[2], d[3], l1, px, l2, fx, nSel());
+                lift(e, kRollTX);
+            }
+        }
+        // ALL / again
+        btn(kSelAll);
+        CHECK(nSel() == 4 && e.getBool(kSelAll), "ALL selects every note (lit)");
+        btn(kSelAll);
+        CHECK(nSel() == 0 && !e.getBool(kSelAll), "ALL again clears");
+        // group drag (DRAW): the notes at 1 (row 2) and 2 (row 4), 1 step right and 1 row up
+        tool(1); tapAt(1.25f, 2); tapAt(2.25f, 4); tool(0);
+        touchAt(e, kRollTX, rx(1.25f), ry(2)); touchAt(e, kRollTX, rx(2.25f), ry(3));
+        CHECK(at(2, 4) >= 0, "group drag: the other selected note waits (ghost)");
+        lift(e, kRollTX);
+        CHECK(at(2, 3) >= 0 && at(3, 5) >= 0 && at(1, 2) < 0 && at(2, 4) < 0 && nSel() == 2, "group drag: both +1 step, +1 row");
+        btn(kSelUndo);
+        CHECK(at(1, 2) >= 0 && at(2, 4) >= 0 && q.count == 4, "UNDO: the group move is taken back");
+        // no room: the note at 3 (row 2) is in the way of the lead moving to 3
+        none(); tool(1); tapAt(1.25f, 2); tapAt(2.25f, 4); tool(0);
+        dragTo(1.25f, 2, 3.25f, 2);
+        CHECK(at(3, 2) >= 0 && at(2.5f, 2) >= 0 && at(3.5f, 4) >= 0 && q.count == 4, "no room: the group stops at the last place where both fit (lead 2.5, other 3.5)");
+        btn(kSelUndo);
+        // knobs: VEL relative, merged UNDO; GLIDE relative; Degree +2 (mask degrees), Period +1
+        none(); tool(1); tapAt(1.25f, 2); tapAt(2.25f, 4); tool(0);
+        q.notes[at(1, 2)].v = 0.5f; q.notes[at(2, 4)].v = 0.3f;
+        e.set(kVel, 60); block(e, {}); block(e, {}); e.set(kVel, 70); block(e, {}); block(e, {});
+        CHECK(e.testSel() == at(2, 4), "the last tapped note is the lead");
+        CHECK(std::fabs(q.notes[at(1, 2)].v - 0.9f) < 1e-4 && std::fabs(q.notes[at(2, 4)].v - 0.7f) < 1e-4, "VEL: the lead 30 -> 70, the other +40 too: %f %f lead %d sel %d tool %d", q.notes[at(1, 2)].v, q.notes[at(2, 4)].v, e.testSel(), nSel(), e.getInt(kTool));
+        btn(kSelUndo);
+        CHECK(std::fabs(q.notes[at(1, 2)].v - 0.5f) < 1e-4 && std::fabs(q.notes[at(2, 4)].v - 0.3f) < 1e-4, "one UNDO for both VEL turns");
+        e.set(kGlide, 0.25f); block(e, {}); block(e, {});
+        CHECK(std::fabs(q.notes[at(1, 2)].gl - 0.25f) < 1e-4 && std::fabs(q.notes[at(2, 4)].gl - 0.25f) < 1e-4, "GLIDE +0.25 on both");
+        btn(kSelUndo);
+        {
+            const int d0 = ((P(4) - kCenter) % 12 + 12) % 12;   // the lead (row 4)
+            const int iv = (int)std::ceil((d0 + 2) * 64.0 / 12);
+            e.set(kDeg, (float)iv); block(e, {}); block(e, {});
+            CHECK(at(1, 4) >= 0 && at(2, 6) >= 0 && nSel() == 2, "Degree knob: both 2 degrees up");
+            btn(kSelUndo);
+            const int per = (int)std::floor((P(4) - kCenter) / 12.0);
+            e.set(kPeriod, (float)(per + 1)); block(e, {}); block(e, {});
+            CHECK(at(1, 14) >= 0 && at(2, 16) >= 0, "Period knob: both one period up");
+            btn(kSelUndo);
+            CHECK(at(1, 2) >= 0 && at(2, 4) >= 0, "UNDO: the period move back");
+            e.set(kViewLow, vlParam); block(e, {}); block(e, {});   // the period move scrolled the view: back
+            CHECK(e.testViewLow() == vl, "view back at its first low row");
+        }
+        // Move knob, Length knob, group length drag
+        e.set(kMove, 12); block(e, {}); block(e, {});   // Snap 1/4: the lead (at 2) to step 3
+        CHECK(at(2, 2) >= 0 && at(3, 4) >= 0, "Move knob moves the group");
+        btn(kSelUndo);
+        e.set(kLen, 4); block(e, {}); block(e, {});   // 4 x 1/4: 0.5 -> 1
+        CHECK(std::fabs(q.notes[at(1, 2)].len - 1) < 1e-4 && std::fabs(q.notes[at(2, 4)].len - 1) < 1e-4, "Length knob: both +0.5: %f %f lead %d sel %d n %d", q.notes[at(1, 2)].len, q.notes[at(2, 4)].len, e.testSel(), nSel(), q.count);
+        dragTo(1.9f, 2, 2.4f, 2);
+        CHECK(std::fabs(q.notes[at(1, 2)].len - 1.5f) < 1e-4 && std::fabs(q.notes[at(2, 4)].len - 1.5f) < 1e-4, "group length drag: both +0.5 (%f %f) count %d sel %d",
+              q.notes[at(1, 2)].len, q.notes[at(2, 4)].len, q.count, nSel());
+        btn(kSelUndo); btn(kSelUndo);
+        // DUP (span 1 .. 2.5): copies at 2.5 and 3.5, selected; DEL; UNDO
+        btn(kSelDup);
+        CHECK(q.count == 6 && at(2.5f, 2) >= 0 && at(3.5f, 4) >= 0 && nSel() == 2 && isSel(q.notes[at(2.5f, 2)]), "DUP: placed after the span, selected");
+        btn(kSelDel);
+        CHECK(q.count == 4, "DEL: the copies deleted");
+        btn(kSelUndo);
+        CHECK(q.count == 6, "UNDO: back");
+        btn(kSelUndo);
+        CHECK(q.count == 4, "UNDO: DUP back");
+        // COPY / PASTE of 2: keep their pitches; of 1: the tapped pitch
+        none(); tool(1); tapAt(1.25f, 2); tapAt(2.25f, 4); tool(0);
+        btn(kNoteCopy);
+        for (int i = 0; i < 160 * 48 / 64; ++i) block(e, {});
+        btn(kNotePaste);
+        tapAt(8.05f, 11);
+        CHECK(q.count == 6 && at(8, 2) >= 0 && at(9, 4) >= 0 && !e.getBool(kNotePaste), "PASTE of 2: same pitches, earliest at 8; PASTE off");
+        none(); tool(1); tapAt(5.25f, 7); tool(0);
+        btn(kNoteCopy);
+        for (int i = 0; i < 160 * 48 / 64; ++i) block(e, {});
+        btn(kNotePaste);
+        tapAt(12.05f, 9);
+        CHECK(at(12, 9) >= 0, "PASTE of 1: the tapped pitch");
+        btn(kNotePaste);
+        tapAt(12.05f, 9);
+        CHECK(e.getBool(kNotePaste), "PASTE on a note: nothing placed, still armed");
+        btn(kNotePaste);
+        // ERASE: tap and drag (only the press pitch)
+        tool(2);
+        tapAt(12.2f, 9);
+        CHECK(at(12, 9) < 0, "ERASE tap deletes");
+        dragTo(7.5f, 2, 10, 2);
+        CHECK(at(8, 2) < 0 && at(9, 4) >= 0, "ERASE drag deletes at the press pitch only");
+        btn(kSelUndo);
+        CHECK(at(8, 2) >= 0, "UNDO: the ERASE drag back");
+        tool(0);
+        // C9: a jump of more than 40 px cancels the gesture; a press 3 ms after a release does nothing
+        {
+            const int n0 = q.count;
+            touchAt(e, kRollTX, rx(14.05f), ry(13));
+            CHECK(q.count == n0 + 1, "C9: a press adds a note");
+            e.set(kRollTX, rx(13)); block(e, {});
+            CHECK(q.count == n0, "C9: the jump takes it back");
+            e.set(kRollTX + 1, ry(1)); block(e, {});
+            lift(e, kRollTX);
+            CHECK(q.count == n0, "C9: nothing until the lift");
+            e.set(kRollTX, rx(14.05f)); e.set(kRollTX + 1, ry(12)); block(e, {}); block(e, {});
+            lift(e, kRollTX);
+            e.set(kRollTX, rx(14.05f)); e.set(kRollTX + 1, ry(10)); block(e, {}); block(e, {});
+            CHECK(at(14, 10) < 0, "C9: a press 3 ms after a release adds nothing");
+            lift(e, kRollTX);
+            btn(kSelUndo);
+        }
+        // dense zoom (64 steps/page: 13.75 px a step): the tolerance is half a step
+        e.set(kSnap, 0); e.set(kZoom, 64); block(e, {}); block(e, {});
+        {
+            add(13, 5, 1); e.internalResume(); block(e, {});
+            const int n0 = q.count;
+            auto rx64 = [](float st) { return pv(st / 64 * kGW, kGW); };
+            touchAt(e, kRollTX, rx64(14.5f), ry(5)); lift(e, kRollTX);
+            CHECK(q.count == n0 + 1 && std::fabs(q.notes[at(13, 5)].len - 1) < 1e-4, "64 steps/page: a tap in the middle of the empty step after a note adds a note");
+            btn(kSelUndo);
+            CHECK(q.count == n0, "UNDO: the tap back");
+            touchAt(e, kRollTX, rx64(14.2f), ry(5)); lift(e, kRollTX);
+            CHECK(q.count == n0 && e.testSel() == at(13, 5), "64 steps/page: a tap 2.75 px after the end takes the note");
+        }
+        e.set(kZoom, 16); e.set(kSnap, 3); block(e, {}); block(e, {});
+        // UNDO after a Steps change: no active note outside Steps
+        {
+            e.set(kSequence, 2); block(e, {}); e.set(kSequence, 1); block(e, {}); block(e, {});
+            q = Sequence(); add(1, 2); add(10, 3); e.internalResume(); block(e, {});
+            tapAt(1.25f, 2);
+            dragTo(1.25f, 2, 2.25f, 2);
+            e.set(kSteps, 4); block(e, {}); block(e, {});
+            btn(kSelUndo);
+            bool inside = true;
+            for (int i = 0; i < q.count; ++i) inside = inside && q.notes[i].st < q.steps;
+            CHECK(inside && at(1, 2) >= 0 && q.count == 1 && q.keptOutside() == 1, "UNDO after Steps 4: the move back, the note at 10 kept");
+            CHECK(e.testSel() == at(1, 2), "UNDO after Steps 4: the lead is the note at 1 again (%d)", e.testSel());
+            e.set(kSteps, 16); block(e, {}); block(e, {});
+            CHECK(q.count == 2, "Steps 16: both notes");
+        }
+        // a sequence switch clears the selection and the UNDO history
+        tool(1); btn(kSelAll);
+        CHECK(nSel() == 2, "selected");
+        e.set(kSequence, 2); block(e, {}); e.set(kSequence, 1); block(e, {}); block(e, {});
+        CHECK(nSel() == 0, "a switch clears the selection");
+        { const int n0 = q.count; btn(kSelUndo); CHECK(q.count == n0, "after a switch UNDO has nothing to take back"); }
+        tool(0);
+        // load: no selection; ALL on an empty sequence after a load goes dark again
+        {
+            tool(1); btn(kSelAll); tool(0);
+            e.testSaveAll(); block(e, {});
+            std::vector<uint8_t> out;
+            e.saveExtraState(out);
+            ScalaSeq f;
+            f.internalSetSampleRate(48000); f.internalSetBlockSize(64); f.internalResume();
+            f.loadExtraState(out.data(), out.size()); f.internalResume(); block(f, {});
+            const Sequence& fq = f.testModel().seqs[0];
+            bool anySel = false;
+            for (int i = 0; i < fq.count; ++i) anySel = anySel || isSel(fq.notes[i]);
+            CHECK(fq.count == 2 && !anySel, "load: the notes, none selected");
+            f.testModel().seqs[0] = Sequence(); f.internalResume(); block(f, {});
+            f.loadExtraState(out.data(), out.size()); f.internalResume(); block(f, {});
+            f.testModel().seqs[0] = Sequence(); block(f, {});
+            f.set(kSelAll, 1); block(f, {}); block(f, {}); block(f, {});
+            CHECK(!f.getBool(kSelAll), "ALL on an empty sequence after a load: dark again");
+        }
+    }
+    // ---- selection phase, more paths: mask degrees, group stops, Nudge, Note knob, 8 UNDO steps, UNDO of Step Entry,
+    // DELETE, Clear Ops and VEL lane drags
+    {
+        ScalaSeq e;
+        e.internalSetSampleRate(48000); e.internalSetBlockSize(64); e.internalResume(); block(e, {});
+        Sequence& q = e.testModel().seqs[0];
+        q = Sequence(); e.internalResume(); block(e, {});
+        auto btn = [&](int i) { e.set(i, 1 - e.get(i)); block(e, {}); block(e, {}); };
+        auto tool = [&](int t) { e.set(kTool, (float)t); block(e, {}); block(e, {}); };
+        auto nSel = [&]() { int n = 0; for (int i = 0; i < q.count; ++i) n += isSel(q.notes[i]) ? 1 : 0; return n; };
+        auto none = [&]() { tool(1); btn(kSelAll); if (nSel() > 0) btn(kSelAll); };
+        auto findP = [&](float st, int pitch) { for (int i = 0; i < q.count; ++i) if (q.notes[i].pitch == pitch && std::fabs(q.notes[i].st - st) < 1e-4) return i; return -1; };
+        auto addP = [&](float st, int pitch, float len = 0.5f) { Note n; n.st = st; n.len = len; n.pitch = (int16_t)pitch; return q.insert(n); };
+        auto selOnly = [&](std::initializer_list<int> idx, int lead) {   // select by index, set the lead (test set-up)
+            for (int i = 0; i < q.count; ++i) setSel(q.notes[i], false);
+            for (int i : idx) setSel(q.notes[i], true);
+            e.set(kNoteSel, (float)(lead + 1)); block(e, {}); block(e, {});
+        };
+        const int C = kCenter;
+        // mask: degrees 0 2 4 5 7 9 11 on (1 3 6 8 10 off)
+        for (int d : {1, 3, 6, 8, 10}) e.set(kMask0 + d, 0);
+        block(e, {}); block(e, {});
+        addP(1, C + 0); addP(2, C + 1); addP(3, C + 5);   // lead on degree 0, an off-mask note (degree 1), degree 5
+        e.internalResume(); block(e, {});
+        selOnly({findP(1, C), findP(2, C + 1)}, findP(1, C));
+        CHECK(nSel() == 2 && e.testSel() == findP(1, C), "mask: two notes selected, the lead at degree 0");
+        e.set(kDeg, (float)std::ceil(1 * 64.0 / 7)); block(e, {}); block(e, {});
+        CHECK(findP(1, C + 2) >= 0 && findP(2, C + 3) >= 0, "Degree +1 mask degree: 0 -> 2, the off-mask note 1 -> 3 (its offset kept)");
+        btn(kSelUndo);
+        CHECK(findP(1, C) >= 0 && findP(2, C + 1) >= 0, "UNDO: the Degree move back");
+        for (int d : {1, 3, 6, 8, 10}) e.set(kMask0 + d, 1);
+        block(e, {}); block(e, {});
+        // group stop: Degree +2 would put the note at 2 onto the unselected note at (2, C + 3): nothing moves
+        addP(2, C + 3); e.internalResume(); block(e, {});
+        selOnly({findP(1, C), findP(2, C + 1)}, findP(1, C));
+        e.set(kDeg, (float)std::ceil(2 * 64.0 / 12)); block(e, {}); block(e, {});
+        CHECK(findP(1, C) >= 0 && findP(2, C + 1) >= 0 && findP(2, C + 3) >= 0, "Degree group stop: a collision, nothing moves");
+        // group stop: Period +1 would put a note above the pitch range: nothing moves
+        addP(6, kPitchN - 5); e.internalResume(); block(e, {});
+        selOnly({findP(1, C), findP(6, kPitchN - 5)}, findP(1, C));
+        {
+            const int per0 = e.getInt(kPeriod);
+            e.set(kPeriod, (float)(per0 + 1)); block(e, {}); block(e, {});
+            CHECK(findP(1, C) >= 0 && findP(6, kPitchN - 5) >= 0, "Period group stop: out of range, nothing moves");
+        }
+        // group Nudge: +3/96 on both; all or nothing when one would pass half a snap step (Snap 1/4: 11/96)
+        q = Sequence(); addP(1, C); addP(3, C + 2); e.internalResume(); block(e, {});
+        selOnly({0, 1}, 0);
+        e.set(kNudge, 3); block(e, {}); block(e, {});
+        CHECK(std::fabs(q.notes[0].st - (1 + 3 / 96.0f)) < 1e-4 && std::fabs(q.notes[1].st - (3 + 3 / 96.0f)) < 1e-4, "group Nudge +3 on both");
+        btn(kSelUndo);
+        q.notes[1].st = 3 + 10 / 96.0f; e.internalResume(); block(e, {});
+        selOnly({0, 1}, 0);
+        e.set(kNudge, 3); block(e, {}); block(e, {});
+        CHECK(std::fabs(q.notes[0].st - 1) < 1e-4 && std::fabs(q.notes[1].st - (3 + 10 / 96.0f)) < 1e-4, "group Nudge: one note would pass 11/96, nothing changes");
+        // the Note knob steps the lead through the selected notes only
+        q = Sequence(); addP(1, C); addP(2, C); addP(3, C); e.internalResume(); block(e, {});
+        selOnly({0, 2}, 0);
+        e.set(kNoteSel, 2); block(e, {}); block(e, {});
+        CHECK(e.testSel() == 2 && nSel() == 2, "Note knob up: the next selected note (%d)", e.testSel());
+        e.set(kNoteSel, 2); block(e, {}); block(e, {});
+        e.set(kNoteSel, 1); block(e, {}); block(e, {});
+        CHECK(e.testSel() == 0, "Note knob down: back to the first selected note (%d)", e.testSel());
+        // 8 UNDO steps: 9 notes drawn, 9 UNDO presses take back 8
+        none(); tool(0);
+        q = Sequence(); e.internalResume(); block(e, {});
+        for (int k = 0; k < 9; ++k) { touchAt(e, kRollTX, rx(1.05f), ry(k + 2)); lift(e, kRollTX); }
+        CHECK(q.count == 9, "9 notes drawn: %d", q.count);
+        for (int k = 0; k < 9; ++k) btn(kSelUndo);
+        CHECK(q.count == 1, "8 UNDO steps: one note stays (%d)", q.count);
+        // UNDO of Step Entry, DELETE, Clear Ops, a VEL lane drag
+        q = Sequence(); addP(0, C + 2); e.internalResume(); block(e, {});
+        e.set(kNoteSel, 1); block(e, {}); block(e, {});
+        e.set(kPadNote, 92); e.set(kStepEntry, 1); e.set(kCursor, 5); block(e, {}); block(e, {});
+        block(e, {mpc::MidiEvent::noteOn(0, 94, 100)});
+        block(e, {mpc::MidiEvent::noteOff(0, 94)});
+        CHECK(q.count == 2, "Step Entry adds a note: %d", q.count);
+        btn(kSelUndo);
+        CHECK(q.count == 1, "UNDO: the Step Entry note taken back");
+        e.set(kStepEntry, 0); block(e, {}); block(e, {});
+        e.set(kNoteSel, 1); block(e, {}); block(e, {});
+        e.set(kDelete, 1); block(e, {}); block(e, {});
+        CHECK(q.count == 0, "DELETE");
+        btn(kSelUndo);
+        CHECK(q.count == 1, "UNDO: DELETE taken back");
+        q.notes[0].ch[0].op = 9; q.notes[0].ch[0].prob = 0.5f; e.internalResume(); block(e, {});
+        e.set(kNoteSel, 1); block(e, {}); block(e, {});
+        e.set(kClearNote, 1); block(e, {}); block(e, {});
+        CHECK(q.notes[0].ch[0].op == 0, "Clear Ops");
+        btn(kSelUndo);
+        CHECK(q.notes[0].ch[0].op == 9, "UNDO: Clear Ops taken back");
+        {
+            e.set(kLaneSel, 0); block(e, {}); block(e, {});
+            const float v0 = q.notes[0].v;
+            const float lx = ((0.0f / 16) * kGW * kLK + kVelW * 0.5f + 1) / (kLW - 2);
+            for (int k = 0; k < 12; ++k) block(e, {});
+            e.set(kVelTX, lx); e.set(kVelTX + 1, 0.3f); block(e, {}); block(e, {});
+            for (int k = 1; k <= 5; ++k) { e.set(kVelTX + 1, 0.3f - 0.05f * k); block(e, {}); }
+            e.set(kVelTX, 0); block(e, {}); e.set(kVelTX + 1, 0); block(e, {}); block(e, {});
+            CHECK(std::fabs(q.notes[0].v - v0) > 0.1f, "VEL lane drag sets VEL: %f", q.notes[0].v);
+            btn(kSelUndo);
+            CHECK(std::fabs(q.notes[0].v - v0) < 1e-4, "UNDO: the VEL lane drag back in one step: %f", q.notes[0].v);
+        }
+        // chance lanes, locks and Clear Ops on the selection (user 2026-12-06): a lane change copies the lead's whole
+        // lane to every selected note; a lock change sets that lock on all; Clear Ops clears all selected notes
+        {
+            tool(0);
+            q = Sequence(); addP(1, C); addP(2, C + 1); addP(3, C + 2); e.internalResume(); block(e, {});
+            q.notes[1].ch[1].op = 9; q.notes[1].ch[1].prob = 0.9f; q.notes[1].ch[0].op = 9; q.notes[1].ch[0].prob = 0.7f;
+            e.internalResume(); block(e, {});
+            selOnly({0, 1}, 0);
+            e.set(kLane0 + 4, 2); block(e, {}); block(e, {});        // lane 2: Op (choice 2)
+            e.set(kLane0 + 4 + 1, 40); block(e, {}); block(e, {});   // lane 2: Prob 40 %
+            const Cell& a = q.notes[0].ch[1]; const Cell& b = q.notes[1].ch[1];
+            CHECK(a.op != 0 && b.op == a.op && std::fabs(b.prob - 0.4f) < 1e-4 && b.amt == a.amt && b.ptn == a.ptn,
+                  "lane 2 change: the lead's whole lane 2 on the other selected note (op %d/%d prob %f)", a.op, b.op, b.prob);
+            CHECK(q.notes[1].ch[0].op == 9 && std::fabs(q.notes[1].ch[0].prob - 0.7f) < 1e-4, "lane 1 of the other note stays");
+            CHECK(q.notes[2].ch[1].op == 0, "an unselected note stays");
+            CHECK(isSel(q.notes[0]) && isSel(q.notes[1]), "the selection stays");
+            e.set(lockParam(2), 300); block(e, {}); block(e, {});
+            CHECK(q.notes[0].lock[2] == 300 && q.notes[1].lock[2] == 300 && q.notes[2].lock[2] == -1, "Lock 3 on both selected notes");
+            e.set(kClearNote, 1); block(e, {}); block(e, {});
+            CHECK(q.notes[0].ch[1].op == 0 && q.notes[1].ch[1].op == 0 && q.notes[1].ch[0].op == 0, "Clear Ops clears every selected note");
+            CHECK(isSel(q.notes[0]) && isSel(q.notes[1]) && nSel() == 2, "Clear Ops keeps the selection");
+            btn(kSelUndo);
+            CHECK(q.notes[1].ch[0].op == 9 && q.notes[1].ch[1].op != 0, "UNDO: Clear Ops back");
+            // lead not selected: only the lead
+            setSel(q.notes[0], false); e.set(kNoteSel, 1); block(e, {}); block(e, {});
+            e.set(kLane0 + 8, 2); block(e, {}); block(e, {});   // lane 3 Op
+            CHECK(q.notes[0].ch[2].op != 0 && q.notes[1].ch[2].op == 0, "lead not selected: only the lead's lane changes");
+        }
+        // box rule (user 2026-12-06): a note is in the box when any part of its body is inside the box
+        {
+            const int vl = e.testViewLow();
+            q = Sequence(); addP(0, C + vl + 2, 1); addP(2, C + vl + 2, 3); addP(6, C + vl + 2, 1); addP(0.25f, C + vl + 4, 0.5f);
+            e.internalResume(); block(e, {});
+            tool(1);
+            auto boxTo = [&](float s0, float r0, float s1, float r1) {
+                touchAt(e, kRollTX, pv(s0 / 16 * kGW, kGW), pv(r0 * kGH / 16, kGH));
+                touchAt(e, kRollTX, pv(s1 / 16 * kGW, kGW), pv(r1 * kGH / 16, kGH)); lift(e, kRollTX);
+            };
+            boxTo(0.5f, 1.6f, 3, 3.8f);
+            CHECK(isSel(q.notes[findP(0, C + vl + 2)]) && isSel(q.notes[findP(2, C + vl + 2)]) && !isSel(q.notes[findP(6, C + vl + 2)]) && nSel() == 2,
+                  "box: the note at step 0 (only its end inside) and the note at 2 are taken, the one at 6 not (%d)", nSel());
+            boxTo(3, 1.6f, 4, 2.8f);
+            CHECK(isSel(q.notes[findP(2, C + vl + 2)]) && nSel() == 1, "box over the middle of a long note takes it (%d)", nSel());
+            boxTo(1, 3.6f, 2, 4.8f);
+            CHECK(nSel() == 0, "box right of a note does not take it (%d)", nSel());
+            addP(8, C + vl + 7, 1 / 96.0f); e.internalResume(); block(e, {});
+            boxTo(8.1f, 6.6f, 9, 7.8f);   // 5.5 px right of a 1/96-step note (0.6 px wide at 16 steps/page)
+            CHECK(nSel() == 0, "box: the body as drawn; 5 px right of a very short note does not take it (%d)", nSel());
+            boxTo(7.9f, 6.6f, 9, 7.8f);
+            CHECK(nSel() == 1 && isSel(q.notes[findP(8, C + vl + 7)]), "box over the very short note takes it (%d)", nSel());
+            tool(0);
+        }
     }
     std::printf(g_fail ? "%d FAILED\n" : "plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;

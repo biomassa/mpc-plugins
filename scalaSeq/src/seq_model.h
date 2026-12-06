@@ -180,6 +180,14 @@ struct Note
     Cell ch[kLanes];
     int16_t lock[kLocks] = {-1, -1, -1, -1, -1, -1, -1, -1};   // direct-params: p-lock values 0..1000, -1 = off
 };
+// selection phase (user 2026-12-05): a note is selected when bit 0 of ch[0].pad is set. It moves with the note
+// through every insert / remove; sameButLen and the engine ignore it. It is cleared on load (not saved as a selection).
+inline bool isSel(const Note& n) { return (n.ch[0].pad & 1) != 0; }
+inline void setSel(Note& n, bool on) { n.ch[0].pad = (uint8_t)(on ? (n.ch[0].pad | 1) : (n.ch[0].pad & ~1)); }
+// selection phase (user 2026-12-06): clear a chance lane, or copy one, without touching pad (bit 0 of ch[0].pad is the
+// selection flag)
+inline void clearCell(Cell& c) { const uint8_t p = c.pad; c = Cell(); c.pad = p; }
+inline void copyCell(Cell& d, const Cell& s) { d.op = s.op; d.ptn = s.ptn; d.amt = s.amt; d.prob = s.prob; }
 // the note layout of project format SSQ5 (4 locks 0..127)
 struct NoteV5
 {
