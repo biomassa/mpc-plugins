@@ -545,9 +545,9 @@ int main()
         q.internalResume();
         block(q, {});
         CHECK(q.testModel().seqs[0].count == s.count, "state restored: %d", q.testModel().seqs[0].count);
-        const Note& n = q.testModel().seqs[0].notes[q.testSel()];
-        CHECK((int)std::lround(q.get(kNoteSel)) == q.testSel() + 1, "Note knob after load");
-        CHECK((int)std::lround(q.get(kLen)) == (int)std::lround(n.len / 0.25f), "Length knob after load");
+        std::string x;   // 12d: the selection is not loaded; the note controls show "-"
+        q.formatValue(kLen, q.get(kLen), x);
+        CHECK(q.testSel() == -1 && x == "-", "after load: nothing selected, Length shows '-' (%d %s)", q.testSel(), x.c_str());
     }
     {
         std::vector<uint8_t> old = st;
@@ -1028,7 +1028,7 @@ int main()
         q.count = 1; q.notes[0] = Note(); q.notes[0].st = 0; q.notes[0].len = 4; q.notes[0].r = 4; q.notes[0].d = 0.5f;
         q.notes[0].v = 1.0f; q.notes[0].fd = 0;
         u.internalResume(); block(u, {});
-        u.set(kNoteSel, 1); block(u, {}); block(u, {});
+        u.set(kNoteNext, 1); block(u, {}); block(u, {});   // 12d: nothing selected: > selects the first note
         auto shownAt = [&](int lv, int k) {
             bool any = false;
             for (int pc = 0; pc < hitPieces(k); ++pc) any = any || u.get(kHitX0 + lv * kHitSet + hitOffset(k) + pc) > 0;
@@ -1141,7 +1141,7 @@ int main()
         n.ch[0].op = 1; n.ch[0].prob = 0.5f; n.lock[1] = 66;
         q.insert(n);
         c.internalResume(); block(c, {});
-        c.set(kNoteSel, 1); block(c, {});
+        c.set(kNoteNext, 1); block(c, {}); block(c, {});   // 12d: nothing selected: > selects the first note
         CHECK(c.testSel() == 0, "the note is selected");
         press(kNoteCopy);
         CHECK(c.getBool(kNoteCopy), "COPY lights");
@@ -1246,20 +1246,20 @@ int main()
         none(); tool(1); tapAt(1.25f, 2); tapAt(2.25f, 4); tool(0);
         q.notes[at(1, 2)].v = 0.5f; q.notes[at(2, 4)].v = 0.3f;
         e.set(kVel, 60); block(e, {}); block(e, {}); e.set(kVel, 70); block(e, {}); block(e, {});
-        CHECK(e.testSel() == at(2, 4), "the last tapped note is the lead");
-        CHECK(std::fabs(q.notes[at(1, 2)].v - 0.9f) < 1e-4 && std::fabs(q.notes[at(2, 4)].v - 0.7f) < 1e-4, "VEL: the lead 30 -> 70, the other +40 too: %f %f lead %d sel %d tool %d", q.notes[at(1, 2)].v, q.notes[at(2, 4)].v, e.testSel(), nSel(), e.getInt(kTool));
+        CHECK(e.testSel() == at(1, 2), "the first selected note is shown (12d)");
+        CHECK(std::fabs(q.notes[at(1, 2)].v - 0.7f) < 1e-4 && std::fabs(q.notes[at(2, 4)].v - 0.5f) < 1e-4, "VEL: the first selected 50 -> 70, the other +20 too: %f %f", q.notes[at(1, 2)].v, q.notes[at(2, 4)].v);
         btn(kSelUndo);
         CHECK(std::fabs(q.notes[at(1, 2)].v - 0.5f) < 1e-4 && std::fabs(q.notes[at(2, 4)].v - 0.3f) < 1e-4, "one UNDO for both VEL turns");
         e.set(kGlide, 0.25f); block(e, {}); block(e, {});
         CHECK(std::fabs(q.notes[at(1, 2)].gl - 0.25f) < 1e-4 && std::fabs(q.notes[at(2, 4)].gl - 0.25f) < 1e-4, "GLIDE +0.25 on both");
         btn(kSelUndo);
         {
-            const int d0 = ((P(4) - kCenter) % 12 + 12) % 12;   // the lead (row 4)
+            const int d0 = ((P(2) - kCenter) % 12 + 12) % 12;   // the first selected note (row 2)
             const int iv = (int)std::ceil((d0 + 2) * 64.0 / 12);
             e.set(kDeg, (float)iv); block(e, {}); block(e, {});
             CHECK(at(1, 4) >= 0 && at(2, 6) >= 0 && nSel() == 2, "Degree knob: both 2 degrees up");
             btn(kSelUndo);
-            const int per = (int)std::floor((P(4) - kCenter) / 12.0);
+            const int per = (int)std::floor((P(2) - kCenter) / 12.0);
             e.set(kPeriod, (float)(per + 1)); block(e, {}); block(e, {});
             CHECK(at(1, 14) >= 0 && at(2, 16) >= 0, "Period knob: both one period up");
             btn(kSelUndo);
@@ -1268,7 +1268,7 @@ int main()
             CHECK(e.testViewLow() == vl, "view back at its first low row");
         }
         // Move knob, Length knob, group length drag
-        e.set(kMove, 12); block(e, {}); block(e, {});   // Snap 1/4: the lead (at 2) to step 3
+        e.set(kMove, 8); block(e, {}); block(e, {});   // Snap 1/4: the first selected (at 1) to step 2
         CHECK(at(2, 2) >= 0 && at(3, 4) >= 0, "Move knob moves the group");
         btn(kSelUndo);
         e.set(kLen, 4); block(e, {}); block(e, {});   // 4 x 1/4: 0.5 -> 1
@@ -1398,10 +1398,10 @@ int main()
         auto none = [&]() { tool(1); btn(kSelAll); if (nSel() > 0) btn(kSelAll); };
         auto findP = [&](float st, int pitch) { for (int i = 0; i < q.count; ++i) if (q.notes[i].pitch == pitch && std::fabs(q.notes[i].st - st) < 1e-4) return i; return -1; };
         auto addP = [&](float st, int pitch, float len = 0.5f) { Note n; n.st = st; n.len = len; n.pitch = (int16_t)pitch; return q.insert(n); };
-        auto selOnly = [&](std::initializer_list<int> idx, int lead) {   // select by index, set the lead (test set-up)
+        auto selOnly = [&](std::initializer_list<int> idx, int) {   // select by index (test set-up; 12d: no lead)
             for (int i = 0; i < q.count; ++i) setSel(q.notes[i], false);
             for (int i : idx) setSel(q.notes[i], true);
-            e.set(kNoteSel, (float)(lead + 1)); block(e, {}); block(e, {});
+            block(e, {}); block(e, {});
         };
         const int C = kCenter;
         // mask: degrees 0 2 4 5 7 9 11 on (1 3 6 8 10 off)
@@ -1440,14 +1440,13 @@ int main()
         selOnly({0, 1}, 0);
         e.set(kNudge, 3); block(e, {}); block(e, {});
         CHECK(std::fabs(q.notes[0].st - 1) < 1e-4 && std::fabs(q.notes[1].st - (3 + 10 / 96.0f)) < 1e-4, "group Nudge: one note would pass 11/96, nothing changes");
-        // the Note knob steps the lead through the selected notes only
+        // the Note knob (12d): the next / previous note alone, counted from the first selected
         q = Sequence(); addP(1, C); addP(2, C); addP(3, C); e.internalResume(); block(e, {});
         selOnly({0, 2}, 0);
         e.set(kNoteSel, 2); block(e, {}); block(e, {});
-        CHECK(e.testSel() == 2 && nSel() == 2, "Note knob up: the next selected note (%d)", e.testSel());
-        e.set(kNoteSel, 2); block(e, {}); block(e, {});
+        CHECK(e.testSel() == 1 && nSel() == 1, "Note knob up: the next note alone (%d)", e.testSel());
         e.set(kNoteSel, 1); block(e, {}); block(e, {});
-        CHECK(e.testSel() == 0, "Note knob down: back to the first selected note (%d)", e.testSel());
+        CHECK(e.testSel() == 0 && nSel() == 1, "Note knob down: the note before, alone (%d)", e.testSel());
         // 8 UNDO steps: 9 notes drawn, 9 UNDO presses take back 8
         none(); tool(0);
         q = Sequence(); e.internalResume(); block(e, {});
@@ -1465,13 +1464,13 @@ int main()
         btn(kSelUndo);
         CHECK(q.count == 1, "UNDO: the Step Entry note taken back");
         e.set(kStepEntry, 0); block(e, {}); block(e, {});
-        e.set(kNoteSel, 1); block(e, {}); block(e, {});
+        selOnly({0}, 0);
         e.set(kDelete, 1); block(e, {}); block(e, {});
         CHECK(q.count == 0, "DELETE");
         btn(kSelUndo);
         CHECK(q.count == 1, "UNDO: DELETE taken back");
         q.notes[0].ch[0].op = 9; q.notes[0].ch[0].prob = 0.5f; e.internalResume(); block(e, {});
-        e.set(kNoteSel, 1); block(e, {}); block(e, {});
+        selOnly({0}, 0);
         e.set(kClearNote, 1); block(e, {}); block(e, {});
         CHECK(q.notes[0].ch[0].op == 0, "Clear Ops");
         btn(kSelUndo);
@@ -1511,10 +1510,10 @@ int main()
             CHECK(isSel(q.notes[0]) && isSel(q.notes[1]) && nSel() == 2, "Clear Ops keeps the selection");
             btn(kSelUndo);
             CHECK(q.notes[1].ch[0].op == 9 && q.notes[1].ch[1].op != 0, "UNDO: Clear Ops back");
-            // lead not selected: only the lead
-            setSel(q.notes[0], false); e.set(kNoteSel, 1); block(e, {}); block(e, {});
+            // 12d: an unselected note does not change
+            selOnly({1}, 1);
             e.set(kLane0 + 8, 2); block(e, {}); block(e, {});   // lane 3 Op
-            CHECK(q.notes[0].ch[2].op != 0 && q.notes[1].ch[2].op == 0, "lead not selected: only the lead's lane changes");
+            CHECK(q.notes[1].ch[2].op != 0 && q.notes[0].ch[2].op == 0, "only the selected note's lane changes");
         }
         // box rule (user 2026-12-06): a note is in the box when any part of its body is inside the box
         {
@@ -1540,6 +1539,156 @@ int main()
             CHECK(nSel() == 1 && isSel(q.notes[findP(8, C + vl + 7)]), "box over the very short note takes it (%d)", nSel());
             tool(0);
         }
+    }
+    // ---- no lead note (12d, user 2026-12-06): "selected means affected". The controls change exactly the selected
+    // notes; the shown value is the first (earliest) selected note; nothing selected: nothing changes, "-" is shown
+    {
+        ScalaSeq e;
+        e.internalSetSampleRate(48000); e.internalSetBlockSize(64); e.internalResume(); block(e, {});
+        Sequence& q = e.testModel().seqs[0];
+        q = Sequence(); e.internalResume(); block(e, {});
+        const int vl = e.testViewLow();
+        auto P = [&](int row) { return kCenter + vl + row; };
+        auto at = [&](float st, int row) { for (int i = 0; i < q.count; ++i) if (q.notes[i].pitch == P(row) && std::fabs(q.notes[i].st - st) < 1e-4) return i; return -1; };
+        auto add = [&](float st, int row, float len = 0.5f) { Note n; n.st = st; n.len = len; n.pitch = (int16_t)P(row); n.v = 0.5f; q.insert(n); };
+        auto tapAt = [&](float st, int row) { touchAt(e, kRollTX, rx(st), ry(row)); lift(e, kRollTX); };
+        auto btn = [&](int i) { e.set(i, 1 - e.get(i)); block(e, {}); block(e, {}); };
+        auto press = [&](int b) { e.set(b, 1); block(e, {}); block(e, {}); };
+        auto knob = [&](int i, float v) { e.set(i, v); block(e, {}); block(e, {}); };
+        auto tool = [&](int t) { e.set(kTool, (float)t); block(e, {}); block(e, {}); };
+        auto nSel = [&]() { int n = 0; for (int i = 0; i < q.count; ++i) n += isSel(q.notes[i]) ? 1 : 0; return n; };
+        auto text = [&](int i) { std::string x; e.formatValue(i, e.get(i), x); return x; };
+        auto none = [&]() { tool(1); btn(kSelAll); if (nSel() > 0) btn(kSelAll); };
+        auto only = [&](std::initializer_list<int> idx) { none(); tool(1); for (int i : idx) tapAt(q.notes[i].st + 0.25f, q.notes[i].pitch - kCenter - vl); tool(0); };
+        add(1, 2); add(2, 4); add(3, 2); add(5, 7);
+        e.internalResume(); block(e, {});
+        // nothing selected: "-" and no change
+        none(); tool(0);
+        CHECK(e.testSel() == -1, "nothing selected: no reference note (%d)", e.testSel());
+        for (int k : {(int)kNoteSel, (int)kVel, (int)kGlide, (int)kRatch, (int)kFade, (int)kDuty, (int)kDeg, (int)kDegText, (int)kPeriod, (int)kMove, (int)kLen, (int)kNudge, (int)kLock0, (int)kLane0, (int)kLane0 + 1})
+            CHECK(text(k) == "-", "nothing selected: param %d shows '-' (%s)", k, text(k).c_str());
+        knob(kVel, 90); knob(kRatch, 4); knob(kLock0, 300); knob(kLane0, 3);
+        bool same = true;
+        for (int i = 0; i < q.count; ++i) same = same && std::fabs(q.notes[i].v - 0.5f) < 1e-4 && q.notes[i].r == 1 && q.notes[i].lock[0] == -1 && q.notes[i].ch[0].op == 0;
+        CHECK(same, "nothing selected: VEL, RATCH, lock and lane op change no note");
+        press(kDelete); btn(kSelDel); btn(kSelDup);
+        CHECK(q.count == 4, "nothing selected: DELETE, DEL and DUP do nothing (%d)", q.count);
+        // the first selected note is shown; a change is relative on every selected note
+        only({at(3, 2), at(2, 4)});   // tapped in this order: 3 first, then 2
+        CHECK(nSel() == 2 && e.testSel() == at(2, 4), "two selected: the earliest is the reference (%d, want %d)", e.testSel(), at(2, 4));
+        q.notes[at(2, 4)].v = 0.3f; q.notes[at(3, 2)].v = 0.6f;
+        knob(kNoteSel, (float)(at(2, 4) + 1));
+        CHECK(nSel() == 2, "Note knob at the first selected note: the selection stays");
+        knob(kVel, 40);
+        CHECK(std::fabs(q.notes[at(2, 4)].v - 0.4f) < 1e-4 && std::fabs(q.notes[at(3, 2)].v - 0.7f) < 1e-4, "VEL relative from the first selected: %f %f", q.notes[at(2, 4)].v, q.notes[at(3, 2)].v);
+        CHECK(std::fabs(q.notes[at(1, 2)].v - 0.5f) < 1e-4, "VEL: an unselected note stays");
+        {   char b[16]; std::snprintf(b, sizeof b, "%d/%d", at(2, 4) + 1, q.count);
+            CHECK(text(kNoteSel) == b, "NOTE n/m: the first selected (%s, want %s)", text(kNoteSel).c_str(), b); }
+        // a drag of the later selected note: after the release the reference is the earliest selected again
+        touchAt(e, kRollTX, rx(3.25f), ry(2)); touchAt(e, kRollTX, rx(4.25f), ry(2)); lift(e, kRollTX);
+        CHECK(at(4, 2) >= 0 && at(3, 4) >= 0 && e.testSel() == at(3, 4), "group drag: the reference is the earliest selected (%d)", e.testSel());
+        btn(kSelUndo);
+        CHECK(at(3, 2) >= 0 && at(2, 4) >= 0 && e.testSel() == at(2, 4), "UNDO: the reference is the earliest selected (%d)", e.testSel());
+        // one selected note: only it changes
+        only({at(5, 7)});
+        knob(kRatch, 3);
+        CHECK(q.notes[at(5, 7)].r == 3 && q.notes[at(1, 2)].r == 1 && q.notes[at(2, 4)].r == 1, "one selected: RATCH on it only");
+        // the Note knob and < >: select alone, counted from the first selected
+        only({at(2, 4), at(5, 7)});
+        knob(kNoteSel, (float)(at(2, 4) + 2));
+        CHECK(nSel() == 1 && isSel(q.notes[at(3, 2)]) && e.testSel() == at(3, 2), "Note knob +1: the note after the first selected, alone");
+        only({at(2, 4), at(5, 7)});
+        press(kNoteNext);
+        CHECK(nSel() == 1 && isSel(q.notes[at(3, 2)]), "Note >: the note after the first selected, alone");
+        press(kNotePrev);
+        CHECK(nSel() == 1 && isSel(q.notes[at(2, 4)]), "Note <: the note before, alone");
+        none(); tool(0); press(kNoteNext);
+        CHECK(nSel() == 1 && isSel(q.notes[0]), "nothing selected: Note > selects the first note");
+        none(); tool(0); press(kNotePrev);
+        CHECK(nSel() == 1 && isSel(q.notes[q.count - 1]), "nothing selected: Note < selects the last note");
+        // a new DRAW note is the only selected note
+        only({at(1, 2), at(2, 4)});
+        tapAt(8, 9);
+        CHECK(at(8, 9) >= 0 && nSel() == 1 && isSel(q.notes[at(8, 9)]) && e.testSel() == at(8, 9), "DRAW: the new note alone is selected");
+        // a press on an unselected note in DRAW: a tap selects it alone
+        only({at(1, 2), at(2, 4)});
+        tapAt(5.25f, 7);
+        CHECK(nSel() == 1 && isSel(q.notes[at(5, 7)]), "DRAW tap on an unselected note: it alone is selected");
+        // Step Entry: the entered note alone; also on an existing note
+        only({at(1, 2), at(2, 4)});
+        e.set(kPadNote, 92); e.set(kStepEntry, 1); knob(kCursor, 10);
+        block(e, {mpc::MidiEvent::noteOn(0, 92, 100), mpc::MidiEvent::noteOff(0, 92)}); block(e, {});
+        int ent = -1;
+        for (int i = 0; i < q.count; ++i) if (std::fabs(q.notes[i].st - 10) < 1e-4) ent = i;
+        CHECK(ent >= 0 && nSel() == 1 && isSel(q.notes[ent]) && e.testSel() == ent, "Step Entry: the new note alone is selected");
+        only({at(1, 2)});
+        knob(kCursor, 5);
+        block(e, {mpc::MidiEvent::noteOn(0, 94, 100), mpc::MidiEvent::noteOff(0, 94)}); block(e, {});
+        int ex = -1;
+        for (int i = 0; i < q.count; ++i) if (std::fabs(q.notes[i].st - 5) < 1e-4) ex = i;
+        CHECK(ex >= 0 && nSel() == 1 && isSel(q.notes[ex]), "Step Entry on an existing note: it alone is selected");
+        e.set(kStepEntry, 0); block(e, {});
+        // VEL lane: a touch on a bar selects that note alone
+        only({at(1, 2), at(2, 4)});
+        knob(kLaneSel, 0);
+        {
+            const int i5 = ex;
+            const float lx = ((5.0f / 16) * kGW * kLK + kVelW * 0.5f + 1) / (kLW - 2);
+            e.set(kVelTX, lx); e.set(kVelTX + 1, 0.3f); block(e, {}); block(e, {});
+            e.set(kVelTX, 0); block(e, {}); e.set(kVelTX + 1, 0); block(e, {}); block(e, {});
+            CHECK(nSel() == 1 && isSel(q.notes[i5]), "VEL lane touch: that note alone is selected (%d)", nSel());
+        }
+        // LANE page VEL mode: Lane Step selects alone; Lane Value relative on all selected
+        only({at(1, 2), at(2, 4)});
+        knob(kLnStep, (float)(at(3, 2) + 1));
+        CHECK(nSel() == 1 && isSel(q.notes[at(3, 2)]), "Lane Step: that note alone is selected");
+        only({at(1, 2), at(2, 4)});
+        q.notes[at(1, 2)].v = 0.5f; q.notes[at(2, 4)].v = 0.3f;
+        knob(kLnValue, 600);
+        CHECK(std::fabs(q.notes[at(1, 2)].v - 0.6f) < 2e-3 && std::fabs(q.notes[at(2, 4)].v - 0.4f) < 2e-3, "Lane Value: relative on both (%f %f)", q.notes[at(1, 2)].v, q.notes[at(2, 4)].v);
+        // the teal note shows the first selected note; none: no teal note
+        only({at(1, 2), at(2, 4)});
+        CHECK(e.get(kSelNotchX) > 0, "teal note shown with a selection");
+        none(); tool(0);
+        CHECK(e.get(kSelNotchX) == 0, "no teal note with nothing selected");
+        // DELETE (EDIT page) deletes every selected note
+        only({at(1, 2), at(2, 4)});
+        const int c0 = q.count;
+        press(kDelete);
+        CHECK(q.count == c0 - 2 && nSel() == 0 && e.testSel() == -1, "DELETE: both selected notes deleted (%d)", q.count);
+        // DRAW: a press on an unselected note selects it alone at the press (also for a drag)
+        only({at(3, 2)});
+        touchAt(e, kRollTX, rx(8.25f), ry(9)); touchAt(e, kRollTX, rx(9.25f), ry(9)); lift(e, kRollTX);
+        CHECK(at(9, 9) >= 0 && nSel() == 1 && isSel(q.notes[at(9, 9)]) && e.testSel() == at(9, 9), "DRAW drag of an unselected note: it alone is selected (%d)", nSel());
+        btn(kSelUndo);
+        // Lane Step text with nothing selected
+        none(); tool(0); knob(kLaneSel, 0);
+        CHECK(text(kLnStep) == "-", "Lane Step with nothing selected: '-' (%s)", text(kLnStep).c_str());
+        // nothing selected: a sequence switch still sets View Start and the Sequence knob
+        none(); tool(0);
+        e.set(kViewStart, 12); block(e, {}); block(e, {});
+        e.testModel().seqs[1].steps = 4;
+        knob(kSequence, 2);
+        CHECK((int)std::lround(e.get(kViewStart)) == 4 && (int)std::lround(e.get(kSequence)) == 2, "switch with nothing selected: View Start 4 (%f)", e.get(kViewStart));
+        knob(kSequence, 1);
+        // Steps shorter than a selected note: the reference stays a selected note
+        only({at(3, 2)});
+        knob(kSteps, 2);
+        CHECK(e.testSel() == -1 || isSel(q.notes[e.testSel()]), "Steps cut: the reference is a selected note or none (%d)", e.testSel());
+        knob(kSteps, 16);
+        // after a save and load nothing is selected and the reference is none
+        only({at(3, 2)});
+        e.testSaveAll(); block(e, {});
+        std::vector<uint8_t> out;
+        e.saveExtraState(out);
+        ScalaSeq w;
+        w.internalSetSampleRate(48000); w.internalSetBlockSize(64); w.internalResume();
+        w.loadExtraState(out.data(), out.size()); w.internalResume(); block(w, {}); block(w, {});
+        { std::string x; w.formatValue(kVel, w.get(kVel), x);
+          CHECK(w.testSel() == -1 && x == "-", "after a load: nothing selected, VEL shows '-' (%d %s)", w.testSel(), x.c_str()); }
+        w.set(kVel, 30); for (int k = 0; k < 6; ++k) block(w, {});
+        { bool parked = true; for (int j = 0; j < kShown; ++j) parked = parked && w.get(kMarkX0 + j) == 0;
+          CHECK(parked, "after a load and an edit: no selection bracket"); }
     }
     std::printf(g_fail ? "%d FAILED\n" : "plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;

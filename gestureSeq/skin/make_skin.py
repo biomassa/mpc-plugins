@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """gestureSeq skin (hand-written, in skins/): run after parameter or ui.json changes. Needs build/params.json.
 
-Pages (user, 2026-12-01; Q-Link groups are ROWS, bank direction RowTopDown):
+Pages (user, 2026-12-01; Q-Link groups are ROWS, bank direction RowTopDown; the SEQ page: COLUMNS):
+- SEQ (first tab, user 2026-12-06; plan sections 15-18, mock-up G3_seq_decided.png): the piano roll of the edited
+  sequence (rows = mapped pad keys, labels "octave.degree"), the ruler, the header (SEQ, NOTE, DEG, page < n/m >,
+  ALL COPY PASTE DEL UNDO DUP, SELECT ERASE) and the Q-Link panel (columns Note Deg Move PROB / Seq Steps Page /
+  Rate Zoom Nudge / COPY SEQ PASTE SEQ CLEAR SEQ TRIM), REC DUB PLAY STOP and the SNAP / FREE switch.
 - TUNE: SCALE list (7 rows) over MAPPING list (2 rows) on the left; on the right two rows of four value cells
   (Root, Root Tune, Voices, First Track / Bend Up, Bend Down, Curve, Velocity); the status line at the bottom.
 - SETUP row 2 (0.2.0): Bend Up, Bend Down, Curve, Input.
@@ -121,6 +125,285 @@ def tab(name, key, sub, children, qbounds):
             "qlinkBoundsData": qbounds}
 
 
+# ---- the SEQ page ---------------------------------------------------------------------------------------------
+# geometry: must match src/GestureSeq.cpp (kGW, kGH, kPARK, kPARKT, kOFF, kNoteH ...)
+GX, GY, GW, GH = 70, 88, 880, 540
+RY, RH = 44, 40
+PARK, PARKT, OFF = 40, 44, 1100
+NOTEH, NOTCHW, NUMW, LABH = 24, 4, 40, 17
+MARKW, MARKH, ARML, ARMT = 19, 34, 22, 4
+RULER_PAD_H = 2628
+PANELX, QCOLW = 998, 68
+SHOWN, PIECES, LEVELS, ROWS, STEPLINES, NUMS = 64, 10, 4, 16, 65, 64
+OCT_MIN, OCT_N, OCT_COPIES = -2, 15, 16
+DOTX = 36                                  # user: the dot of "octave.degree" in one column
+SELBG_W, STAT_W = 130, 360                 # the boxes behind "SEL n" and the status text (the longest text fits)
+ROLL_C, RULER_C, AMBER, TEAL, GREEN = "1a1a1a", "262626", "d9a64d", "5dcaa5", "6cc04a"
+REC_C, DUB_C, PLAY_C = "ff3b30", "ff9500", "d31145"   # user: recording full colour, armed about 40 %; playhead red
+LEVEL_F = (1.0, 0.75, 0.5, 0.3)            # user: PROB 100 %; 70-95 %; 35-65 %; 0-30 %
+TRANS_Y, TRANS_H, SNAP_Y, SNAP_H = 488, 50, 548, 50
+ACTIONS = (("all", "ALL", "All"), ("copy", "COPY", "Copy"), ("paste", "PASTE", "Paste"), ("del", "DEL", "Del"),
+           ("undo", "UNDO", "Undo"), ("dup", "DUP", "Dup"))
+# Q-Link columns (user, plan sec. 15): the names on the page
+SEQ_BANKS = [[("Note", "Note"), ("Deg", "Deg"), ("Move", "Move"), ("PROB", "PROB")],
+             [("Seq", "Sequence"), ("Steps", "Steps"), ("Page", "Page")],
+             [("Rate", "Rate"), ("Zoom", "Steps/Page"), ("Nudge", "Nudge")]]
+NO_DRAG = {"Note", "Move"}                 # as scalaSeq: values the plugin limits get no drag
+FIXED0 = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
+          "displayString '' name '' value 0")
+
+
+def hexc(c):
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def mix(c0, c1, f):
+    a, b = hexc(c0), hexc(c1)
+    return tuple(round(a[i] + (b[i] - a[i]) * f) for i in range(3))
+
+
+def fill_png(name, w, h, rgb, alpha=255):
+    from PIL import Image
+    Image.new("RGBA", (w, h), tuple(rgb) + (alpha,)).save(os.path.join(OUT, name))
+    return name
+
+
+def font(size, bold=False):
+    from PIL import ImageFont
+    for path, idx in (("/System/Library/Fonts/Helvetica.ttc", 1 if bold else 0),
+                      ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else
+                       "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0)):
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size, index=idx)
+    return ImageFont.load_default()
+
+
+def text_pic(name, w, h, text, rgb, size, bold=False, align="centre", bg=None):
+    """A picture with text (transparent unless bg); lines split at '\n'; align centre / left / right."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0) if bg is None else tuple(bg) + (255,))
+    d = ImageDraw.Draw(im)
+    f = font(size, bold)
+    lines = text.split("\n")
+    boxes = [d.textbbox((0, 0), t, font=f) for t in lines]
+    lh = max(b[3] - b[1] for b in boxes) if boxes else 0
+    gap = 4
+    y = (h - (lh * len(lines) + gap * (len(lines) - 1))) / 2
+    for t, b in zip(lines, boxes):
+        tw = b[2] - b[0]
+        x = (w - tw) / 2 if align == "centre" else (0 if align == "left" else w - tw)
+        d.text((x - b[0], y - b[1]), t, font=f, fill=tuple(rgb) + (255,))
+        y += lh + gap
+    im.save(os.path.join(OUT, name))
+    return name
+
+
+def number_pic(n):
+    """A ruler step number (user: Helvetica 20 px grey, as the mock-up G3), left-aligned, centred in the ruler."""
+    return text_pic(f"gsq_n{n}.png", NUMW, RH, str(n), hexc("8a8885"), 20, False, "left")
+
+
+def xpark_rect(base_x, w, y, h):
+    """A pad for an x-parked marker: value 0 puts the picture off the screen (xPark in seq_page.inc)."""
+    return f"{base_x - OFF} {y} {OFF + GW + w} {h}"
+
+
+def img_entry(name, colour, rect):
+    return entry(name, "Image", {"version": 2, "imageType": "Regular", "colour": "ff" + colour, "image": ""}, rect)
+
+
+def bpic(name, w, h, t, bg, fg, size):
+    """A SEQ page button picture: bold caption (user: as the mock-up G3) on a filled box."""
+    return text_pic(name, w, h, t, fg, size, True, bg=bg)
+
+
+def seq_tab(lists):
+    c, top = [], []
+    xy = skin_ui.xypad
+    grey_txt, dark_txt = (0xe4, 0xe4, 0xe6), skin_ui.DARK_C
+    # ---- header (mock-up G3): names 24 px grey, values 30 px white
+    x = GX
+    for lab, pname, nw, vw in (("SEQ", "Sequence", 58, 40), ("NOTE", "Note Text", 70, 70), ("DEG", "Deg Text", 58, 50)):
+        c.append(label(f"h_{lab}", f"WithName[{lab}]/{prm(pname)}", "Name", f"{x} 2 {nw} 40", 24, "ff8a8885"))
+        c.append(skin_ui._label(f"v_{lab}", prm(pname), "Value", f"{x + nw} 2 {vw} 40", 30, WHITE, "left verticallyCentred", style="Bold"))
+        x += nw + vw + 8
+    for k, (pname, t) in enumerate((("Page Prev", "<"), ("Page Next", ">"))):
+        on = bpic(f"gsq_pg{k}_on.png", 40, 40, t, skin_ui.ON_C, dark_txt, 24)
+        off = bpic(f"gsq_pg{k}_off.png", 40, 40, t, skin_ui.OFF_C, grey_txt, 24)
+        top.append(button(f"page{k}", prm(pname), on, off, 1, 1, f"{x + k * 92} 2 40 40"))
+    c.append(skin_ui._label("v_page", prm("Page Text"), "Value", f"{x + 42} 2 48 40", 25, WHITE, "horizontallyCentred verticallyCentred", style="Bold"))
+    ax = x + 138
+    aw = (992 - ax - 5 * 4) // 6
+    for k, (nm, t, pname) in enumerate(ACTIONS):
+        on = bpic(f"gsq_a{nm}_on.png", aw, 40, t, skin_ui.ON_C, dark_txt, 17)
+        off = bpic(f"gsq_a{nm}_off.png", aw, 40, t, skin_ui.OFF_C, grey_txt, 17)
+        top.append(button(f"act_{nm}", prm(pname), on, off, 1, 1, f"{ax + k * (aw + 4)} 2 {aw} 40"))
+    for k, t in enumerate(("SELECT", "ERASE")):   # the active tool green (user)
+        on = bpic(f"gsq_tool{k}_on.png", 136, 40, t, hexc(GREEN), dark_txt, 18)
+        off = bpic(f"gsq_tool{k}_off.png", 136, 40, t, skin_ui.OFF_C, grey_txt, 18)
+        top.append(button(f"tool{k}", prm("Tool"), on, off, k, 2, f"{PANELX + k * 140} 2 136 40"))
+    # ---- the roll: background, row lines and period lines (they park above the roll, under the ruler)
+    c.append(img_entry("rollbg", ROLL_C, f"{GX} {GY} {GW} {GH}"))
+    rpad = f"{GX} {GY - PARKT} {GW} {GH + PARKT}"
+    for i in range(17):
+        c.append(xy(f"rowline{i + 1}", FIXED0, prm(f"Row Line {i + 1}"), "gsq_rowline.png", rpad))
+    for i in range(4):
+        c.append(xy(f"perline{i + 1}", FIXED0, prm(f"Per Line {i + 1}"), "gsq_period.png", rpad))
+    vpad = f"{GX} {GY} {GW + PARK} {GH}"
+    for i in range(STEPLINES):
+        c.append(xy(f"stepline{i + 1}", prm(f"Step Line {i + 1}"), FIXED0, "gsq_stepline.png", vpad))
+    # ---- notes: bodies from pieces of 1 .. 512 px (each picture 1 px wider), one layer per PROB level (the level's
+    # y parks the other layers under the ruler); the start bar in full colour (user)
+    lpad_y, lpad_h = GY - PARKT, GH + PARKT
+    for j in range(SHOWN):
+        for lv in range(LEVELS):
+            ly = prm(f"Lv Y {j + 1}.{lv}")
+            for k in range(PIECES):
+                c.append(xy(f"n{j + 1}l{lv}p{k}", prm(f"Piece {j + 1}.{k}"), ly, f"gsq_p{lv}_{k}.png",
+                            xpark_rect(GX, (1 << k) + 1, lpad_y, lpad_h)))
+        c.append(xy(f"n{j + 1}notch", prm(f"Notch X {j + 1}"), prm(f"Note Y {j + 1}"), "gsq_notch.png",
+                    xpark_rect(GX, NOTCHW, GY, GH)))
+    # the first selected note again on top, teal, at its PROB level (user)
+    for lv in range(LEVELS):
+        for k in range(PIECES):
+            c.append(xy(f"first_l{lv}p{k}", prm(f"First Piece {k}"), prm(f"First Lv Y {lv}"), f"gsq_t{lv}_{k}.png",
+                        xpark_rect(GX, (1 << k) + 1, lpad_y, lpad_h)))
+    c.append(xy("first_notch", prm("First Notch X"), prm("First Y"), "gsq_tnotch.png", xpark_rect(GX, NOTCHW, GY, GH)))
+    # selection marks (as scalaSeq): a teal bracket at each selected note's start; the box corners
+    for j in range(SHOWN):
+        c.append(xy(f"mark{j + 1}", prm(f"Mark X {j + 1}"), prm(f"Note Y {j + 1}"), "gsq_mark.png",
+                    xpark_rect(GX, MARKW, GY - (MARKH - NOTEH) // 2, GH + MARKH - NOTEH)))
+    for k in range(2):
+        b = 4 * k
+        c.append(xy(f"box{k + 1}h", prm(f"Box {b}"), prm(f"Box {b + 1}"), "gsq_boxh.png", xpark_rect(GX, ARML, GY, GH)))
+        c.append(xy(f"box{k + 1}v", prm(f"Box {b + 2}"), prm(f"Box {b + 3}"), "gsq_boxv.png", xpark_rect(GX, ARMT, GY, GH)))
+    # ---- row labels "octave.degree" (user: the dot in one column; root row white bold): octave prefixes right of x 2
+    # up to the dot, degree numbers from the dot; they park above the roll under a mask
+    opad = f"2 {GY - PARKT} {DOTX - 2} {GH + PARKT}"
+    dpad = f"{DOTX} {GY - PARKT} {GX - 6 - DOTX} {GH + PARKT}"
+    for o in range(OCT_N):
+        for k in range(OCT_COPIES):
+            c.append(xy(f"oct{o}_{k}", FIXED0, prm(f"Oct {o}.{k}"), f"gsq_oct{o}.png", opad))
+        c.append(xy(f"octb{o}", FIXED0, prm(f"Oct Bold {o}"), f"gsq_octb{o}.png", opad))
+    for d in range(1, 32):
+        for k in range((16 + d - 1) // d):
+            c.append(xy(f"deg{d}_{k}", FIXED0, prm(f"Deg {d}.{k}"), f"gsq_deg{d}.png", dpad))
+    c.append(img_entry("labmask", "1e1d1e", f"0 {RY - 4} {GX - 2} {GY - RY + 2}"))
+    # ---- ruler, step numbers, "SEL n" (teal) and "+N" (amber) as scalaSeq; the status box covers them (user)
+    c.append(img_entry("ruler", RULER_C, f"{GX} {RY} {GW} {RH}"))
+    for m in range(NUMS):
+        c.append(xy(f"num{m + 1}", prm(f"Num X {m + 1}"), FIXED0, f"gsq_n{m + 1}.png", xpark_rect(GX, NUMW, RY, RH)))
+    selx = GX + GW - 100 - 4 - 92
+    c.append(xy("selbg", prm("Sel Text"), FIXED0, "gsq_selbg.png", f"{selx - OFF} {RY} {OFF + SELBG_W} {RH}"))
+    c.append(label("v_sel", prm("Sel Text"), "Value", f"{selx} {RY} 92 {RH}", 22, "ff" + TEAL, "right verticallyCentred"))
+    c.append(label("v_more", prm("More Text"), "Value", f"{GX + GW - 100} {RY} 96 {RH}", 22, "ff" + AMBER, "right verticallyCentred"))
+    sx = GX + GW - STAT_W
+    c.append(xy("statbg", prm("Status Box"), FIXED0, "gsq_statbg.png", f"{sx - OFF} {RY} {OFF + STAT_W} {RH}"))
+    c.append(label("v_status", prm("Seq Status"), "Value", f"{sx} {RY} {STAT_W - 4} {RH}", 22, "ff" + AMBER, "right verticallyCentred"))
+    # ---- end line, playhead, the mask over the parked lines
+    c.append(xy("endline", prm("End X"), FIXED0, "gsq_end.png", vpad))
+    c.append(xy("playhead", prm("Play X"), FIXED0, "gsq_play.png", vpad))
+    c.append(img_entry("parkmask", "1e1d1e", f"{GX + GW + 1} {GY - 4} {PANELX - (GX + GW) - 6} {GH + 8}"))
+    # ---- Q-Link panel: names (labels) here, the value cells on top (below)
+    for b, col in enumerate(SEQ_BANKS):
+        for k, (short, pname) in enumerate(col):
+            y = RY + 32 + k * 110
+            c.append(label(f"q{b}_{k}_n", f"WithName[{short}]/{prm(pname)}", "Name", f"{PANELX + b * QCOLW + 2} {y} {QCOLW - 4} 30",
+                           skin_ui.SEQ_NAME_PX, skin_ui.SEQ_LEGEND_C))
+    # ---- REC / DUB: a grey picture, the dim (armed) and full (recording) backgrounds as x-parked pads, a button on top
+    bw = (4 * QCOLW - 12) // 4
+    for i, (pname, t, colour) in enumerate((("Rec", "REC", REC_C), ("Dub", "DUB", DUB_C), ("Play", "PLAY", GREEN), ("Stop", "STOP", None))):
+        bx = PANELX + i * (bw + 4)
+        rect = f"{bx} {TRANS_Y} {bw} {TRANS_H}"
+        if pname in ("Rec", "Dub"):
+            c.append(xy(f"tr{i}_bg", FIXED0, FIXED0, text_pic(f"gsq_tr{i}_off.png", bw, TRANS_H, t, grey_txt, 18, True, bg=skin_ui.OFF_C), rect))
+            dim = text_pic(f"gsq_tr{i}_dim.png", bw, TRANS_H, t, grey_txt, 18, True, bg=mix("3a3a3c", colour, 0.4))
+            full = text_pic(f"gsq_tr{i}_full.png", bw, TRANS_H, t, dark_txt, 18, True, bg=hexc(colour))
+            prect = f"{-bw - 10} {TRANS_Y} {bx + 2 * bw + 10} {TRANS_H}"   # value 0 parks the picture left of the screen
+            c.append(xy(f"tr{i}_dim", prm(f"{pname} Dim"), FIXED0, dim, prect))
+            c.append(xy(f"tr{i}_full", prm(f"{pname} Look"), FIXED0, full, prect))
+            clear = fill_png(f"gsq_clear{i}.png", bw, TRANS_H, (0, 0, 0), 1)   # nearly transparent: the looks show
+            top.append(button(f"tr{i}", prm(pname), clear, clear, 1, 1, rect))
+        else:
+            on = bpic(f"gsq_tr{i}_on.png", bw, TRANS_H, t, hexc(colour) if colour else skin_ui.OFF_C, dark_txt if colour else grey_txt, 18)
+            off = bpic(f"gsq_tr{i}_off.png", bw, TRANS_H, t, skin_ui.OFF_C, grey_txt, 18)
+            top.append(button(f"tr{i}", prm(pname), on, off, 1, 1, rect))
+    on = bpic(f"gsq_snap_on.png", 4 * QCOLW, SNAP_H, "SNAP", skin_ui.ON_C, dark_txt, 24)
+    off = bpic(f"gsq_snap_off.png", 4 * QCOLW, SNAP_H, "FREE", skin_ui.OFF_C, grey_txt, 24)
+    top.append(button("snap", prm("Snap"), on, off, 1, 1, f"{PANELX} {SNAP_Y} {4 * QCOLW} {SNAP_H}"))
+    # column 4: COPY SEQ, PASTE SEQ, CLEAR SEQ (CLEAR lit while armed)
+    for k, (pname, t) in enumerate((("Copy Seq", "COPY\nSEQ"), ("Paste Seq", "PASTE\nSEQ"), ("Clear Seq", "CLEAR\nSEQ"))):
+        r = f"{PANELX + 3 * QCOLW + 2} {RY + 32 + k * 110} {QCOLW - 4} 76"
+        on = text_pic(f"gsq_c4{k}_on.png", QCOLW - 4, 76, t, dark_txt, 17, True, bg=skin_ui.ON_C)
+        off = text_pic(f"gsq_c4{k}_off.png", QCOLW - 4, 76, t, grey_txt, 17, True, bg=skin_ui.OFF_C)
+        top.append(button(f"c4_{k}", prm(pname), on, off, 1, 1, r))
+    # column 4, slot 4: TRIM (Beg Trim), yellow #FFCC00 while on (user)
+    r = f"{PANELX + 3 * QCOLW + 2} {RY + 32 + 3 * 110} {QCOLW - 4} 76"
+    on = text_pic("gsq_trim_on.png", QCOLW - 4, 76, "TRIM", dark_txt, 17, True, bg=hexc("ffcc00"))
+    off = text_pic("gsq_trim_off.png", QCOLW - 4, 76, "TRIM", grey_txt, 17, True, bg=skin_ui.OFF_C)
+    top.append(button("begtrim", prm("Beg Trim"), on, off, 1, 1, r))
+    # columns 2-3, slot 4: PREVIEW (lit = On, yellow #FFCC00 like TRIM; user)
+    pw = 2 * QCOLW - 4
+    r = f"{PANELX + QCOLW + 2} {RY + 32 + 3 * 110} {pw} 76"
+    on = text_pic("gsq_prev_on.png", pw, 76, "PREVIEW", dark_txt, 17, True, bg=hexc("ffcc00"))
+    off = text_pic("gsq_prev_off.png", pw, 76, "PREVIEW", grey_txt, 17, True, bg=skin_ui.OFF_C)
+    top.append(button("preview", prm("Preview"), on, off, 1, 1, r))
+    # ---- touch: a guard over the page (so a touch cannot move a marker pad), then the touch surfaces
+    c.append(xy("touchguard", FIXED0, FIXED0, "gsq_none.png", "0 0 1280 628"))
+    def touch(nm, t, rect):
+        return xy(nm, f"ResetOnGestureEnd/{prm(f'Touch {t} X')}", f"ResetOnGestureEnd/{prm(f'Touch {t} Y')}", "gsq_none.png", rect)
+    c.append(touch("t_ruler", "Ruler", f"{GX} -1000 {GW} {RULER_PAD_H}"))
+    c.append(touch("t_roll", "Roll", f"{GX} {GY} {GW} {GH}"))
+    c.append(touch("t_labels", "Labels", f"0 {GY} {GX - 4} {GH}"))
+    for b, col in enumerate(SEQ_BANKS):
+        for k, (short, pname) in enumerate(col):
+            c.append(lists.seq_cell(f"q{b}_{k}_v", P[pname], f"{PANELX + b * QCOLW} {RY + 32 + k * 110} {QCOLW} 76",
+                                    drag=short not in NO_DRAG, quiet_knob=True))
+    # buttons on top of everything (the touch guard and the tall ruler pad would take their touches)
+    qb = [f"{PANELX + b * QCOLW} {RY - 2} {QCOLW} {32 + (len(SEQ_BANKS[b]) - 1) * 110 + 78}" for b in range(3)]   # user: cols 2-3 end above row 4
+    t = tab("SEQ", 0, 0, c + top, qb)
+    # Q-Links: one bank per column, top to bottom = Q-Link 13, 9, 5, 1 (column 1), 14, 10, 6, 2 ... (as scalaSeq)
+    q = {f"Q-Link {n}": -1 for n in range(1, 17)}
+    for b, col in enumerate(SEQ_BANKS):
+        for k, (short, pname) in enumerate(col):
+            q[f"Q-Link {13 + b - 4 * k}"] = P[pname]
+    return t, q
+
+
+def seq_pictures():
+    for lv in range(LEVELS):
+        a, t = mix(ROLL_C, AMBER, LEVEL_F[lv]), mix(ROLL_C, TEAL, LEVEL_F[lv])
+        for k in range(PIECES):
+            fill_png(f"gsq_p{lv}_{k}.png", (1 << k) + 1, NOTEH, a)
+            fill_png(f"gsq_t{lv}_{k}.png", (1 << k) + 1, NOTEH, t)
+    fill_png("gsq_notch.png", NOTCHW, NOTEH, hexc(AMBER))
+    fill_png("gsq_tnotch.png", NOTCHW, NOTEH, hexc(TEAL))
+    from PIL import Image
+    im = Image.new("RGBA", (MARKW, MARKH), (0, 0, 0, 0))
+    for yy in range(MARKH):
+        for xx in range(MARKW):
+            if xx < 3 or yy < 3 or yy >= MARKH - 3:
+                im.putpixel((xx, yy), hexc(TEAL) + (255,))
+    im.save(os.path.join(OUT, "gsq_mark.png"))
+    fill_png("gsq_boxh.png", ARML, ARMT, hexc(TEAL))
+    fill_png("gsq_boxv.png", ARMT, ARML, hexc(TEAL))
+    fill_png("gsq_rowline.png", GW, 1, hexc("303030"))
+    fill_png("gsq_period.png", GW, 2, hexc("8a8885"))
+    fill_png("gsq_stepline.png", 1, GH, hexc("4a4a4a"))
+    fill_png("gsq_end.png", 3, GH, hexc("8a8885"))
+    fill_png("gsq_play.png", 2, GH, hexc(PLAY_C))
+    fill_png("gsq_selbg.png", SELBG_W, RH, hexc(RULER_C))
+    fill_png("gsq_statbg.png", STAT_W, RH, hexc(RULER_C))
+    fill_png("gsq_none.png", 2, 2, (0, 0, 0), 0)
+    for m in range(1, NUMS + 1):
+        number_pic(m)
+    for o in range(OCT_N):   # user: Helvetica 18 px, grey b4b2a9; the root row white bold
+        text_pic(f"gsq_oct{o}.png", DOTX - 2, LABH, f"{o + OCT_MIN}.", hexc("b4b2a9"), 18, False, "right")
+        text_pic(f"gsq_octb{o}.png", DOTX - 2, LABH, f"{o + OCT_MIN}.", hexc("ffffff"), 18, True, "right")
+    for d in range(1, 32):
+        text_pic(f"gsq_deg{d}.png", GX - 6 - DOTX, LABH, str(d), hexc("ffffff") if d == 1 else hexc("b4b2a9"), 18, d == 1, "left")
+
+
 # ---------------------------------------------------------------------------------------------------------------
 def bank_frame(xs, w, y):
     """The frame of one Q-Link bank: around its cells (x positions xs, width w, name at y - 6, cell to y + 100), with
@@ -166,12 +449,13 @@ def tune_tab(lists, none, bars):
              "displayString '' name '' value 0")
     children = under + [skin_ui.xypad("guard", guard, guard, none, "0 0 1280 628")] + c
     q = [bank_frame([x for x, nm in zip(cols, names) if nm], 200, y) for y, names in rows]
-    return tab("TUNE", 0, 0, children, q), [names for _, names in rows]
+    return tab("TUNE", 1, 0, children, q), [names for _, names in rows]
 
 
 def setup_tab(lists):
     """SETUP (user 2026-12-02): row 1 Voices, First Track, Velocity, Smooth; row 2 Bend Up, Bend Down, Curve, Input; row 3
-    SEND CONFIG, FADERS (lit while the LinnStrument shows faders) and their status; the voice-track status lines."""
+    SEND CONFIG, FADERS (lit while the LinnStrument shows faders), IGNORE JUMPS (MPC Jump, 2026-12-06), PREVIEW and the config
+    status; the voice-track status lines."""
     c = []
     cols = [40, 340, 640, 940]
     rows = [(40, ["Voices", "First Track", "Velocity", "Smooth"]), (210, ["Bend Up", "Bend Down", "Curve", "Input"])]
@@ -187,11 +471,15 @@ def setup_tab(lists):
     on = lists._img("fd_on", 260, 64, "FADERS", skin_ui.ON_C, skin_ui.DARK_C, 30)
     off = lists._img("fd_off", 260, 64, "FADERS", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 30)
     c.append(button("faders", prm("Faders"), on, off, 1, 1, f"{cols[1]} {by} 260 64"))
-    c.append(label("configstatus", prm("Config"), "Value", f"{cols[2]} {by} 560 64", 30, WHITE))
+    # user 2026-12-06: MPC Jump as a toggle after FADERS (lit = Ignore); the config status on its own line under row 3
+    on = lists._img("ij_on", 260, 64, "IGNORE JUMPS", skin_ui.ON_C, skin_ui.DARK_C, 30)
+    off = lists._img("ij_off", 260, 64, "IGNORE JUMPS", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 30)
+    c.append(button("mpcjump", prm("MPC Jump"), on, off, 1, 1, f"{cols[2]} {by} 260 64"))
+    c.append(label("configstatus", prm("Config"), "Value", f"{cols[0]} {by + 66} 1200 44", 30, WHITE))   # user: its own line
     c.append(label("status", prm("Status"), "Value", f"{cols[0]} 490 1200 44", 32, WHITE))
     c.append(label("status2", prm("Status 2"), "Value", f"{cols[0]} 536 1200 44", 32, WHITE))
     q = [bank_frame([x for x, nm in zip(cols, names) if nm], 260, y) for y, names in rows]
-    return tab("SETUP", 3, 0, c, q), [names for _, names in rows]
+    return tab("SETUP", 4, 0, c, q), [names for _, names in rows]
 
 
 def ccout_tab(lists):
@@ -205,7 +493,7 @@ def ccout_tab(lists):
             c.append(label(f"n_{P[nm]}", prm(nm), "Name", f"{x} {y - 6} 260 40", 34, WHITE))
             c.append(lists.seq_cell(f"c_{P[nm]}", P[nm], f"{x} {y + 36} 260 64", quiet_knob=True))
     q = [bank_frame(cols, 260, y) for y, _ in rows]
-    return tab("CC OUT", 2, 2, c, q), [[f"F{f} CC" for f in fs] for _, fs in rows]
+    return tab("CC OUT", 3, 2, c, q), [[f"F{f} CC" for f in fs] for _, fs in rows]
 
 
 def slot_row(lists, label_text, slots, y):
@@ -297,13 +585,14 @@ def main():
         fa = [(f"F{f}", [f"F{f}.1", f"F{f}.2"]) for f in (1, 2, 3, 4)]
         fb = [(f"F{f}", [f"F{f}.1", f"F{f}.2"]) for f in (5, 6, 7, 8)]
         built = [tune_tab(lists, none, bars),
-                 slot_tab(lists, "EXPR", 1, 0, expr_rows, EXPR_Y),
-                 slot_tab(lists, "FADERS", 2, 0, fa, FADERS_Y),
-                 slot_tab(lists, "FADERS", 2, 1, fb, FADERS_Y),
+                 slot_tab(lists, "EXPR", 2, 0, expr_rows, EXPR_Y),
+                 slot_tab(lists, "FADERS", 3, 0, fa, FADERS_Y),
+                 slot_tab(lists, "FADERS", 3, 1, fb, FADERS_Y),
                  ccout_tab(lists),
                  setup_tab(lists)]
-        tabs = [t for t, _ in built]
-        for t in tabs[1:4]:   # EXPR, FADERS 1-4, FADERS 5-8
+        seq_t, seq_q = seq_tab(lists)   # user 2026-12-06: SEQ is the first tab
+        tabs = [seq_t] + [t for t, _ in built]
+        for t in tabs[2:5]:   # EXPR, FADERS 1-4, FADERS 5-8
             skin_ui.add_to_tab(t, assign_panel(lists, f"{t['fnKeyIndex']}{t['fnKeySubIndex']}", none, bars))
 
         # Q-Links (user 2026-12-02): the MPC One G2 has 4 knobs in one column (top = knob 1); bank n = the n-th row on
@@ -318,7 +607,7 @@ def main():
                     if nm:
                         m[f"Q-Link {13 - 4 * b + k}"] = P[nm]
             return m
-        entries = []
+        entries = [{"Tab": 1, "SubTab": 1, "Bank Direction": "Column", "Q-Links": seq_q}]
         for t, banks in built:
             entries.append({"Tab": t["fnKeyIndex"] + 1, "SubTab": t["fnKeySubIndex"] + 1, "Bank Direction": "RowTopDown",
                             "Q-Links": qmap(banks)})
@@ -339,6 +628,7 @@ def main():
         skin_ui.text_png(os.path.join(OUT, f"{TAG}_asgn_off.png"), ASSIGN_W, ASSIGN_H, "ASSIGN", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 26)
         skin_ui.text_png(os.path.join(OUT, f"{TAG}_asgn_on.png"), ASSIGN_W, ASSIGN_H, "ASSIGN", skin_ui.ON_C, skin_ui.DARK_C, 26)
         lists.write_images()
+        seq_pictures()
         print(f"skin written to {OUT}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

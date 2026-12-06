@@ -1218,7 +1218,7 @@ private:
         info.name = "driftLoop";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'D', 'l');
-        info.version = 300;   // 0.3.0
+        info.version = 310;   // 0.3.1
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -2562,6 +2562,11 @@ private:
     // (rotating). Precaution after percSeq 1.0.0 (crackles with 51-252 reports per action; not proven to be the
     // cause): a full waveform redraw is spread over a few passes.
     static constexpr int kWaveReports = 60;
+    // Measured on the MPC One G2 (gestureSeq, 2026-12-06): each report costs the MPC's real-time audio thread about
+    // 70 us, so a burst in one pass nearly empties its audio buffer (clicks). All reports now trickle: a pass every
+    // kNotifyMs with at most kMaxNotify reports (about 600 per second); the limits above stay as upper bounds.
+    static constexpr int kNotifyMs = 10, kMaxNotify = 6;
+    int otherCursor_ = 0;
     int waveCursor_ = 0;
     static constexpr int kEnvReports = 90;   // envelope columns per pass (all 4 voices together), same precaution
     int envCursor_ = 0;
@@ -2592,26 +2597,29 @@ private:
         mNotPassMax_ = std::max(mNotPassMax_, mNotPass_); mNotPass_ = 0;
 #endif
         colReports_ = 0; maxOtherReports_ = std::max(maxOtherReports_, otherReports_); otherReports_ = 0;
-        for (int i = 0; i < kNumParams; ++i)
-            if (dirty_[i] && !isColumn(i)) { dirty_[i] = false; notifyH(i); ++otherReports_; }
+        // one budget for the whole pass (kMaxNotify): the other values first (round robin), then the columns
+        int budget = kMaxNotify;
+        for (int k = 0, i = otherCursor_; k < kNumParams && budget > 0; ++k, i = (i + 1) % kNumParams)
+            if (dirty_[i] && !isColumn(i)) { dirty_[i] = false; notifyH(i); ++otherReports_; --budget; otherCursor_ = (i + 1) % kNumParams; }
         int sent = 0;
-        for (int k = 0; k < kCols && sent < kWaveReports; ++k)
+        for (int k = 0; k < kCols && sent < std::min(kWaveReports, budget); ++k)
         {
             const int i = kWave0 + (waveCursor_ + k) % kCols;
             if (dirty_[i]) { dirty_[i] = false; notifyH(i); ++sent; waveCursor_ = (i - kWave0 + 1) % kCols; }
         }
         colReports_ += sent;
+        budget -= sent;
         sent = 0;
         // the shown envelope columns (AMP ENV / PAN ENV, MOD ENV 1 / 2, the LFO pictures) first, then the voices' own
         // columns (not shown); all within kEnvReports per pass
-        for (int k = 0; k < 4 * kEnvCols + 2 * kLfoCols && sent < kEnvReports; ++k)
+        for (int k = 0; k < 4 * kEnvCols + 2 * kLfoCols && sent < std::min(kEnvReports, budget); ++k)
         {
             const int i = k < 2 * kEnvCols ? mCol(k / kEnvCols, k % kEnvCols) : k < 4 * kEnvCols ? qcCol((k - 2 * kEnvCols) / kEnvCols, k % kEnvCols)
                                                                                                     : kLfoCol0 + (k - 4 * kEnvCols);
             if (dirty_[i]) { dirty_[i] = false; notifyH(i); ++sent; }
         }
         const int total = 2 * kVoices * kEnvCols;
-        for (int k = 0; k < total && sent < kEnvReports; ++k)
+        for (int k = 0; k < total && sent < std::min(kEnvReports, budget); ++k)
         {
             const int j = (envCursor_ + k) % total;
             const int i = gCol(j / (kVoices * kEnvCols), (j / kEnvCols) % kVoices, j % kEnvCols);
@@ -3924,7 +3932,7 @@ private:
     void workerLoop()
     {
         workerId_ = std::this_thread::get_id();
-        double lastNotify = 0;
+        double lastNotify = 0, lastFlush = 0;
         while (!quit_.load())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -3967,6 +3975,10 @@ private:
             {
                 lastNotify = t;
                 displayPass();
+            }
+            if (t - lastFlush >= kNotifyMs)
+            {
+                lastFlush = t;
                 flush();
             }
         }

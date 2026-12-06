@@ -7,9 +7,47 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-06
+
 ### Added
 
 - seqSwitch: scalaSeq follows the commands of the seqSwitch plugin (a shared memory area, `/dev/shm/blackdingus-seqbus`). A command acts as a sequence note: while the MPC is stopped it selects the sequence; while the MPC plays it starts the sequence at its Range Start at the time of the command. The sequence notes 60-91 work as before.
+- Tools DRAW, SELECT and ERASE on the SEQ page, above FREE. The active tool is green.
+- Selection of two or more notes: SELECT tap, SELECT box, ALL. A teal bracket shows each selected note. "SEL n" at
+  the right end of the ruler shows the number of selected notes.
+- Header buttons ALL, DEL, UNDO and DUP next to COPY and PASTE.
+- UNDO with 8 steps.
+- Group edits. A touch on a selected note moves all selected notes. All note controls change all selected notes.
+- New parameters at the end: Tool, All, Del, Undo, Dup, Sel Text, Mark X 1-32, Box 1 hx / hy / vx / vy,
+  Box 2 hx / hy / vx / vy.
+
+### Changed
+
+- The note controls show and change the selected notes. If no note is selected, they show "-" and do nothing. This
+  also applies to DELETE, COPY, DEL and DUP.
+- After a project load or a sequence change, no note is selected.
+- Note knob and Note < > select one note. If no note is selected, > selects the first note and < selects the last
+  note.
+- These actions make one note the only selected note: a new note (DRAW, Step Entry), a DRAW push on a note that is
+  not selected, a touch on a VEL bar, Lane Step.
+- Lane Step on the VEL lane shows "-" if no note is selected. Before, it showed "none".
+- COPY and PASTE use the selection (the parameters Copy Note and Paste Note did not change). One copied note goes to
+  the pitch that you touch. Two or more notes keep their pitches. PASTE makes a note shorter if it touches the next note. PASTE continues to wait if no note has space.
+- A tap selects a note less than 21 px from its body. The limit is half a step or less.
+- The header shows "ENTRY". Before, it showed "STEP ENTRY". The header buttons are 70 px wide. The text is 17 px.
+- FREE is lower, below the tools. The SEQ page does not show the chance lane text. The CHANCE page shows it.
+- scalaSeq reports at most 6 display changes to the MPC each 10 ms (was: all changes of a 50 ms pass at once).
+  In gestureSeq, a burst of reports made audible clicks while scrolling (measured on the MPC One G2: about 70 µs of the
+  MPC's audio thread for each report). The screen can show a mix of old and new values for a moment.
+
+### Removed
+
+- Double tap to delete a note. Use ERASE.
+
+### Fixed
+
+- A second finger on the roll does not make a note. The edit stops if the finger position changes by more than
+  40 px between two reports. The edit also stops if a push comes less than 15 ms after a release.
 
 ## [3.0.0] - 2026-12-04
 

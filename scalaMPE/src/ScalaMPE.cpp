@@ -546,7 +546,7 @@ private:
         info.name         = "scalaMPE";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 200;             // 0.2.0
+        info.version      = 210;             // 0.2.1
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -711,8 +711,9 @@ private:
     }
 
     // ===== input thread (Direct) =================================================================
-    // Measured on the MPC (2026-12-05, mpeProbe): own ALSA input connected from the LinnStrument, polled every 1 ms,
-    // gets the same events as the track input and the real release velocity. Input Track: disconnected, sleeps.
+    // Measured on the MPC (2026-12-05, mpeProbe): own ALSA input connected from the LinnStrument gets the same events as the
+    // track input and the real release velocity. The thread waits in poll() and reads each event as soon as it arrives
+    // (it polled every 1 ms before). Input Track: disconnected, sleeps.
     void inLoop()
     {
         alsa::Input in;
@@ -742,7 +743,7 @@ private:
             }
             uint8_t m[3];
             while (in.read(m)) inRing_.push(m[0], m[1], m[2]);
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            in.wait(20);   // wakes as soon as the LinnStrument sends; 20 ms at most, for quit and the device search
         }
         in.close();
     }

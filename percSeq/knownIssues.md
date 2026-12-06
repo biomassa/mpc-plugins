@@ -1,5 +1,23 @@
 # Known issues
 
+## Selection and UNDO
+
+- These functions are not tested on the MPC: the tools, the selection, the header buttons, UNDO and the group
+  edits. Unit tests, the host simulator and a replay of touches from the MPC One G2 tested them.
+- Not measured on the MPC: when the selection becomes empty, do the knobs and faders show "-" immediately? Only
+  their text changes, not their value. The CPU time of these text updates is also not measured.
+- The plugin cannot see two fingers that are less than 40 px apart.
+- The touchProbe log of the MPC One G2 shows one finger that moved 34 px between two touch reports. A faster
+  movement stops the touch at more than 40 px between two reports. This applies to ERASE and to the box. Not
+  measured: the speed of a real fast movement.
+- Not measured on the MPC: the CPU time of UNDO. Each edit copies approximately 70 KB of hit lists on the audio
+  thread. The UNDO steps use approximately 630 KB for each instance.
+- "SEL n" with 4 digits can be wider than its box of 92 px.
+- If no hit is selected and the Hit knob is at its lowest value, you cannot turn it down to select the last hit.
+  Use Hit <.
+- Host simulator: with some seeds, the state check fails for "Mark X n". Seed 1234 fails for Mark X 4, 9 and 24.
+  This is correct. The project does not keep the selection, so the brackets are hidden after a load.
+
 ## seqSwitch
 
 - Not tested on the MPC: the switch by a seqSwitch command. Tested in the unit tests only.
@@ -8,14 +26,14 @@
 
 - **First check on the MPC:** do the pads of a drum track play the notes of "percSeq MIDI Out"? In the CC test a drum track did not play the notes of a test program on the same ALSA path (the cause is not known). scalaSeq's notes on this path play on keygroup and OPx-4 tracks. Check the Track switch of the port (Preferences → MIDI), the MIDI Input Channel and MIDI Monitor of the drum track, and which pad note 36 plays.
 - **Status (1.0.0):** tested in the unit tests and the host simulator only.
-- 1.0.0 on the MPC One G2: the SEQ page button did not react, the audio crackled at each touch or Q-Link edit, Q-Links sometimes stopped, touches sometimes gave no note, and the Q-Link status pop-up stayed open. Cause not proven. Measured offline: one touch on a hit made 51 display reports, one scroll step 252 (scalaSeq: about 23 for a jump). 1.0.1 draws 32 hits and sends at most 30 reports for each 50 ms pass. Not yet tested on the MPC.
+- 1.0.0 on the MPC One G2: the SEQ page button did not react, the audio crackled at each touch or Q-Link edit, Q-Links sometimes stopped, touches sometimes gave no note, and the Q-Link status pop-up stayed open. Cause not proven. Measured offline: one touch on a hit made 51 display reports, one scroll step 252 (scalaSeq: about 23 for a jump). 1.0.1 draws 32 hits. The display reports go at most 6 each 10 ms.
 - 1.0.1 has 1,145 parameters (scalaSeq has 1,298).
 - Seen on the MPC One G2: the row labels draw (the square and the note). The grey row number does not show at the left of the label (not known why: covered by the square, or cut). The row numbers at the right of the roll show. Not checked: the per-row playheads.
 - Seen on the MPC One G2: the ROW page shows "Row" for the Sel Row knob (WithName and DisableCoarseIncrement together work).
 - Seen on the MPC One G2: the ROW row pads draw with their numbers, and the selected row is lit. Not checked: a touch on them, and the POOL pads.
 - Not yet seen on the MPC: Max Steps, Restart and Restart Rate (SETUP page), and the shade after each row's end (SEQ) and after the played lane steps (LANE). The shade is one picture per row in a container of the roll's size; that the container clips it at the roll edge rests on the cut Snap pads seen on the MPC One G2.
 - Not yet seen on the MPC: the ROW header CHANCE OP CCs with the labels REV CC, OP CC, OP REST, and the POOL header.
-- Not yet seen on the MPC: the fix for hits seen for a moment while editing on the SEQ page. The desktop test shows no wrong bars between display passes. A scroll, a zoom or a sequence switch still moves most bars and takes several passes (30 reports each 50 ms), so the screen can show a mix of old and new bars for up to a few hundred ms.
+- Not yet seen on the MPC: the fix for hits seen for a moment while editing on the SEQ page. The desktop test shows no wrong bars between display passes. A scroll, a zoom or a sequence switch still moves most bars and takes several passes (6 reports each 10 ms), so the screen can show a mix of old and new bars for up to a few hundred ms.
 - Q-Links that seem stuck (on every page, mostly just after a page change, a turn changes nothing for a while, then the knob works): cause unknown. A trace on the MPC (after the plugin was removed and added again) showed every turn arriving at percSeq at once, on every page tested (HIT, SEQ, CHANCE, LANE, LOCK; 21 parameters, about 1,700 writes), and the user saw no dead knobs in that test. Not proven: that the old Q-Link assignments in the project caused it. If it comes back: note the page and knob and whether the plugin was added again after the update. A desktop sweep set each of the 88 Q-Link parameters one step up and down, stopped and playing: all held, except intended limits: Row does not move a hit to a row where it does not fit; Amount stays 0 for an operation without an amount; Clear Ops is a button. Not yet known which page and knob, and whether the project still has the Q-Link assignments from before the Q-Link redesign of 1.4.0 (remove the plugin and add it again).
 - Not known: the default pad notes of a new drum track, and if the "Chromatic C1" pad note map starts at note 36.
 - CPU on the MPC is not measured. Host simulator (desktop): about 0.5 % of a block with hits in all 16 rows.
@@ -49,7 +67,7 @@
 
 - Not tested on the MPC: the drawn lists (Button radio groups in custom components, shown with a visibility rule on "List Open"), the < > and FOLLOW buttons and the page flips. The button texts are pictures drawn with the Mac's Helvetica font.
 - The MPC's own list overlay (double-tap on a list control) opens empty for this plugin (seen on the MPC One G2; also reported by the Open MPC project). The drawn lists replace it.
-- A page flip redraws all hits in view: about 210 display reports for 8 rows with hits; at 30 reports per 50 ms the page needs about 0.35 s to draw completely.
+- A page flip redraws all hits in view: about 210 display reports for 8 rows with hits; at 6 reports per 10 ms the page needs about 0.35 s to draw completely.
 
 ## Text sizes and step controls (1.2.0)
 

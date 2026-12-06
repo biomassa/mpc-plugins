@@ -73,7 +73,7 @@
 - Modulation of a source's Rate, PW, Time or of a slot's Amount uses the value of the previous block.
 - The larger labels (34 px names) were not checked on the MPC: long names may be cut.
 - CPU of MOD was not measured on the MPC.
-- A voice change redraws the MOD ENV and LFO pictures in the new colour, also while they are not shown (the plugin cannot see which page is shown). Their columns go to the MPC in portions (with the envelope columns, at most 90 per pass).
+- A voice change redraws the MOD ENV and LFO pictures in the new colour, also while they are not shown (the plugin cannot see which page is shown). Their columns go to the MPC in portions (at most 6 display changes each 10 ms, for all of driftLoop).
 - Every modulated value on screen is one display update 15 times per second (the MPC's UI thread spends about 1.65 ms per update, measured): many modulated destinations on the focused voice make the MPC's UI busier.
 - LFO picture: above about 15 Hz (more than 31 cycles in 2 s) the 62 columns cannot show every cycle; the shape looks irregular. Step Rnd / Smooth Rnd draw about 31 columns per second.
 - The waveform drag picks the start / end line at its knob position, not at its modulated position.

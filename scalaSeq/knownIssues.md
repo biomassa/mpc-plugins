@@ -1,5 +1,21 @@
 # Known issues
 
+## Selection and UNDO
+
+- These functions are not tested on the MPC: the tools, the selection, the header buttons, UNDO and the group
+  edits. Unit tests and the host simulator tested them.
+- Not measured on the MPC: when the selection becomes empty, do the knobs and faders show "-" immediately? Only
+  their text changes, not their value. The CPU time of these text updates is also not measured.
+- The plugin cannot see two fingers that are less than 40 px apart.
+- The touchProbe log of the MPC One G2 shows one finger that moved 34 px between two touch reports. A faster
+  movement stops the touch at more than 40 px between two reports. This applies to ERASE and to the box. Not
+  measured: the speed of a real fast movement.
+- Not measured on the MPC: the CPU time of UNDO. Each edit copies approximately 18 KB (the note list) on the audio
+  thread. The UNDO steps use approximately 170 KB for each instance.
+- "SEL n" with 4 digits can be wider than its box of 92 px.
+- If no note is selected and the Note knob is at its lowest value, you cannot turn it down to select the last note.
+  Use Note <.
+
 ## seqSwitch
 
 - Not tested on the MPC: the switch by a seqSwitch command. Tested in the unit tests only.
@@ -88,7 +104,8 @@
   - Each display change that scalaSeq reports to the MPC makes the MPC call the next audio blocks later. A test without a drag (the rows moved 20 times each second, about 1,000 reports each second) gave 18-20 late blocks each second (4.8 ms instead of 2.9 ms), and no audible crackle.
   - A real drag gave late blocks of up to 6.3 ms and a crackle. Late blocks of about 4.8 ms were not audible.
   - One row step sends about 147 display changes with 16 notes, because the notes change display slots when a note scrolls in or out of view.
-- Possible fixes, not done: keep each note in the same display slot (no visible change), redraw the notes only when the finger lifts, or send the roll updates less often during a drag.
+- 3.1.0 sends at most 6 display changes each 10 ms (the fix for the same clicks in gestureSeq, where it
+  removed them). Not yet checked on the MPC with scalaSeq.
 - Not known: if a drag on other controls (another plugin, the MPC's own screens) also makes the audio crackle.
 
 ## Mask pads (2.6.0)

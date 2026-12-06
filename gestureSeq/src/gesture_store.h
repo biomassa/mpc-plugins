@@ -37,6 +37,7 @@ struct Note
     float start = 0, len = 0;          // steps from the loop start; length in steps
     uint32_t ev0 = 0, evN = 0;         // events in Seq::evs
     uint32_t gen = 0;                  // the merge that added it (0 = loaded)
+    uint32_t id = 0;                   // SEQ page: names the note for the selection (not saved; 0 = not given yet)
     uint8_t ch = 1, key = 60, vel = 100, lift = 0;
     uint8_t prob = 100, cc74 = 64, at = 0, pad = 0;
     int16_t bend = 0;                  // the channel's bend at the note-on (-8192..8191): the LinnStrument sends it first
@@ -140,6 +141,59 @@ inline void addSegment(Seq& q, const Segment& g, const TNote* tn, const TEv* te,
     std::stable_sort(q.fad.begin(), q.fad.end(), [](const FaderEv& a, const FaderEv& b) { return a.t < b.t; });
     q.gen = std::max(q.gen, gen);
     q.take = g.take;
+}
+
+// sorts the notes by start (stable: equal starts keep their order)
+inline void sortNotes(Seq& q)
+{
+    std::stable_sort(q.notes.begin(), q.notes.end(), [](const Note& a, const Note& b) { return a.start < b.start; });
+}
+
+// a copy of notes (with their events) from src, for a clipboard or a paste: the events go to dst.evs
+struct NoteClip { std::vector<Note> notes; std::vector<Ev> evs; };
+inline void clipNote(NoteClip& c, const Seq& src, const Note& n)
+{
+    Note x = n;
+    x.ev0 = (uint32_t)c.evs.size();
+    c.evs.insert(c.evs.end(), src.evs.begin() + n.ev0, src.evs.begin() + n.ev0 + n.evN);
+    c.notes.push_back(x);
+}
+// adds the clip's notes moved by dSt (their events appended to q.evs); returns how many fit (start in [0, steps))
+inline int pasteClip(Seq& q, const NoteClip& c, float dSt, std::vector<uint32_t>* added, uint32_t& nextId)
+{
+    int n = 0;
+    for (const Note& h : c.notes)
+    {
+        const float st = h.start + dSt;
+        if (st < 0 || st >= (float)q.steps) continue;
+        Note x = h;
+        x.start = st;
+        x.ev0 = (uint32_t)q.evs.size();
+        q.evs.insert(q.evs.end(), c.evs.begin() + h.ev0, c.evs.begin() + h.ev0 + h.evN);
+        x.id = ++nextId;
+        if (added) added->push_back(x.id);
+        q.notes.push_back(x);
+        ++n;
+    }
+    sortNotes(q);
+    return n;
+}
+// removes the notes for which del(note) is true and their events (the event store is packed again)
+template <class F> inline void removeNotes(Seq& q, F del)
+{
+    std::vector<Note> keep;
+    std::vector<Ev> evs;
+    keep.reserve(q.notes.size());
+    for (const Note& n : q.notes)
+    {
+        if (del(n)) continue;
+        Note x = n;
+        x.ev0 = (uint32_t)evs.size();
+        evs.insert(evs.end(), q.evs.begin() + n.ev0, q.evs.begin() + n.ev0 + n.evN);
+        keep.push_back(x);
+    }
+    q.notes.swap(keep);
+    q.evs.swap(evs);
 }
 
 // ---- state (little-endian, field by field) ------------------------------------------------------------------------

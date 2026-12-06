@@ -524,8 +524,9 @@ public:
         for (int i = 0; i < kNumParams; ++i) lastSeen_[i] = getNormalised(i);
         for (Touch& t : touch_) t = Touch();
         if (edSeq_ != engSeq_) { engSeq_ = edSeq_; pendSwitch_ = false; }
-        sel_ = std::max(-1, std::min(row().count - 1, sel_));
-        if (sel_ < 0 && row().count > 0) sel_ = 0;
+        refresh();   // 12d: the selection is not loaded, so after a load nothing is selected
+        if (sel_ < 0) refRow_ = selRow_;
+        hitSelPrev_ = (int)std::lround(get(kHitSel));
         viewStart_ = std::max(0, std::min(kMaxSteps - 1, viewStart_));
         cursor_ = std::max(0.0f, std::min((float)kMaxSteps, get(kCursor)));
         echo(kListOpen, 0);
@@ -870,16 +871,17 @@ public:
         if (index >= kLockName0 && index < kLockName0 + 8) { std::lock_guard<std::mutex> l(asMutex_); out = targetName(slotMirror_[4 + index - kLockName0]); return true; }
         for (int r = 0; r < kTrRows; ++r) if (index == trRowIdx(r)) { std::lock_guard<std::mutex> l(asMutex_); out = trackRowText(r); return true; }
         for (int r = 0; r < kPrRows; ++r) if (index == prRowIdx(r)) { std::lock_guard<std::mutex> l(asMutex_); out = paramRowText(r); return true; }
+        if (tSel_.load() == 0 && isHitControl(index)) { out = "-"; return true; }   // 12d: nothing selected
         switch (index)
         {
             case kPbStatus: out = pb_ ? "paramBridge loaded" : "paramBridge not loaded"; return true;
             case kHitSel:
-                if (tSel_.load() == 0) out = "none";
+                if (tSel_.load() == 0) out = "-";
                 else { std::snprintf(b, sizeof b, "%d/%d", tSel_.load(), tCount_.load()); out = b; }
                 return true;
             case kLnStep:   // VEL lane: the selected hit (as Hit); CC lane: the cursor step
                 if (tLnMode_.load() > 0) { std::snprintf(b, sizeof b, "%d", tLnStep_.load()); out = b; }
-                else if (tSel_.load() == 0) out = "none";
+                else if (tSel_.load() == 0) out = "-";
                 else { std::snprintf(b, sizeof b, "%d/%d", tSel_.load(), tCount_.load()); out = b; }
                 return true;
             case kLnValue:  // VEL lane: VEL of the selected hit (%); CC lane: the value at the cursor
@@ -1157,7 +1159,7 @@ private:
         info.name = "percSeq";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'P', 'q');
-        info.version = 2000;
+        info.version = 2100;
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -1169,7 +1171,43 @@ private:
     Sequence& ed() { return model_->seqs[edSeq_]; }
     Row& row() { return ed().rows[selRow_]; }
     Row& rowOf(int r) { return ed().rows[r]; }
-    Hit* selHit() { Row& s = row(); return (sel_ >= 0 && sel_ < s.count) ? &s.hits[sel_] : nullptr; }
+    // 12d (user 2026-12-06, "selected means affected"): (refRow_, sel_) is the first selected hit (leftmost as drawn,
+    // then the lowest row), sel_ -1 = none. The hit controls show it and change every selected hit. Sel Row (selRow_)
+    // follows it when it changes; Sel Row set by hand only changes which row settings are shown.
+    Row& hrow() { return ed().rows[refRow_]; }
+    Hit* selHit() { Row& s = hrow(); return (sel_ >= 0 && sel_ < s.count) ? &s.hits[sel_] : nullptr; }
+    bool firstSel(int& fr, int& fi)
+    {
+        fr = -1; fi = -1;
+        for (int r = 0; r < kRows; ++r)
+        {
+            const Row& w = rowOf(r);
+            for (int i = 0; i < w.count; ++i)
+                if (isSel(w.hits[i])) { if (fr < 0 || w.hits[i].st < rowOf(fr).hits[fi].st - kEps) { fr = r; fi = i; } break; }   // sorted rows
+        }
+        return fr >= 0;
+    }
+    // the reference again from the selection (no knob echo). Sel Row follows it when the selected hits changed, or
+    // when Sel Row showed the reference's row before; Sel Row set by hand to another row stays (user)
+    void refresh()
+    {
+        const bool with = sel_ >= 0 && selRow_ == refRow_;
+        const bool changed = selChanged_;
+        selChanged_ = false;
+        int fr, fi;
+        if (!firstSel(fr, fi)) { sel_ = -1; return; }
+        refRow_ = fr; sel_ = fi;
+        if ((changed || with) && refRow_ != selRow_) { selRow_ = refRow_; echoRow(); }
+    }
+    bool refStale() { int fr, fi; return firstSel(fr, fi) ? (fr != refRow_ || fi != sel_) : sel_ >= 0; }
+    void syncRef() { refresh(); viewDirty_ = true; echoHit(); }
+    void selectAlone(int r, int i)
+    {
+        clearSel();
+        Row& w = rowOf(r);
+        if (i >= 0 && i < w.count) setSel(w.hits[i], true);
+        syncRef();
+    }
     Tables& tab(int set, int r) { return tables_[set * kRows + r]; }
     const Row& playRow(int r) const { return model_->seqs[engSeq_].rows[r]; }
     // A choice parameter as the MPC shows it (rounded down, see scalaSeq 2.3.1).
@@ -1227,7 +1265,7 @@ private:
         clearSelIn(ed());   // selection phase: the selection and the UNDO history belong to the edited sequence
         dropUndo();
         edSeq_ = q;
-        sel_ = row().count > 0 ? 0 : -1;
+        sel_ = -1;
         if (edSeq_ != engSeq_)
         {
             pendSwitch_ = true;
@@ -1603,6 +1641,7 @@ private:
     // ---- edits ------------------------------------------------------------------------------------
     void pollEdits()
     {
+        if (gMode_ == 0 && refStale()) syncRef();   // 12d: the reference is always the first selected hit
         for (int i = kFirstEdit; i <= kLastEdit; ++i)
         {
             const float v = getNormalised(i);
@@ -1790,8 +1829,11 @@ private:
         Row& s = row();
         Hit* h = selHit();
         auto put = [&](std::atomic<int>& a, int v) { return a.exchange(v) != v ? 1 : 0; };   // int: every field is updated
-        const bool selCh = put(tSel_, h ? sel_ + 1 : 0) | put(tCount_, s.count);
+        const int was = tSel_.load();
+        const bool selCh = put(tSel_, h ? sel_ + 1 : 0) | put(tCount_, h ? hrow().count : s.count);
         if (selCh) textNotify(kHitSel);
+        if ((was == 0) != (h == nullptr))   // 12d: the "-" texts come and go
+            for (int j = 0; j < kNumParams; ++j) if (isHitControl(j)) textNotify(j);
         for (int l = 0; l < kLanes; ++l)
         {
             int eff = 0;
@@ -1842,7 +1884,7 @@ private:
     {
         viewDirty_ = true;
         Hit* h = selHit();
-        if (!h) { for (int l = 0; l < kLanes; ++l) laneOp_[l].store(0); for (int k = 0; k < kLocks; ++k) echo(lockParam(k), -1); echoKnobs(); return; }
+        if (!h) { for (int l = 0; l < kLanes; ++l) laneOp_[l].store(0); echoKnobs(); echoLaneKnobs(); return; }   // 12d: the texts show "-"
         for (int k = 0; k < kLocks; ++k) echo(lockParam(k), (float)h->lock[k]);   // direct-params: 8 locks
         echo(kVel, h->v * 100); echo(kRatch, h->r); echo(kFade, h->fd); echo(kDuty, h->d);
         for (int l = 0; l < kLanes; ++l)
@@ -1860,9 +1902,9 @@ private:
         echo(kSequence, (float)(edSeq_ + 1));
         echo(kViewStart, (float)(page() + 1));
         echo(kSelRow, (float)(selRow_ + 1));
-        echo(kHitRow, (float)(selRow_ + 1));
         Hit* h = selHit();
         if (!h) return;
+        echo(kHitRow, (float)(refRow_ + 1));
         const float q = snapQ();
         const float base = h->st - h->nd / 96.0f;   // the Move position
         echo(kHitSel, (float)(sel_ + 1));
@@ -1888,7 +1930,7 @@ private:
         {
             Hit* h = selHit();
             tLnStep_.store(h ? sel_ + 1 : 0);
-            tSel_.store(h ? sel_ + 1 : 0); tCount_.store(row().count);   // the text of Lane Step reads these
+            tSel_.store(h ? sel_ + 1 : 0); tCount_.store(h ? hrow().count : row().count);   // the text of Lane Step reads these
             tLnVal_.store(h ? (int)std::lround(h->v * 100) : 0);
             if (h) { echo(kLnStep, (float)(sel_ + 1)); echo(kLnValue, std::round(h->v * kValMax)); }
         }
@@ -1929,7 +1971,7 @@ private:
     void selectRow(int r)
     {
         r = std::max(0, std::min(kRows - 1, r));
-        if (r != selRow_) { selRow_ = r; sel_ = row().count > 0 ? 0 : -1; }
+        if (r != selRow_) selRow_ = r;   // 12d: the selection and the hit controls stay
         echoRow();
         echoHit();
         echoAssign();
@@ -2474,9 +2516,9 @@ private:
     int page() const { return viewStart_ / std::max(1, (int)zoom()); }
 
     // move hit i of the selected row to start st (keeps the list sorted); returns its new index
-    int moveHit(int i, float st)
+    int moveHit(int r, int i, float st)   // hit i of row r to start st (keeps the row sorted); its new index
     {
-        Row& s = row();
+        Row& s = rowOf(r);
         Hit moved = s.hits[i];
         moved.st = st;
         s.remove(i);
@@ -2518,7 +2560,7 @@ private:
         clearSel();   // selection phase: a sequence paste or clear ends the selection and the UNDO history
         dropUndo();
         for (int r = 0; r < kRows; ++r) markRow(r);
-        sel_ = row().count > 0 ? 0 : -1;
+        sel_ = -1;
         echoRow();
         echoHit();
         setPage(page());
@@ -2530,19 +2572,18 @@ private:
     // and go to the next free one in that direction.
     void stepButton(int i)
     {
-        Row& s = row();
+        Row& s = hrow();
         Hit* h = selHit();
         const int dir = (i == kHitNext || i == kRowNext || i == kMoveNext || i == kLenNext || i == kSelRowNext) ? 1 : -1;
         switch (i)
         {
             case kHitPrev: case kHitNext:
-                if (h && group()) { stepLead(dir); echoHit(); keepVisible(); }   // selection phase
-                else if (s.count > 0) { sel_ = std::max(0, std::min(s.count - 1, sel_ + dir)); echoHit(); keepVisible(); }
+                stepHit(dir);
                 break;
             case kRowPrev: case kRowNext:
                 if (!h) break;
-                if (group()) { onEdit(kHitRow, (float)(selRow_ + 1 + dir)); break; }   // selection phase: the group, one row
-                for (int r = selRow_ + dir; r >= 0 && r < kRows; r += dir)
+                if (group()) { onEdit(kHitRow, (float)(refRow_ + 1 + dir)); break; }   // selection phase: the group, one row
+                for (int r = refRow_ + dir; r >= 0 && r < kRows; r += dir)
                     if (moveToRow(r, h->st)) { echoRow(); echoHit(); preview(); break; }
                 break;
             case kMovePrev: case kMoveNext:
@@ -2570,28 +2611,48 @@ private:
         }
     }
 
+    // hit fi of row fr to row r (same start; length clipped to that row); the new index, -1 if it does not fit
+    int hitToRow(int fr, int fi, int r, float st)
+    {
+        if (r == fr) return -1;
+        Row& from = rowOf(fr);
+        if (fi < 0 || fi >= from.count) return -1;
+        Row& to = rowOf(r);
+        if (st >= to.steps - kEps) return -1;
+        const float len = std::min(from.hits[fi].len, to.steps - st);
+        if (len < kMinLen || !to.fits(st, len, -1) || to.full()) return -1;   // kept hits count too
+        Hit moved = from.hits[fi];
+        moved.st = st; moved.len = len;
+        from.remove(fi);
+        markRow(fr);
+        const int idx = to.insert(moved);
+        markRow(r);
+        return idx;
+    }
+    // the one selected hit to row r; Sel Row follows it
     bool moveToRow(int r, float st)
     {
-        if (r == selRow_) return false;
-        Hit* h = selHit();
-        if (!h) return false;
-        Row& to = rowOf(r);
-        if (st >= to.steps - kEps) return false;
-        const float len = std::min(h->len, to.steps - st);
-        if (len < kMinLen || !to.fits(st, len, -1) || to.full()) return false;   // kept hits count too
-        Hit moved = *h;
-        moved.st = st; moved.len = len;
-        row().remove(sel_);
-        markRow(selRow_);
-        selRow_ = r;
-        sel_ = to.insert(moved);
-        markRow(r);
+        if (!selHit() || hitToRow(refRow_, sel_, r, st) < 0) return false;
+        refresh();
         return true;
+    }
+    // 12d: the Hit knob and Hit < >: the next / previous hit alone, from the first selected; with nothing selected, or
+    // with Sel Row set by hand to another row (user): > the first hit of Sel Row, < the last one
+    void stepHit(int dir)
+    {
+        if (selHit() && refRow_ == selRow_) { selectAlone(refRow_, std::max(0, std::min(hrow().count - 1, sel_ + dir))); keepVisible(); return; }
+        const int c = row().count;
+        if (c > 0) { selectAlone(selRow_, dir > 0 ? 0 : c - 1); keepVisible(); }
     }
 
     static bool isHitKnob(int i)
     {
         return i == kHitRow || i == kMove || i == kLen || i == kNudge || i == kVel || i == kRatch || i == kFade || i == kDuty;
+    }
+    // 12d: the controls that show the first selected hit ("-" when nothing is selected)
+    static bool isHitControl(int i)
+    {
+        return isHitKnob(i) || i == kHitSel || (i >= kLane0 && i < kPool0) || (i >= kLock0 && i < kLock0 + 4) || (i >= kLock4 && i < kLock4 + 4);
     }
     // edits that UNDO records too (user, during the build): chance and lock edits of hits (merged per knob like the hit
     // knobs), DELETE, Clear Note and Clear All (one step each)
@@ -2614,20 +2675,21 @@ private:
         if (isUndoEdit(i)) knobUndoAfter();
         if (i == kDelete || i == kClearNote || i == kClearAll) { undoOpen_ = false; undoKnob_ = -1; }
     }
-    bool group() { return leadSel() && selCount() > 1; }
+    bool group() { return selCount() > 1; }   // 12d: from 2 selected hits the group rules apply
     void onEditInner(int i, float v)
     {
         trustRestored_ = false;
-        Row& s = row();
+        Row& s = row();     // the Sel Row settings
+        Row& hs = hrow();   // the row of the first selected hit
         Hit* h = selHit();
         const int iv = (int)std::lround(v);
         const bool grp = isHitKnob(i) && h && group();   // selection phase: relative on every selected hit
         if (grp && i != kHitRow && i != kMove && i != kLen && i != kNudge)
         {
-            if (i == kVel) { const float d = v / 100 - h->v; forSel([&](Hit& x, Row&, int) { x.v = std::max(0.0f, std::min(1.0f, x.v + d)); }, false); }
-            if (i == kRatch) { const int d = iv - h->r; forSel([&](Hit& x, Row&, int) { x.r = (int8_t)std::max(1, std::min(8, x.r + d)); }, false); }
-            if (i == kFade) { const int d = iv - h->fd; forSel([&](Hit& x, Row&, int) { x.fd = (int8_t)std::max(-50, std::min(50, x.fd + d)); }, false); }
-            if (i == kDuty) { const float d = v - h->d; forSel([&](Hit& x, Row&, int) { x.d = std::max(0.05f, std::min(0.95f, x.d + d)); }, false); }
+            if (i == kVel) { const float d = v / 100 - h->v; forSel([&](Hit& x, Row&, int) { x.v = std::max(0.0f, std::min(1.0f, x.v + d)); }, -1, -1); }
+            if (i == kRatch) { const int d = iv - h->r; forSel([&](Hit& x, Row&, int) { x.r = (int8_t)std::max(1, std::min(8, x.r + d)); }, -1, -1); }
+            if (i == kFade) { const int d = iv - h->fd; forSel([&](Hit& x, Row&, int) { x.fd = (int8_t)std::max(-50, std::min(50, x.fd + d)); }, -1, -1); }
+            if (i == kDuty) { const float d = v - h->d; forSel([&](Hit& x, Row&, int) { x.d = std::max(0.05f, std::min(0.95f, x.d + d)); }, -1, -1); }
             echoHit();
             return;
         }
@@ -2636,29 +2698,29 @@ private:
             const float q = snapQ();
             if (i == kHitRow)
             {
-                const int dRow = std::max(0, std::min(kRows - 1, iv - 1)) - selRow_;
-                if (dRow != 0 && groupFits(0, dRow, selRow_, h->st)) { groupMove(0, dRow, false); preview(); }
+                const int dRow = std::max(0, std::min(kRows - 1, iv - 1)) - refRow_;
+                if (dRow != 0 && groupFits(0, dRow, refRow_, sel_, refRow_, h->st)) { groupMove(0, dRow, false); preview(); }
             }
             else if (i == kMove)
             {
                 const float st = std::max(0.0f, iv * q + h->nd / 96.0f);
-                if (std::fabs(st - h->st) > kEps && groupFits(st - h->st, 0, selRow_, h->st)) groupMove(st - h->st, 0, false);
+                if (std::fabs(st - h->st) > kEps && groupFits(st - h->st, 0, refRow_, sel_, refRow_, h->st)) groupMove(st - h->st, 0, false);
                 keepVisible();
             }
             else if (i == kLen)
             {
-                const float len = std::max(kMinLen, std::min(iv * q, s.maxLen(h->st, sel_)));
-                if (std::fabs(len - h->len) > kEps) groupLen(len - h->len, false);
+                const float len = std::max(kMinLen, std::min(iv * q, hs.maxLen(h->st, sel_)));
+                if (std::fabs(len - h->len) > kEps) groupLen(len - h->len, -1, -1);
             }
             else if (i == kNudge)
             {
                 const int d = std::max(-96, std::min(96, iv)) - h->nd;
                 bool ok = d != 0;
-                forSel([&](Hit& x, Row&, int) { if (x.nd + d < -96 || x.nd + d > 96) ok = false; }, false);
-                if (ok && groupFits(d / 96.0f, 0, selRow_, h->st))
+                forSel([&](Hit& x, Row&, int) { if (x.nd + d < -96 || x.nd + d > 96) ok = false; }, -1, -1);
+                if (ok && groupFits(d / 96.0f, 0, refRow_, sel_, refRow_, h->st))
                 {
                     groupMove(d / 96.0f, 0, false);
-                    forSel([&](Hit& x, Row&, int) { x.nd = (int16_t)(x.nd + d); }, false);
+                    forSel([&](Hit& x, Row&, int) { x.nd = (int16_t)(x.nd + d); }, -1, -1);
                 }
             }
             echoRow();
@@ -2695,8 +2757,8 @@ private:
                 }
                 break;
             case kHitRow:
-                if (h && iv - 1 != selRow_ && moveToRow(std::max(0, std::min(kRows - 1, iv - 1)), h->st)) { echoRow(); echoHit(); preview(); }
-                else echo(kHitRow, (float)(selRow_ + 1));   // no hit, or it does not fit there
+                if (h && iv - 1 != refRow_ && moveToRow(std::max(0, std::min(kRows - 1, iv - 1)), h->st)) { echoRow(); echoHit(); preview(); }
+                else if (h) echo(kHitRow, (float)(refRow_ + 1));   // it does not fit there
                 break;
             case kRNote: s.note = std::max(0, std::min(127, iv)); viewDirty_ = true; savedDirty_ = true; break;
             case kRVel: s.vel = std::max(0.0f, std::min(100.0f, v)); savedDirty_ = true; break;
@@ -2713,10 +2775,10 @@ private:
                 const bool endAtLast = s.rEnd >= s.steps - 1;
                 // 2026-11-22 (user): hits outside the new Steps are kept, not deleted (common/kept_hits.h)
                 s.setSteps(std::max(1, std::min(kMaxSteps, iv)), keptScratch_);
-                for (int k = s.count; k < s.count + s.kept; ++k) setSel(s.hits[k], false);   // selection phase: kept hits are not selected
+                for (int k = s.count; k < s.count + s.kept; ++k) { if (isSel(s.hits[k])) selChanged_ = true; setSel(s.hits[k], false); }   // selection phase: kept hits are not selected
                 if (endAtLast) s.rEnd = s.steps - 1;
             }
-                sel_ = std::min(sel_, s.count - 1);
+                refresh();
                 echo(kRStart, s.rStart + 1); echo(kREnd, s.rEnd + 1);
                 markRow(selRow_); echoHit();
                 break;
@@ -2735,16 +2797,20 @@ private:
             case kGroup: case kStepEntry: viewDirty_ = true; break;
             case kZoom: setPage(viewStart_ / (int)zoom()); keepVisible(); viewDirty_ = true; break;
             case kHitSel:
-                if (h && group()) { if (iv - 1 != sel_) stepLead(iv - 1 > sel_ ? 1 : -1); echoHit(); keepVisible(); }   // selection phase
-                else if (s.count > 0) { sel_ = std::max(0, std::min(s.count - 1, iv - 1)); echoHit(); keepVisible(); }
+            {   // 12d: the hit there alone; nothing selected (or Sel Row by hand elsewhere): up = first, down = last
+                const int prev = hitSelPrev_;
+                hitSelPrev_ = iv;
+                if (h && refRow_ == selRow_) { if (iv - 1 != sel_) { selectAlone(refRow_, std::max(0, std::min(hs.count - 1, iv - 1))); keepVisible(); } else echoHit(); }
+                else if (iv != prev) stepHit(iv > prev ? 1 : -1);
                 break;
+            }
             case kMove:
                 if (h)
                 {
                     // 1.1: the Move position is on a snap line; Nudge stays as it is
                     const float q = snapQ();
-                    const float st = std::max(0.0f, std::min((float)s.steps - h->len, iv * q + h->nd / 96.0f));   // end stops at the row end
-                    if (std::fabs(st - h->st) > kEps && s.fits(st, h->len, sel_)) { sel_ = moveHit(sel_, st); markRow(selRow_); }
+                    const float st = std::max(0.0f, std::min((float)hs.steps - h->len, iv * q + h->nd / 96.0f));   // end stops at the row end
+                    if (std::fabs(st - h->st) > kEps && hs.fits(st, h->len, sel_)) { sel_ = moveHit(refRow_, sel_, st); markRow(refRow_); }
                     echoHit();
                     keepVisible();
                 }
@@ -2753,8 +2819,8 @@ private:
                 if (h)
                 {
                     const float q = snapQ();
-                    const float len = std::max(kMinLen, std::min(iv * q, s.maxLen(h->st, sel_)));
-                    if (std::fabs(len - h->len) > kEps) { h->len = len; markRow(selRow_); }
+                    const float len = std::max(kMinLen, std::min(iv * q, hs.maxLen(h->st, sel_)));
+                    if (std::fabs(len - h->len) > kEps) { h->len = len; markRow(refRow_); }
                     echo(kLen, (float)std::max(1L, std::lround(h->len / q)));
                 }
                 break;
@@ -2765,13 +2831,13 @@ private:
                     const float base = h->st - h->nd / 96.0f;
                     const int nd = std::max(-96, std::min(96, iv));
                     const float st = base + nd / 96.0f;
-                    if (st >= -kEps && st + h->len <= s.steps + kEps && s.fits(std::max(0.0f, st), h->len, sel_))
+                    if (st >= -kEps && st + h->len <= hs.steps + kEps && hs.fits(std::max(0.0f, st), h->len, sel_))
                     {
-                        if (std::fabs(st - h->st) > kEps) sel_ = moveHit(sel_, std::max(0.0f, st));
-                        row().hits[sel_].nd = (int16_t)nd;
-                        markRow(selRow_);
+                        if (std::fabs(st - h->st) > kEps) sel_ = moveHit(refRow_, sel_, std::max(0.0f, st));
+                        hrow().hits[sel_].nd = (int16_t)nd;
+                        markRow(refRow_);
                     }
-                    echo(kNudge, (float)row().hits[sel_].nd);
+                    echo(kNudge, (float)hrow().hits[sel_].nd);
                 }
                 break;
             case kViewStart: setPage(iv - 1); break;
@@ -2799,10 +2865,9 @@ private:
                 const int k = i < kLock4 ? i - kLock0 : 4 + (i - kLock4);
                 if (h)
                 {
-                    h->lock[k] = (int16_t)std::max(-1, std::min(kValMax, iv)); markRow(selRow_);
-                    if (group()) { const int16_t lv = h->lock[k]; forSel([&](Hit& x, Row&, int) { x.lock[k] = lv; }, true); }   // user: all selected
+                    h->lock[k] = (int16_t)std::max(-1, std::min(kValMax, iv)); markRow(refRow_);
+                    if (group()) { const int16_t lv = h->lock[k]; forSel([&](Hit& x, Row&, int) { x.lock[k] = lv; }, refRow_, sel_); }   // user: all selected
                 }
-                else echo(i, -1);
                 break;
             }
             case kLockCC0: case kLockCC0 + 1: case kLockCC0 + 2: case kLockCC0 + 3:
@@ -2815,7 +2880,7 @@ private:
             {
                 const int ls = choiceAt(kLaneSel);
                 if (ls > 0) lnCur_[selRow_][ls - 1] = std::max(0, std::min((int)row().lane[ls - 1].steps - 1, iv - 1));
-                else if (s.count > 0) { sel_ = std::max(0, std::min(s.count - 1, iv - 1)); echoHit(); keepVisible(); }
+                else if (s.count > 0) { selectAlone(selRow_, std::max(0, std::min(s.count - 1, iv - 1))); keepVisible(); }   // 12d: alone
                 echoLaneKnobs();
                 break;
             }
@@ -2823,7 +2888,12 @@ private:
             {
                 const int ls = choiceAt(kLaneSel);
                 if (ls > 0) { row().lane[ls - 1].val[lnCur_[selRow_][ls - 1]] = (uint16_t)std::max(0, std::min(kValMax, iv)); savedDirty_ = true; }
-                else if (h) { h->v = std::max(0.01f, std::min(1.0f, iv / (float)kValMax)); markRow(selRow_); echo(kVel, h->v * 100); }
+                else if (h)   // 12d: every selected hit by the same amount
+                {
+                    const float d = std::max(0.01f, std::min(1.0f, iv / (float)kValMax)) - h->v;
+                    forSel([&](Hit& x, Row&, int) { x.v = std::max(0.01f, std::min(1.0f, x.v + d)); }, -1, -1);
+                    echo(kVel, h->v * 100);
+                }
                 echoLaneKnobs();
                 break;
             }
@@ -2850,19 +2920,19 @@ private:
             case kMovePrev: case kMoveNext: case kLenPrev: case kLenNext: case kSelRowPrev: case kSelRowNext:
                 if (v >= 0.5f) { stepButton(i); echo(i, 0); }
                 break;
-            case kVel: if (h) { h->v = v / 100; markRow(selRow_); } break;
-            case kRatch: if (h) { h->r = (int8_t)iv; markRow(selRow_); } break;
-            case kFade: if (h) { h->fd = (int8_t)iv; markRow(selRow_); } break;
-            case kDuty: if (h) { h->d = v; markRow(selRow_); } break;
+            case kVel: if (h) { h->v = v / 100; markRow(refRow_); } break;
+            case kRatch: if (h) { h->r = (int8_t)iv; markRow(refRow_); } break;
+            case kFade: if (h) { h->fd = (int8_t)iv; markRow(refRow_); } break;
+            case kDuty: if (h) { h->d = v; markRow(refRow_); } break;
             case kCursor: cursor_ = std::max(0.0f, std::min((float)maxSteps() - snapQ(), snapTo(v))); viewDirty_ = true; break;
             case kClearNote:
                 if (v >= 0.5f)
                 {
                     if (h)
                     {
-                        if (group()) forSel([&](Hit& x, Row&, int) { for (Cell& c : x.ch) clearCell(c); }, false);   // user: all selected
+                        if (group()) forSel([&](Hit& x, Row&, int) { for (Cell& c : x.ch) clearCell(c); }, -1, -1);   // user: all selected
                         else for (Cell& c : h->ch) clearCell(c);
-                        markRow(selRow_);
+                        markRow(refRow_);
                     }
                     echo(kClearNote, 0);
                     echoHit();
@@ -2908,8 +2978,8 @@ private:
                         c.amt = (uint8_t)a;
                         if (a != iv) echo(i, a);
                     }
-                    if (group()) { const Cell src = c; forSel([&](Hit& x, Row&, int) { copyCell(x.ch[l], src); }, true); }   // user: the lead's lane on all
-                    markRow(selRow_);
+                    if (group()) { const Cell src = c; forSel([&](Hit& x, Row&, int) { copyCell(x.ch[l], src); }, refRow_, sel_); }   // user: the lane on all selected
+                    markRow(refRow_);
                 }
                 else if (i >= kPool0 && i < kPool0 + kRows)
                 {
@@ -2921,34 +2991,38 @@ private:
         }
     }
 
-    void deleteSelected()
+    void deleteSelected()   // 12d: every selected hit (the UNDO step is opened by onEdit)
     {
-        Row& s = row();
-        if (sel_ < 0 || sel_ >= s.count) return;
-        s.remove(sel_);
-        sel_ = std::min(sel_, s.count - 1);
-        markRow(selRow_);
-        echoHit();
+        for (int r = 0; r < kRows; ++r)
+        {
+            Row& w = rowOf(r);
+            bool any = false;
+            for (int i = w.count - 1; i >= 0; --i) if (isSel(w.hits[i])) { w.remove(i); any = true; selChanged_ = true; }
+            if (any) markRow(r);
+        }
+        savedDirty_ = true;
+        syncRef();
     }
 
     // a short preview of the selected hit's row (touch and knob edits)
-    void preview()
+    void preview(int r = -1, int i = -1)   // the reference hit, or hit i of row r
     {
-        if (!selHit()) return;
+        if (r < 0) { r = refRow_; i = sel_; }
+        const Row& w = rowOf(r);
+        if (i < 0 || i >= w.count) return;
         const uint8_t ch = (uint8_t)(std::max(1, std::min(16, getInt(kOutCh))) - 1);
         if (previewNote_ >= 0) sendNow((uint8_t)(0x80 | ch), (uint8_t)previewNote_, 0);
-        previewNote_ = row().note;
-        sendNow((uint8_t)(0x90 | ch), (uint8_t)previewNote_, (uint8_t)velByte(selHit()->v * row().vel / 100.0f));
+        previewNote_ = w.note;
+        sendNow((uint8_t)(0x90 | ch), (uint8_t)previewNote_, (uint8_t)velByte(w.hits[i].v * w.vel / 100.0f));
         previewOffMs_ = msNow() + 200;
         previewSent_ = true;
     }
 
     struct HitList { int count = 0, kept = 0, steps = kMaxSteps; Hit hits[kMaxHits]; };
-    struct UndoSnap { HitList rows[kRows]; int lead = 0, leadRow = 0; };   // with the lead hit
+    struct UndoSnap { HitList rows[kRows]; };
     struct GHit { int r = 0; Hit h; };
     // ===== audio thread: selection, UNDO, group edits (selection phase, user 2026-12-05) ===========
     int tool() const { return choiceAt(kTool); }
-    bool leadSel() { Hit* h = selHit(); return h && isSel(*h); }
     int selCount()
     {
         int n = 0;
@@ -2960,49 +3034,8 @@ private:
     {
         for (Row& w : q.rows) for (int i = 0; i < w.count + w.kept; ++i) setSel(w.hits[i], false);
     }
-    void clearSel() { clearSelIn(ed()); viewDirty_ = true; }
-    void selectAll() { for (int r = 0; r < kRows; ++r) { Row& w = rowOf(r); for (int i = 0; i < w.count; ++i) setSel(w.hits[i], true); } viewDirty_ = true; }
-    // the lead hit: the first selected hit in time (then row) order
-    void leadToFirstSel()
-    {
-        int br = -1, bi = -1;
-        for (int r = 0; r < kRows; ++r)
-        {
-            const Row& w = rowOf(r);
-            for (int i = 0; i < w.count; ++i)
-                if (isSel(w.hits[i]) && (br < 0 || w.hits[i].st < rowOf(br).hits[bi].st - kEps)) { br = r; bi = i; break; }
-        }
-        if (br < 0) return;
-        if (br != selRow_) { selRow_ = br; echoRow(); }
-        sel_ = bi;
-        echoHit();
-    }
-    // the Hit knob with a selection: the next / previous selected hit in time (then row) order
-    void stepLead(int dir)
-    {
-        Hit* h = selHit();
-        if (!h) return;
-        const float st0 = h->st;
-        const int r0 = selRow_;
-        int br = -1, bi = -1;
-        auto before = [](float a, int ra, float b, int rb) { return a < b - kEps || (std::fabs(a - b) <= kEps && ra < rb); };
-        for (int r = 0; r < kRows; ++r)
-        {
-            const Row& w = rowOf(r);
-            for (int i = 0; i < w.count; ++i)
-            {
-                if (!isSel(w.hits[i]) || (r == r0 && i == sel_)) continue;
-                const float st = w.hits[i].st;
-                const bool ok = dir > 0 ? before(st0, r0, st, r) : before(st, r, st0, r0);
-                if (!ok) continue;
-                if (br < 0 || (dir > 0 ? before(st, r, rowOf(br).hits[bi].st, br) : before(rowOf(br).hits[bi].st, br, st, r))) { br = r; bi = i; }
-            }
-        }
-        if (br < 0) return;
-        if (br != selRow_) { selRow_ = br; echoRow(); }
-        sel_ = bi;
-    }
-
+    void clearSel() { clearSelIn(ed()); selChanged_ = true; viewDirty_ = true; }
+    void selectAll() { for (int r = 0; r < kRows; ++r) { Row& w = rowOf(r); for (int i = 0; i < w.count; ++i) setSel(w.hits[i], true); } selChanged_ = true; viewDirty_ = true; }
     // UNDO: one step = the hit lists of the edited sequence before an edit. beginUndo() copies them into the open
     // step; endUndo() keeps it only when the hits changed (the selection flag does not count).
     static bool hitEq(const Hit& a, const Hit& b)
@@ -3019,7 +3052,7 @@ private:
             std::memcpy(L.hits, w.hits, sizeof(Hit) * (size_t)(w.count + w.kept));
         }
     }
-    void beginUndo() { snapInto(undo_[kUndo]); undo_[kUndo].lead = sel_; undo_[kUndo].leadRow = selRow_; undoOpen_ = true; }
+    void beginUndo() { snapInto(undo_[kUndo]); undoOpen_ = true; }
     bool undoChanged()
     {
         const UndoSnap& u = undo_[kUndo];
@@ -3043,6 +3076,8 @@ private:
     void dropUndo() { undoN_ = 0; undoOpen_ = false; undoKnob_ = -1; }
     void restoreSnap(const UndoSnap& u)
     {
+        int before[kRows];
+        for (int r = 0; r < kRows; ++r) { before[r] = 0; const Row& w = rowOf(r); for (int i = 0; i < w.count; ++i) before[r] += isSel(w.hits[i]) ? 1 : 0; }
         for (int r = 0; r < kRows; ++r)
         {
             Row& w = rowOf(r);
@@ -3053,13 +3088,15 @@ private:
             w.fromList(keptScratch_, n);
             markRow(r);
         }
-        // the lead hit and its row as they were before the step (user 2026-12-06: Sel Row goes back to the lead's row)
-        if (u.leadRow != selRow_) { selRow_ = std::max(0, std::min(kRows - 1, u.leadRow)); echoRow(); }
-        sel_ = u.lead;
-        sel_ = std::max(-1, std::min(row().count - 1, sel_));
-        if (sel_ < 0 && row().count > 0) sel_ = 0;
+        for (int r = 0; r < kRows; ++r)   // the selected hits changed (not only moved): Sel Row follows
+        {
+            int n = 0;
+            const Row& w = rowOf(r);
+            for (int i = 0; i < w.count; ++i) n += isSel(w.hits[i]) ? 1 : 0;
+            if (n != before[r]) selChanged_ = true;
+        }
         savedDirty_ = true;
-        echoHit();
+        syncRef();   // 12d: the selection as it was before the step
     }
     void doUndo()
     {
@@ -3073,20 +3110,16 @@ private:
     void knobUndoBefore(int i) { if (i != undoKnob_) { undoKnob_ = i; beginUndo(); } }
     void knobUndoAfter() { if (undoOpen_) endUndo(); }
 
-    // the hits the header actions take: the selection, or the lead hit when nothing is selected
-    int collect(bool all)
+    // the hits the header actions take: the selection (12d: nothing selected = nothing)
+    int collect()
     {
         int n = 0;
-        if (all)
-        {
-            for (int r = 0; r < kRows; ++r) { const Row& w = rowOf(r); for (int i = 0; i < w.count; ++i) if (isSel(w.hits[i])) { gScratch_[n].r = r; gScratch_[n].h = w.hits[i]; ++n; } }
-        }
-        else if (Hit* h = selHit()) { gScratch_[0].r = selRow_; gScratch_[0].h = *h; n = 1; }
+        for (int r = 0; r < kRows; ++r) { const Row& w = rowOf(r); for (int i = 0; i < w.count; ++i) if (isSel(w.hits[i])) { gScratch_[n].r = r; gScratch_[n].h = w.hits[i]; ++n; } }
         return n;
     }
     // does the selection fit dSt steps later and dRow rows up? Only unselected hits are in the way (the selected
-    // ones move together). The lead hit counts at (lr, lst) (its place before a drag).
-    bool groupFits(float dSt, int dRow, int lr, float lst)
+    // ones move together). Hit gi of row gr (the dragged hit) counts at (lr, lst), its place before the drag.
+    bool groupFits(float dSt, int dRow, int gr, int gi, int lr, float lst)
     {
         int moved[kRows] = {}, in[kRows] = {};
         for (int r = 0; r < kRows; ++r)
@@ -3095,7 +3128,7 @@ private:
             for (int i = 0; i < w.count; ++i)
             {
                 if (!isSel(w.hits[i])) continue;
-                const bool lead = r == selRow_ && i == sel_;
+                const bool lead = r == gr && i == gi;
                 const int fr = lead ? lr : r;
                 const float st = (lead ? lst : w.hits[i].st) + dSt;
                 const int tr = fr + dRow;
@@ -3115,9 +3148,9 @@ private:
         for (int r = 0; r < kRows; ++r) if (rowOf(r).count + rowOf(r).kept - moved[r] + in[r] > kMaxHits) return false;
         return true;
     }
-    // move every selected hit dSt steps and dRow rows (check groupFits first). The lead hit stays the lead; with
-    // nd0 its Nudge is set to 0 (a touch move).
-    void groupMove(float dSt, int dRow, bool nd0)
+    // move every selected hit dSt steps and dRow rows (check groupFits first). With nd0 the Nudge of hit gi of row
+    // gr (the dragged hit) is set to 0 (a touch move).
+    void groupMove(float dSt, int dRow, bool nd0, int gr = -1, int gi = -1)
     {
         int n = 0, lead = -1;
         for (int r = 0; r < kRows; ++r)
@@ -3126,37 +3159,27 @@ private:
             for (int i = w.count - 1; i >= 0; --i)
                 if (isSel(w.hits[i]))
                 {
-                    if (r == selRow_ && i == sel_) lead = n;
+                    if (r == gr && i == gi) lead = n;
                     gScratch_[n].r = r; gScratch_[n].h = w.hits[i]; ++n;
                     w.remove(i);
                     markRow(r);
                 }
         }
-        int lr = selRow_, li = -1;
         for (int k = 0; k < n; ++k)
         {
             Hit h = gScratch_[k].h;
             h.st = std::max(0.0f, h.st + dSt);
             if (k == lead && nd0) h.nd = 0;
             const int tr = gScratch_[k].r + dRow;
-            const int idx = rowOf(tr).insert(h);
+            rowOf(tr).insert(h);
             markRow(tr);
-            if (k == lead) { lr = tr; li = idx; }
-        }
-        // indices in a row shift with later inserts: find the lead again by its start
-        if (lead >= 0)
-        {
-            const float lst = std::max(0.0f, gScratch_[lead].h.st + dSt);
-            const Row& w = rowOf(lr);
-            for (int i = 0; i < w.count; ++i) if (std::fabs(w.hits[i].st - lst) < kEps) { li = i; break; }
-            if (lr != selRow_) { selRow_ = lr; echoRow(); }
-            sel_ = li;
         }
         savedDirty_ = true;
+        refresh();
     }
-    // relative changes of the selected hits (knobs and the length drag). f(hit, row) changes one hit; the lead was
-    // already changed when skipLead.
-    template <class F> void forSel(F f, bool skipLead)
+    // relative changes of the selected hits (knobs and the length drag). f(hit, row) changes one hit; hit si of row
+    // sr was already changed (-1 = none).
+    template <class F> void forSel(F f, int sr, int si)
     {
         for (int r = 0; r < kRows; ++r)
         {
@@ -3164,7 +3187,7 @@ private:
             bool any = false;
             for (int i = 0; i < w.count; ++i)
             {
-                if (!isSel(w.hits[i]) || (skipLead && r == selRow_ && i == sel_)) continue;
+                if (!isSel(w.hits[i]) || (r == sr && i == si)) continue;
                 f(w.hits[i], w, i);
                 any = true;
             }
@@ -3172,29 +3195,25 @@ private:
         }
         savedDirty_ = true;
     }
-    void groupLen(float dLen, bool skipLead)
+    void groupLen(float dLen, int sr, int si)
     {
-        forSel([&](Hit& h, Row& w, int i) { h.len = std::max(std::min(minLen(), w.maxLen(h.st, i)), std::min(w.maxLen(h.st, i), h.len + dLen)); }, skipLead);
+        forSel([&](Hit& h, Row& w, int i) { h.len = std::max(std::min(minLen(), w.maxLen(h.st, i)), std::min(w.maxLen(h.st, i), h.len + dLen)); }, sr, si);
     }
     // a hit of row r removed (keeps the lead index right)
     void removeHit(int r, int i)
     {
         Row& w = rowOf(r);
+        if (isSel(w.hits[i])) selChanged_ = true;
         w.remove(i);
         markRow(r);
-        if (r == selRow_)
-        {
-            if (i < sel_) --sel_;
-            else if (i == sel_) sel_ = std::min(sel_, w.count - 1);
-        }
+        refresh();
         savedDirty_ = true;
     }
     // place the hits of gScratch_[0..n) dSt later in their rows (PASTE, DUP): hits that do not fit are left out, a
-    // hit at the row end is shortened. The placed hits become the selection; the first is the lead. Returns how many.
+    // hit at the row end is shortened. The placed hits become the selection. Returns how many.
     int placeHits(int n, float dSt)
     {
-        int placed = 0, fr = -1;
-        float fst = 0;
+        int placed = 0;
         bool cleared = false;
         for (int k = 0; k < n; ++k)
         {
@@ -3210,15 +3229,12 @@ private:
             setSel(h, true);
             if (w.insert(h) < 0) continue;
             markRow(gScratch_[k].r);
-            if (fr < 0 || h.st < fst - kEps) { fr = gScratch_[k].r; fst = h.st; }
             ++placed;
         }
         if (placed > 0)
         {
-            const Row& w = rowOf(fr);
-            for (int i = 0; i < w.count; ++i) if (std::fabs(w.hits[i].st - fst) < kEps) { if (fr != selRow_) { selRow_ = fr; echoRow(); } sel_ = i; break; }
             savedDirty_ = true;
-            echoHit();
+            syncRef();
             preview();
         }
         return placed;
@@ -3226,7 +3242,7 @@ private:
     // header actions
     void actCopy()
     {
-        const int n = collect(selCount() > 0);
+        const int n = collect();
         if (n == 0 || !g_hitClipMutex.try_lock()) { echo(kHitCopy, 0); return; }
         g_hitClip.n = n;
         for (int k = 0; k < n; ++k) { g_hitClip.row[k] = (int8_t)gScratch_[k].r; g_hitClip.h[k] = gScratch_[k].h; setSel(g_hitClip.h[k], false); }
@@ -3256,7 +3272,7 @@ private:
     }
     void actDup()
     {
-        const int n = collect(selCount() > 0);
+        const int n = collect();
         if (n == 0) return;
         float a = 1e9f, b = -1e9f;
         for (int k = 0; k < n; ++k) { a = std::min(a, gScratch_[k].h.st); b = std::max(b, gScratch_[k].h.st + gScratch_[k].h.len); }
@@ -3269,19 +3285,16 @@ private:
     {
         undoKnob_ = -1;
         beginUndo();
-        if (selCount() > 0)
-        {
-            for (int r = 0; r < kRows; ++r) { Row& w = rowOf(r); for (int i = w.count - 1; i >= 0; --i) if (isSel(w.hits[i])) removeHit(r, i); }
-        }
-        else if (selHit()) removeHit(selRow_, sel_);
+        for (int r = 0; r < kRows; ++r) { Row& w = rowOf(r); for (int i = w.count - 1; i >= 0; --i) if (isSel(w.hits[i])) removeHit(r, i); }
         endUndo();
-        echoHit();
+        syncRef();
     }
     void actAll()
     {
         const int n = hitCount();
         if (n > 0 && selCount() == n) clearSel();
-        else { selectAll(); if (!leadSel()) leadToFirstSel(); }
+        else selectAll();
+        syncRef();
     }
 
     // the hit of row r near roll px fx: inside its body or less than tolPx() from it (the nearest); -1 = none.
@@ -3317,6 +3330,7 @@ private:
     // box: the selection is the hits whose start (x) and row centre (y) are in the box (it replaces the old one)
     void boxSelect()
     {
+        selChanged_ = true;
         const float x0 = std::min(gBox_[0], gBox_[2]), x1 = std::max(gBox_[0], gBox_[2]);
         const float y0 = std::min(gBox_[1], gBox_[3]), y1 = std::max(gBox_[1], gBox_[3]);
         for (int r = 0; r < kRows; ++r)
@@ -3422,7 +3436,7 @@ private:
             }
             gVelHit_ = best;
             undoKnob_ = -1;
-            if (best >= 0) { beginUndo(); sel_ = best; setVelFromTouch(tc); echoHit(); }   // selection phase: one UNDO step
+            if (best >= 0) { beginUndo(); selectAlone(selRow_, best); setVelFromTouch(tc); echoHit(); }   // one UNDO step; 12d: it alone selected
             return;
         }
         // the roll
@@ -3455,12 +3469,11 @@ private:
             gMode_ = (fx >= b - edge && b - a >= 12) ? 3 : 2;   // 3 length, 2 move
             gWasSel_ = isSel(h);
             gGroup_ = gWasSel_ && selCount() > 1;   // a selected hit moves (or lengthens) the whole selection
-            if (r != selRow_) { selRow_ = r; echoRow(); }
-            sel_ = hit;
+            gRow_ = r; gIdx_ = hit;   // 12d: the pressed hit
             gOrig_ = h;
             gOrigRow_ = r;
-            echoHit();
-            preview();
+            if (tl == 0 && !gWasSel_) selectAlone(r, hit);   // DRAW: an unselected hit alone is selected at the press (user)
+            preview(r, hit);
             return;
         }
         if (tl == 1)   // SELECT on an empty place: a box (a tap without a drag clears the selection)
@@ -3480,14 +3493,13 @@ private:
         gEntryLen_ = std::min(elen, room);
         const int idx = s.insert(nh);
         if (idx < 0) { gMode_ = 0; return; }
-        if (r != selRow_) { selRow_ = r; echoRow(); }
-        sel_ = idx;
+        gRow_ = r; gIdx_ = idx;
         gMode_ = 1;
         gAnchor_ = st;
         gOrig_ = nh;
         gOrigRow_ = r;
         markRow(r);
-        echoHit();
+        selectAlone(r, idx);   // 12d: the new hit alone is selected (Sel Row follows)
         preview();
     }
 
@@ -3542,8 +3554,8 @@ private:
             gEraseX_ = fx;
             return;
         }
-        Row& s = row();
-        if (gMode_ == 0 || sel_ < 0 || sel_ >= s.count) return;
+        Row& s = rowOf(gRow_);
+        if (gMode_ == 0 || gIdx_ < 0 || gIdx_ >= s.count) return;
         if (!tc.dragged)
         {
             const float dx = (tc.x - tc.x0) * (kGW - 2), dy = (tc.y - tc.y0) * (kGH - 2);
@@ -3551,7 +3563,7 @@ private:
             tc.dragged = true;
         }
         const float pos = posOfPx(rollX(tc));
-        Hit& h = s.hits[sel_];
+        Hit& h = s.hits[gIdx_];
         if (gMode_ == 1)   // drawing: the press point stays one end
         {
             const float cur = std::max(0.0f, std::min((float)s.steps, snapOrFree(pos)));
@@ -3560,14 +3572,14 @@ private:
             if (cur >= gAnchor_) { st = gAnchor_; len = std::max(ml, cur - gAnchor_); }
             else
             {
-                st = std::max(cur, s.minStart(gAnchor_, sel_));   // leftwards: stop at the hit before
-                len = std::max(std::min(ml, s.maxLen(st, sel_)), gAnchor_ - st);
+                st = std::max(cur, s.minStart(gAnchor_, gIdx_));   // leftwards: stop at the hit before
+                len = std::max(std::min(ml, s.maxLen(st, gIdx_)), gAnchor_ - st);
             }
-            len = std::min(len, s.maxLen(st, sel_));   // rightwards: stop at the next hit
+            len = std::min(len, s.maxLen(st, gIdx_));   // rightwards: stop at the next hit
             const float oldSt = h.st;
-            if (std::fabs(st - oldSt) > kEps) sel_ = moveHit(sel_, st);
-            Hit& m = s.hits[sel_];
-            if (std::fabs(len - m.len) > kEps || std::fabs(st - oldSt) > kEps) { m.len = len; markRow(selRow_); echoHit(); }
+            if (std::fabs(st - oldSt) > kEps) { gIdx_ = moveHit(gRow_, gIdx_, st); refresh(); };
+            Hit& m = s.hits[gIdx_];
+            if (std::fabs(len - m.len) > kEps || std::fabs(st - oldSt) > kEps) { m.len = len; markRow(gRow_); echoHit(); }
         }
         else if (gMode_ == 2 && gGroup_)   // selection phase: the whole selection, as a ghost (only the lead follows)
         {
@@ -3576,19 +3588,20 @@ private:
             float st = freeHeld() ? std::round((gOrig_.st + d) * 96.0f) / 96.0f : snapOrFree(gOrig_.st + d);
             st = std::max(0.0f, st);
             const float dSt = st - gOrig_.st;
-            if (!groupFits(dSt, dRow, gOrigRow_, gOrig_.st)) return;   // the group stays where it last fitted
+            if (!groupFits(dSt, dRow, gRow_, gIdx_, gOrigRow_, gOrig_.st)) return;   // the group stays where it last fitted
             const int toRow = gOrigRow_ + dRow;
-            if (toRow == selRow_ && std::fabs(st - h.st) < kEps) return;
+            if (toRow == gRow_ && std::fabs(st - h.st) < kEps) return;
             Hit lead = h;
             lead.st = st; lead.nd = 0;
-            row().remove(sel_);
-            markRow(selRow_);
-            const bool newRow = toRow != selRow_;
-            if (newRow) { selRow_ = toRow; echoRow(); }
-            sel_ = row().insert(lead);
-            markRow(selRow_);
+            rowOf(gRow_).remove(gIdx_);
+            markRow(gRow_);
+            const bool newRow = toRow != gRow_;
+            if (newRow) gRow_ = toRow;
+            gIdx_ = rowOf(gRow_).insert(lead);
+            refresh();
+            markRow(gRow_);
             echoHit();
-            if (newRow) preview();
+            if (newRow) preview(gRow_, gIdx_);
         }
         else if (gMode_ == 2)   // move in time and to other rows
         {
@@ -3597,22 +3610,22 @@ private:
             Row& to = rowOf(toRow);
             float st = freeHeld() ? std::round((gOrig_.st + d) * 96.0f) / 96.0f : snapOrFree(gOrig_.st + d);
             st = std::max(0.0f, std::min((float)to.steps - h.len, st));   // its end stops at the row end
-            if (toRow != selRow_)
+            if (toRow != gRow_)
             {
                 const float len = std::min(h.len, to.steps - st);
                 if (st < 0 || len < kMinLen || !to.fits(st, len, -1)) return;   // stays where it last fitted
-                if (moveToRow(toRow, st)) { row().hits[sel_].nd = 0; echoRow(); echoHit(); preview(); }   // a touch move: no Nudge
+                { const int ni = hitToRow(gRow_, gIdx_, toRow, st); if (ni >= 0) { gRow_ = toRow; gIdx_ = ni; rowOf(gRow_).hits[gIdx_].nd = 0; refresh(); echoHit(); preview(gRow_, gIdx_); } }   // a touch move: no Nudge
                 return;
             }
-            if (!s.fits(st, std::min(h.len, s.steps - st), sel_)) return;
-            if (std::fabs(st - h.st) > kEps) { sel_ = moveHit(sel_, st); row().hits[sel_].nd = 0; markRow(selRow_); echoHit(); }
+            if (!s.fits(st, std::min(h.len, s.steps - st), gIdx_)) return;
+            if (std::fabs(st - h.st) > kEps) { { gIdx_ = moveHit(gRow_, gIdx_, st); refresh(); }; rowOf(gRow_).hits[gIdx_].nd = 0; markRow(gRow_); echoHit(); }
         }
         else if (gMode_ == 3)   // length from the right end (with a selection: the others follow on release)
         {
-            const float end = std::max(h.st + std::min(minLen(), s.maxLen(h.st, sel_)),
-                                       std::min(h.st + s.maxLen(h.st, sel_), snapOrFree(pos)));
+            const float end = std::max(h.st + std::min(minLen(), s.maxLen(h.st, gIdx_)),
+                                       std::min(h.st + s.maxLen(h.st, gIdx_), snapOrFree(pos)));
             const float len = end - h.st;
-            if (std::fabs(len - h.len) > kEps) { h.len = len; markRow(selRow_); echoHit(); }
+            if (std::fabs(len - h.len) > kEps) { h.len = len; markRow(gRow_); echoHit(); }
         }
     }
 
@@ -3622,52 +3635,48 @@ private:
         if (t == 3 && gVelHit_ >= 0) { endUndo(); undoOpen_ = false; return; }   // selection phase: the VEL lane drag
         if (t != 0) return;
         const int tl = tool();
-        if (!tc.dragged && gMode_ == 1 && sel_ >= 0 && sel_ < row().count)
+        if (!tc.dragged && gMode_ == 1 && gIdx_ >= 0 && gIdx_ < rowOf(gRow_).count)
         {
-            row().hits[sel_].len = gEntryLen_;   // a tap on an empty place: a hit of Entry Len
-            markRow(selRow_);
+            rowOf(gRow_).hits[gIdx_].len = gEntryLen_;   // a tap on an empty place: a hit of Entry Len
+            markRow(gRow_);
             echoHit();
         }
-        if (gMode_ == 4)   // SELECT: a tap on an empty place clears the selection; a box makes its first hit the lead
+        if (gMode_ == 4)   // SELECT: a tap on an empty place clears the selection
         {
             if (!tc.dragged) clearSel();
-            else if (selCount() > 0) leadToFirstSel();
             viewDirty_ = true;
         }
-        if (!tc.dragged && (gMode_ == 2 || gMode_ == 3) && sel_ >= 0 && sel_ < row().count)   // a tap on a hit
+        if (!tc.dragged && (gMode_ == 2 || gMode_ == 3) && gIdx_ >= 0 && gIdx_ < rowOf(gRow_).count)   // a tap on a hit
         {
-            Hit& h = row().hits[sel_];
-            if (tl == 1)   // SELECT: add it (it is the lead) or take it out
-            {
-                setSel(h, !gWasSel_);
-                if (gWasSel_ && selCount() > 0) leadToFirstSel();
-            }
-            else if (!gWasSel_) { clearSel(); setSel(row().hits[sel_], true); }   // DRAW: it alone is selected
+            Hit& h = rowOf(gRow_).hits[gIdx_];
+            if (tl == 1) { setSel(h, !gWasSel_); selChanged_ = true; }   // SELECT: add it or take it out
+            else if (!gWasSel_) { clearSel(); setSel(rowOf(gRow_).hits[gIdx_], true); }   // DRAW: it alone is selected
             viewDirty_ = true;
         }
-        if (tc.dragged && gGroup_ && sel_ >= 0 && sel_ < row().count)   // the rest of the selection follows the lead
+        if (tc.dragged && gGroup_ && gIdx_ >= 0 && gIdx_ < rowOf(gRow_).count)   // the rest of the selection follows the lead
         {
             if (gMode_ == 2)
             {
-                const Hit lead = row().hits[sel_];
+                const Hit lead = rowOf(gRow_).hits[gIdx_];
                 const float dSt = lead.st - gOrig_.st;
-                const int dRow = selRow_ - gOrigRow_;
+                const int dRow = gRow_ - gOrigRow_;
                 // back to the lead's place before the drag, then all together
-                row().remove(sel_);
-                markRow(selRow_);
+                rowOf(gRow_).remove(gIdx_);
+                markRow(gRow_);
                 Hit o = lead; o.st = gOrig_.st;
-                if (gOrigRow_ != selRow_) { selRow_ = gOrigRow_; echoRow(); }
-                sel_ = row().insert(o);
-                if (groupFits(dSt, dRow, gOrigRow_, gOrig_.st)) groupMove(dSt, dRow, true);
+                gRow_ = gOrigRow_;
+                gIdx_ = rowOf(gRow_).insert(o);
+                if (groupFits(dSt, dRow, gRow_, gIdx_, gOrigRow_, gOrig_.st)) groupMove(dSt, dRow, true, gRow_, gIdx_);
                 echoHit();
             }
-            else if (gMode_ == 3) { groupLen(row().hits[sel_].len - gOrig_.len, true); echoHit(); }
+            else if (gMode_ == 3) { groupLen(rowOf(gRow_).hits[gIdx_].len - gOrig_.len, gRow_, gIdx_); echoHit(); }
         }
         if (gMode_ != 0) endUndo();
         undoOpen_ = false;
         gMode_ = 0;
         gGroup_ = false;
         viewDirty_ = true;
+        syncRef();   // 12d: the shown hit is the first selected; Sel Row follows it
     }
 
     // 1.3: a finger on a CC lane sets the bar under it to the finger height; a sweep fills the bars between
@@ -3714,14 +3723,14 @@ private:
         sendNow((uint8_t)(0x90 | ch), (uint8_t)note, (uint8_t)std::max(1, std::min(127, vel)));
         keyNote_[key] = note;
         if (!getBool(kStepEntry)) return;
-        if (r != selRow_) { selRow_ = r; echoRow(); }
-        Row& s = row();
+        if (r != selRow_) { selRow_ = r; echoRow(); }   // the pad's row, also when no hit is placed (user)
+        Row& s = rowOf(r);
         const float elen = kEntryLens[std::max(0, std::min(8, choiceAt(kEntryLen)))];
         if (cursor_ < s.steps - kEps)
         {
             int at = -1;
             for (int i = 0; i < s.count; ++i) if (std::fabs(s.hits[i].st - cursor_) < kEps) at = i;
-            if (at >= 0) sel_ = at;
+            if (at >= 0) selectAlone(r, at);   // 12d: it alone is selected (Sel Row follows)
             else
             {
                 const float room = s.maxLen(cursor_, -1);
@@ -3732,12 +3741,12 @@ private:
                     undoKnob_ = -1;
                     beginUndo();   // selection phase: each Step Entry note is an UNDO step
                     const int idx = s.insert(nh);
-                    if (idx >= 0) sel_ = idx;
+                    if (idx >= 0) selectAlone(r, idx);   // 12d: the new hit alone is selected
                     endUndo();
                     undoOpen_ = false;
                 }
             }
-            markRow(selRow_);
+            markRow(r);
         }
         cursor_ += elen;
         if (cursor_ >= maxSteps() - kEps) cursor_ = 0;
@@ -3919,7 +3928,7 @@ private:
                 setDisp(kVelX0 + j, xParkLane(a * kLK, startShown && r == selRow_));
                 setDisp(kVelY0 + j, h.v);
                 setDisp(kMarkX0 + j, xPark(a - 4, (float)kMarkW, isSel(h) && startShown));   // selection phase: the bracket
-                if (r == selRow_ && i == sel_) selJ = j;
+                if (r == refRow_ && i == sel_) selJ = j;
             }
         }
         if (tMore_.exchange(more) != more) textNotify(kMoreText);
@@ -4059,17 +4068,17 @@ private:
         auto lastNotify = std::chrono::steady_clock::now();
         while (!quit_.load())
         {
-            wake_.waitMs(kDisplayMs);
+            wake_.waitMs(kNotifyMs);
             seqBus_.tick();   // seqSwitch: the bus and this seq's time stamp
-            const auto now = std::chrono::steady_clock::now();
-            if (now - lastNotify < std::chrono::milliseconds(kDisplayMs)) continue;
-            lastNotify = now;
 #ifdef PERCSEQ_TEST
             if (testHoldNotify.load()) continue;
 #endif
+            notifyPass();
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastNotify < std::chrono::milliseconds(kDisplayMs)) continue;
+            lastNotify = now;
             assignWork();
             listWork();
-            notifyPass();
         }
         if (pb_ && watching_) pb_->watch_end();
     }
@@ -4189,8 +4198,10 @@ private:
     // stopped; the rest go out in the next passes. Every report is an audioMasterAutomate, which the
     // MPC answers with a setParameter (Open MPC NOTES 2026-10-08); about 1,000 of them per second
     // made audio blocks late on the MPC One G2 (scalaSeq trace, 2026-11-21). Open MPC plugins also
-    // bound their reports per pass (docs/SDK-PORTING.md).
-    static constexpr int kMaxNotify = 30;
+    // bound their reports per pass (docs/SDK-PORTING.md). Measured on the MPC One G2 (gestureSeq, 2026-12-06):
+    // each report costs the MPC's real-time audio thread about 70 us, so even 30 in one pass make a late block
+    // (clicks). The reports trickle out: every kNotifyMs at most kMaxNotify (about 600 per second).
+    static constexpr int kNotifyMs = 10, kMaxNotify = 6;
     int notifyPass()
     {
         int sent = 0, i = notifyCursor_;
@@ -4251,6 +4262,10 @@ private:
     double laneSq_[kRows][kParamLanes] = {};          // 2026-11-25: its step length in quarter notes (cacheRows)
     bool rowLive_[kRows] = {}, rowPend_[kRows] = {}, rowStarted_[kRows] = {};   // 1.1: row on/off while playing
     int tIdx_ = 0, edSeq_ = 0, engSeq_ = 0, selRow_ = 0, sel_ = -1, viewStart_ = 0;
+    int refRow_ = 0;         // 12d: the row of the first selected hit (with sel_)
+    bool selChanged_ = false;   // 12d: the selected hits changed since the last refresh (Sel Row follows)
+    int gRow_ = 0, gIdx_ = -1;   // 12d: the hit a roll gesture holds (the pressed or drawn hit)
+    int hitSelPrev_ = 0;     // 12d: the Hit knob before a turn (nothing selected: up = first hit, down = last)
     // 2026-11-25: the drawing slots of the shown hits (refreshView): in use, row, start
     std::atomic<int> tCap_{7};   // 2026-11-25: Max Steps of the edited sequence, for the Steps text (UI thread)
     bool slotUsed_[kShown] = {};

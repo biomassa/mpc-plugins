@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-06
+
+### Changed
+
+- The ROLL page and the other display parameters: at most 6 display changes go to the MPC each 10 ms (was: each
+  change at once). In gestureSeq, a burst of display changes made audible clicks (measured on the MPC One G2).
+
 ## [1.2.3] - 2026-11-21
 
 ### Removed

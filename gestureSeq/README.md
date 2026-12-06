@@ -15,14 +15,18 @@ play on a LinnStrument in MPE mode, with all the expression of each note (X, Y, 
 - X (the pitch bend of the LinnStrument) counts in pads: one pad is one scale step. A slide ends on the pitch of the pad where your finger stops. Between two pads the pitch changes linearly.
 - Y (CC 74) and Z (channel pressure) go to the channel of the voice. The 8 faders of the LinnStrument (CC 1-8 on channel 1) go to the channels of all voices, as the CC numbers set on the CC OUT page.
 - Input **Direct** (default): gestureSeq reads the LinnStrument through its own ALSA sequencer input. Thus it gets the real release velocity of each note (the MPC track input gives 64). From its track it uses only the MPC's All Notes Off. Input **Track**: gestureSeq reads the LinnStrument from its track's MIDI input.
+- Input Direct: gestureSeq's input thread waits for the LinnStrument and reads each message as soon as it arrives.
+  Measured on the MPC One G2 with gestureSeq, 4 voice tracks and driftLoop playing: from the LinnStrument message to
+  the first sample of the voice track's sound 4.8-9.8 ms (median 7.6 ms), with the 1 ms poll of the previous build.
+  The MPC's audio output adds about 9 ms (384 frames).
 - With paramBridge (an add-in on the MPC), X, Y, Z, R (the release velocity) and the faders can also move parameters of the voice tracks. One assignment sets the same parameter on all voice tracks. The expression of voice 1 moves the parameter on the track of voice 1, and so on.
 
 The MPC ignores MIDI that a plugin sends to the host. Thus gestureSeq opens its own ALSA sequencer port, as Scala Retuner does. With Input Direct it also opens an ALSA input and connects the LinnStrument to it. This is not part of the official SDK host contract.
 
 ## Recorder
 
-**This version has no page for the recorder yet.** Use the parameters from the MPC's parameter list, automation
-or MIDI Learn. The SEQ page comes in a later version.
+The SEQ page shows the edited sequence and has the recorder's buttons (see [SEQ page](#seq-page)). The recorder
+parameters also work from the MPC's parameter list, automation and MIDI Learn.
 
 - 32 sequences. Each has its own length (1-1024 steps), its notes and its fader moves. The project stores them.
 - A recorded note keeps its strike velocity, its release velocity, and all its X, Y and Z moves, relative to the
@@ -38,15 +42,23 @@ or MIDI Learn. The SEQ page comes in a later version.
 - **Sequence** (1-32, default 1): the sequence that plays and records. A change while the MPC plays takes effect
   at the loop end.
 - **Steps** (1-1024, default 64): the length of the sequence.
-- **Steps/Page** (1-1024, default 16): for the SEQ page (no function yet).
+- **Steps/Page** (1-1024, default 16): the steps on one page of the SEQ page (Zoom).
 - **Rate** (1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4, 1/2, 1 bar; default 1/16): the length of one step.
-- **Rec**: records a new take. While the MPC plays, the recording starts at the next loop start. It clears the
-  sequence. Press Rec again to stop: the length of the take, rounded up to whole steps, becomes Steps.
+- **Rec**: records a new take. It clears the sequence. While the MPC plays, the recording starts at once: the press
+  is step 1 of the take, and the live notes held at the press are recorded from step 1. Press Rec again to stop:
+  the length of the take, rounded up to whole steps, becomes Steps. The take goes on playing.
 - **Dub**: adds to the sequence while it plays. It starts at once. Press Dub again to stop.
 - **Play** (Off / On, default On): plays the sequence. Rec and Dub set Play to On.
 - **Stop**: stops a recording (the take stays) and sets Play to Off.
 - **Snap** (Free / Snap, default Free): Snap moves the start of each recorded note to the nearest step. A note
   nearest to the loop end goes to step 1.
+- **Beg Trim** (Off / On, default Off; TRIM on the SEQ page): when Rec stops, the loop start moves to the start
+  of the first note of the take. The take gets shorter by the same time, and it goes on playing without a jump.
+  With Snap, the snapped start of the first note counts. Dub does not trim.
+- **Preview** (Off / On, default On; PREVIEW on the SEQ page): a touched note on the SEQ page plays once, with
+  its whole gesture, on a free voice.
+- **MPC Jump** (Reset / Ignore, default Reset; IGNORE JUMPS on the SETUP page, lit = Ignore): see
+  [The MPC loop](#the-mpc-loop).
 - **Undo**: removes the last take or Dub pass (at most 8 steps). While you record, Undo throws the take away.
   A change of Sequence clears the Undo history.
 - **Seq Status**: the recorder's status line (see below).
@@ -56,15 +68,23 @@ or MIDI Learn. The SEQ page comes in a later version.
 - Rec or Dub while the MPC is stopped: the button is lit (armed), and the recording starts at the loop start
   when the MPC plays.
 - Dub during Rec: Rec stops (this sets the length), and Dub starts at once.
-  Rec during Dub: Dub stops, and Rec starts at the next loop start.
+  Rec during Dub: Dub stops, and Rec starts at once.
 - Dub: a note held across the loop end is cut there and continues as a new note from step 1.
 - Dub: when you move a fader, its old moves are replaced from that point until Dub stops. The rest of its lane
   stays.
 - A fader you move overrides its recorded lane until the loop starts again.
 - The MPC stops during Rec or Dub: the recording stops and the take stays.
-- A loop of the MPC sequence, or a locate, puts the sequence back on the bar grid of the song. Rec and Dub
-  continue.
+- See [The MPC loop](#the-mpc-loop).
 - A change of Sequence during Rec or Dub: the recording stops first, and the take stays in the old sequence.
+
+### The MPC loop
+
+- **MPC Jump Reset** (default): when the MPC sequence loops back, or you locate, gestureSeq puts its loop back on the
+  bar grid of the song. Rec and Dub continue. If the MPC loops back before gestureSeq's loop end, the end of the
+  sequence never plays: the status shows "MPC loop cut the sequence" until the next REC, DUB or STOP. Make the MPC
+  sequence at least as long as the gestureSeq sequence.
+- **MPC Jump Ignore**: gestureSeq runs its own loop from MPC Play to MPC Stop. Loop-backs and locates do not move it.
+  Each MPC Play starts the loop at step 1.
 
 ### Sequence notes
 
@@ -86,6 +106,65 @@ A recorded note never takes a voice: when no voice is free, it does not play.
 - "Max length: recording stopped" (Rec reached 1024 steps)
 - "Memory full: recording stopped" (all 32 sequences together hold at most 262144 notes, expression events and
   fader moves)
+- "MPC loop cut the sequence" (see [The MPC loop](#the-mpc-loop))
+- "Memory full: not pasted" (for 3 s: PASTE, DUP or PASTE SEQ would go over the memory limit; nothing is pasted)
+
+## SEQ page
+
+SEQ is the first tab. The roll shows the notes of the edited sequence as bars, without their expression. Each row is
+one pad key of the scale (keys that a .kbm does not map are left out). The row labels show octave.degree (degree from
+1); the root rows are white and bold. The first view puts the root key on row 4 from the bottom.
+
+**Header**
+
+- SEQ, NOTE n/m (the first selected note / the notes on the page), DEG (the pad key of the first selected note).
+- **<** n/m **>**: the page.
+- **ALL** (select all notes of the sequence), **COPY**, **PASTE**, **DEL**, **UNDO**, **DUP**: as in scalaSeq. COPY and
+  PASTE take the notes with their whole gestures.
+- **SELECT** / **ERASE**: the touch tool for the roll.
+
+**Selection**
+
+Every note control changes exactly the selected notes. The knobs show the first selected note (teal). With nothing
+selected the note knobs show "-" and do nothing, and COPY, DEL and DUP do nothing.
+
+**Touch**
+
+- SELECT: a tap on a note adds it to the selection or takes it out (with PREVIEW on, the note also plays once).
+  A drag on empty roll draws a box that selects the notes in it; a tap on empty roll clears the selection.
+- Drag a note to move it in time and by rows. A selected note moves the whole selection: the other notes follow when
+  you lift the finger. SNAP moves whole steps (each note keeps its offset), FREE moves 1/96 step. Moves stop at step 1
+  and the last step. Moved notes may overlap other notes.
+- ERASE: a touch on a note deletes it; a drag deletes the notes along the row.
+- PASTE: touch PASTE, then touch the roll where the notes go.
+- Drag the row labels up or down to scroll the rows. Drag the ruler sideways to scroll the steps, up or down to zoom.
+- A drag stops when the sequence changes under the finger (end of a Dub pass, UNDO, Steps). The note stays where it is.
+
+**Q-Links** (one column per bank)
+
+- Column 1: **Note** (the notes on the page, 1-64, in time order; selects one note), **Deg** (the pad key, 0-127),
+  **Move** (the step on the page, 1-64; whole steps, the notes keep their offsets; stops at step 1 and the last step),
+  **PROB** (0-100 % in steps of 5, default 100 %; the chance that the note plays, rolled on each loop pass).
+- Column 2: **Seq** (Sequence), **Steps**, **Page**.
+- Column 3: **Rate**, **Zoom** (Steps/Page), **Nudge** (-48 to +48: the offset from the note's nearest step, in
+  1/96 steps; no wrap).
+
+**Right panel**
+
+- **COPY SEQ**, **PASTE SEQ**: the whole sequence (notes and fader lanes).
+- **CLEAR SEQ**: two touches (the first arms it, the second within 3 s clears the notes and the fader lanes). UNDO
+  brings them back.
+- **PREVIEW** (yellow = on): Preview, see [Parameters](#parameters).
+- **TRIM** (yellow = on): Beg Trim, see [Parameters](#parameters).
+- **REC** (red), **DUB** (orange), **PLAY** (green), **STOP**. An armed REC or DUB is dim; a running one is full colour.
+- **SNAP** / **FREE**: Snap.
+
+**Display**
+
+- The bar brightness shows PROB: 100 % full; 70-95 %: 75 %; 35-65 %: 50 %; 0-30 %: 30 %.
+- The red line is the playhead. The ruler shows the recorder status in amber at its right end.
+- At most 64 notes on a page are drawn; the ruler shows "+N" for the others.
+- Recorded notes appear when they are stored: Rec at its end, Dub at the end of each pass.
 
 ## Requirements
 
@@ -114,8 +193,11 @@ A recorded note never takes a voice: when no voice is free, it does not play.
 
 ## Pages
 
+The tabs: SEQ, TUNE, EXPR, FADERS (with CC OUT), SETUP.
+
 The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button selects a bank: bank 1 is the top row of controls, bank 2 the next row, and so on. The top knob controls the leftmost control of the row, the next knob the second control, and so on. A frame shows the selected row. Touching a control selects its row.
 
+- SEQ: see [SEQ page](#seq-page).
 - TUNE: bank 1 Root, Root Tune, Scale, Mapping; bank 2 Pattern, Primes, Harm, Subharm; bank 3 Bottom-Left, Row Offset.
 - SETUP: bank 1 Voices, First Track, Velocity, Smooth; bank 2 Bend Up, Bend Down, Curve, Input.
 - EXPR: banks 1-4 = rows X, Y, Z, R (Min, Max of slot 1, Min, Max of slot 2).
@@ -143,6 +225,8 @@ The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button
 - Bank 2: **Bend Up**, **Bend Down** (1-24 semitones, must be equal to the targets' bend range), **Curve** (Symmetric for keygroups, OPx-4 for OPx-4), **Input** (Direct or Track, default Direct; see [How it works](#how-it-works)).
 - **SEND CONFIG**: sends the LinnStrument global settings stored in `Content/LinnStrument/linnstrument-globals.json` (65 settings, not the split), then saves them in the LinnStrument.
 - **FADERS**: turns the LinnStrument's right split into 8 CC faders, or off again. Lit while the LinnStrument shows the faders.
+- **IGNORE JUMPS**: MPC Jump (lit = Ignore). See [The MPC loop](#the-mpc-loop).
+- The config status (the result of SEND CONFIG and FADERS) is on its own line under the buttons.
 - The status lines: the voice tracks and their names, or a problem:
   - "Voices on tracks 2-4" / "Solina x3"
   - "Direct: no LinnStrument" (Input Direct: the LinnStrument is not found, or the connection failed)
@@ -242,10 +326,11 @@ The host simulator reports silence. This is correct, because the plugin makes no
 - paramBridge writes (with a fake paramBridge): one write per target each 10 ms, Min and Max, voice tracks, faders on all voice tracks, the status line.
 - The SCALE list (a touch picks a scale), the state, and the missing scale folder.
 - Input Direct (with a test queue in place of ALSA): track notes ignored, the track's All Notes Off, the release velocity in the note-off, R writes (one, then held), no R with Input Track, the status line, a scalaMPE 0.1.0 state (22 slots).
-- The recorder (`tests/test_engine.cpp`, 17 tests): Rec, the length and the replay timing; Dub and Undo; Dub at
+- The recorder (`tests/test_engine.cpp`, 24 tests): Rec, the length and the replay timing; Dub and Undo; Dub at
   the loop end; Rec to Dub; live notes before recorded notes; the MPC stop; armed Rec; Snap; sequence notes; the
   state and broken state data; Undo during Rec; the fader lanes; the maximum length; full memory; a locate; a jump
-  during Dub; a Sequence change during Dub.
+  during Dub; a Sequence change during Dub; MPC Jump; Rec and Dub at once; Beg Trim.
+- The SEQ page (`tests/test_seqpage.cpp`, 10 groups): selection, knobs, touch, header and panel buttons, Preview.
 
 ## License
 

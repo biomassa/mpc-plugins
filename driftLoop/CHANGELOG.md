@@ -7,6 +7,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-06
+
+### Changed
+
+- At most 6 display changes go to the MPC each 10 ms (was: up to 90 picture columns and all other values in one
+  pass each 30 ms). The waveform, MOD ENV and LFO pictures take longer to draw completely. In gestureSeq, a burst of
+  display changes made audible clicks (measured on the MPC One G2).
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

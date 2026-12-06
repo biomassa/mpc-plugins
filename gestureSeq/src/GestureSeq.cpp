@@ -81,7 +81,8 @@ constexpr int kBar = flist::kBarPieces;
 constexpr float kSlidePads = 24.0f;        // the LinnStrument's Bend Range (user, 2026-12-01: fixed 24)
 constexpr int kValMax = 1000;              // Min / Max scale
 constexpr int kLoopSlots = 8;              // gestureSeq: loop notes sounding at once (each has its own channel state)
-constexpr int kInSlots = 16 + kLoopSlots;  // input channels 0-15, then the loop slots
+constexpr int kInSlots = 16 + kLoopSlots + 1;  // input channels 0-15, the loop slots, the SEQ page's preview
+constexpr int kPrevIn = kInSlots - 1;
 constexpr double kRateQ[8] = {0.125, 1.0 / 6, 0.25, 1.0 / 3, 0.5, 1.0, 2.0, 4.0};   // quarter notes per step (scalaSeq)
 constexpr int kSegRing = 256;              // closed take segments waiting for the control thread
 constexpr int kMaxItems = 1024;            // MIDI messages handled per block
@@ -123,8 +124,48 @@ enum ParamIndex
     kSnap,                        // Free / Snap: recorded note starts go to the nearest step
     kUndo,                        // 8 steps; while recording: discards the take
     kSeqStatus,                   // the recorder's status line
+    // the SEQ page (user 2026-12-06, plan sections 10 and 15)
+    // the note knobs show the first selected note and move every selected note by the same amount (no lead note)
+    kNoteSel,                     // Note: a note on the page alone (1-64, time order)
+    kDeg,                         // Deg: the pad key (0-127; unmapped keys skipped)
+    kMove,                        // Move: the step on the page (1-64), whole steps, offsets kept
+    kProb,                        // PROB: 0-20 (x 5 %)
+    kPage,                        // Page: View Start / Steps/Page + 1
+    kNudge,                       // Nudge: the offset from the note's nearest step, -48..48 (1/96 step), no wrap
+    kViewLow,                     // the lowest row shown (index in the list of mapped keys)
+    kTool,                        // SELECT / ERASE
+    kAll, kCopy, kPaste, kDel, kDup, kPagePrev, kPageNext,   // SEQ header buttons (UNDO is kUndo)
+    kSeqCopy, kSeqPaste, kSeqClear,                          // panel column 4
+    kNoteText, kDegText, kPageText, kSelText, kMoreText, kStatusBox,
+    kRecLook, kDubLook,           // 1 while recording (the full-colour background), else 0
+    kTRollX, kTRollY, kTRulerX, kTRulerY, kTLabX, kTLabY,  // touch surfaces (ResetOnGestureEnd)
+    kPlayX, kEndX,
+    kRowLine0, kPerLine0 = kRowLine0 + 17, kStepLine0 = kPerLine0 + 4, kNumX0 = kStepLine0 + 65,
+    kNoteY0 = kNumX0 + 64,                 // per drawn note: the row (notch and bracket)
+    kLvY0 = kNoteY0 + 64,                  // per drawn note and PROB level: the row, or parked
+    kPieceX0 = kLvY0 + 64 * 4,             // per drawn note: 10 body pieces
+    kNotchX0 = kPieceX0 + 64 * 10, kMarkX0 = kNotchX0 + 64,
+    kFirstY = kMarkX0 + 64, kFirstLvY0, kFirstPiece0 = kFirstLvY0 + 4, kFirstNotchX = kFirstPiece0 + 10,   // the first selected note (teal)
+    kBoxX0, kOctLab0 = kBoxX0 + 8,         // the box corners; the row labels (see labSlot())
+    kLabEnd = kOctLab0 + 15 * 16 + 15 + 76,   // 15 x 16 octave copies, 15 bold octaves, 76 degree copies
+    kRecDim = kLabEnd, kDubDim,        // REC / DUB armed: the dim background (Rec Look / Dub Look: recording, full colour)
+    kMpcJump,                          // SETUP (user 2026-12-06): Reset = an MPC loop-back / locate puts the loop on the song
+                                       // grid; Ignore = the loop runs on from MPC Play (step 1) to Stop
+    kPreview,                          // SETUP: On = a touched note on the SEQ page plays once with its gesture
+    kBegTrim,                          // SEQ: On = at the REC punch-out the take starts at its first note (the loop goes on)
     kNumParams
 };
+
+// ---- SEQ page geometry in pixels (must match skin/make_skin.py) ----
+constexpr int kShownN = 64, kPiecesN = 10, kLevels = 4, kRowsN = 16, kStepLinesN = 65, kNumsN = 64, kPerN = 4;
+constexpr float kGW = 880, kGH = 540, kPARK = 40, kPARKT = 44, kOFF = 1100, kNoteH = 24, kNotchW = 4, kNumW = 40;
+constexpr float kRulerPadH = 2628, kDragPx = 6, kTolPx = 21, kJumpPx = 40, kZoomPx = 12, kMarkW = 19, kArmL = 22, kArmT = 4;
+constexpr double kRepressMs = 15;
+// row labels "octave.degree": octave prefixes -2 .. 12 (15 values; 16 regular copies each, then 1 bold copy each),
+// then the degree numbers 1 .. 31 (degree d has ceil(16 / d) copies; degree 1, the root, is bold)
+constexpr int kOctMin = -2, kOctN = 15, kOctCopies = 16;   // 16: all 16 rows can be non-root rows of one octave
+inline int degCopies(int d) { return (16 + d - 1) / d; }   // d = 1 .. 31
+inline int degLab0(int d) { int b = kOctLab0 + kOctN * kOctCopies + kOctN; for (int k = 1; k < d; ++k) b += degCopies(k); return b; }
 
 const char* kBuiltin12 = "! built-in\n12-EDO\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n";
 
@@ -218,6 +259,11 @@ inline int bendOf(const MpeTable& t, int key, int note, float pads)
 }
 
 std::atomic<int> g_instances{0};
+// the SEQ page clipboards, shared by all gestureSeq instances (control threads only)
+std::mutex g_gsClipMutex;
+gs::NoteClip g_gsNoteClip;
+float g_gsNoteClipOff = 0;
+gs::SeqPtr g_gsSeqClip;
 
 // gestureSeq: the sequences as the audio thread sees them (one of three slots, published by the control thread)
 struct StoreSlot { gs::SeqPtr seq[gs::kSeqs]; };
@@ -225,6 +271,8 @@ struct StoreSlot { gs::SeqPtr seq[gs::kSeqs]; };
 struct Item { int off = 0; uint8_t m[3] = {0, 0, 0}; bool direct = false; };
 // a loop note sounding in a loop slot (its own channel state in in_[16 + slot])
 struct LoopNote { bool on = false; const gs::Seq* seq = nullptr; gs::Note n; uint32_t k = 0; };
+// the SEQ page's preview note with its events (count: a new preview)
+struct PrevSlot { gs::Note n; std::vector<gs::Ev> evs; uint32_t count = 0; };
 
 } // namespace
 
@@ -286,6 +334,59 @@ public:
         addParam(mpc::choiceParam("snap",     "Snap",       {"Free", "Snap"}, 0));
         addParam(mpc::boolParam  ("undo",     "Undo",       false));
         disp("seqstatus", "Seq Status");
+        // the SEQ page (user 2026-12-06)
+        addParam(mpc::intParam   ("note",     "Note",       1, 64, 1));
+        addParam(mpc::intParam   ("deg",      "Deg",        0, 127, 60));
+        addParam(mpc::intParam   ("move",     "Move",       1, 64, 1));
+        addParam(mpc::intParam   ("prob",     "PROB",       0, 20, 20));
+        addParam(mpc::intParam   ("page",     "Page",       1, gs::kMaxSteps, 1));
+        addParam(mpc::intParam   ("nudge",    "Nudge",      -48, 48, 0));
+        addParam(mpc::intParam   ("viewlow",  "View Low",   0, 127, 0));
+        addParam(mpc::choiceParam("tool",     "Tool",       {"SELECT", "ERASE"}, 0));
+        for (const char* b : {"All", "Copy", "Paste", "Del", "Dup", "Page Prev", "Page Next", "Copy Seq", "Paste Seq", "Clear Seq"})
+        {
+            std::string idn;
+            for (const char* c = b; *c; ++c) if (*c != ' ') idn += (char)std::tolower((unsigned char)*c);
+            addParam(mpc::boolParam(idn.c_str(), b, false));
+        }
+        for (const char* t : {"Note Text", "Deg Text", "Page Text", "Sel Text", "More Text", "Status Box"})
+        {
+            std::string idn;
+            for (const char* c = t; *c; ++c) if (*c != ' ') idn += (char)std::tolower((unsigned char)*c);
+            dispF(idn, t, 0);
+        }
+        dispF("reclook", "Rec Look", 0); dispF("dublook", "Dub Look", 0);
+        for (const char* t : {"Roll", "Ruler", "Labels"})
+        {
+            dispF(std::string("t") + t + "x", std::string("Touch ") + t + " X", 0);
+            dispF(std::string("t") + t + "y", std::string("Touch ") + t + " Y", 0);
+        }
+        dispF("playx", "Play X", 1); dispF("endx", "End X", 1);
+        for (int i = 0; i < 17; ++i) dispF("rowline" + id(i), "Row Line " + id(i), 1);
+        for (int i = 0; i < kPerN; ++i) dispF("perline" + id(i), "Per Line " + id(i), 1);
+        for (int i = 0; i < kStepLinesN; ++i) dispF("stepline" + id(i), "Step Line " + id(i), 1);
+        for (int i = 0; i < kNumsN; ++i) dispF("numx" + id(i), "Num X " + id(i), 0);
+        for (int j = 0; j < kShownN; ++j) dispF("notey" + id(j), "Note Y " + id(j), 0);
+        for (int j = 0; j < kShownN; ++j)
+            for (int l = 0; l < kLevels; ++l) dispF("lvy" + id(j) + "_" + std::to_string(l), "Lv Y " + id(j) + "." + std::to_string(l), 1);
+        for (int j = 0; j < kShownN; ++j)
+            for (int k = 0; k < kPiecesN; ++k) dispF("piece" + id(j) + "_" + std::to_string(k), "Piece " + id(j) + "." + std::to_string(k), 0);
+        for (int j = 0; j < kShownN; ++j) dispF("notchx" + id(j), "Notch X " + id(j), 0);
+        for (int j = 0; j < kShownN; ++j) dispF("markx" + id(j), "Mark X " + id(j), 0);
+        dispF("firsty", "First Y", 0);
+        for (int l = 0; l < kLevels; ++l) dispF("firstlvy" + std::to_string(l), "First Lv Y " + std::to_string(l), 1);
+        for (int k = 0; k < kPiecesN; ++k) dispF("firstpiece" + std::to_string(k), "First Piece " + std::to_string(k), 0);
+        dispF("firstnotchx", "First Notch X", 0);
+        for (int k = 0; k < 8; ++k) dispF("box" + std::to_string(k), "Box " + std::to_string(k), 0);
+        for (int o = 0; o < kOctN; ++o)
+            for (int c = 0; c < kOctCopies; ++c) dispF("oct" + std::to_string(o) + "_" + std::to_string(c), "Oct " + std::to_string(o) + "." + std::to_string(c), 1);
+        for (int o = 0; o < kOctN; ++o) dispF("octb" + std::to_string(o), "Oct Bold " + std::to_string(o), 1);
+        for (int d = 1; d <= 31; ++d)
+            for (int c = 0; c < degCopies(d); ++c) dispF("deg" + std::to_string(d) + "_" + std::to_string(c), "Deg " + std::to_string(d) + "." + std::to_string(c), 1);
+        dispF("recdim", "Rec Dim", 0); dispF("dubdim", "Dub Dim", 0);
+        addParam(mpc::choiceParam("mpcjump", "MPC Jump", {"Reset", "Ignore"}, 0));
+        addParam(mpc::choiceParam("preview", "Preview", {"Off", "On"}, 1));
+        addParam(mpc::choiceParam("begtrim", "Beg Trim", {"Off", "On"}, 0));
 
         for (auto& n : notify_) n.store(false);
         for (auto& r : replyVal_) r.store(-1);
@@ -359,6 +460,8 @@ public:
         if (recMode_) discardTake(0);
         armed_ = 0;
         btnInit_ = false;            // the buttons are read again (a loaded project brings its own values)
+        seqBaseReq_.store(true);     // the SEQ page's buttons and knobs too (control thread)
+        if (prevOn_) endPreview();
         releaseLoop();
         for (int v = 0; v < kMaxVoices; ++v) if (voices_[v].active) releaseVoice(v);
         for (InCh& c : in_) c = InCh();
@@ -415,8 +518,20 @@ public:
 
         if (!playing && wasPlaying_) transportStopped();
         syncSeq();
-        if (playing && !wasPlaying_) transportStarted();
-        else if (playing && (jump || rate != lastRate_)) reposition(0, jump);
+        const bool ignoreJumps = getInt(kMpcJump) == 1;
+        if (playing && !wasPlaying_) transportStarted(ignoreJumps);
+        else if (playing && jump && ignoreJumps)
+        {
+            anchorQ_ += tr.ppqPos - expectPpq_;   // Ignore: the loop runs on; the song position jumped under it
+            if (rate != lastRate_) reposition(0, false);
+        }
+        else if (playing && (jump || rate != lastRate_))
+        {
+            // Reset: a jump back before the loop end cuts the sequence (user: status "MPC loop cut the sequence")
+            if (jump && tr.ppqPos < expectPpq_ && len_ > 0 && recMode_ != gs::kRec && lastLp_ > 1e-3 && lastLp_ < len_ - 1e-3)
+                stickyStatus_ = 5;
+            reposition(0, jump);
+        }
         wasPlaying_ = playing;
         lastRate_ = rate;
         buttons();
@@ -472,7 +587,14 @@ public:
         }
         if (playing) advance(cur, frames_);
 
+        previewPass();
         expectPpq_ = base_ + frames_ * qps_;
+        // the SEQ page: the playhead of the edited sequence (-1: none) and the REC / DUB looks
+        playLp_.store(playing && eng_ == edSeqA_.load(std::memory_order_relaxed)
+                          ? (float)(recMode_ == gs::kRec ? recPosAt(frames_) : (len_ > 0 ? lpAt(frames_) : -1.0)) : -1.0f,
+                      std::memory_order_relaxed);
+        recModeShown_.store(recMode_, std::memory_order_relaxed);
+        armedShown_.store(armed_, std::memory_order_relaxed);
         recPos_ += frames_ * dU_;
         statusCode_.store(statusNow(), std::memory_order_relaxed);
         for (int s = 0; s < kLoopSlots; ++s) hz_[s].store(loop_[s].on ? loop_[s].seq : nullptr);
@@ -622,7 +744,24 @@ public:
             out = c < 0 ? "Off" : std::to_string(c);
             return true;
         }
-        if (index == kSeqStatus) { out = statusText(statusCode_.load(std::memory_order_relaxed)); return true; }
+        if (index == kSeqStatus)
+        {
+            out = pageMsg_.load(std::memory_order_relaxed) ? "Memory full: not pasted" : statusText(statusCode_.load(std::memory_order_relaxed));   // user 2026-12-06
+            return true;
+        }
+        // the SEQ page: the note knobs show "-" when nothing is selected
+        if (index >= kNoteSel && index <= kNudge && index != kPage && !selAny_.load(std::memory_order_relaxed)) { out = "-"; return true; }
+        if (index == kMove) { out = std::to_string((int)std::lround(plain)); return true; }
+        if (index == kProb) { out = std::to_string((int)std::lround(plain) * 5) + "%"; return true; }
+        if (index == kNudge) { const int v = (int)std::lround(plain); out = v == 0 ? "0" : (v > 0 ? "+" : "") + std::to_string(v); return true; }
+        if (index == kPage || index == kNoteSel) { out = std::to_string((int)std::lround(plain)); return true; }
+        if (index == kDeg || (index >= kNoteText && index <= kMoreText))
+        {
+            std::lock_guard<std::mutex> l(seqTextMutex_);
+            if (index == kDeg) out = keyLab_[std::max(0, std::min(127, (int)std::lround(plain)))];
+            else out = seqText_[index - kNoteText];
+            return true;
+        }
         std::lock_guard<std::mutex> l(textMutex_);
         if (index == kStatus) { out = status_; return true; }
         if (index == kStatus2) { out = status2_; return true; }
@@ -666,6 +805,7 @@ public:
 
     void loadExtraState(const uint8_t* data, size_t size) override
     {
+        seqBaseReq_.store(true);   // the framework has just written the saved parameters: no touches on the SEQ page
         if (size < 4 || std::memcmp(data, "SMP1", 4) != 0) return;
         size_t pos = 4;
         std::string parts[4];
@@ -722,7 +862,7 @@ private:
     struct Voice
     {
         bool active = false;
-        int inCh = -1, key = -1, note = 0;
+        int inCh = -1, key = -1, note = 0, vel = 0;
         int bend = INT_MIN, cc74 = -1, at = -1;   // last sent (INT_MIN / -1: unknown)
         uint32_t started = 0, released = 0;
     };
@@ -734,7 +874,7 @@ private:
         info.name         = "gestureSeq";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 100;             // 0.1.0
+        info.version      = 200;             // 0.2.0
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -745,6 +885,8 @@ private:
 
     static std::string id(int s) { return std::to_string(s + 1); }
     void disp(const char* idv, const char* name) { addParam(mpc::floatParam(idv, name, 0.0f, 1.0f, 0.0f, "", 2)); }
+    // SEQ page display values (marker positions: 4 decimals, as scalaSeq)
+    void dispF(const std::string& idv, const std::string& name, float def) { addParam(mpc::floatParam(idv.c_str(), name.c_str(), 0.0f, 1.0f, def, "", 4)); }
     // the five per-slot blocks (Min, Max, Assign, On, Name) for slots a .. b-1 (0.1.0 ids unchanged)
     void slotParams(int a, int b)
     {
@@ -826,7 +968,7 @@ private:
         if (v < 0) return;                         // a loop note with no free voice is dropped
         if (voices_[v].active) releaseVoice(v);   // steal
         Voice& w = voices_[v];
-        w.active = true; w.inCh = slot; w.key = key; w.note = note; w.started = ++clock_;
+        w.active = true; w.inCh = slot; w.key = key; w.note = note; w.vel = vel; w.started = ++clock_;
         in_[slot].voice = v;
         const InCh& c = in_[slot];
         sendBend(v, bendFor(t, v));
@@ -976,6 +1118,7 @@ private:
     void resync(double lp, bool catchUp)
     {
         const gs::Seq* S = curSeq_;
+        if (lp > 1e-9) afterWrap_ = false;   // a new position (not the loop start): the range starts there
         if (catchUp && playOn_ && !silent_)
         {
             const double win = 0.05 * bpm_ / 60.0 / stepQ_;
@@ -999,9 +1142,10 @@ private:
         if (len_ > 0) resync(lpAt(s), false);
         if (dub) openSeg(gs::kDub, lpAt(s), true);
     }
-    void transportStarted()
+    void transportStarted(bool ignoreJumps)
     {
-        reposition(0, true);
+        if (ignoreJumps) { anchorQ_ = ppqAt(0); jumped_ = true; reposition(0, false); }   // Ignore: step 1 at every Play
+        else reposition(0, true);
         if (armed_ == gs::kRec) startRec(0);
         else if (armed_ == gs::kDub && len_ > 0 && lpAt(0) < 1e-3) startDub(0, false);
     }
@@ -1050,7 +1194,7 @@ private:
         stickyStatus_ = 0;
         if (recMode_ == gs::kRec) { punchOut(0); return; }
         if (armed_ == gs::kRec) { armed_ = 0; echoA(kRec, 0); return; }
-        if (recMode_ == gs::kDub) punchOut(0);   // DUB -> REC: REC arms for the next loop start
+        if (playing_) { setPlay(true); startRec(0); takeHeld(0.0); return; }   // user 2026-12-06: at once (DUB punches out first), held notes in
         armed_ = gs::kRec;
         echoA(kRec, 1); echoA(kDub, 0);
         setPlay(true);
@@ -1062,6 +1206,7 @@ private:
         if (armed_ == gs::kDub) { armed_ = 0; echoA(kDub, 0); return; }
         setPlay(true);
         if (recMode_ == gs::kRec) { punchOut(0); startDub(0, true); echoA(kRec, 0); return; }   // REC -> DUB at once
+        if (playing_ && len_ > 0) { startDub(0, false); takeHeld(lpAt(0)); return; }   // user 2026-12-06: at once
         armed_ = gs::kDub;
         echoA(kDub, 1); echoA(kRec, 0);
     }
@@ -1104,9 +1249,11 @@ private:
             }
             if (len_ > 0 && recMode_ != gs::kRec)
             {
-                const double la = ua - (double)passIdx_ * len_;
+                // just after a wrap the range starts at 0: the wrap sample lies a fraction past it, and a note at
+                // step 1 (start 0) must still play
+                const double la = afterWrap_ ? 0.0 : ua - (double)passIdx_ * len_;
                 const double lb = std::min((double)len_, what == kWrap ? (double)len_ : uAt(cut) - (double)passIdx_ * len_);
-                if (lb > la) playRange(la, lb);
+                if (lb > la) { playRange(la, lb); afterWrap_ = false; }
             }
             a = cut;
             if (what == kWrap) { ++passIdx_; atWrap(a); }
@@ -1137,6 +1284,7 @@ private:
     }
     void atWrap(int s)
     {
+        afterWrap_ = true;
         releaseLoop();   // user 2026-12-06: every sounding loop note ends at the loop end
         for (bool& m : liveMute_) m = false;
         noteCur_ = 0; fadCur_ = 0;
@@ -1222,6 +1370,49 @@ private:
         sent_ = true;
     }
     void releaseLoop() { for (int s = 0; s < kLoopSlots; ++s) if (loop_[s].on) endLoopNote(s, 0); }
+    // the SEQ page's preview (user 2026-12-06): the touched note plays once with its whole gesture, on a free voice
+    // (as a loop note: a live note may take its voice). Its time runs at the Rate also while the MPC is stopped.
+    const PrevSlot& acquirePrev()
+    {
+        int idx;
+        do { idx = prevPub_.load(); prevUse_.store(idx); } while (prevPub_.load() != idx);
+        return prevSlots_[idx];
+    }
+    void endPreview()
+    {
+        const int v = in_[kPrevIn].voice;
+        if (v >= 0) releaseVoice(v, prevLift_);
+        in_[kPrevIn] = InCh();
+        prevOn_ = false;
+        sent_ = true;
+    }
+    void previewPass()
+    {
+        const PrevSlot& P = acquirePrev();
+        if (P.count != prevSeen_)
+        {
+            prevSeen_ = P.count;
+            if (prevOn_) endPreview();
+            prevP_ = &P; prevLift_ = P.n.lift; prevPos_ = 0; prevK_ = 0; prevOn_ = true;
+            InCh& c = in_[kPrevIn];
+            c = InCh();
+            c.bend = P.n.bend; c.cc74 = P.n.cc74; c.at = P.n.at;
+            noteOn(*curT_, kPrevIn, P.n.key, P.n.vel, false);
+            sent_ = true;
+        }
+        if (!prevOn_) return;
+        prevPos_ += frames_ * dU_;
+        const PrevSlot& Q = *prevP_;
+        while (prevK_ < Q.evs.size() && Q.evs[prevK_].dt < prevPos_)
+        {
+            const gs::Ev& e = Q.evs[prevK_++];
+            if (e.st == 0xE0) chanBend(*curT_, kPrevIn, (e.d1 | (e.d2 << 7)) - 8192);
+            else if (e.st == 0xD0) chanAt(kPrevIn, e.d1);
+            else chanCC74(kPrevIn, e.d2);
+            sent_ = true;
+        }
+        if (Q.n.len < prevPos_ || in_[kPrevIn].voice < 0) endPreview();
+    }
 
     // ---- recording ----
     void startRec(int s)
@@ -1245,12 +1436,45 @@ private:
         stickyStatus_ = 0;
         echoA(kDub, 1);
     }
+    // REC / DUB at once: the live notes held at the press go into the take from that point (user 2026-12-06)
+    void takeHeld(double pos)
+    {
+        for (int c = 0; c < 16; ++c)
+        {
+            const int v = in_[c].voice;
+            if (v >= 0 && voices_[v].active && voices_[v].inCh == c && openTake_[c] < 0) newTakeNote(c, voices_[v].key, voices_[v].vel, pos, false);
+        }
+    }
     // ends REC / DUB and keeps the take. REC: the length = the take rounded up to whole steps (1-1024).
+    // BEG TRIM (REC only): the take starts at its first note; the length is the rest, rounded up to whole steps, and
+    // the loop goes on from the same point.
     void punchOut(int s, double dubEnd = -1.0)
     {
         if (recMode_ == gs::kRec)
         {
-            const double rp = std::max(0.0, std::min((double)gs::kMaxSteps, recPosAt(s)));
+            double rp = std::max(0.0, std::min((double)gs::kMaxSteps, recPosAt(s)));
+            if (getInt(kBegTrim) == 1 && segOpen_ && tn_ > seg_.n0)
+            {
+                double o = rp;
+                for (uint32_t k = seg_.n0; k < tn_; ++k)
+                {
+                    const gs::TNote& n = tNotes_[k];
+                    o = std::min(o, n.snap ? (double)std::round(n.start) : (double)n.start);
+                }
+                if (o > 0)
+                {
+                    const float f = (float)o;
+                    for (uint32_t k = seg_.n0; k < tn_; ++k)
+                    {
+                        gs::TNote& n = tNotes_[k];
+                        n.start = std::max(0.0f, n.start - f);
+                        n.end = std::max(n.start, n.end - f);
+                    }
+                    for (uint32_t k = seg_.e0; k < te_; ++k) tEvs_[k].t = std::max(0.0f, tEvs_[k].t - f);
+                    for (uint32_t k = seg_.f0; k < tf_; ++k) tFads_[k].t -= f;   // fader moves before the first note: cut
+                    rp -= o;
+                }
+            }
             const int L = std::max(1, std::min(gs::kMaxSteps, (int)std::ceil(rp - 1e-6)));
             seg_.len = (float)L;
             closeSeg(true, rp, false);
@@ -1427,6 +1651,7 @@ private:
         }
         else s = std::make_shared<gs::Seq>(*master_[q]);
         gs::addSegment(*s, g, tNotes_.get(), tEvs_.get(), tFads_.get(), ++genCounter_);
+        giveIds(*s);
         s->uid = ++uidCounter_;
         master_[q] = s;
         publish();
@@ -1449,6 +1674,7 @@ private:
                 for (int q = 0; q < gs::kSeqs && q < (int)staged_.size(); ++q)
                 {
                     auto p = std::make_shared<gs::Seq>(std::move(staged_[(size_t)q]));
+                    giveIds(*p);
                     p->uid = ++uidCounter_;
                     master_[q] = p;
                 }
@@ -1456,6 +1682,7 @@ private:
                 undo_.clear(); preTake_.reset(); preTakeId_ = 0;
                 publish();
                 stepsEchoReq_ = true;
+                seqBaseReq_.store(true);   // the loaded knob and button values are no touches (seqPagePass runs next)
             }
             uint32_t tail = segTail_.load(std::memory_order_relaxed);
             const uint32_t head = segHead_.load(std::memory_order_acquire);
@@ -1483,6 +1710,7 @@ private:
         if (changed(kSequence))   // the edited sequence: its UNDO history is dropped (as scalaSeq)
         {
             edSeq_ = std::max(0, std::min(gs::kSeqs - 1, getInt(kSequence) - 1));
+            edSeqA_.store(edSeq_, std::memory_order_relaxed);
             std::lock_guard<std::mutex> l(storeMutex_);
             undo_.clear();
             stepsEchoReq_ = true;
@@ -1522,6 +1750,7 @@ private:
             case 2: return "Max length: recording stopped";
             case 3: return "REC armed: starts with the MPC";
             case 4: return "DUB armed: starts with the MPC";
+            case 5: return "MPC loop cut the sequence";   // user 2026-12-06
             default: return "";
         }
     }
@@ -1544,7 +1773,10 @@ private:
             wake_.waitMs(20);
             uint8_t m[3];
             int n = 0;
-            while (ring_.pop(m)) { deliver(m); ++n; }
+            while (ring_.pop(m))
+            {
+                deliver(m); ++n;
+            }
             while (linnRing_.pop(m)) { deliverLinn(m); ++n; }
             if (n) alsa_.flush();
         }
@@ -1572,8 +1804,9 @@ private:
     }
 
     // ===== input thread (Direct) =================================================================
-    // Measured on the MPC (2026-12-05, mpeProbe): own ALSA input connected from the LinnStrument, polled every 1 ms,
-    // gets the same events as the track input and the real release velocity. Input Track: disconnected, sleeps.
+    // Measured on the MPC (2026-12-05, mpeProbe): own ALSA input connected from the LinnStrument gets the same events as the
+    // track input and the real release velocity. The thread waits in poll() and reads each event as soon as it arrives
+    // (it polled every 1 ms before). Input Track: disconnected, sleeps.
     void inLoop()
     {
         alsa::Input in;
@@ -1603,13 +1836,16 @@ private:
             }
             uint8_t m[3];
             while (in.read(m)) inRing_.push(m[0], m[1], m[2], rt::monoNs());
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            in.wait(20);   // wakes as soon as the LinnStrument sends; 20 ms at most, for quit and the device search
         }
         in.close();
     }
 
     // ===== control thread =======================================================================
-    static constexpr int kTickMs = 10, kNotifyTicks = 5, kMaxNotify = 30;
+    // Measured on the MPC: each reported parameter change costs the MPC's real-time audio thread about 70 us, so a
+    // burst of ~70 SEQ page changes nearly empties its audio buffer (clicks). The changes trickle out instead: every
+    // control tick (10 ms) at most kMaxNotify (user: about 600 per second), round robin, so every value gets its turn.
+    static constexpr int kTickMs = 10, kNotifyTicks = 1, kMaxNotify = 6;
     void ctlLoop()
     {
         int tick = 0;
@@ -1631,6 +1867,7 @@ public:
         if (tick % 5 == 0) { learnPass(); fetchPass(); }
         refreshTexts();
         storePass();
+        seqPagePass();
         if (tick % kNotifyTicks == 0) notifyPass();
     }
 private:
@@ -1653,6 +1890,7 @@ private:
         buildMpeTable(scale, map, getInt(kBendUp), getInt(kBendDown), curve, tables_[slot]);
         published_.store(slot);
         listsDirty_ = true;
+        buildRows(scale, map);
     }
 
     // ---- display parameters (as percSeq: write only changes; report them in notifyPass) ----
@@ -1668,7 +1906,7 @@ private:
     void textNotify(int i) { notify_[i].store(true, std::memory_order_release); }
     int notifyPass()
     {
-        int sent = 0, i = notifyCursor_;
+        int sent = 0, i = notifyCursor_ % kNumParams;
         for (int k = 0; k < kNumParams && sent < kMaxNotify; ++k, i = (i + 1) % kNumParams)
             if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
         notifyCursor_ = i;
@@ -2376,6 +2614,7 @@ private:
     double sr_ = 44100.0, bpm_ = 120.0, qps_ = 0, stepQ_ = 0.25, dU_ = 0, base_ = 0, expectPpq_ = 0, anchorQ_ = 0;
     double recPos_ = 0, lastLp_ = 0, segStart_ = 0;
     int frames_ = 0, lastRate_ = -1, curOff_ = 0;
+    bool afterWrap_ = false;   // the next loop range starts at 0 (a note at step 1 plays after the wrap)
     bool playing_ = false, wasPlaying_ = false, playOn_ = true, silent_ = false, curEmpty_ = true, jumped_ = false;
     bool btnInit_ = false, segOpen_ = false;
     uint64_t sampleCount_ = 0;
@@ -2424,6 +2663,50 @@ private:
     bool stepsEchoReq_ = true, storeInit_ = false;
     std::vector<gs::Seq> staged_;
     bool stagePending_ = false;
+    // the SEQ page (control thread, seq_page.inc)
+    struct STouch { bool down = false, cancelled = false, dragged = false; float x = 0, y = 0, x0 = 0, y0 = 0; double t0 = 0; };
+    std::mutex seqTextMutex_;                 // seqText_ and keyLab_ (formatValue runs on the UI thread)
+    std::string seqText_[5], keyLab_[128];
+    int nRows_ = 0, rowKey_[128] = {}, keyRow_[128] = {};
+    float keyCents_[128] = {}, lastStep_ = 100, rowY_[kRowsN + 1] = {};
+    int16_t keyDeg_[128] = {}, keyOct_[128] = {};
+    bool rowsInit_ = false, viewDirty_ = true, pasteArmed_ = false;
+    STouch touch_[3];
+    float tSeen_[6] = {};
+    double ctlMs_ = 0, lastRollUpMs_ = -1e9, clearArmMs_ = -1;
+    std::vector<uint32_t> sel_;               // the selected notes' ids, sorted
+    uint32_t nextId_ = 0;
+    int viewStart_ = 0, pageSeq_ = -1;
+    uint64_t pageUid_ = 0;
+    gs::SeqPtr gBase_;                        // the sequence before the gesture
+    gs::Note gOrig_;
+    int gMode_ = 0, gEraseRow_ = 0, gDRow_ = 0, gView0_ = 0, gZoom0_ = 1, gAxis_ = 0, gLow0_ = 0;   // gMode_: 2 note, 4 box, 5 erase
+    bool gStepped_ = false, gWasSel_ = false, gGroup_ = false;
+    float gDSt_ = 0, gEraseX_ = 0, gBox_[4] = {};
+    bool slotUsed_[kShownN] = {};
+    uint32_t slotId_[kShownN] = {};
+    float labWant_[kLabEnd - kOctLab0];
+    std::atomic<bool> selAny_{false}, pageMsg_{false};   // UI thread texts: something selected; the memory-full text
+    double pageMsgMs_ = -1;
+    int noteSelPrev_ = 1;
+    uint32_t gHitId_ = 0;                     // the note under the finger
+    std::atomic<bool> seqBaseReq_{true};      // read the SEQ page's buttons and knobs as they are (no touch)
+    std::atomic<int> edSeqA_{0};              // edSeq_ for the audio thread (the playhead)
+    std::atomic<float> playLp_{-1.0f};
+    std::atomic<int> recModeShown_{0}, armedShown_{0};
+    // the preview: 3 slots (control thread writes, audio thread plays)
+    PrevSlot prevSlots_[3];
+    std::atomic<int> prevPub_{0}, prevUse_{0};
+    uint32_t prevCount_ = 0;
+    // audio thread
+    const PrevSlot* prevP_ = nullptr;
+    uint32_t prevSeen_ = 0;
+    size_t prevK_ = 0;
+    double prevPos_ = 0;
+    bool prevOn_ = false;
+    int prevLift_ = 0;
+
+#include "seq_page.inc"
 
 #ifdef GESTURESEQ_TEST
 public:
@@ -2451,6 +2734,32 @@ public:
     gs::SeqPtr testSeq(int q) { std::lock_guard<std::mutex> l(storeMutex_); return master_[q]; }
     int testRecMode() const { return recMode_; }
     int testArmed() const { return armed_; }
+    // the SEQ page
+    void testPut(int q, gs::Seq v)
+    {
+        auto p = std::make_shared<gs::Seq>(std::move(v));
+        giveIds(*p);
+        p->uid = ++uidCounter_;
+        std::lock_guard<std::mutex> l(storeMutex_);
+        master_[q] = p;
+        publish();
+        if (q == edSeq_) stepsEchoReq_ = true;
+    }
+    std::vector<uint32_t> testSel() const { return sel_; }
+    int testFirstSel() const { return firstSel(); }
+    std::string testKeyLab(int k) { std::lock_guard<std::mutex> l(seqTextMutex_); return keyLab_[k]; }
+    int testViewStart() const { return viewStart_; }
+    int testRows() const { return nRows_; }
+    int testViewLow() const { return viewLow(); }
+    float testRowY(int r) const { return rowY_[r]; }
+    size_t testUndoSize() const { return undo_.size(); }
+    bool testPasteArmed() const { return pasteArmed_; }
+    float testPlayLp() const { return playLp_.load(); }
+    void testScale(const std::string& text) { { std::lock_guard<std::mutex> l(textMutex_); scaleName_ = "t"; scaleText_ = text; } rebuild(); }
+    int testRowOfKey(int key) const { return keyRow_[key]; }
+    // shown row labels (value below 1): octave prefixes (regular + bold), degree numbers
+    int testOctShown() const { int n = 0; for (int i = kOctLab0; i < degLab0(1); ++i) n += computed_[i] >= 0 && computed_[i] < 1 ? 1 : 0; return n; }
+    int testDegShown() const { int n = 0; for (int i = degLab0(1); i < kLabEnd; ++i) n += computed_[i] >= 0 && computed_[i] < 1 ? 1 : 0; return n; }
     int testEng() const { return eng_; }
     double testLoopPos() const { return lastLp_; }
     void testDirectConnected(bool on) { inConnected_.store(on); }
@@ -2464,7 +2773,7 @@ public:
                          kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
                          kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumParams,
                          kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumParams,
-                         kTestSequence = kSequence, kTestSteps = kSteps, kTestRate = kRate, kTestRec = kRec, kTestDub = kDub, kTestPlay = kPlay, kTestStop = kStop, kTestSnap = kSnap, kTestUndo = kUndo, kTestSeqStatus = kSeqStatus;
+                         kTestSequence = kSequence, kTestSteps = kSteps, kTestRate = kRate, kTestRec = kRec, kTestDub = kDub, kTestPlay = kPlay, kTestStop = kStop, kTestSnap = kSnap, kTestUndo = kUndo, kTestSeqStatus = kSeqStatus, kTestMpcJump = kMpcJump, kTestPreview = kPreview, kTestBegTrim = kBegTrim;
 #endif
 };
 

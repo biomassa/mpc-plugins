@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-06
+
+### Changed
+
+- Input Direct: the input thread waits for the LinnStrument instead of reading it each 1 ms. A message is read as
+  soon as it arrives (gestureSeq with the 1 ms poll, measured: up to 1.6 ms later, once 4.5 ms).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

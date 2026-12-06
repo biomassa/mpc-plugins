@@ -6,13 +6,30 @@
 
 ## Recorder
 
-- No SEQ page: Rec, Dub, Undo and the other recorder parameters have no touch controls or Q-Links yet.
 - The first time a Dub note plays back, at the very start of the next pass, it can start up to about 10 ms late.
   From the pass after that it plays on time.
 - When all voices are in use, recorded notes do not play. Set more Voices, or play fewer live notes.
-- Not tested on the MPC: everything in the recorder (tested in the host simulator only).
 - The CPU use is not measured on the MPC.
 - The project size with full memory (262144 items) is not measured on the MPC.
+
+## SEQ page
+
+- Display changes go to the MPC at most 6 each 10 ms. A scroll, a zoom or a sequence change moves many bars, so for
+  a moment the screen can show a mix of old and new bars.
+- gestureSeq has 1,908 parameters, and its skin has about 2,600 note-brightness pictures. The time to insert it on a
+  track is not measured.
+- Projects saved with 0.1.0: not tested. If the parameters come in shifted, remove gestureSeq and add it again.
+- Degrees above 31 have no row label. Octaves outside -2 to 12 have no octave number.
+- The ruler numbers go to step 64.
+- With a .kbm whose keys do not rise in pitch, all rows have the same height.
+- UNDO during a Dub also removes the edits made during that Dub.
+- The CPU use of the page with very large sequences is not measured (each change goes through all notes).
+
+## Live latency
+
+- Measured on the MPC One G2 (gestureSeq, 4 voice tracks, driftLoop): gestureSeq sends a live note 0.04-2.9 ms
+  (median 1.3 ms) after it reads it. The note waits for the next audio block (128 frames, 2.9 ms). The MPC then needs
+  about 6 ms until the voice track plays, and its audio output about 9 ms.
 
 ## Release velocity
 
@@ -29,10 +46,13 @@
 - The CPU use of paramBridge writes with 3 voices and dense pressure.
 - The LinnStrument Bend Range 24 against the plugin's fixed 24 pads.
 
-## Input Direct (not tested on the MPC)
+## Input Direct
 
 - The connection: gestureSeq's input port is not open for connections from other programs, and gestureSeq connects the LinnStrument to it itself. The test plugin used an open port, and the MPC app connected to it as a MIDI output. The closed port is not tested on the MPC.
-- gestureSeq looks for the LinnStrument two times each second and reads its input each 1 ms. The CPU use of this is not measured on the MPC.
+- gestureSeq looks for the LinnStrument two times each second. Its input thread waits for messages (it wakes at least
+  each 20 ms to check). The CPU use is not measured on the MPC.
+- Not measured: the time from the LinnStrument message to gestureSeq after the change to waiting (the measurement was
+  made with the 1 ms poll).
 - With Input Direct: is the setting Preferences → MIDI / Sync → Input Ports → LinnStrument → Track necessary? Unknown (the test plugin was measured with Track on).
 - When the LinnStrument disconnects while notes are held, their note-offs do not arrive and the voices keep playing until All Notes Off, a voice steal or a change of Input.
 - The EXPR page with four rows (layout not seen on the MPC).

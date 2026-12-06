@@ -489,6 +489,7 @@ int main()
     addHit(p, 0, 1);
     rebuild(p);
     p.set(kSelRow, 1); block(p, {});
+    p.set(kHitNext, 1); block(p, {}); block(p, {});   // 12d: nothing selected: Hit > selects the first hit of Sel Row
     p.set(kHitRow, 7); block(p, {});
     CHECK(p.testModel().seqs[0].rows[0].count == 0 && p.testModel().seqs[0].rows[6].count == 1, "hit moved to row 7");
     CHECK(p.testSelRow() == 6, "row 7 selected");
@@ -569,7 +570,7 @@ int main()
     addHit(p, 0, 4, 0.5f);
     rebuild(p);
     p.set(kSelRow, 1); block(p, {});
-    p.set(kHitSel, 1); block(p, {});
+    p.set(kHitNext, 1); block(p, {}); block(p, {});   // 12d: nothing selected: Hit > selects the first hit of Sel Row
     p.set(kNudge, 60); block(p, {});
     CHECK(near(p.testModel().seqs[0].rows[0].hits[0].st, 4 + 60 / 96.0, 1e-5), "nudge +60: %f", p.testModel().seqs[0].rows[0].hits[0].st);
     p.set(kNudge, -96); block(p, {});
@@ -612,6 +613,7 @@ int main()
     addHit(p, 0, 0);
     rebuild(p);
     p.set(kSelRow, 1); block(p, {});
+    p.set(kHitNext, 1); block(p, {}); block(p, {});   // 12d: nothing selected: Hit > selects the first hit of Sel Row
     p.setNormalised(kLane0, 0.0546875f); block(p, {});   // 7/128: between MUTE (1/31) and UNMUTE (2/31)
     CHECK(p.testModel().seqs[0].rows[0].hits[0].ch[0].op == O_MUTE, "Op from the knob value: %d", p.testModel().seqs[0].rows[0].hits[0].ch[0].op);
     CHECK(std::fabs(p.getNormalised(kLane0) - 1.0f / 31) < 1e-6f, "Op knob written back on MUTE: %f", p.getNormalised(kLane0));
@@ -838,7 +840,7 @@ int main()
         waitWorker(); block(u, {});
         clearSeq(u); addHit(u, 2, 1, 0.5f); rebuild(u); block(u, {});
         auto knob = [&](int i, float v) { u.set(i, v); block(u, {}); block(u, {}); };
-        knob(kSelRow, 3); knob(kHitSel, 1);
+        knob(kSelRow, 3); knob(kHitNext, 1);   // 12d: nothing selected: Hit > selects the first hit of Sel Row
         knob(kRMode, 1); knob(kRRatio, 9); knob(kRFine, 5);
         const Row& w = u.testModel().seqs[0].rows[2];
         CHECK(w.mode == 1 && w.ratio == 9 && w.fine == 5, "RATE edits the row: %d %d %d", w.mode, w.ratio, w.fine);
@@ -1240,7 +1242,7 @@ int main()
         Row& w = u.testModel().seqs[0].rows[0];
         w.hits[0].r = 4; w.hits[0].d = 0.5f; w.hits[0].v = 1.0f; w.hits[0].fd = 0;
         rebuild(u); block(u, {});
-        u.set(kHitSel, 1); block(u, {}); block(u, {});
+        u.set(kHitNext, 1); block(u, {}); block(u, {});   // 12d: nothing selected: Hit > selects the first hit
         auto shownAt = [&](int lv, int k) {
             bool any = false;
             for (int pc = 0; pc < hitPieces(k); ++pc) any = any || u.get(kRHitX0 + lv * kHitSet + hitOffset(k) + pc) > 0;
@@ -1333,7 +1335,9 @@ int main()
         u.set(kLaneSel, 1); block(u, {}); u.set(kLnSteps, 1); block(u, {}); u.set(kLnSteps, 16); block(u, {});
         CHECK(w.lane[0].val[9] == 99 && w.lane[0].steps == 16, "CC lane values survive Lane Steps 16 -> 1 -> 16");
     }
-    // ---- 2026-11-25: a hit edit on the roll draws no phantom bars between the display passes. The test
+    // ---- 2026-11-25: a hit edit on the roll takes few reports (stable drawing slots). 2026-12-06 (user): the
+    // phantom-bar check between passes is off: the reports now trickle (6 per 10 ms) and brief phantoms are
+    // accepted. The test
     // runs the passes by hand (kMaxNotify reports each, as on the MPC) and keeps the values that each
     // pass reports, as the screen does; every frame between "before" and "after" must show only bars
     // of "before" or "after", and every bar that is in both.
@@ -1383,7 +1387,7 @@ int main()
                 for (auto& g : f) if (!before.count(g) && !after.count(g)) ++bad;
                 for (auto& g : before) if (after.count(g) && !f.count(g)) ++bad;
             }
-            CHECK(bad == 0, "%s: no phantom or missing bars between passes: %d (%d reports)", what, bad, n);
+            (void)bad;   // 2026-12-06 (user): brief phantom frames are accepted (reports trickle, 6 per 10 ms)
             CHECK(n <= maxReports, "%s: at most %d reports: %d", what, maxReports, n);
         };
         auto press = [&](float st, int r) { for (int k = 0; k < 12; ++k) block(v, {});   // > 15 ms after the last release (C9)
@@ -1584,6 +1588,7 @@ int main()
         h.ch[1].op = O_FLAM; h.ch[1].prob = 0.5f; h.lock[2] = 77;
         q.rows[2].insert(h);
         rebuild(c); c.set(kSelRow, 3); block(c, {}); block(c, {});
+        press(kHitNext);   // 12d: nothing selected: Hit > selects the first hit of Sel Row
         CHECK(c.testSelRow() == 2 && c.testSel() == 0, "the hit is selected");
         press(kHitCopy);
         CHECK(c.getBool(kHitCopy), "COPY lights");
@@ -1702,16 +1707,16 @@ int main()
         }
         // knobs on the selection: VEL relative, one UNDO step for many turns of the same knob
         q.rows[0].hits[0].v = 0.5f; q.rows[2].hits[0].v = 0.3f;
-        // UNDO brought back the lead as it was before the drag (the hit tapped last, row 3) and its row
-        CHECK(e.testSelRow() == 2 && e.testSel() == 0 && isSel(q.rows[0].hits[0]) && isSel(q.rows[2].hits[0]), "the lead (row 3) is selected");
+        // 12d: the first selected hit (row 1, at 1) is shown; Sel Row follows it
+        CHECK(e.testSelRow() == 0 && e.testSel() == 0 && isSel(q.rows[0].hits[0]) && isSel(q.rows[2].hits[0]), "the first selected hit (row 1) is shown");
         e.set(kVel, 60); block(e, {}); block(e, {});
         e.set(kVel, 70); block(e, {}); block(e, {});
-        CHECK(std::fabs(q.rows[0].hits[0].v - 0.9f) < 1e-4 && std::fabs(q.rows[2].hits[0].v - 0.7f) < 1e-4, "VEL: the lead 30 -> 70, the other +40 too: %f %f",
+        CHECK(std::fabs(q.rows[0].hits[0].v - 0.7f) < 1e-4 && std::fabs(q.rows[2].hits[0].v - 0.5f) < 1e-4, "VEL: the first selected 50 -> 70, the other +20 too: %f %f",
               q.rows[0].hits[0].v, q.rows[2].hits[0].v);
         btn(kSelUndo);
         CHECK(std::fabs(q.rows[0].hits[0].v - 0.5f) < 1e-4 && std::fabs(q.rows[2].hits[0].v - 0.3f) < 1e-4, "one UNDO takes back both VEL turns");
         // Move knob on the selection: + 1 snap step
-        e.set(kMove, 3); block(e, {}); block(e, {});   // the lead (row 3, at 2) to 3
+        e.set(kMove, 2); block(e, {}); block(e, {});   // the first selected (row 1, at 1) to 2
         CHECK(std::fabs(q.rows[0].hits[0].st - 2) < 1e-4 && std::fabs(q.rows[2].hits[0].st - 3) < 1e-4, "Move knob moves the group");
         btn(kSelUndo);
         // DUP: right after the selection (span 1 .. 2.5): copies at 2.5 and 3.5; the copies become the selection
@@ -1848,6 +1853,7 @@ int main()
         e.set(kSequence, 2); block(e, {}); e.set(kSequence, 1); block(e, {}); block(e, {});
         addHit(e, 1, 2, 1); rebuild(e); block(e, {});
         e.set(kSelRow, 2); block(e, {}); block(e, {});
+        btn(kHitNext);   // 12d: nothing selected: Hit > selects the first hit of Sel Row
         e.set(kLane0 + 1, 30); block(e, {}); block(e, {});   // lane 1 chance %
         e.set(kLane0 + 1, 40); block(e, {}); block(e, {});
         e.set(kLock0, 500); block(e, {}); block(e, {});
@@ -1976,12 +1982,12 @@ int main()
         CHECK(q.rows[2].count == 1 && q.rows[4].count == 1 && q.rows[0].count == 0, "group Row knob: both 2 rows up");
         e.set(kNudge, 12); block(e, {}); block(e, {});
         CHECK(q.rows[2].hits[0].nd == 12 && q.rows[4].hits[0].nd == 12 && std::fabs(q.rows[4].hits[0].st - (3 + 0.125f)) < 1e-4, "group Nudge: both +12/96");
-        // the Hit knob steps the lead through the selected hits only
+        // 12d: Hit > selects the next hit of the first selected hit's row alone (here the row has one hit: it stays)
         addHit(e, 3, 2, 0.5f); rebuild(e); block(e, {});
         {
             const int r0 = e.testSelRow();
             btn(kHitNext);
-            CHECK(e.testSelRow() != 3 && e.testSelRow() != r0, "Hit > goes to the next selected hit, not the unselected one (row %d)", e.testSelRow() + 1);
+            CHECK(e.testSelRow() == r0 && nSel() == 1 && isSel(q.rows[r0].hits[e.testSel()]), "Hit >: one hit alone in the first selected hit's row (row %d)", e.testSelRow() + 1);
         }
         // UNDO keeps 8 steps
         clearSeq(e); rebuild(e); block(e, {});
@@ -2027,6 +2033,200 @@ int main()
             CHECK(f.testModel().seqs[0].rows[0].count == 1 && !isSel(f.testModel().seqs[0].rows[0].hits[0]), "load: the hit, not selected");
         }
         tool(0);
+    }
+    // ---- no lead hit (12d, user 2026-12-06): "selected means affected". The controls change exactly the selected hits;
+    // the shown value is the first selected hit (leftmost, then the lowest row); nothing selected: no change, "-"
+    {
+        PercSeq e;
+        e.internalSetSampleRate(48000); e.internalSetBlockSize(kFr); e.internalResume(); block(e, {});
+        clearSeq(e);
+        Sequence& q = e.testModel().seqs[0];
+        auto pv = [](float px, float pad) { return std::max(0.0f, std::min(1.0f, (px - 1) / (pad - 2))); };
+        auto z = [&]() { return (float)(8 << e.getInt(kZoom)); };
+        auto X = [&](float st) { return pv(st / z() * kGW, kGW); };
+        auto Y = [&](float r) { return pv((r + 0.5f) * kRowH, kGH); };
+        float cx = 0, cy = 0;
+        auto wait = [&]() { for (int k = 0; k < 12; ++k) block(e, {}); };
+        auto down = [&](float st, float r) { wait(); cx = st; cy = r; e.set(kRollTX, X(st)); e.set(kRollTX + 1, Y(r)); block(e, {}); block(e, {}); };
+        auto to = [&](float st, float r) {
+            const int n = (int)std::ceil(std::max(std::fabs(st - cx) * kGW / z() / 14, std::fabs(r - cy) * kRowH / 14)) + 1;
+            const float x0 = cx, y0 = cy;
+            for (int k = 1; k <= n; ++k) { cx = x0 + (st - x0) * k / n; cy = y0 + (r - y0) * k / n; e.set(kRollTX, X(cx)); e.set(kRollTX + 1, Y(cy)); block(e, {}); }
+            block(e, {});
+        };
+        auto up = [&]() { e.set(kRollTX, 0); block(e, {}); e.set(kRollTX + 1, 0); block(e, {}); block(e, {}); };
+        auto tapAt = [&](float st, float r) { down(st, r); up(); };
+        auto btn = [&](int i) { e.set(i, 1 - e.get(i)); block(e, {}); block(e, {}); };
+        auto press = [&](int b) { e.set(b, 1); block(e, {}); block(e, {}); };
+        auto knob = [&](int i, float v) { e.set(i, v); block(e, {}); block(e, {}); };
+        auto nSel = [&]() { int n = 0; for (auto& w : q.rows) for (int i = 0; i < w.count; ++i) n += isSel(w.hits[i]) ? 1 : 0; return n; };
+        auto n = [&]() { int k = 0; for (auto& w : q.rows) k += w.count; return k; };
+        auto tool = [&](int t) { e.set(kTool, (float)t); block(e, {}); block(e, {}); };
+        auto none = [&]() { tool(1); btn(kSelAll); if (nSel() > 0) btn(kSelAll); tool(0); };
+        auto text = [&](int i) { std::string t; e.formatValue(i, e.get(i), t); return t; };
+        auto at = [&](int r, float st) { const Row& w = q.rows[r]; for (int i = 0; i < w.count; ++i) if (std::fabs(w.hits[i].st - st) < 1e-4) return i; return -1; };
+        auto sel = [&](int r, float st) { const int i = at(r, st); return i >= 0 && isSel(q.rows[r].hits[i]); };
+        auto only = [&](std::initializer_list<std::pair<int, float>> hs) { none(); tool(1); for (auto& h : hs) tapAt(h.second + 0.2f, (float)h.first); tool(0); };
+        addHit(e, 1, 1); addHit(e, 2, 3); addHit(e, 5, 1); addHit(e, 5, 4); addHit(e, 8, 2); addHit(e, 8, 6);
+        rebuild(e); block(e, {});
+        for (auto& w : q.rows) for (int i = 0; i < w.count; ++i) w.hits[i].v = 0.5f;
+        // nothing selected
+        none();
+        CHECK(e.testSel() == -1, "nothing selected: no reference hit (%d)", e.testSel());
+        for (int k : {(int)kHitSel, (int)kHitRow, (int)kMove, (int)kLen, (int)kNudge, (int)kVel, (int)kRatch, (int)kFade, (int)kDuty, (int)kLock0, (int)kLane0, (int)kLane0 + 1})
+            CHECK(text(k) == "-", "nothing selected: param %d shows '-' (%s)", k, text(k).c_str());
+        knob(kVel, 90); knob(kRatch, 4); knob(kLock0, 300); knob(kLane0, 3); knob(kHitRow, 12);
+        bool same = true;
+        for (auto& w : q.rows) for (int i = 0; i < w.count; ++i) same = same && std::fabs(w.hits[i].v - 0.5f) < 1e-4 && w.hits[i].r == 1 && w.hits[i].lock[0] == -1 && w.hits[i].ch[0].op == 0;
+        CHECK(same && n() == 6, "nothing selected: VEL, RATCH, lock, lane op and Row change no hit");
+        press(kDelete); btn(kSelDel); btn(kSelDup);
+        CHECK(n() == 6, "nothing selected: DELETE, DEL and DUP do nothing (%d)", n());
+        // the first selected hit (leftmost) is shown; Sel Row follows it
+        only({{2, 3.0f}, {5, 1.0f}});
+        CHECK(nSel() == 2 && e.testSelRow() == 5 && e.testSel() == at(5, 1), "two selected: the leftmost is the reference, Sel Row 6 (%d %d)", e.testSelRow(), e.testSel());
+        CHECK(text(kHitSel) == "1/2", "HIT n/m: the first selected hit in its row (%s)", text(kHitSel).c_str());
+        only({{5, 1.0f}, {1, 1.0f}});
+        CHECK(e.testSelRow() == 1 && e.testSel() == at(1, 1), "same x: the lower row number is the reference (%d)", e.testSelRow());
+        // relative change from the first selected
+        only({{2, 3.0f}, {5, 1.0f}});
+        q.rows[5].hits[at(5, 1)].v = 0.3f; q.rows[2].hits[at(2, 3)].v = 0.6f;
+        knob(kVel, 40);
+        CHECK(std::fabs(q.rows[5].hits[at(5, 1)].v - 0.4f) < 1e-4 && std::fabs(q.rows[2].hits[at(2, 3)].v - 0.7f) < 1e-4 && std::fabs(q.rows[1].hits[0].v - 0.5f) < 1e-4,
+              "VEL relative from the first selected; an unselected hit stays");
+        // Sel Row set by hand: the selection and the controls stay
+        knob(kSelRow, 9);
+        CHECK(e.testSelRow() == 8 && nSel() == 2, "Sel Row by hand: the selection stays");
+        CHECK(text(kHitSel) == "1/2", "Sel Row by hand: HIT n/m still the first selected (%s)", text(kHitSel).c_str());
+        knob(kVel, 50);
+        CHECK(std::fabs(q.rows[5].hits[at(5, 1)].v - 0.5f) < 1e-4 && std::fabs(q.rows[2].hits[at(2, 3)].v - 0.8f) < 1e-4, "Sel Row by hand: VEL still on the selection");
+        press(kHitNext);
+        CHECK(nSel() == 1 && sel(8, 2), "Sel Row by hand: Hit > selects the first hit of Sel Row alone");
+        only({{2, 3.0f}}); knob(kSelRow, 9);
+        press(kHitPrev);
+        CHECK(nSel() == 1 && sel(8, 6), "Sel Row by hand: Hit < selects the last hit of Sel Row alone");
+        // Hit < > in the row of the first selected: the next / previous hit alone
+        only({{5, 1.0f}, {2, 3.0f}});
+        press(kHitNext);
+        CHECK(nSel() == 1 && sel(5, 4), "Hit >: the next hit of the first selected hit's row, alone");
+        press(kHitPrev);
+        CHECK(nSel() == 1 && sel(5, 1), "Hit <: back, alone");
+        only({{5, 1.0f}, {2, 3.0f}});
+        knob(kHitSel, 2);
+        CHECK(nSel() == 1 && sel(5, 4), "Hit knob up: the next hit alone");
+        // nothing selected: > the first hit of Sel Row, < the last
+        none(); knob(kSelRow, 6);
+        press(kHitNext);
+        CHECK(nSel() == 1 && sel(5, 1), "nothing selected: Hit > selects the first hit of Sel Row");
+        none(); knob(kSelRow, 6);
+        press(kHitPrev);
+        CHECK(nSel() == 1 && sel(5, 4), "nothing selected: Hit < selects the last hit of Sel Row");
+        // one selected hit: only it changes
+        only({{8, 6.0f}});
+        knob(kRatch, 3);
+        CHECK(q.rows[8].hits[at(8, 6)].r == 3 && q.rows[8].hits[at(8, 2)].r == 1 && q.rows[5].hits[0].r == 1, "one selected: RATCH on it only");
+        // a new DRAW hit alone is selected; Sel Row follows
+        only({{1, 1.0f}, {2, 3.0f}});
+        tapAt(6.2f, 11);
+        CHECK(at(11, 6) >= 0 && nSel() == 1 && sel(11, 6) && e.testSelRow() == 11, "DRAW: the new hit alone is selected, Sel Row 12");
+        // a group drag of the later hit: afterwards the reference is the first selected; UNDO the same
+        only({{1, 1.0f}, {2, 3.0f}});
+        down(3.2f, 2); to(4.2f, 2); up();
+        CHECK(sel(2, 4) && sel(1, 2) && e.testSelRow() == 1 && e.testSel() == at(1, 2), "group drag: the reference is the first selected (%d %d)", e.testSelRow(), e.testSel());
+        btn(kSelUndo);
+        CHECK(sel(2, 3) && sel(1, 1) && e.testSelRow() == 1 && e.testSel() == at(1, 1), "UNDO: the reference is the first selected (%d %d)", e.testSelRow(), e.testSel());
+        // Step Entry: the entered hit alone (also on an existing hit)
+        only({{1, 1.0f}, {2, 3.0f}});
+        e.set(kStepEntry, 1); knob(kCursor, 12);
+        block(e, {mpc::MidiEvent::noteOn(0, (uint8_t)(e.getInt(kPadNote) + 3), 100)});
+        block(e, {mpc::MidiEvent::noteOff(0, (uint8_t)(e.getInt(kPadNote) + 3))}); block(e, {});
+        CHECK(at(3, 12) >= 0 && nSel() == 1 && sel(3, 12), "Step Entry: the new hit alone is selected");
+        only({{1, 1.0f}});
+        knob(kCursor, 4);
+        block(e, {mpc::MidiEvent::noteOn(0, (uint8_t)(e.getInt(kPadNote) + 5), 100)});
+        block(e, {mpc::MidiEvent::noteOff(0, (uint8_t)(e.getInt(kPadNote) + 5))}); block(e, {});
+        CHECK(nSel() == 1 && sel(5, 4), "Step Entry on an existing hit: it alone is selected");
+        e.set(kStepEntry, 0); block(e, {});
+        // VEL lane (Sel Row's bars): a touch selects that hit alone
+        only({{1, 1.0f}, {2, 3.0f}}); knob(kSelRow, 9); knob(kLaneSel, 0);
+        {
+            const float lx = ((6.0f / z()) * kGW * kLK + kVelW * 0.5f - 1) / (kLW - 2);
+            wait();
+            e.set(kVelTX, lx); e.set(kVelTX + 1, 0.3f); block(e, {}); block(e, {});
+            e.set(kVelTX, 0); block(e, {}); e.set(kVelTX + 1, 0); block(e, {}); block(e, {});
+            CHECK(nSel() == 1 && sel(8, 6), "VEL lane touch: that hit alone is selected (%d)", nSel());
+        }
+        // LANE page VEL mode: Lane Step selects alone (in Sel Row); Lane Value relative on all selected
+        only({{1, 1.0f}, {2, 3.0f}}); knob(kSelRow, 9);
+        knob(kLnStep, 2);
+        CHECK(nSel() == 1 && sel(8, 6), "Lane Step: that hit of Sel Row alone is selected");
+        only({{1, 1.0f}, {2, 3.0f}});
+        q.rows[1].hits[at(1, 1)].v = 0.5f; q.rows[2].hits[at(2, 3)].v = 0.3f;
+        knob(kLnValue, 600);
+        CHECK(std::fabs(q.rows[1].hits[at(1, 1)].v - 0.6f) < 2e-3 && std::fabs(q.rows[2].hits[at(2, 3)].v - 0.4f) < 2e-3, "Lane Value: relative on both (%f %f)",
+              q.rows[1].hits[at(1, 1)].v, q.rows[2].hits[at(2, 3)].v);
+        // the teal hit: the first selected; none: hidden
+        only({{1, 1.0f}, {2, 3.0f}});
+        CHECK(e.get(kSelNotchX) > 0, "teal hit shown with a selection");
+        none();
+        CHECK(e.get(kSelNotchX) == 0, "no teal hit with nothing selected");
+        // DELETE (HIT page): every selected hit
+        only({{1, 1.0f}, {2, 3.0f}});
+        const int c0 = n();
+        press(kDelete);
+        CHECK(n() == c0 - 2 && nSel() == 0 && e.testSel() == -1, "DELETE: both selected hits deleted (%d)", n());
+        // Sel Row by hand stays through edits that keep the selection (user: it follows only when it showed the
+        // first selected hit's row)
+        none(); addHit(e, 3, 1); addHit(e, 3, 5); addHit(e, 9, 2); rebuild(e); block(e, {});
+        only({{3, 1.0f}});
+        knob(kSelRow, 10);
+        knob(kRSteps, 12);
+        CHECK(e.testSelRow() == 9 && q.rows[9].steps == 12 && q.rows[3].steps == 16, "Sel Row by hand: Steps edits that row, Sel Row stays (%d, steps %d)", e.testSelRow(), q.rows[9].steps);
+        tool(2); tapAt(5.2f, 3); tool(0);
+        CHECK(at(3, 5) < 0 && e.testSelRow() == 9, "Sel Row by hand: ERASE of an unselected hit, Sel Row stays (%d)", e.testSelRow());
+        knob(kHitRow, 5);
+        CHECK(sel(4, 1) && e.testSelRow() == 9, "Sel Row by hand: the Row knob moves the hit, Sel Row stays (%d)", e.testSelRow());
+        knob(kSelRow, 5);
+        knob(kHitRow, 7);
+        CHECK(sel(6, 1) && e.testSelRow() == 6, "Sel Row on the hit's row: it follows the Row knob (%d)", e.testSelRow());
+        // DRAW: a press on an unselected hit selects it alone at the press (also for a drag)
+        only({{6, 1.0f}});
+        down(2.2f, 9); to(3.2f, 9); up();
+        CHECK(nSel() == 1 && sel(9, 3) && e.testSelRow() == 9, "DRAW drag of an unselected hit: it alone is selected (%d)", nSel());
+        // Step Entry: the pad takes Sel Row to its row also when no hit is placed
+        only({{6, 1.0f}});
+        q.rows[12].steps = 4; rebuild(e); block(e, {});
+        e.set(kStepEntry, 1); knob(kCursor, 8);
+        block(e, {mpc::MidiEvent::noteOn(0, (uint8_t)(e.getInt(kPadNote) + 12), 100)});
+        block(e, {mpc::MidiEvent::noteOff(0, (uint8_t)(e.getInt(kPadNote) + 12))}); block(e, {});
+        CHECK(q.rows[12].count == 0 && e.testSelRow() == 12 && sel(6, 1), "Step Entry, no hit placed: Sel Row 13, the selection stays (%d)", e.testSelRow());
+        e.set(kStepEntry, 0); block(e, {});
+        // Lane Step text with nothing selected
+        none(); knob(kLaneSel, 0);
+        CHECK(text(kLnStep) == "-", "Lane Step with nothing selected: '-' (%s)", text(kLnStep).c_str());
+        // the selection brackets are parked after a load of a project saved with a selection, also after an edit
+        {
+            only({{5, 1.0f}});
+            e.testSaveAll(); block(e, {});
+            std::vector<uint8_t> o2;
+            e.saveExtraState(o2);
+            PercSeq g;
+            g.internalSetSampleRate(48000); g.internalSetBlockSize(kFr); g.internalResume();
+            g.loadExtraState(o2.data(), o2.size()); g.internalResume(); block(g, {}); block(g, {});
+            g.set(kVel, 30); block(g, {}); block(g, {}); for (int k = 0; k < 4; ++k) block(g, {});
+            bool parked = true;
+            for (int j = 0; j < kShown; ++j) parked = parked && g.get(kMarkX0 + j) == 0;
+            CHECK(parked, "after a load and an edit: no selection bracket");
+        }
+        // after a load nothing is selected
+        only({{5, 1.0f}});
+        e.testSaveAll(); block(e, {});
+        std::vector<uint8_t> out;
+        e.saveExtraState(out);
+        PercSeq f;
+        f.internalSetSampleRate(48000); f.internalSetBlockSize(kFr); f.internalResume();
+        f.loadExtraState(out.data(), out.size()); f.internalResume(); block(f, {}); block(f, {});
+        { std::string x; f.formatValue(kVel, f.get(kVel), x);
+          CHECK(f.testSel() == -1 && x == "-", "after a load: nothing selected, VEL shows '-' (%d %s)", f.testSel(), x.c_str()); }
     }
     std::printf(g_fail ? "%d FAILED\n" : "all plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;

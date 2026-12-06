@@ -17,6 +17,12 @@
 
 #include "alsa_out.h"
 
+#include <chrono>
+#include <thread>
+#if MPC_HAVE_ALSA
+  #include <poll.h>
+#endif
+
 namespace alsa {
 
 class Input
@@ -38,6 +44,9 @@ public:
         connFrom_ = reinterpret_cast<int (*)(void*, int, int, int)>(dlsym(lib_, "snd_seq_connect_from"));
         discFrom_ = reinterpret_cast<int (*)(void*, int, int, int)>(dlsym(lib_, "snd_seq_disconnect_from"));
         input_    = reinterpret_cast<int (*)(void*, SeqEvent**)>(dlsym(lib_, "snd_seq_event_input"));
+        // optional: wait() falls back to a sleep without them
+        pollCount_ = reinterpret_cast<int (*)(void*, short)>(dlsym(lib_, "snd_seq_poll_descriptors_count"));
+        pollDesc_  = reinterpret_cast<int (*)(void*, pollfd*, unsigned, short)>(dlsym(lib_, "snd_seq_poll_descriptors"));
         if (!open_ || !close_ || !setName_ || !makePort_ || !connFrom_ || !discFrom_ || !input_) { unload(); return false; }
         if (open_(&seq_, "default", kOpenInput, kNonBlock) < 0) { seq_ = nullptr; unload(); return false; }
         setName_(seq_, clientName);
@@ -96,6 +105,23 @@ public:
         }
     }
 
+    // Sleeps until an event arrives or ms milliseconds pass (poll() on the sequencer's file descriptors), so an event
+    // is read at once instead of at the next poll tick. Call it after read() returned false. Without the poll
+    // functions (or without ALSA) it sleeps ms.
+    void wait(int ms)
+    {
+#if MPC_HAVE_ALSA
+        if (seq_ && pollCount_ && pollDesc_)
+        {
+            pollfd fds[4];
+            const int want = pollCount_(seq_, POLLIN);
+            const int n = want > 0 ? pollDesc_(seq_, fds, (unsigned)(want < 4 ? want : 4), POLLIN) : 0;
+            if (n > 0) { ::poll(fds, (nfds_t)n, ms); return; }
+        }
+#endif
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    }
+
     void close()
     {
         disconnect();
@@ -127,6 +153,10 @@ private:
     int (*connFrom_)(void*, int, int, int) = nullptr;
     int (*discFrom_)(void*, int, int, int) = nullptr;
     int (*input_)(void*, SeqEvent**) = nullptr;
+#if MPC_HAVE_ALSA
+    int (*pollCount_)(void*, short) = nullptr;
+    int (*pollDesc_)(void*, pollfd*, unsigned, short) = nullptr;
+#endif
 };
 
 } // namespace alsa

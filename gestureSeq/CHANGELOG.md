@@ -7,9 +7,39 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Added
 
+- SEQ page (the first tab): a roll of the edited sequence by scale degree, with SELECT and ERASE, ALL, COPY, PASTE,
+  DEL, UNDO, DUP, pages, the Q-Links Note, Deg, Move, PROB, Seq, Steps, Page, Rate, Zoom and Nudge, COPY SEQ,
+  PASTE SEQ, CLEAR SEQ, and the REC, DUB, PLAY, STOP and SNAP buttons.
+- PROB per note (0-100 %, rolled on each loop pass). The note bar is dimmer at lower PROB.
+- Preview (PREVIEW on the SEQ page, default On): a touched note plays once with its gesture.
+- Beg Trim (TRIM on the SEQ page, default Off): when Rec stops, the loop starts at the first note of the take.
+- MPC Jump (IGNORE JUMPS on the SETUP page): Reset (as before) or Ignore (gestureSeq runs its own loop from MPC Play
+  to Stop).
+- Status "MPC loop cut the sequence" (MPC Jump Reset) and "Memory full: not pasted".
+- New parameters at the end: PROB, Nudge, the SEQ page buttons and display parameters, MPC Jump, Preview, Beg Trim.
 - seqSwitch: gestureSeq follows the commands of the seqSwitch plugin (a shared memory area, `/dev/shm/blackdingus-seqbus`). A command acts as a sequence note: while the MPC is stopped it selects the sequence; while the MPC plays it starts the sequence at its Range Start at the time of the command. The sequence notes 60-91 work as before.
+
+### Changed
+
+- Rec while the MPC plays starts at once (was: at the next loop start). The press is step 1, and the live notes held
+  at the press are recorded. Rec during Dub also starts at once.
+- Dub while the MPC plays starts at once (was: at the next loop start).
+- The tabs: SEQ is the first tab; TUNE, EXPR, FADERS and SETUP move one place right. Remove gestureSeq from the track
+  and add it again after the update.
+- The SETUP config status is on its own line.
+- The plugin reports at most 6 display changes to the MPC each 10 ms (was: all changes at once). A burst of reports
+  made audible clicks while you scrolled the SEQ page (measured on the MPC One G2: about 70 µs of the MPC's audio
+  thread for each report). The screen can show a mix of old and new bars for a moment.
+- Input Direct: the input thread waits for the LinnStrument instead of reading it each 1 ms. A message is read as
+  soon as it arrives (was: up to 1.6 ms later, once 4.5 ms, measured).
+
+### Fixed
+
+- A note at the very start of step 1 did not play again after the loop end.
 
 ## [0.1.0] - 2026-12-06
 

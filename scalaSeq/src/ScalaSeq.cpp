@@ -514,7 +514,8 @@ public:
         for (int i = 0; i < kNumParams; ++i) lastSeen_[i] = getNormalised(i);
         for (Touch& t : touch_) t = Touch();
         if (edSeq_ != engSeq_) { engSeq_ = edSeq_; pendSwap_ = false; }
-        sel_ = std::max(0, std::min(ed().count - 1, sel_));
+        sel_ = firstSel();   // 12d: the selection is not loaded, so after a load nothing is selected
+        noteSelPrev_ = (int)std::lround(get(kNoteSel));
         viewLow_ = std::max(-kCenter, std::min(kPitchN - kRows - kCenter, viewLow_));
         viewStart_ = std::max(0, std::min(ed().steps - 1, viewStart_));
         cursor_ = std::max(0.0f, std::min((float)ed().steps, get(kCursor)));
@@ -808,11 +809,12 @@ public:
         if (index >= kLockName0 && index < kLockName0 + 8) { std::lock_guard<std::mutex> l(asMutex_); out = targetName(slotMirror_[4 + index - kLockName0]); return true; }
         for (int r = 0; r < kTrRows; ++r) if (index == trRowIdx(r)) { std::lock_guard<std::mutex> l(asMutex_); out = trackRowText(r); return true; }
         for (int r = 0; r < kPrRows; ++r) if (index == prRowIdx(r)) { std::lock_guard<std::mutex> l(asMutex_); out = paramRowText(r); return true; }
+        if (tSel_.load() == 0 && isNoteControl(index)) { out = "-"; return true; }   // 12d: nothing selected
         switch (index)
         {
             case kPbStatus: out = pb_ ? "paramBridge loaded" : "paramBridge not loaded"; return true;
             case kNoteSel:
-                if (tSel_.load() == 0) out = "none";
+                if (tSel_.load() == 0) out = "-";
                 else { std::snprintf(b, sizeof b, "%d/%d", tSel_.load(), dispCount_.load()); out = b; }
                 return true;
             case kDeg:
@@ -830,7 +832,7 @@ public:
             case kDegText: out = tSel_.load() == 0 ? std::string("-") : degTxt(tDeg_.load()); return true;
             case kLnStep:   // VEL lane: the selected note (as Note); CC lane: the cursor step
                 if (tLnMode_.load() > 0) { std::snprintf(b, sizeof b, "%d", tLnStep_.load()); out = b; }
-                else if (tSel_.load() == 0) out = "none";
+                else if (tSel_.load() == 0) out = "-";
                 else { std::snprintf(b, sizeof b, "%d/%d", tSel_.load(), dispCount_.load()); out = b; }
                 return true;
             case kLnValue:  // VEL lane: VEL of the selected note (%); CC lane: the value at the cursor
@@ -1078,7 +1080,7 @@ private:
         info.name = "scalaSeq";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'y', 'Z', 'q');
-        info.version = 3000;
+        info.version = 3100;
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -1088,7 +1090,18 @@ private:
 
     // ===== audio thread: model and edits ==========================================================
     Sequence& ed() { return model_->seqs[edSeq_]; }
+    // 12d (user 2026-12-06, "selected means affected"): sel_ is the first (earliest) selected note, -1 = none.
+    // The note controls show it and change every selected note.
     Note* selNote() { Sequence& s = ed(); return (sel_ >= 0 && sel_ < s.count) ? &s.notes[sel_] : nullptr; }
+    int firstSel() { const Sequence& s = ed(); for (int i = 0; i < s.count; ++i) if (isSel(s.notes[i])) return i; return -1; }
+    void syncRef() { sel_ = firstSel(); viewDirty_ = true; echoNote(); }
+    void selectAlone(int i)
+    {
+        Sequence& s = ed();
+        for (int k = 0; k < s.count + s.kept; ++k) setSel(s.notes[k], false);
+        if (i >= 0 && i < s.count) setSel(s.notes[i], true);
+        syncRef();
+    }
     // A choice parameter as the MPC shows it. A Q-Link can leave a value between two choices
     // (measured: Entry Len 0.6171875 = choice 4.94); the MPC shows the lower choice, while the
     // framework's getInt rounds to the nearest. Reading it rounded down keeps sound and screen equal.
@@ -1129,7 +1142,7 @@ private:
         clearSelIn(ed());   // selection phase: the selection and the UNDO history belong to the edited sequence
         dropUndo();
         edSeq_ = q;
-        sel_ = 0;
+        sel_ = -1;
         if (edSeq_ != engSeq_) { pendSwap_ = true; buildTables(ed(), tuning_, tables_[1 - tIdx_]); }
         else pendSwap_ = false;
         echoSequence();
@@ -1169,6 +1182,7 @@ private:
     // knob changes (compared with what we wrote ourselves) and the touch surfaces
     void pollEdits()
     {
+        if (gMode_ == 0 && firstSel() != sel_) syncRef();   // 12d: the reference is always the first selected note
         for (int i = kFirstEdit; i <= kLastEdit; ++i)
         {
             const float v = getNormalised(i);
@@ -1355,7 +1369,8 @@ private:
     {
         Sequence& s = ed();
         Note* n = selNote();
-        tSel_.store(n ? sel_ + 1 : 0);
+        if ((tSel_.exchange(n ? sel_ + 1 : 0) == 0) != (n == nullptr))   // 12d: the "-" texts come and go
+            for (int j = 0; j < kNumParams; ++j) if (isNoteControl(j)) textNotify(j);
         for (int l = 0; l < kLanes; ++l)
         {
             tChOp_[l].store(n ? n->ch[l].op : 0);
@@ -1419,7 +1434,7 @@ private:
         Sequence& s = ed();
         dispCount_.store(s.count);
         Note* n = selNote();
-        if (!n) { for (int l = 0; l < kLanes; ++l) laneOp_[l].store(0); for (int k = 0; k < kLocks; ++k) echo(lockParam(k), -1); return; }
+        if (!n) { for (int l = 0; l < kLanes; ++l) laneOp_[l].store(0); echoKnobs(); echoLaneKnobs(); return; }   // 12d: the note knobs keep their values, the texts show "-"
         for (int k = 0; k < kLocks; ++k) echo(lockParam(k), (float)n->lock[k]);   // direct-params: 8 locks
         echo(kVel, n->v * 100); echo(kGlide, n->gl); echo(kRatch, n->r); echo(kFade, n->fd); echo(kDuty, n->d);
         for (int l = 0; l < kLanes; ++l)
@@ -1550,7 +1565,7 @@ private:
     {
         clearSel();   // selection phase: a sequence paste or clear ends the selection and the UNDO history
         dropUndo();
-        sel_ = 0;
+        sel_ = -1;
         modelDirty_ = true;
         savedDirty_ = true;
         echoSequence();
@@ -2063,8 +2078,7 @@ private:
         echoLane();
         echo(kCursor, cursor_);
         for (int d = 0; d < 31; ++d) echo(kMask0 + d, tuning_.mask[d] ? 1.0f : 0.0f);
-        sel_ = std::min(sel_, s.count - 1);
-        if (sel_ < 0 && s.count > 0) sel_ = 0;
+        sel_ = firstSel();
         viewStart_ = std::min(viewStart_, s.steps - 1);
         echoNote();
         keepVisible();
@@ -2081,8 +2095,8 @@ private:
         switch (i)
         {
             case kNotePrev: case kNoteNext:
-                if (n && group()) { stepLead(dir); echoNote(); keepVisible(); }   // selection phase
-                else if (s.count > 0) { sel_ = std::max(0, std::min(s.count - 1, sel_ + dir)); echoNote(); keepVisible(); }
+                // 12d: the next / previous note alone, from the first selected; nothing selected: > first, < last
+                if (s.count > 0) { selectAlone(n ? std::max(0, std::min(s.count - 1, sel_ + dir)) : (dir > 0 ? 0 : s.count - 1)); keepVisible(); }
                 break;
             case kMovePrev: case kMoveNext:
             {
@@ -2120,6 +2134,12 @@ private:
         return i == kDeg || i == kPeriod || i == kMove || i == kLen || i == kNudge || i == kVel || i == kGlide || i == kRatch
             || i == kFade || i == kDuty;
     }
+    // 12d: the controls that show the first selected note ("-" when nothing is selected)
+    static bool isNoteControl(int i)
+    {
+        return isNoteKnob(i) || i == kNoteSel || i == kDegText || (i >= kLane0 && i < kMask0) || (i >= kLock0 && i < kLock0 + 4)
+            || (i >= kLock4 && i < kLock4 + 4);
+    }
     // edits that UNDO records too (user, during the build): chance and lock edits of notes and the VEL lane value
     // (merged per knob like the note knobs), DELETE, Clear Note and Clear All (one step each)
     static bool isUndoEdit(int i)
@@ -2152,11 +2172,11 @@ private:
             const float q = snapQ();
             switch (i)
             {
-                case kVel: { const float d = v / 100 - n->v; forSel([&](Note& x, int) { x.v = std::max(0.0f, std::min(1.0f, x.v + d)); }, false); break; }
-                case kGlide: { const float d = v - n->gl; forSel([&](Note& x, int) { x.gl = std::max(0.0f, std::min(1.0f, x.gl + d)); }, false); break; }
-                case kRatch: { const int d = iv - n->r; forSel([&](Note& x, int) { x.r = (int8_t)std::max(1, std::min(8, x.r + d)); }, false); break; }
-                case kFade: { const int d = iv - n->fd; forSel([&](Note& x, int) { x.fd = (int8_t)std::max(-50, std::min(50, x.fd + d)); }, false); break; }
-                case kDuty: { const float d = v - n->d; forSel([&](Note& x, int) { x.d = std::max(0.05f, std::min(0.95f, x.d + d)); }, false); break; }
+                case kVel: { const float d = v / 100 - n->v; forSel([&](Note& x, int) { x.v = std::max(0.0f, std::min(1.0f, x.v + d)); }, -1); break; }
+                case kGlide: { const float d = v - n->gl; forSel([&](Note& x, int) { x.gl = std::max(0.0f, std::min(1.0f, x.gl + d)); }, -1); break; }
+                case kRatch: { const int d = iv - n->r; forSel([&](Note& x, int) { x.r = (int8_t)std::max(1, std::min(8, x.r + d)); }, -1); break; }
+                case kFade: { const int d = iv - n->fd; forSel([&](Note& x, int) { x.fd = (int8_t)std::max(-50, std::min(50, x.fd + d)); }, -1); break; }
+                case kDuty: { const float d = v - n->d; forSel([&](Note& x, int) { x.d = std::max(0.05f, std::min(0.95f, x.d + d)); }, -1); break; }
                 case kDeg:
                 {
                     int list[kPitchN];
@@ -2171,7 +2191,7 @@ private:
                 case kPeriod:
                 {
                     const int dp = (iv - tuning_.periodOf(n->pitch)) * tuning_.size();
-                    if (dp != 0 && groupFits(0, dp, n->st, n->pitch)) { groupMove(0, dp); keepVisible(); }
+                    if (dp != 0 && groupFits(0, dp, sel_, n->st, n->pitch)) { groupMove(0, dp); keepVisible(); }
                     else echoKnobs();
                     break;
                 }
@@ -2179,14 +2199,14 @@ private:
                 {
                     const float grid = std::round(n->st / q) * q, off = n->st - grid;
                     const float st = std::max(0.0f, iv * q + off);
-                    if (std::fabs(st - n->st) > kEps && groupFits(st - n->st, 0, n->st, n->pitch)) groupMove(st - n->st, 0);
+                    if (std::fabs(st - n->st) > kEps && groupFits(st - n->st, 0, sel_, n->st, n->pitch)) groupMove(st - n->st, 0);
                     keepVisible();
                     break;
                 }
                 case kLen:
                 {
                     const float len = std::max(kMinLen, std::min(iv * q, s.maxLenPitch(n->st, n->pitch, sel_)));
-                    if (std::fabs(len - n->len) > kEps) groupLen(len - n->len, false);
+                    if (std::fabs(len - n->len) > kEps) groupLen(len - n->len, -1);
                     break;
                 }
                 case kNudge:
@@ -2199,8 +2219,8 @@ private:
                     forSel([&](Note& x, int) {   // all or nothing: every note stays inside half a snap step of its line
                         const float g = std::round(x.st / q) * q;
                         if (std::fabs((x.st + d - g) * 96.0f) > half + 0.5f) ok = false;
-                    }, false);
-                    if (ok && groupFits(d, 0, n->st, n->pitch)) groupMove(d, 0);
+                    }, -1);
+                    if (ok && groupFits(d, 0, sel_, n->st, n->pitch)) groupMove(d, 0);
                     break;
                 }
                 default: break;
@@ -2237,9 +2257,8 @@ private:
                 if (n)
                 {
                     n->lock[k] = (int16_t)std::max(-1, std::min(kValMax, iv)); modelDirty_ = true;
-                    if (group()) { const int16_t lv = n->lock[k]; forSel([&](Note& x, int) { x.lock[k] = lv; }, true); }   // user: all selected
+                    if (group()) { const int16_t lv = n->lock[k]; forSel([&](Note& x, int) { x.lock[k] = lv; }, sel_); }   // user: all selected
                 }
-                else echo(i, -1);
                 break;
             }
             case kLockCC0: case kLockCC0 + 1: case kLockCC0 + 2: case kLockCC0 + 3:
@@ -2251,7 +2270,7 @@ private:
             {
                 const int ls = choiceAt(kLaneSel);
                 if (ls > 0) lnCur_[ls - 1] = std::max(0, std::min((int)s.lane[ls - 1].steps - 1, iv - 1));
-                else if (s.count > 0) { sel_ = std::max(0, std::min(s.count - 1, iv - 1)); echoNote(); keepVisible(); }
+                else if (s.count > 0) { selectAlone(std::max(0, std::min(s.count - 1, iv - 1))); keepVisible(); }   // 12d: alone
                 echoLaneKnobs();
                 break;
             }
@@ -2259,7 +2278,12 @@ private:
             {
                 const int ls = choiceAt(kLaneSel);
                 if (ls > 0) { s.lane[ls - 1].val[lnCur_[ls - 1]] = (uint16_t)std::max(0, std::min(kValMax, iv)); savedDirty_ = true; }
-                else if (n) { n->v = std::max(0.01f, std::min(1.0f, iv / (float)kValMax)); modelDirty_ = true; echo(kVel, n->v * 100); }
+                else if (n)   // 12d: every selected note by the same amount
+                {
+                    const float d = std::max(0.01f, std::min(1.0f, iv / (float)kValMax)) - n->v;
+                    forSel([&](Note& x, int) { x.v = std::max(0.01f, std::min(1.0f, x.v + d)); }, -1);
+                    echo(kVel, n->v * 100);
+                }
                 echoLaneKnobs();
                 break;
             }
@@ -2312,10 +2336,16 @@ private:
                 break;
             case kGroup: case kStepEntry: viewDirty_ = true; break;
             case kZoom: keepVisible(); viewDirty_ = true; break;
-            case kNoteSel:
-                if (n && group()) { if (iv - 1 != sel_) stepLead(iv - 1 > sel_ ? 1 : -1); echoNote(); keepVisible(); }   // selection phase
-                else if (s.count > 0) { sel_ = std::max(0, std::min(s.count - 1, iv - 1)); echoNote(); keepVisible(); }
+            case kNoteSel:   // 12d: the note there alone; nothing selected: up = the first note, down = the last
+            {
+                const int prev = noteSelPrev_;
+                noteSelPrev_ = iv;
+                if (s.count <= 0) break;
+                if (n) { if (iv - 1 != sel_) selectAlone(std::max(0, std::min(s.count - 1, iv - 1))); else echoNote(); }
+                else if (iv != prev) selectAlone(iv > prev ? 0 : s.count - 1);
+                keepVisible();
                 break;
+            }
             case kDeg:
                 if (n)
                 {
@@ -2384,7 +2414,7 @@ private:
                 {
                     if (n)
                     {
-                        if (group()) forSel([&](Note& x, int) { for (Cell& c : x.ch) clearCell(c); }, false);   // user: all selected
+                        if (group()) forSel([&](Note& x, int) { for (Cell& c : x.ch) clearCell(c); }, -1);   // user: all selected
                         else for (Cell& c : n->ch) clearCell(c);
                         modelDirty_ = true;
                     }
@@ -2431,7 +2461,7 @@ private:
                         c.amt = (uint8_t)a;
                         if (a != iv) echo(i, a);
                     }
-                    if (group()) { const Cell src = c; forSel([&](Note& x, int) { copyCell(x.ch[l], src); }, true); }   // user: the lead's lane on all
+                    if (group()) { const Cell src = c; forSel([&](Note& x, int) { copyCell(x.ch[l], src); }, sel_); }   // user: the lead's lane on all
                     modelDirty_ = true;
                 }
                 else if (i >= kMask0 && i < kMask0 + 31)
@@ -2450,20 +2480,20 @@ private:
         }
     }
 
-    void deleteSelected()
+    void deleteSelected()   // 12d: every selected note (the UNDO step is opened by onEdit)
     {
         Sequence& s = ed();
-        if (sel_ < 0 || sel_ >= s.count) return;
-        s.remove(sel_);
-        sel_ = std::min(sel_, s.count - 1);
+        for (int i = s.count - 1; i >= 0; --i) if (isSel(s.notes[i])) s.remove(i);
         modelDirty_ = true;
-        echoNote();
+        syncRef();
     }
 
     // a short preview of the selected note (touch and knob edits)
-    void preview()
+    void preview(int idx = -2)   // the reference note, or note idx
     {
-        Note* n = selNote();
+        Sequence& s = ed();
+        if (idx == -2) idx = sel_;
+        Note* n = (idx >= 0 && idx < s.count) ? &s.notes[idx] : nullptr;
         if (!n) return;
         if (previewCh_ >= 0) stopNote(previewCh_);
         previewCh_ = startNote((float)tuning_.midiOf(n->pitch), n->v);
@@ -2472,27 +2502,14 @@ private:
     }
 
     // ===== audio thread: selection, UNDO, group edits (selection phase, user 2026-12-05) ===========
-    struct NoteList { int count = 0, kept = 0, steps = kMaxSteps, lead = 0; Note notes[kMaxNotes]; };
+    struct NoteList { int count = 0, kept = 0, steps = kMaxSteps; Note notes[kMaxNotes]; };
     using UndoSnap = NoteList;
     int tool() const { return choiceAt(kTool); }
-    bool leadSel() { Note* n = selNote(); return n && isSel(*n); }
     int selCount() { const Sequence& s = ed(); int n = 0; for (int i = 0; i < s.count; ++i) n += isSel(s.notes[i]) ? 1 : 0; return n; }
     static void clearSelIn(Sequence& q) { for (int i = 0; i < q.count + q.kept; ++i) setSel(q.notes[i], false); }
     void clearSel() { clearSelIn(ed()); viewDirty_ = true; }
     void selectAll() { Sequence& s = ed(); for (int i = 0; i < s.count; ++i) setSel(s.notes[i], true); viewDirty_ = true; }
-    bool group() { return leadSel() && selCount() > 1; }
-    // the lead note: the first selected note (time order)
-    void leadToFirstSel()
-    {
-        const Sequence& s = ed();
-        for (int i = 0; i < s.count; ++i) if (isSel(s.notes[i])) { sel_ = i; echoNote(); return; }
-    }
-    // the Note knob with a selection: the next / previous selected note
-    void stepLead(int dir)
-    {
-        const Sequence& s = ed();
-        for (int i = sel_ + dir; i >= 0 && i < s.count; i += dir) if (isSel(s.notes[i])) { sel_ = i; return; }
-    }
+    bool group() { return selCount() > 1; }   // 12d: from 2 selected notes the group rules apply
 
     // UNDO: one step = the note list of the edited sequence before an edit. beginUndo() copies it into the open step;
     // endUndo() keeps it only when the notes changed (the selection flag does not count).
@@ -2506,7 +2523,7 @@ private:
         u.count = s.count; u.kept = s.kept; u.steps = s.steps;
         std::memcpy(u.notes, s.notes, sizeof(Note) * (size_t)(s.count + s.kept));
     }
-    void beginUndo() { snapInto(undo_[kUndo]); undo_[kUndo].lead = sel_; undoOpen_ = true; }   // with the lead note
+    void beginUndo() { snapInto(undo_[kUndo]); undoOpen_ = true; }
     bool undoChanged()
     {
         const UndoSnap& u = undo_[kUndo];
@@ -2531,9 +2548,8 @@ private:
         Sequence& s = ed();
         const int n = keephits::logical(u.notes, u.count, u.kept, u.steps, kMinLen, kEps, Sequence::sameButLen, keptScratch_);
         s.fromList(keptScratch_, n);
-        sel_ = std::max(0, std::min(s.count - 1, u.lead));   // the lead note as it was before the step
         modelDirty_ = true;
-        echoNote();
+        syncRef();   // 12d: the selection as it was before the step
     }
     void doUndo()
     {
@@ -2547,24 +2563,23 @@ private:
     void knobUndoBefore(int i) { if (i != undoKnob_) { undoKnob_ = i; beginUndo(); } }
     void knobUndoAfter() { if (undoOpen_) endUndo(); }
 
-    // the notes the header actions take: the selection, or the lead note when nothing is selected
-    int collect(bool all)
+    // the notes the header actions take: the selection (12d: nothing selected = nothing)
+    int collect()
     {
         const Sequence& s = ed();
         int n = 0;
-        if (all) { for (int i = 0; i < s.count; ++i) if (isSel(s.notes[i])) gScratch_[n++] = s.notes[i]; }
-        else if (sel_ >= 0 && sel_ < s.count) gScratch_[n++] = s.notes[sel_];
+        for (int i = 0; i < s.count; ++i) if (isSel(s.notes[i])) gScratch_[n++] = s.notes[i];
         return n;
     }
     // does the selection fit dSt steps later and dPitch pitches up? Only unselected notes are in the way (the selected
-    // ones move together). The lead note counts at (lst, lpitch) (its place before a drag).
-    bool groupFits(float dSt, int dPitch, float lst, int lpitch)
+    // ones move together). Note `li` (the dragged note; -1 = none) counts at (lst, lpitch), its place before the drag.
+    bool groupFits(float dSt, int dPitch, int li, float lst, int lpitch)
     {
         const Sequence& s = ed();
         for (int i = 0; i < s.count; ++i)
         {
             if (!isSel(s.notes[i])) continue;
-            const bool lead = i == sel_;
+            const bool lead = i == li;
             const float st = (lead ? lst : s.notes[i].st) + dSt, len = s.notes[i].len;
             const int p = (lead ? lpitch : s.notes[i].pitch) + dPitch;
             if (p < 0 || p >= kPitchN || st < -kEps || st + len > s.steps + kEps) return false;
@@ -2577,15 +2592,14 @@ private:
         }
         return true;
     }
-    // move every selected note dSt steps and dPitch pitches (check groupFits first); the lead note stays the lead
+    // move every selected note dSt steps and dPitch pitches (check groupFits first)
     void groupMove(float dSt, int dPitch)
     {
         Sequence& s = ed();
-        int n = 0, lead = -1;
+        int n = 0;
         for (int i = s.count - 1; i >= 0; --i)
             if (isSel(s.notes[i]))
             {
-                if (i == sel_) lead = n;
                 gScratch_[n++] = s.notes[i];
                 s.remove(i);
             }
@@ -2596,29 +2610,24 @@ private:
             h.pitch = (int16_t)(h.pitch + dPitch);
             s.insert(h);
         }
-        if (lead >= 0)   // indices shift with later inserts: find the lead again by its start and pitch
-        {
-            const float lst = std::max(0.0f, gScratch_[lead].st + dSt);
-            const int lp = gScratch_[lead].pitch + dPitch;
-            for (int i = 0; i < s.count; ++i) if (s.notes[i].pitch == lp && std::fabs(s.notes[i].st - lst) < kEps) { sel_ = i; break; }
-        }
         modelDirty_ = true;
+        sel_ = firstSel();
     }
-    // relative changes of the selected notes (knobs and the length drag); the lead was already changed when skipLead
-    template <class F> void forSel(F f, bool skipLead)
+    // relative changes of the selected notes (knobs and the length drag); note `skip` was already changed (-1 = none)
+    template <class F> void forSel(F f, int skip)
     {
         Sequence& s = ed();
         for (int i = 0; i < s.count; ++i)
-            if (isSel(s.notes[i]) && !(skipLead && i == sel_)) f(s.notes[i], i);
+            if (isSel(s.notes[i]) && i != skip) f(s.notes[i], i);
         modelDirty_ = true;
     }
-    void groupLen(float dLen, bool skipLead)
+    void groupLen(float dLen, int skip)
     {
         Sequence& s = ed();
         forSel([&](Note& h, int i) {
             const float room = s.maxLenPitch(h.st, h.pitch, i);
             h.len = std::max(std::min(minLen(), room), std::min(room, h.len + dLen));
-        }, skipLead);
+        }, skip);
     }
     // the pitch d scale-mask degrees from pitch p (an off-mask pitch keeps its distance to the mask degree below it);
     // -1 = outside the pitch range
@@ -2660,24 +2669,20 @@ private:
         modelDirty_ = true;
         return true;
     }
-    // a note removed (keeps the lead index right)
+    // a note removed (the reference follows)
     void removeNote(int i)
     {
-        Sequence& s = ed();
-        s.remove(i);
-        if (i < sel_) --sel_;
-        sel_ = std::max(0, std::min(sel_, s.count - 1));
+        ed().remove(i);
+        sel_ = firstSel();
         modelDirty_ = true;
     }
     // place the notes of gScratch_[0..n) dSt later (PASTE, DUP): notes without room are left out, a note that runs into
-    // the next note of its pitch or the sequence end is shortened. The placed notes become the selection; the earliest
-    // is the lead. Returns how many.
+    // the next note of its pitch or the sequence end is shortened. The placed notes become the selection. Returns how
+    // many.
     int placeNotes(int n, float dSt)
     {
         Sequence& s = ed();
         int placed = 0;
-        float fst = 0;
-        int fp = -1;
         bool cleared = false;
         for (int k = 0; k < n; ++k)
         {
@@ -2694,14 +2699,12 @@ private:
             if (!cleared) { clearSel(); cleared = true; }
             setSel(h, true);
             if (s.insert(h) < 0) continue;
-            if (fp < 0 || h.st < fst - kEps) { fp = h.pitch; fst = h.st; }
             ++placed;
         }
         if (placed > 0)
         {
-            for (int i = 0; i < s.count; ++i) if (s.notes[i].pitch == fp && std::fabs(s.notes[i].st - fst) < kEps) { sel_ = i; break; }
             modelDirty_ = true;
-            echoNote();
+            syncRef();
             preview();
         }
         return placed;
@@ -2709,7 +2712,7 @@ private:
     // header actions
     void actCopy()
     {
-        const int n = collect(selCount() > 0);
+        const int n = collect();
         if (n == 0 || !g_noteClipMutex.try_lock()) { echo(kNoteCopy, 0); return; }
         const float q = snapQ();
         float first = gScratch_[0].st;
@@ -2743,7 +2746,7 @@ private:
     }
     void actDup()
     {
-        const int n = collect(selCount() > 0);
+        const int n = collect();
         if (n == 0) return;
         float a = 1e9f, b = -1e9f;
         for (int k = 0; k < n; ++k) { a = std::min(a, gScratch_[k].st); b = std::max(b, gScratch_[k].st + gScratch_[k].len); }
@@ -2757,16 +2760,16 @@ private:
         Sequence& s = ed();
         undoKnob_ = -1;
         beginUndo();
-        if (selCount() > 0) { for (int i = s.count - 1; i >= 0; --i) if (isSel(s.notes[i])) removeNote(i); }
-        else if (sel_ >= 0 && sel_ < s.count) removeNote(sel_);
+        for (int i = s.count - 1; i >= 0; --i) if (isSel(s.notes[i])) removeNote(i);
         endUndo();
-        echoNote();
+        syncRef();
     }
     void actAll()   // ALL: every note of the edited sequence; again (all selected): none
     {
         const Sequence& s = ed();
         if (s.count > 0 && selCount() == s.count) clearSel();
-        else { selectAll(); leadToFirstSel(); }
+        else selectAll();
+        syncRef();
     }
     // the note at pitch p near roll px fx: inside its body or less than tolPx() from it (the nearest); -1 = none.
     // The tolerance is kTolPx, at most half a step (user: an empty step next to a note can always be drawn in)
@@ -2901,7 +2904,7 @@ private:
             }
             gVelNote_ = best;
             undoKnob_ = -1;
-            if (best >= 0) { beginUndo(); sel_ = best; setVelFromTouch(tc); echoNote(); }   // selection phase: one UNDO step
+            if (best >= 0) { beginUndo(); selectAlone(best); setVelFromTouch(tc); echoNote(); }   // one UNDO step; 12d: it alone selected
             return;
         }
         // the roll
@@ -2933,10 +2936,10 @@ private:
             gMode_ = (fx >= b - edge && b - a >= 12) ? 3 : 2;   // 3 length, 2 move
             gWasSel_ = isSel(n);
             gGroup_ = gWasSel_ && selCount() > 1;   // a selected note moves (or lengthens) the whole selection
-            sel_ = hit;
+            gIdx_ = hit;   // 12d: the pressed note
             gOrig_ = n;
-            echoNote();
-            preview();
+            if (tl == 0 && !gWasSel_) selectAlone(hit);   // DRAW: an unselected note alone is selected at the press (user)
+            preview(hit);
             return;
         }
         if (tl == 1)   // SELECT on an empty place: a box (a tap without a drag clears the selection)
@@ -2956,12 +2959,12 @@ private:
         gEntryLen_ = std::min(elen, room);
         const int idx = s.insert(nt);
         if (idx < 0) { gMode_ = 0; return; }
-        sel_ = idx;
+        gIdx_ = idx;
         gMode_ = 1;
         gAnchor_ = st;
         gOrig_ = nt;
         modelDirty_ = true;
-        echoNote();
+        selectAlone(idx);   // 12d: the new note alone is selected
         preview();
     }
 
@@ -3023,7 +3026,7 @@ private:
             gEraseX_ = fx;
             return;
         }
-        if (gMode_ == 0 || sel_ < 0 || sel_ >= s.count) return;
+        if (gMode_ == 0 || gIdx_ < 0 || gIdx_ >= s.count) return;
         if (!tc.dragged)
         {
             const float dx = (tc.x - tc.x0) * (kGW - 2), dy = (tc.y - tc.y0) * (kGH - 2);
@@ -3036,20 +3039,20 @@ private:
             const int dp = rowAtY(rollYUp(tc) / kGH) - rowAtY(rollYUp(tc, true) / kGH);
             float st = freeHeld() ? std::round((gOrig_.st + d) * 96.0f) / 96.0f : snapOrFree(gOrig_.st + d);
             st = std::max(0.0f, st);
-            if (!groupFits(st - gOrig_.st, dp, gOrig_.st, gOrig_.pitch)) return;   // the group stays where it last fitted
-            Note& n = s.notes[sel_];
+            if (!groupFits(st - gOrig_.st, dp, gIdx_, gOrig_.st, gOrig_.pitch)) return;   // the group stays where it last fitted
+            Note& n = s.notes[gIdx_];
             const int p = gOrig_.pitch + dp;
             if (p == n.pitch && std::fabs(st - n.st) < kEps) return;
             const bool pitchChanged = p != n.pitch;
             n.pitch = (int16_t)p;
-            if (std::fabs(st - n.st) > kEps) sel_ = moveNote(sel_, st);
+            if (std::fabs(st - n.st) > kEps) { gIdx_ = moveNote(gIdx_, st); sel_ = firstSel(); }
             modelDirty_ = true;
             echoNote();
             if (pitchChanged) preview();
             return;
         }
         const float pos = posOfPx(rollX(tc));
-        Note& n = s.notes[sel_];
+        Note& n = s.notes[gIdx_];
         if (gMode_ == 1)   // drawing: the press point stays one end
         {
             const float cur = std::max(0.0f, std::min((float)s.steps, snapOrFree(pos)));
@@ -3059,12 +3062,12 @@ private:
             else
             {
                 // leftwards: stop at the end of the same-pitch note before
-                st = std::max(cur, s.minStartPitch(gAnchor_, n.pitch, sel_));
-                len = std::max(std::min(ml, s.maxLenPitch(st, n.pitch, sel_)), gAnchor_ - st);
+                st = std::max(cur, s.minStartPitch(gAnchor_, n.pitch, gIdx_));
+                len = std::max(std::min(ml, s.maxLenPitch(st, n.pitch, gIdx_)), gAnchor_ - st);
             }
-            len = std::min(len, s.maxLenPitch(st, n.pitch, sel_));   // rightwards: stop at the next same-pitch note
-            if (std::fabs(st - n.st) > kEps) sel_ = moveNote(sel_, st);
-            Note& m = s.notes[sel_];
+            len = std::min(len, s.maxLenPitch(st, n.pitch, gIdx_));   // rightwards: stop at the next same-pitch note
+            if (std::fabs(st - n.st) > kEps) { gIdx_ = moveNote(gIdx_, st); sel_ = firstSel(); }
+            Note& m = s.notes[gIdx_];
             if (std::fabs(len - m.len) > kEps || std::fabs(st - n.st) > kEps) { m.len = len; modelDirty_ = true; echoNote(); }
         }
         else if (gMode_ == 2)   // move in time and pitch
@@ -3079,18 +3082,18 @@ private:
             st = std::max(0.0f, std::min((float)s.steps - n.len, st));   // its end stops at the sequence end
             const int dr = rowAtY(rollYUp(tc) / kGH) - rowAtY(rollYUp(tc, true) / kGH);
             const int pitch = std::max(0, std::min(kPitchN - 1, gOrig_.pitch + dr));
-            if (!s.fitsPitch(st, std::min(n.len, s.steps - st), pitch, sel_)) return;   // stays where it last fitted
+            if (!s.fitsPitch(st, std::min(n.len, s.steps - st), pitch, gIdx_)) return;   // stays where it last fitted
             const bool pitchChanged = pitch != n.pitch;
-            if (std::fabs(st - n.st) > kEps) sel_ = moveNote(sel_, st);
-            Note& m = s.notes[sel_];
+            if (std::fabs(st - n.st) > kEps) { gIdx_ = moveNote(gIdx_, st); sel_ = firstSel(); }
+            Note& m = s.notes[gIdx_];
             if (pitchChanged) m.pitch = (int16_t)pitch;
             if (pitchChanged || std::fabs(st - n.st) > kEps) { modelDirty_ = true; echoNote(); }
             if (pitchChanged) preview();
         }
         else if (gMode_ == 3)   // length from the right end
         {
-            const float end = std::max(n.st + std::min(minLen(), s.maxLenPitch(n.st, n.pitch, sel_)),
-                                       std::min(n.st + s.maxLenPitch(n.st, n.pitch, sel_), snapOrFree(pos)));
+            const float end = std::max(n.st + std::min(minLen(), s.maxLenPitch(n.st, n.pitch, gIdx_)),
+                                       std::min(n.st + s.maxLenPitch(n.st, n.pitch, gIdx_), snapOrFree(pos)));
             const float len = end - n.st;
             if (std::fabs(len - n.len) > kEps) { n.len = len; modelDirty_ = true; echoNote(); }
         }
@@ -3103,49 +3106,45 @@ private:
         if (t != 0) return;
         const int tl = tool();
         Sequence& s = ed();
-        if (!tc.dragged && gMode_ == 1 && sel_ >= 0 && sel_ < s.count)
+        if (!tc.dragged && gMode_ == 1 && gIdx_ >= 0 && gIdx_ < s.count)
         {
-            s.notes[sel_].len = gEntryLen_;   // a tap on an empty place: a note of Entry Len
+            s.notes[gIdx_].len = gEntryLen_;   // a tap on an empty place: a note of Entry Len
             modelDirty_ = true;
             echoNote();
         }
-        if (gMode_ == 4)   // SELECT: a tap on an empty place clears the selection; a box makes its first note the lead
+        if (gMode_ == 4)   // SELECT: a tap on an empty place clears the selection
         {
             if (!tc.dragged) clearSel();
-            else if (selCount() > 0) leadToFirstSel();
             viewDirty_ = true;
         }
-        if (!tc.dragged && (gMode_ == 2 || gMode_ == 3) && sel_ >= 0 && sel_ < s.count)   // a tap on a note
+        if (!tc.dragged && (gMode_ == 2 || gMode_ == 3) && gIdx_ >= 0 && gIdx_ < s.count)   // a tap on a note
         {
-            Note& n = s.notes[sel_];
-            if (tl == 1)   // SELECT: add it (it is the lead) or take it out
-            {
-                setSel(n, !gWasSel_);
-                if (gWasSel_ && selCount() > 0) leadToFirstSel();
-            }
-            else if (!gWasSel_) { clearSel(); setSel(s.notes[sel_], true); }   // DRAW: it alone is selected
+            Note& n = s.notes[gIdx_];
+            if (tl == 1) setSel(n, !gWasSel_);   // SELECT: add it or take it out
+            else if (!gWasSel_) { clearSel(); setSel(s.notes[gIdx_], true); }   // DRAW: it alone is selected
             viewDirty_ = true;
         }
-        if (tc.dragged && gGroup_ && sel_ >= 0 && sel_ < s.count)   // the rest of the selection follows the lead
+        if (tc.dragged && gGroup_ && gIdx_ >= 0 && gIdx_ < s.count)   // the rest of the selection follows the dragged note
         {
             if (gMode_ == 2)
             {
-                const Note lead = s.notes[sel_];
+                const Note lead = s.notes[gIdx_];
                 const float dSt = lead.st - gOrig_.st;
                 const int dp = lead.pitch - gOrig_.pitch;
                 // back to the lead's place before the drag, then all together
-                s.notes[sel_].pitch = gOrig_.pitch;
-                sel_ = moveNote(sel_, gOrig_.st);
-                if (groupFits(dSt, dp, gOrig_.st, gOrig_.pitch)) groupMove(dSt, dp);
+                s.notes[gIdx_].pitch = gOrig_.pitch;
+                { gIdx_ = moveNote(gIdx_, gOrig_.st); sel_ = firstSel(); }
+                if (groupFits(dSt, dp, gIdx_, gOrig_.st, gOrig_.pitch)) groupMove(dSt, dp);
                 echoNote();
             }
-            else if (gMode_ == 3) { groupLen(s.notes[sel_].len - gOrig_.len, true); echoNote(); }
+            else if (gMode_ == 3) { groupLen(s.notes[gIdx_].len - gOrig_.len, gIdx_); echoNote(); }
         }
         if (gMode_ != 0) endUndo();
         undoOpen_ = false;
         gMode_ = 0;
         gGroup_ = false;
         viewDirty_ = true;
+        syncRef();   // 12d: the shown note is the first selected
     }
 
     // 2.8: a finger on a CC lane sets the step under it to the finger height; a sweep fills the steps between
@@ -3210,7 +3209,7 @@ private:
                 s.notes[at].pitch = (int16_t)p;
                 s.notes[at].len = std::max(kMinLen, std::min(elen, room));
             }
-            sel_ = at;
+            selectAlone(at);   // 12d: it alone is selected
         }
         else
         {
@@ -3221,7 +3220,7 @@ private:
                 Note nt;
                 nt.st = cursor_; nt.len = std::max(kMinLen, std::min(elen, room)); nt.pitch = (int16_t)p; nt.v = vel / 127.0f;
                 const int idx = s.insert(nt);
-                if (idx >= 0) sel_ = idx;
+                if (idx >= 0) selectAlone(idx);   // 12d: the new note alone is selected
             }
         }
         endUndo();
@@ -3773,12 +3772,25 @@ private:
     // screen thread used 30-56 % of a core and its audio thread twice its normal load, and the
     // audio crackled. Fewer updates mean fewer redraws.
     static constexpr int kDisplayMs = 50;
+    // Measured on the MPC One G2 (gestureSeq, 2026-12-06): each reported change costs the MPC's real-time audio
+    // thread about 70 us, so a burst of reports in one pass nearly empties its audio buffer (clicks). The reports
+    // trickle out instead: every kNotifyMs at most kMaxNotify (about 600 per second), round robin.
+    static constexpr int kNotifyMs = 10, kMaxNotify = 6;
+    int notifyCursor_ = 0;
+    int notifyPass()
+    {
+        int sent = 0, i = notifyCursor_ % kNumParams;
+        for (int k = 0; k < kNumParams && sent < kMaxNotify; ++k, i = (i + 1) % kNumParams)
+            if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
+        notifyCursor_ = i;
+        return sent;
+    }
     void workerLoop()
     {
         auto lastNotify = std::chrono::steady_clock::now();
         while (!quit_.load())
         {
-            wake_.waitMs(kDisplayMs);
+            wake_.waitMs(kNotifyMs);
             seqBus_.tick();   // seqSwitch: the bus and this seq's time stamp
             if (embedPending_.exchange(false))
             {
@@ -3793,16 +3805,15 @@ private:
                 { std::lock_guard<std::mutex> l(scaleMutex_); skip = (si == appliedScale_); appliedScale_ = -1; }
                 if (!skip) loadScale(si, nullptr);
             }
-            const auto now = std::chrono::steady_clock::now();
-            if (now - lastNotify < std::chrono::milliseconds(kDisplayMs)) continue;   // an early wake (scale load)
-            lastNotify = now;
 #ifdef SCALASEQ_TEST
             if (testHoldNotify.load()) continue;
 #endif
+            notifyPass();
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastNotify < std::chrono::milliseconds(kDisplayMs)) continue;
+            lastNotify = now;
             assignWork();
             listWork();
-            for (int i = 0; i < kNumParams; ++i)
-                if (notify_[i].exchange(false, std::memory_order_acquire)) notifyHostParameterChanged(i);
         }
         if (pb_ && watching_) pb_->watch_end();
     }
@@ -3949,7 +3960,9 @@ private:
 
     Tuning tuning_;
     Engine engine_;
-    int tIdx_ = 0, edSeq_ = 0, engSeq_ = 0, sel_ = 0, viewStart_ = 0, viewLow_ = 0;
+    int tIdx_ = 0, edSeq_ = 0, engSeq_ = 0, sel_ = -1, viewStart_ = 0, viewLow_ = 0;
+    int gIdx_ = -1;          // 12d: the note a roll gesture holds (the pressed or drawn note)
+    int noteSelPrev_ = 0;    // 12d: the Note knob before a turn (nothing selected: up = first note, down = last)
 #ifdef SCALASEQ_TRACE
     int testPhase_ = -1;
     long testTick_ = -1;

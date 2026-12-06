@@ -18,7 +18,8 @@
 ## Input Direct (not tested on the MPC)
 
 - The connection: scalaMPE's input port is not open for connections from other programs, and scalaMPE connects the LinnStrument to it itself. The test plugin used an open port, and the MPC app connected to it as a MIDI output. The closed port is not tested on the MPC.
-- scalaMPE looks for the LinnStrument two times each second and reads its input each 1 ms. The CPU use of this is not measured on the MPC.
+- scalaMPE looks for the LinnStrument two times each second. Its input thread waits for messages (it wakes at least
+  each 20 ms to check). The CPU use is not measured on the MPC.
 - With Input Direct: is the setting Preferences → MIDI / Sync → Input Ports → LinnStrument → Track necessary? Unknown (the test plugin was measured with Track on).
 - When the LinnStrument disconnects while notes are held, their note-offs do not arrive and the voices keep playing until All Notes Off, a voice steal or a change of Input.
 - The EXPR page with four rows (layout not seen on the MPC).

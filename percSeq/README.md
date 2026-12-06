@@ -51,18 +51,147 @@ The selected hit is drawn as in the Max roll: a dim teal body with its ratchet h
 
 Each row is drawn in its own steps: step 3 of a 1/16 row and step 3 of a 1/8T row are in the same column. The current step of each row shows as a light square behind the hits (its playhead). Each row has an end bar (grey) at its Steps.
 
-Touch on the roll (as scalaSeq):
+**Tools.** The DRAW, SELECT and ERASE buttons are below the Q-Link banks, above FREE. The active tool is green.
+The project keeps the tool.
 
-- Press on an empty place and drag: a new hit. It starts on the nearest snap line; the drag sets its length, also to the left. A tap gives a hit of Entry Len.
-- Press a hit: select it (and hear it). Drag the body: move it in time and to other rows. Drag the right third: change the length.
-- Tap a hit twice within 300 ms: delete it.
-- Hold FREE with a second finger: drags do not snap (1/96 step).
+Touch on the roll with **DRAW**:
+
+- Push an empty place and move your finger: you make a new hit. The hit starts on the nearest snap line. The
+  finger sets the length. You can also move the finger to the left.
+- Tap an empty place: you make a hit with the length Entry Len.
+- A new hit is the only selected hit.
+- Push a hit, or a place less than 21 px to the left or right of it. You hear the hit. If the hit was not
+  selected, it is now the only selected hit.
+  - Move the body of the hit: the hit moves in time and to other rows.
+  - Move the right third of the hit: the length changes.
+  - If the hit is one of two or more selected hits, all selected hits move or change length. The hit below your
+    finger moves immediately. The other hits move when you lift your finger.
+  - If one hit has no space, the group stops at the last position where all hits fit.
+- Hold FREE with a second finger: the hits do not snap. The step is 1/96.
+
+Touch on the roll with **SELECT**:
+
+- Tap a hit: the hit is selected. Tap it again: the hit is not selected. A selected hit has a teal bracket [ at
+  its start.
+- Push an empty place and move your finger: you make a box with two teal corners. Each hit that the box touches
+  is selected. The new selection replaces the old selection.
+- Tap an empty place: no hit is selected.
+- Move a selected hit: the result is the same as with DRAW.
+
+Touch on the roll with **ERASE**:
+
+- Tap a hit: you delete the hit.
+- Move your finger along a row: you delete each hit below your finger in that row.
+
+With 32 or 64 steps on the page, the limit of 21 px is half a step (13.75 px or 6.9 px). Thus you can always
+draw a hit in an empty step next to a hit.
+
+A second finger on the roll stops the touch. These events cancel the edit of the touch:
+
+- The finger position changes by more than 40 px between two touch reports.
+- A push comes less than 15 ms after a release.
+
+**Header buttons.** The buttons are ALL, COPY, PASTE, DEL, UNDO and DUP. They are where COPY and PASTE were.
+
+- ALL: selects all hits of the sequence, in all rows and pages. The kept hits after the Steps of a row are not
+  selected. ALL is on when all hits are selected. Push ALL again: no hit is selected.
+- COPY: copies the selected hits with all their settings. If no hit is selected, COPY does nothing.
+- PASTE: the button is on while it waits. The next touch on the roll puts the copy there.
+  - The earliest hit goes to the snap line below your finger. Its Nudge stays.
+  - One copied hit goes to the row that you touch. Two or more hits keep their rows and their distances.
+  - If a hit touches the next hit or the end of the row, PASTE makes it shorter.
+  - If a hit has no space, PASTE does not put it in.
+  - The new hits are the selection.
+  - If no hit has space, PASTE continues to wait. Push PASTE again to stop.
+  - All percSeq instances use the same copy.
+- DEL: deletes the selected hits. If no hit is selected, DEL does nothing.
+- UNDO: cancels the last edit. UNDO keeps 8 steps.
+- DUP: puts a copy of the selected hits immediately after them. The rules of PASTE apply. If no hit is selected,
+  DUP does nothing.
+
+"SEL n" (teal) at the right end of the ruler shows the number of selected hits.
+
+**Selected hits.** The hit controls change the selected hits and no other hits. The hit controls are:
+
+- the knobs and faders Row, Move, Length, Nudge, VEL, RATCH, FADE and DUTY
+- the < > buttons
+- the chance lanes and the locks
+- Clear Note and DELETE
+- Lane Value on the VEL lane.
+
+The hit controls show the values of the first selected hit. The first selected hit is the hit at the left on the
+roll. If two hits have the same position, the first hit is the hit in the row with the lower number.
+
+- The teal hit with its ratchet hits shows the first selected hit.
+- The header "HIT n/m" shows the number of the first selected hit in its row. It also shows the number of hits in
+  that row.
+- When you turn a knob, all selected hits change by the same quantity.
+- If one hit does not fit, no hit moves.
+- Nudge changes all selected hits or no hit.
+- One selected hit: Row < > and Move < > go to the next free position.
+- Two or more selected hits: Row < > moves the group one row. Move < > moves the group one snap step. If one hit
+  does not fit, the group does not move.
+- Chance lane N (Op, Prob, PTN or Amount): a change copies lane N of the first selected hit to all selected hits.
+  This replaces their lane N. Their other lanes do not change.
+- A lock: a change sets that lock on all selected hits.
+- Clear Note clears the chance lanes of all selected hits.
+- If no hit is selected, the hit controls show "-" and do nothing.
+- After you load a project or change the sequence, no hit is selected.
+
+**Hit knob and Hit < >.** They select one hit. The other hits are not selected.
+
+- Hit > selects the next hit in the row of the first selected hit. Hit < selects the previous hit.
+- If no hit is selected, Hit > selects the first hit of Sel Row. Hit < selects the last hit of Sel Row.
+- The Hit knob does the same: turn it up for >, turn it down for <.
+- If no hit is selected and the Hit knob is at its lowest value, you cannot turn it down. Use Hit <.
+
+**Sel Row.**
+
+- When the selection changes, Sel Row goes to the row of the first selected hit.
+- An edit can move the first selected hit to a different row. If Sel Row showed the row of that hit, Sel Row
+  goes to the new row.
+- You can set Sel Row with the Sel Row knob or Sel Row < >. The selection and the hit controls do not change.
+  Sel Row only changes the row settings, the VEL bars and the lanes that you see.
+- When Sel Row is not the row of the first selected hit, Hit < > select hits of Sel Row. They work as if no hit
+  is selected.
+
+**Other ways to select one hit.** These actions make one hit the only selected hit:
+
+- A Step Entry hit. A pad on a hit at the cursor also selects that hit. The row of the pad becomes Sel Row, also
+  if no hit is put in.
+- A touch on a VEL bar. The VEL of the hit follows your finger.
+- Lane Step on the VEL lane.
+
+**UNDO** keeps these edits:
+
+- touch edits on the roll: draw, move, length, erase, paste
+- DEL, DUP and PASTE
+- knob edits of hits. Each knob makes one UNDO step. Two or more turns of the same knob make one step, if there
+  is no other edit between them.
+- Step Entry hits, DELETE (HIT page), Clear Note and Clear All
+- VEL lane edits
+- chance edits and lock edits of hits.
+
+UNDO does not keep these edits:
+
+- edits of the lanes L1-L4
+- edits of row settings
+- a Steps change. UNDO keeps the current Steps.
+
+UNDO also sets the selection back to the selection before the step.
+
+These actions clear the UNDO steps: a sequence change, a project load, and PASTE or CLEAR of a sequence.
+
+The project does not keep the selection. A sequence change clears the selection.
+
+Row labels:
+
 - Touch a row label: switch the row on or off. The small square left of the label shows the state: amber = on, grey = off. An off row is shaded. It stops and sends nothing, also when a sound operation of another row picks it. Switched on while the MPC plays, it starts at its Range Start at the next bar line. Each sequence has its own on and off rows.
 
 Other touch areas:
 
 - Ruler: swipe sideways (60 px) to flip one page (finger to the left = the next page); drag up or down to zoom. Steps/Page is 8 (default), 16, 32 or 64 steps; 24 px of drag changes it by one size.
-- Header: < and > flip one page; the page number is between them ("2/4"). The last page holds the end of the longest row. FOLLOW (lit amber when on): while the MPC plays, the page follows the selected row's playhead. COPY takes the selected hit with all its settings; PASTE (lit while it waits) puts the copy where you touch the roll next: that row, the Snap line under the finger plus the copied Nudge, shortened if there is no room. Push PASTE again to stop waiting. The copy is shared by all percSeq instances.
+- Header: < and > flip one page; the page number is between them ("2/4"). The last page holds the end of the longest row. FOLLOW (lit amber when on): while the MPC plays, the page follows the selected row's playhead. COPY, PASTE: see Header buttons.
 - Velocity lane: it shows the hits of the selected row. Drag a bar up or down to set the VEL of the hit.
 
 The SEQ page draws up to 32 hits. If more hits are in view, "more" shows at the right end of the ruler; zoom in or flip the page to see them.
@@ -172,10 +301,10 @@ Values are 0-1000 (0-1000 = the whole range of the parameter).
 | Page | Contents |
 |---|---|
 | SEQ | The roll (see above). |
-| HIT | The selected hit, one column for each set: Hit, Row, Move, Length / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len / Nudge (-96 to +96 /96 step from the Move position, independent of Snap), DELETE. DELETE removes the selected hit (one touch; it has no Q-Link). |
-| CHANCE | Header: Hit < > and Row < > select the hit; HIT and ROW as on the SEQ page. 4 chance lanes for the selected hit, one column for each lane: Op, Prob, PTN, Amount. |
-| LANE | Lane pads VEL / L1 / L2 / L3 / L4, Row < >, page < >, FOLLOW. VEL: the velocities of the row's hits. L1-L4: the row's parameter lanes; drag across the bars to draw. The lane starts at Q-Link column 2 and runs to the right edge (918 px). Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column as wide as the step; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). With VEL shown they are HIT (selects the hit of the row) and VEL (0-127 = 0-100 %). Settings: Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
-| LOCK | Lock 1-8 of the selected hit (off or 0-1000), each with ASSIGN at its right / Hit < >, Row < > / Sequence. A lock sets its target 3 ms before its hit's note. |
+| HIT | The selected hits, one column for each set. The controls show the first selected hit: Hit, Row, Move, Length / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len / Nudge (-96 to +96 /96 step from the Move position, independent of Snap), DELETE. DELETE removes the selected hits (one touch; it has no Q-Link). |
+| CHANCE | Header: Hit < > selects one hit. Row < > sets Sel Row. The selection does not change; HIT and ROW as on the SEQ page. 4 chance lanes of the selected hits, one column for each lane: Op, Prob, PTN, Amount. |
+| LANE | Lane pads VEL / L1 / L2 / L3 / L4, Row < >, page < >, FOLLOW. VEL: the velocities of the row's hits. L1-L4: the row's parameter lanes; drag across the bars to draw. The lane starts at Q-Link column 2 and runs to the right edge (918 px). Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column as wide as the step; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). When the VEL lane shows, they are HIT and VEL. HIT selects one hit of Sel Row. VEL is 0-127 (0-100 %). VEL changes all selected hits by the same quantity. Settings: Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
+| LOCK | Lock 1-8 of the selected hits (off or 0-1000), each with ASSIGN at its right / Hit < >, Row < > / Sequence. A lock sets its target 3 ms before its hit's note. |
 | ROW | The selected row: Row, MIDI Note, Velocity / CC OP: CC REST, the value of the CC operation's target after a hit without the operation. At the right, 16 row pads (laid out like the MPC pads, row 1 at the bottom left): the lit pad is the selected row; touch a pad to select a row. Push the ROW button again for RATE. |
 | RATE | The timing of the selected row: Rate, Mode (Musical / Ratio), Ratio, Fine (Ratio mode: the step is Rate divided by Ratio + Fine) / Steps, Range Start, Range End, Direction / Swing / Row < >. |
 | POOL | Header: ROWS THAT SND+ / SND- / SND? CAN PICK. 16 pads laid out like the MPC pads (row 1 at the bottom left). Each pad shows its row and note. A lit pad is in the pool: the sound operations can pick it. Touch a pad to put it in or out. Q-Link 1-16 = row 1-16. |

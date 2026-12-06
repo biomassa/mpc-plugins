@@ -49,15 +49,123 @@ When you make Steps smaller, the notes outside it are kept, not deleted: they co
 
 The Q-Link banks react to touch. Tap a value to select its Q-Link column. Drag up or down on a value to change it. Double-tap a value (or push Enter) to open the big knob editor. Note, Move and Length have no drag: use the Q-Link or the big knob.
 
-Touch on the roll:
+**Tools.** The DRAW, SELECT and ERASE buttons are below the Q-Link banks, above FREE. The active tool is green.
+The project keeps the tool.
 
-- Press on an empty place and drag: a new note. It starts on the nearest snap line; the drag sets its length, also to the left. It stops at a note of the same pitch.
-- All touch edits snap to the lines on screen: the snap lines, or whole steps when the snap lines are hidden (closer than 10 px). Hold FREE to edit without snap. A tap gives a note of Entry Len (NOTE page).
-- Press a note: select it (and hear it).
-  - Drag the body: move it in time (its start lands on a snap line; its end stops at the end of the sequence) and in pitch (rows).
-  - Drag the right third (12-24 px): change the length.
-- Tap a note twice within 300 ms: delete it.
-- Hold FREE with a second finger: drags do not snap (1/96 step).
+Touch edits snap to the lines on the screen. If the snap lines are less than 10 px apart, the screen does not
+show them. Then the edits snap to whole steps. Hold FREE to edit without snap.
+
+Touch on the roll with **DRAW**:
+
+- Push an empty place and move your finger: you make a new note. The note starts on the nearest snap line. The
+  finger sets the length. You can also move the finger to the left. It stops at a note of the same pitch.
+- Tap an empty place: you make a note with the length Entry Len.
+- A new note is the only selected note.
+- Push a note, or a place less than 21 px to the left or right of it. You hear the note. If the note was not
+  selected, it is now the only selected note.
+  - Move the body of the note: the note moves in time and in pitch (rows). The start of the note goes to a snap
+    line. The end of the note stops at the end of the sequence.
+  - Move the right third of the note: the length changes. The right third is 12-24 px wide.
+  - If the note is one of two or more selected notes, all selected notes move or change length. The note below your
+    finger moves immediately. The other notes move when you lift your finger.
+  - If one note has no space, the group stops at the last position where all notes fit.
+- Hold FREE with a second finger: the notes do not snap. The step is 1/96.
+
+Touch on the roll with **SELECT**:
+
+- Tap a note: the note is selected. Tap it again: the note is not selected. A selected note has a teal bracket [ at
+  its start.
+- Push an empty place and move your finger: you make a box with two teal corners. Each note that the box touches
+  is selected. The new selection replaces the old selection.
+- Tap an empty place: no note is selected.
+- Move a selected note: the result is the same as with DRAW.
+
+Touch on the roll with **ERASE**:
+
+- Tap a note: you delete the note.
+- Move your finger along a row: you delete each note below your finger in that row.
+
+With 32 or 64 steps on the page, the limit of 21 px is half a step (13.75 px or 6.9 px). Thus you can always
+draw a note in an empty step next to a note.
+
+A second finger on the roll stops the touch. These events cancel the edit of the touch:
+
+- The finger position changes by more than 40 px between two touch reports.
+- A push comes less than 15 ms after a release.
+
+**Header buttons.** The buttons are ALL, COPY, PASTE, DEL, UNDO and DUP. They are where COPY and PASTE were.
+
+- ALL: selects all notes of the sequence. The kept notes after Steps are not selected. ALL is on when all notes are
+  selected. Push ALL again: no note is selected.
+- COPY: copies the selected notes with all their settings. If no note is selected, COPY does nothing.
+- PASTE: the button is on while it waits. The next touch on the roll puts the copy there.
+  - The earliest note goes to the snap line below your finger. Its Nudge stays.
+  - One copied note goes to the pitch that you touch. Two or more notes keep their pitches and their distances.
+  - If a note touches the next note or the end of the sequence, PASTE makes it shorter.
+  - If a note has no space, PASTE does not put it in.
+  - The new notes are the selection.
+  - If no note has space, PASTE continues to wait. Push PASTE again to stop.
+  - All scalaSeq instances use the same copy.
+- DEL: deletes the selected notes. If no note is selected, DEL does nothing.
+- UNDO: cancels the last edit. UNDO keeps 8 steps.
+- DUP: puts a copy of the selected notes immediately after them. The rules of PASTE apply. If no note is selected,
+  DUP does nothing.
+
+"SEL n" (teal) at the right end of the ruler shows the number of selected notes.
+
+**Selected notes.** The note controls change the selected notes and no other notes. The note controls are Degree,
+Period, Move, Length, Nudge, VEL, GLIDE, RATCH, FADE, DUTY, the < > buttons, the chance lanes, the locks, Clear Ops,
+DELETE, and Lane Value on the VEL lane.
+
+The note controls and the header "NOTE n/m" show the first selected note. This is the earliest note.
+
+- When you turn a knob, all selected notes change by the same quantity.
+- Degree moves all selected notes by the same number of scale-mask degrees. A note that is not on the mask keeps
+  its distance to the mask degree below it.
+- Period moves all selected notes by the same number of periods.
+- If one note goes out of the pitch range or touches a different note, no note moves.
+- Nudge changes all selected notes or no note. Each note stays in half a snap step of its line.
+- One selected note: Move < > goes to the next free position.
+- Chance lane N (Op, Prob, PTN or Amount): a change copies lane N of the first selected note to all selected notes.
+  This replaces their lane N. Their other lanes do not change.
+- A lock: a change sets that lock on all selected notes.
+- Clear Ops clears the chance lanes of all selected notes.
+- If no note is selected, the note controls show "-" and do nothing.
+- After you load a project or change the sequence, no note is selected.
+
+**Note knob and Note < >.** They select one note. The other notes are not selected.
+
+- Note > selects the note after the first selected note. Note < selects the note before it.
+- If no note is selected, Note > selects the first note. Note < selects the last note.
+- The Note knob does the same: turn it up for >, turn it down for <.
+- If no note is selected and the Note knob is at its lowest value, you cannot turn it down. Use Note <.
+
+**Other ways to select one note.** These actions make one note the only selected note:
+
+- A Step Entry note. A pad on a note at the cursor also selects that note.
+- A touch on a VEL bar. The VEL of the note follows your finger.
+- Lane Step on the VEL lane.
+
+**UNDO** keeps these edits:
+
+- touch edits on the roll: draw, move, length, erase, paste
+- DEL, DUP and PASTE
+- knob edits of notes. Each knob makes one UNDO step. Two or more turns of the same knob make one step, if there
+  is no other edit between them.
+- Step Entry notes, DELETE (NOTE page), Clear Ops and Clear All Ops
+- VEL lane edits
+- chance edits and lock edits of notes.
+
+UNDO does not keep these edits:
+
+- edits of the lanes L1-L4
+- a Steps change. UNDO keeps the current Steps.
+
+UNDO also sets the selection back to the selection before the step.
+
+These actions clear the UNDO steps: a sequence change, a project load, and PASTE or CLEAR of a sequence.
+
+The project does not keep the selection. A sequence change clears the selection.
 
 Other touch areas:
 
@@ -65,7 +173,7 @@ Other touch areas:
 - Degree labels at the left: drag up or down to scroll the rows.
 - Velocity lane: drag a note's bar up or down to set its velocity.
 
-Marks on the notes: thin gaps where the ratchets (RATCH) fall, a ramp for a note with GLIDE, a ring for a note with a chance operation. The selected note is green, drawn as in the Max roll: a dim body with its ratchet hits on top. Each hit starts at its place in the note and is DUTY of a hit long; its brightness (4 steps: 30, 55, 80, 100 %) follows its velocity (VEL with FADE). With RATCH 1 the whole note is one hit, its brightness by VEL. The chance lanes of the selected note show as text under the FREE button; Clear Ops and Clear All Ops (SETUP page) remove them.
+Marks on the notes: thin gaps where the ratchets (RATCH) fall, a ramp for a note with GLIDE, a ring for a note with a chance operation. The selected note is green, drawn as in the Max roll: a dim body with its ratchet hits on top. Each hit starts at its place in the note and is DUTY of a hit long; its brightness (4 steps: 30, 55, 80, 100 %) follows its velocity (VEL with FADE). With RATCH 1 the whole note is one hit, its brightness by VEL. The CHANCE page shows the chance lanes of the first selected note; Clear Ops and Clear All Ops (SETUP page) remove them.
 
 The Q-Links (the 4 banks show right of the roll; the bank names are not shown on the screen). Columns 1-3 are the same on the NOTE page:
 
@@ -171,10 +279,10 @@ Values are 0-1000 (0-1000 = the whole range of the parameter).
 | Page | Contents |
 |---|---|
 | SEQ | The piano roll (see above). Header: COPY takes the selected note with all its settings; PASTE (lit while it waits) puts the copy where you touch the roll next: that pitch, the Snap line under the finger plus the copied Nudge, shortened if there is no room. Push PASTE again to stop waiting. The copy is shared by all scalaSeq instances. |
-| NOTE | The selected note, one column for each set: Note, Degree, Period, GLIDE / Move, Length, Nudge, DELETE / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len. DELETE removes the selected note (one touch; it has no Q-Link). |
+| NOTE | The selected notes, one column for each set. The controls show the first selected note: Note, Degree, Period, GLIDE / Move, Length, Nudge, DELETE / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len. DELETE removes the selected notes (one touch; it has no Q-Link). |
 | CHANCE | Header: < > select the note; NOTE and DEG as on the SEQ page. 4 chance lanes for the selected note, one column for each lane: Op, Prob, PTN, Amount. The lanes run in order 1-4; UNMUTE and UNSKIP undo an earlier lane's MUTE or SKIP (for example MUTE 100 % + UNMUTE 50 % on PTN 1:4). GLIDE (Amount = share of the note) and NO GLIDE switch the glide for one hit. DELAY delays a hit by 1/16 .. 1 step, DELAY % by 1-100 % of a step. |
-| LANE | Lane pads VEL / L1 / L2 / L3 / L4. The lane starts at Q-Link column 2 and runs to the right edge (918 px); it shows the SEQ view (View Start, Steps/Page); each step is a thin bar; drag across to draw. Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). With VEL shown they are NOTE (selects the note) and VEL (0-127 = 0-100 %). Settings of L1-L4 (per sequence): Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
-| LOCK | Lock 1-8 of the selected note (off or 0-1000), each with ASSIGN at its right / Note < > / Sequence. A lock sets its target just before its note. |
+| LANE | Lane pads VEL / L1 / L2 / L3 / L4. The lane starts at Q-Link column 2 and runs to the right edge (918 px); it shows the SEQ view (View Start, Steps/Page); each step is a thin bar; drag across to draw. Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). When the VEL lane shows, they are NOTE and VEL. NOTE selects one note. VEL is 0-127 (0-100 %). VEL changes all selected notes by the same quantity. Settings of L1-L4 (per sequence): Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
+| LOCK | Lock 1-8 of the selected notes (off or 0-1000), each with ASSIGN at its right / Note < > / Sequence. A lock sets its target just before its note. |
 | RATE | Rate, Mode (Musical / Ratio), Ratio, Fine (Ratio mode: the step is Rate divided by Ratio + Fine) / Steps, Range Start, Range End, Direction / Swing. Mode, Ratio and Fine are per sequence. |
 | SETUP | Sequence (1-32), COPY, PASTE, CLEAR (PASTE and CLEAR: touch twice within 3 s; the copy is shared by all scalaSeq instances) / Steps/Page, Group / PTN Count, Velocity / Pad 1 Note (0-44 or 92-127; LAST PAD under it), Clear Ops (the chance lanes of the selected note), Clear All Ops (of all notes; touch twice within 3 s). |
 | OUTPUT | Scale, Root, Root Tune / Out Ch, Voices / Bend Up, Bend Down, Curve. |

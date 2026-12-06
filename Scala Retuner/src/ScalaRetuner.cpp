@@ -479,7 +479,7 @@ private:
         info.name         = "Scala Retuner";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 1230;
+        info.version      = 1240;
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -536,6 +536,7 @@ private:
         displayDirty_.store(true);
         bool pending = true;
         auto lastPush = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+        auto lastNotify = lastPush;
         auto nextStep = std::chrono::steady_clock::now();
         while (!quit_.load())
         {
@@ -543,7 +544,7 @@ private:
                 // sleep until the next roll step, or less if a display update is pending
                 const auto now = std::chrono::steady_clock::now();
                 long ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(nextStep - now).count();
-                if (pending && ms > kDisplayMs) ms = kDisplayMs;
+                if ((pending || notifyPending_ > 0) && ms > kDisplayMs) ms = kDisplayMs;
                 if (ms > 0) wake_.waitMs((int)ms);
             }
             if (std::chrono::steady_clock::now() >= nextStep)
@@ -572,6 +573,11 @@ private:
                     pending = false;
                 }
                 else pending = true;
+            }
+            if (notifyPending_ > 0)
+            {
+                const auto now = std::chrono::steady_clock::now();
+                if (now - lastNotify >= std::chrono::milliseconds(kDisplayMs)) { notifyPass(); lastNotify = now; }
             }
         }
         uint8_t m[3];
@@ -651,7 +657,20 @@ private:
     {
         if (std::fabs(getNormalised(i) - norm) < 1e-6f) return;
         setNormalised(i, norm);
-        notifyHostParameterChanged(i);
+        if (!toNotify_[i]) { toNotify_[i] = true; ++notifyPending_; }
+    }
+    // Measured on the MPC One G2 (gestureSeq, 2026-12-06): each report costs the MPC's real-time audio thread about
+    // 70 us, so a burst (a roll step changes up to 128 values) nearly empties its audio buffer (clicks). The reports
+    // trickle out: every kDisplayMs at most kMaxNotify (about 600 per second), round robin (worker thread only).
+    static constexpr int kMaxNotify = 6;
+    bool toNotify_[kNumParams] = {};
+    int notifyPending_ = 0, notifyCursor_ = 0;
+    void notifyPass()
+    {
+        int sent = 0, i = notifyCursor_;
+        for (int k = 0; k < kNumParams && sent < kMaxNotify && notifyPending_ > 0; ++k, i = (i + 1) % kNumParams)
+            if (toNotify_[i]) { toNotify_[i] = false; --notifyPending_; notifyHostParameterChanged(i); ++sent; }
+        notifyCursor_ = i;
     }
     void setDisplayPlain(int i, float plain) { setDisplay(i, param(i).toNormalised(plain)); }
 

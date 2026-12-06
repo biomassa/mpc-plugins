@@ -533,7 +533,10 @@ int main()
               "R names '%s' '%s'", p.param(GestureSeq::kTestRMin0).name.c_str(), p.param(GestureSeq::kTestRMax0 + 1).name.c_str());
         // gestureSeq: scalaMPE 0.2.0's list ends just before the recorder's parameters, which come last
         CHECK(p.param(GestureSeq::kTestSequence - 1).id == std::string("asname24"), "last scalaMPE id '%s'", p.param(GestureSeq::kTestSequence - 1).id.c_str());
-        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("seqstatus"), "last id '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(GestureSeq::kTestSeqStatus).id == std::string("seqstatus"), "Seq Status id '%s'", p.param(GestureSeq::kTestSeqStatus).id.c_str());
+        // the SEQ page's parameters follow (0.2.0); the last is MPC Jump
+        CHECK(p.param(GestureSeq::kTestSeqStatus + 1).id == std::string("note"), "first SEQ page id '%s'", p.param(GestureSeq::kTestSeqStatus + 1).id.c_str());
+        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("begtrim"), "last id '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
         run(p, {cc(0, 123, 0)});
     }
 

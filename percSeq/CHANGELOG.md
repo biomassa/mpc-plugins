@@ -7,9 +7,48 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-06
+
 ### Added
 
 - seqSwitch: percSeq follows the commands of the seqSwitch plugin (a shared memory area, `/dev/shm/blackdingus-seqbus`). A command acts as a sequence note: while the MPC is stopped it selects the sequence; while the MPC plays it starts the sequence at its Range Start at the time of the command. The sequence notes 60-91 work as before.
+- Tools DRAW, SELECT and ERASE on the SEQ page, above FREE. The active tool is green.
+- Selection of two or more hits: SELECT tap, SELECT box, ALL. A teal bracket shows each selected hit. "SEL n" at
+  the right end of the ruler shows the number of selected hits.
+- Header buttons ALL, DEL, UNDO and DUP next to COPY and PASTE.
+- UNDO with 8 steps.
+- Group edits. A touch on a selected hit moves all selected hits. All hit controls change all selected hits.
+- New parameters at the end: Tool, All, Del, Undo, Dup, Sel Text, Mark X 1-32, Box 1 hx / hy / vx / vy,
+  Box 2 hx / hy / vx / vy.
+
+### Changed
+
+- The hit controls show and change the selected hits. If no hit is selected, they show "-" and do nothing. This
+  also applies to DELETE, COPY, DEL and DUP.
+- After a project load or a sequence change, no hit is selected.
+- Hit knob and Hit < > select one hit. If no hit is selected, > selects the first hit of Sel Row. < selects the
+  last hit.
+- These actions make one hit the only selected hit: a new hit (DRAW, Step Entry), a DRAW push on a hit that is
+  not selected, a touch on a VEL bar, Lane Step.
+- Sel Row follows the first selected hit. When you set Sel Row, the selected hits do not change.
+- Lane Step on the VEL lane shows "-" if no hit is selected. Before, it showed "none".
+- COPY and PASTE use the selection. One copied hit goes to the row that you touch. Two or more hits keep their
+  rows. PASTE makes a hit shorter if it touches the next hit. PASTE continues to wait if no hit has space.
+- A tap selects a hit less than 21 px from its body. The limit is half a step or less.
+- The header shows "ENTRY". Before, it showed "STEP ENTRY". The header buttons are 72 px wide. The text is 17 px.
+- FREE is lower, below the tools. The SEQ page does not show the chance lane text. The CHANCE page shows it.
+- percSeq sends at most 6 display reports each 10 ms (was: 30 each 50 ms). In gestureSeq, a burst of reports made
+  audible clicks while scrolling (measured on the MPC One G2). The screen can show a mix of old and new hits for a
+  moment.
+
+### Removed
+
+- Double tap to delete a hit. Use ERASE.
+
+### Fixed
+
+- A second finger on the roll does not make a hit. The edit stops if the finger position changes by more than
+  40 px between two reports. The edit also stops if a push comes less than 15 ms after a release.
 
 ## [2.0.0] - 2026-12-04
 
