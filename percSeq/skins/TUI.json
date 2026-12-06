@@ -1648,7 +1648,7 @@
                                 "case": "Original"
                             },
                             "type": "Name",
-                            "handleName": "WithName[STEP ENTRY]/Parameter 18"
+                            "handleName": "WithName[ENTRY]/Parameter 18"
                         }
                     },
                     "handle remapping": {
@@ -1661,7 +1661,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "998 2 170 40"
+                        "bounds": "1136 2 86 40"
                     }
                 },
                 {
@@ -1698,7 +1698,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "1168 2 108 40"
+                        "bounds": "1222 2 54 40"
                     }
                 },
                 {
@@ -32327,6 +32327,942 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
+                        "name": "mark1",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1821",
+                            "yPositionHandle": "Parameter 467",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark2",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1822",
+                            "yPositionHandle": "Parameter 468",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark3",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1823",
+                            "yPositionHandle": "Parameter 469",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark4",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1824",
+                            "yPositionHandle": "Parameter 470",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark5",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1825",
+                            "yPositionHandle": "Parameter 471",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark6",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1826",
+                            "yPositionHandle": "Parameter 472",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark7",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1827",
+                            "yPositionHandle": "Parameter 473",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark8",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1828",
+                            "yPositionHandle": "Parameter 474",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark9",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1829",
+                            "yPositionHandle": "Parameter 475",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark10",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1830",
+                            "yPositionHandle": "Parameter 476",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark11",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1831",
+                            "yPositionHandle": "Parameter 477",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark12",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1832",
+                            "yPositionHandle": "Parameter 478",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark13",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1833",
+                            "yPositionHandle": "Parameter 479",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark14",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1834",
+                            "yPositionHandle": "Parameter 480",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark15",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1835",
+                            "yPositionHandle": "Parameter 481",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark16",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1836",
+                            "yPositionHandle": "Parameter 482",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark17",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1837",
+                            "yPositionHandle": "Parameter 483",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark18",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1838",
+                            "yPositionHandle": "Parameter 484",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark19",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1839",
+                            "yPositionHandle": "Parameter 485",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark20",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1840",
+                            "yPositionHandle": "Parameter 486",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark21",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1841",
+                            "yPositionHandle": "Parameter 487",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark22",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1842",
+                            "yPositionHandle": "Parameter 488",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark23",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1843",
+                            "yPositionHandle": "Parameter 489",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark24",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1844",
+                            "yPositionHandle": "Parameter 490",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark25",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1845",
+                            "yPositionHandle": "Parameter 491",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark26",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1846",
+                            "yPositionHandle": "Parameter 492",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark27",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1847",
+                            "yPositionHandle": "Parameter 493",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark28",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1848",
+                            "yPositionHandle": "Parameter 494",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark29",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1849",
+                            "yPositionHandle": "Parameter 495",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark30",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1850",
+                            "yPositionHandle": "Parameter 496",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark31",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1851",
+                            "yPositionHandle": "Parameter 497",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mark32",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1852",
+                            "yPositionHandle": "Parameter 498",
+                            "image": "psq_mark.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 83 1999 550"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "box1h",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1853",
+                            "yPositionHandle": "Parameter 1854",
+                            "image": "psq_boxh.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 88 2002 540"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "box1v",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1855",
+                            "yPositionHandle": "Parameter 1856",
+                            "image": "psq_boxv.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 88 1984 540"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "box2h",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1857",
+                            "yPositionHandle": "Parameter 1858",
+                            "image": "psq_boxh.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 88 2002 540"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "box2v",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1859",
+                            "yPositionHandle": "Parameter 1860",
+                            "image": "psq_boxv.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-1030 88 1984 540"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
                         "name": "labrow1",
                         "type": "Label",
                         "data": {
@@ -35238,6 +36174,69 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
+                        "name": "selbg",
+                        "type": "XYPad",
+                        "data": {
+                            "version": 1,
+                            "xPositionHandle": "Parameter 1820",
+                            "yPositionHandle": "Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 displayString '' name '' value 0",
+                            "image": "psq_selbg.png"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "-316 44 1192 40"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "v_sel",
+                        "type": "Label",
+                        "data": {
+                            "version": 1,
+                            "textStyle": {
+                                "version": 1,
+                                "font": {
+                                    "version": 1,
+                                    "name": "Titillium Web",
+                                    "style": "SemiBold",
+                                    "height": 22.0
+                                },
+                                "colour": "ff5dcaa5",
+                                "justification": "right verticallyCentred",
+                                "case": "Original"
+                            },
+                            "type": "Value",
+                            "handleName": "Parameter 1820"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "784 44 92 40"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
                         "name": "cursor",
                         "type": "XYPad",
                         "data": {
@@ -38031,7 +39030,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "998 488 272 50"
+                        "bounds": "998 548 272 50"
                     }
                 },
                 {
@@ -38057,7 +39056,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "-102 488 2252 50"
+                        "bounds": "-102 548 2252 50"
                     }
                 },
                 {
@@ -38094,155 +39093,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "998 488 272 50"
-                    }
-                },
-                {
-                    "version": 2,
-                    "componentData": {
-                        "version": 1,
-                        "name": "chance1",
-                        "type": "Label",
-                        "data": {
-                            "version": 1,
-                            "textStyle": {
-                                "version": 1,
-                                "font": {
-                                    "version": 1,
-                                    "name": "Titillium Web",
-                                    "style": "SemiBold",
-                                    "height": 20.0
-                                },
-                                "colour": "ffb4b2a9",
-                                "justification": "left verticallyCentred",
-                                "case": "Original"
-                            },
-                            "type": "Value",
-                            "handleName": "Parameter 72"
-                        }
-                    },
-                    "handle remapping": {
-                        "version": 1,
-                        "map": []
-                    },
-                    "bounds": {
-                        "version": 1,
-                        "acceptsHWFocus": "No",
-                        "showWhenDataModelInvalid": "Show",
-                        "whenVisible": "Always",
-                        "boundsType": "Absolute",
-                        "bounds": "998 548 272 20"
-                    }
-                },
-                {
-                    "version": 2,
-                    "componentData": {
-                        "version": 1,
-                        "name": "chance2",
-                        "type": "Label",
-                        "data": {
-                            "version": 1,
-                            "textStyle": {
-                                "version": 1,
-                                "font": {
-                                    "version": 1,
-                                    "name": "Titillium Web",
-                                    "style": "SemiBold",
-                                    "height": 20.0
-                                },
-                                "colour": "ffb4b2a9",
-                                "justification": "left verticallyCentred",
-                                "case": "Original"
-                            },
-                            "type": "Value",
-                            "handleName": "Parameter 73"
-                        }
-                    },
-                    "handle remapping": {
-                        "version": 1,
-                        "map": []
-                    },
-                    "bounds": {
-                        "version": 1,
-                        "acceptsHWFocus": "No",
-                        "showWhenDataModelInvalid": "Show",
-                        "whenVisible": "Always",
-                        "boundsType": "Absolute",
-                        "bounds": "998 568 272 20"
-                    }
-                },
-                {
-                    "version": 2,
-                    "componentData": {
-                        "version": 1,
-                        "name": "chance3",
-                        "type": "Label",
-                        "data": {
-                            "version": 1,
-                            "textStyle": {
-                                "version": 1,
-                                "font": {
-                                    "version": 1,
-                                    "name": "Titillium Web",
-                                    "style": "SemiBold",
-                                    "height": 20.0
-                                },
-                                "colour": "ffb4b2a9",
-                                "justification": "left verticallyCentred",
-                                "case": "Original"
-                            },
-                            "type": "Value",
-                            "handleName": "Parameter 74"
-                        }
-                    },
-                    "handle remapping": {
-                        "version": 1,
-                        "map": []
-                    },
-                    "bounds": {
-                        "version": 1,
-                        "acceptsHWFocus": "No",
-                        "showWhenDataModelInvalid": "Show",
-                        "whenVisible": "Always",
-                        "boundsType": "Absolute",
-                        "bounds": "998 588 272 20"
-                    }
-                },
-                {
-                    "version": 2,
-                    "componentData": {
-                        "version": 1,
-                        "name": "chance4",
-                        "type": "Label",
-                        "data": {
-                            "version": 1,
-                            "textStyle": {
-                                "version": 1,
-                                "font": {
-                                    "version": 1,
-                                    "name": "Titillium Web",
-                                    "style": "SemiBold",
-                                    "height": 20.0
-                                },
-                                "colour": "ffb4b2a9",
-                                "justification": "left verticallyCentred",
-                                "case": "Original"
-                            },
-                            "type": "Value",
-                            "handleName": "Parameter 75"
-                        }
-                    },
-                    "handle remapping": {
-                        "version": 1,
-                        "map": []
-                    },
-                    "bounds": {
-                        "version": 1,
-                        "acceptsHWFocus": "No",
-                        "showWhenDataModelInvalid": "Show",
-                        "whenVisible": "Always",
-                        "boundsType": "Absolute",
-                        "bounds": "998 608 272 20"
+                        "bounds": "998 548 272 50"
                     }
                 },
                 {
@@ -39300,7 +40151,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "998 488 272 50"
+                        "bounds": "998 548 272 50"
                     }
                 },
                 {
@@ -39858,12 +40709,41 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
+                        "name": "act_all",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "psq_aallon.png",
+                            "offImage": "psq_aalloff.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 1,
+                            "handleName": "Parameter 1816",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "678 2 72 40"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
                         "name": "hitcopy",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "psq_hcopyon.png",
-                            "offImage": "psq_hcopyoff.png",
+                            "onImage": "psq_ahcopyon.png",
+                            "offImage": "psq_ahcopyoff.png",
                             "buttonId": 1,
                             "numButtonsInGroup": 1,
                             "handleName": "Parameter 1657",
@@ -39880,7 +40760,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "678 2 100 40"
+                        "bounds": "754 2 72 40"
                     }
                 },
                 {
@@ -39891,8 +40771,8 @@
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "psq_hpasteon.png",
-                            "offImage": "psq_hpasteoff.png",
+                            "onImage": "psq_ahpasteon.png",
+                            "offImage": "psq_ahpasteoff.png",
                             "buttonId": 1,
                             "numButtonsInGroup": 1,
                             "handleName": "Parameter 1658",
@@ -39909,7 +40789,181 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "784 2 100 40"
+                        "bounds": "830 2 72 40"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "act_del",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "psq_adelon.png",
+                            "offImage": "psq_adeloff.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 1,
+                            "handleName": "Parameter 1817",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "906 2 72 40"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "act_undo",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "psq_aundoon.png",
+                            "offImage": "psq_aundooff.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 1,
+                            "handleName": "Parameter 1818",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "982 2 72 40"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "act_dup",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "psq_adupon.png",
+                            "offImage": "psq_adupoff.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 1,
+                            "handleName": "Parameter 1819",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1058 2 72 40"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "tool0",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "psq_tool0on.png",
+                            "offImage": "psq_tool0off.png",
+                            "buttonId": 0,
+                            "numButtonsInGroup": 3,
+                            "handleName": "Parameter 1815",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "998 488 88 50"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "tool1",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "psq_tool1on.png",
+                            "offImage": "psq_tool1off.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 3,
+                            "handleName": "Parameter 1815",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1090 488 88 50"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "tool2",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "psq_tool2on.png",
+                            "offImage": "psq_tool2off.png",
+                            "buttonId": 2,
+                            "numButtonsInGroup": 3,
+                            "handleName": "Parameter 1815",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 1,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1182 488 88 50"
                     }
                 }
             ]

@@ -186,6 +186,14 @@ struct Hit
     Cell ch[kLanes];
     int16_t lock[kLocks] = {-1, -1, -1, -1, -1, -1, -1, -1};   // p-lock values 0..1000, -1 = off (Lock targets of the sound's row)
 };
+// selection (SEQ page): bit 0 of the first chance cell's spare byte. It moves with the hit through every insert and
+// remove. The engine and sameButLen ignore it. It is cleared on load and on a sequence switch (not a saved state).
+inline bool isSel(const Hit& h) { return (h.ch[0].pad & 1) != 0; }
+inline void setSel(Hit& h, bool on) { h.ch[0].pad = (uint8_t)(on ? (h.ch[0].pad | 1) : (h.ch[0].pad & ~1)); }
+// selection phase (user 2026-12-06): clear a chance lane, or copy one, without touching pad (bit 0 of ch[0].pad is the
+// selection flag)
+inline void clearCell(Cell& c) { const uint8_t p = c.pad; c = Cell(); c.pad = p; }
+inline void copyCell(Cell& d, const Cell& s) { d.op = s.op; d.ptn = s.ptn; d.amt = s.amt; d.prob = s.prob; }
 // the hit layout of project formats PSQ3 and PSQ4 (4 locks 0..127)
 struct HitV3
 {

@@ -1353,18 +1353,23 @@ int main()
             CHECK(bad == 0, "%s: no phantom or missing bars between passes: %d (%d reports)", what, bad, n);
             CHECK(n <= maxReports, "%s: at most %d reports: %d", what, maxReports, n);
         };
-        auto press = [&](float st, int r) { v.set(kRollTX, X(st)); v.set(kRollTX + 1, Y(r)); block(v, {}); block(v, {}); };
+        auto press = [&](float st, int r) { for (int k = 0; k < 12; ++k) block(v, {});   // > 15 ms after the last release (C9)
+            v.set(kRollTX, X(st)); v.set(kRollTX + 1, Y(r)); block(v, {}); block(v, {}); };
         auto lift = [&]() { v.set(kRollTX, 0); block(v, {}); v.set(kRollTX + 1, 0); block(v, {}); block(v, {}); };
         press(2.6f, 1); lift();
         CHECK(sq.rows[1].count == 4, "frames: the tap adds a hit in row 2: %d", sq.rows[1].count);
         frames("new hit", 60);
         press(3.3f, 1); lift(); frames("select", 60);
+        v.set(kTool, 2); block(v, {}); block(v, {});   // selection phase: ERASE deletes (no double tap)
         press(3.3f, 1); lift();
-        CHECK(sq.rows[1].count == 3, "frames: the double tap deletes it: %d", sq.rows[1].count);
+        v.set(kTool, 0); block(v, {}); block(v, {});
+        CHECK(sq.rows[1].count == 3, "frames: ERASE deletes it: %d", sq.rows[1].count);
         frames("delete", 60);
         press(0.7f, 1); frames("press a hit", 60);
-        v.set(kRollTX, X(1.7f)); block(v, {}); block(v, {}); frames("drag right", 60);
-        v.set(kRollTX + 1, Y(10)); block(v, {}); block(v, {});
+        // in steps under the C9 jump limit (40 px per report), as a finger reports on the MPC
+        for (int k = 1; k <= 4; ++k) { v.set(kRollTX, X(0.7f + k * 0.25f)); block(v, {}); block(v, {}); }
+        frames("drag right", 60);
+        for (int k = 1; k <= 9; ++k) { v.set(kRollTX + 1, Y(1) + (Y(10) - Y(1)) * k / 9); block(v, {}); block(v, {}); }
         CHECK(sq.rows[10].count == 1 && sq.rows[1].count == 2, "frames: the drag moves the hit to row 11: %d", sq.rows[10].count);
         frames("drag to another row", 90);
         lift(); frames("lift", 60);
@@ -1375,7 +1380,9 @@ int main()
             const int f0 = g_fail;
             v.testSetCursor(c); press(5.3f, 12); lift(); v.testSetCursor(c); frames("new hit (any pass start)", 60);
             press(5.3f, 12); lift(); v.testSetCursor(c); frames("select (any pass start)", 60);
+            v.set(kTool, 2); block(v, {});   // selection phase: ERASE deletes (no double tap)
             press(5.3f, 12); lift(); v.testSetCursor(c); frames("delete (any pass start)", 60);
+            v.set(kTool, 0); block(v, {});
             if (g_fail != f0) { ++badStarts; if (badStarts > 3) break; }
         }
         CHECK(badStarts == 0 && sq.rows[12].count == 0, "frames: every pass start: %d bad, row 13 hits %d", badStarts, sq.rows[12].count);
@@ -1533,6 +1540,7 @@ int main()
         auto pv = [](float px, float pad) { return std::max(0.0f, std::min(1.0f, (px - 1) / (pad - 2))); };
         const float z = (float)(8 << c.getInt(kZoom));
         auto tap = [&](float st, int r) {
+            for (int k = 0; k < 12; ++k) block(c, {});   // > 15 ms after the last release (C9)
             c.set(kRollTX, pv(st / z * kGW, kGW)); c.set(kRollTX + 1, pv((r + 0.5f) * kRowH, kGH)); block(c, {});
             c.set(kRollTX, 0); block(c, {}); c.set(kRollTX + 1, 0); block(c, {}); block(c, {});
         };
@@ -1573,6 +1581,419 @@ int main()
         clearSeq(d); rebuild(d); block(d, {});
         d.set(kHitPaste, 1); block(d, {}); block(d, {});
         CHECK(d.getBool(kHitPaste), "PASTE armed in another instance (shared copy)");
+    }
+    // ---- selection phase (user 2026-12-05): tools, selection, box, group edits, DEL / DUP / ALL / UNDO, C9 guard
+    {
+        PercSeq e;
+        e.internalSetSampleRate(48000); e.internalSetBlockSize(kFr); e.internalResume(); block(e, {});
+        clearSeq(e);
+        Sequence& q = e.testModel().seqs[0];
+        auto pv = [](float px, float pad) { return std::max(0.0f, std::min(1.0f, (px - 1) / (pad - 2))); };
+        const float z = (float)(8 << e.getInt(kZoom));   // 8 steps: 110 px a step
+        auto X = [&](float st) { return pv(st / z * kGW, kGW); };
+        auto Y = [&](float r) { return pv((r + 0.5f) * kRowH, kGH); };
+        float cx = 0, cy = 0;   // the finger (steps, row)
+        auto wait = [&]() { for (int k = 0; k < 12; ++k) block(e, {}); };   // > 15 ms (C9)
+        auto down = [&](float st, float r) { wait(); cx = st; cy = r; e.set(kRollTX, X(st)); e.set(kRollTX + 1, Y(r)); block(e, {}); block(e, {}); };
+        auto to = [&](float st, float r) {   // a drag in reports of at most ~14 px
+            const int n = (int)std::ceil(std::max(std::fabs(st - cx) * 110 / 14, std::fabs(r - cy) * kRowH / 14)) + 1;
+            const float x0 = cx, y0 = cy;
+            for (int k = 1; k <= n; ++k) { cx = x0 + (st - x0) * k / n; cy = y0 + (r - y0) * k / n; e.set(kRollTX, X(cx)); e.set(kRollTX + 1, Y(cy)); block(e, {}); }
+            block(e, {});
+        };
+        auto up = [&]() { e.set(kRollTX, 0); block(e, {}); e.set(kRollTX + 1, 0); block(e, {}); block(e, {}); };
+        auto tapAt = [&](float st, float r) { down(st, r); up(); };
+        auto btn = [&](int i) { e.set(i, 1 - e.get(i)); block(e, {}); block(e, {}); };
+        auto nSel = [&]() { int n = 0; for (auto& w : q.rows) for (int i = 0; i < w.count; ++i) n += isSel(w.hits[i]) ? 1 : 0; return n; };
+        auto n = [&]() { int k = 0; for (auto& w : q.rows) k += w.count; return k; };
+        auto text = [&](int i) { std::string t; e.formatValue(i, e.get(i), t); return t; };
+        auto tool = [&](int t) { e.set(kTool, (float)t); block(e, {}); block(e, {}); };
+        CHECK(kNumParams < 2200, "selection phase: parameter count %d", (int)kNumParams);
+        // hits: row 1 at 1 and 3, row 3 at 2, row 6 at 4 (length 0.5)
+        addHit(e, 0, 1); addHit(e, 0, 3); addHit(e, 2, 2); addHit(e, 5, 4);
+        rebuild(e); block(e, {});
+        CHECK(e.getInt(kTool) == 0 && nSel() == 0 && text(kSelText).empty(), "start: DRAW, nothing selected, no SEL text");
+        // SELECT: a tap on a hit selects it (the lead); again: not selected
+        tool(1);
+        tapAt(1.2f, 0);
+        CHECK(n() == 4 && nSel() == 1 && isSel(q.rows[0].hits[0]) && e.testSelRow() == 0 && e.testSel() == 0, "SELECT tap: the hit selected, nothing added");
+        CHECK(text(kSelText) == "SEL 1", "SEL text: %s", text(kSelText).c_str());
+        {
+            bool mark = false;
+            for (int j = 0; j < kShown; ++j) mark |= e.getNormalised(kMarkX0 + j) > 0;
+            CHECK(mark, "a selected hit shows its bracket");
+        }
+        tapAt(1.2f, 0);
+        CHECK(nSel() == 0 && text(kSelText).empty(), "SELECT tap again: not selected");
+        // tap tolerance: 15 px (0.14 step) left of the hit's start is still the hit
+        tapAt(1 - 0.14f, 0);
+        CHECK(n() == 4 && nSel() == 1, "SELECT tap 15 px beside the hit: selected (%d)", nSel());
+        tapAt(7.0f, 10);
+        CHECK(nSel() == 0 && n() == 4, "SELECT tap on an empty place: the selection is cleared");
+        // box: from (0.5, row 1) to (3.5, row 3): starts 1, 3 (row 1) and 2 (row 3) are inside; row 6 is not
+        down(0.5f, 0); to(3.5f, 2.2f);
+        CHECK(e.getNormalised(kBoxX0) > 0 && e.getNormalised(kBoxX0 + 4) > 0, "box: the corners show while dragging");
+        CHECK(nSel() == 3, "box: live selection while dragging: %d", nSel());
+        up();
+        CHECK(nSel() == 3 && !isSel(q.rows[5].hits[0]) && e.getNormalised(kBoxX0) == 0, "box: 3 selected, corners hidden after the lift");
+        CHECK(e.testSelRow() == 0 && e.testSel() == 0, "box: the first selected hit is the lead");
+        // a new box replaces the selection
+        down(3.6f, 4.6f); to(4.6f, 5.4f); up();
+        CHECK(nSel() == 1 && isSel(q.rows[5].hits[0]), "a new box replaces the selection");
+        // ALL: every hit; again: none
+        btn(kSelAll);
+        CHECK(nSel() == 4 && e.getBool(kSelAll), "ALL selects every hit (lit)");
+        btn(kSelAll);
+        CHECK(nSel() == 0 && !e.getBool(kSelAll), "ALL again clears");
+        // group drag (DRAW): select row 1 at 1 and row 3 at 2; drag the first 1 step right and 1 row up
+        tool(1); tapAt(1.2f, 0); tapAt(2.2f, 2); tool(0);
+        CHECK(nSel() == 2, "two selected");
+        down(1.2f, 0); to(2.2f, 1);
+        CHECK(std::fabs(q.rows[2].hits[0].st - 2) < 1e-4, "group drag: the other selected hit waits (ghost)");
+        up();
+        CHECK(q.rows[1].count == 1 && std::fabs(q.rows[1].hits[0].st - 2) < 1e-4 && q.rows[3].count == 1 && std::fabs(q.rows[3].hits[0].st - 3) < 1e-4
+              && q.rows[0].count == 1 && q.rows[2].count == 0, "group drag: both moved +1 step, +1 row");
+        CHECK(nSel() == 2 && isSel(q.rows[1].hits[0]) && isSel(q.rows[3].hits[0]), "group drag: the selection stays");
+        // UNDO takes the move back
+        btn(kSelUndo);
+        CHECK(q.rows[0].count == 2 && q.rows[2].count == 1 && std::fabs(q.rows[2].hits[0].st - 2) < 1e-4, "UNDO: the group move is taken back");
+        CHECK(!e.getBool(kSelUndo), "UNDO is momentary");
+        // no room: the whole group stops (row 1's hit at 3 blocks row 1's selected hit moving to 3)
+        tool(1); btn(kSelAll); btn(kSelAll); tapAt(1.2f, 0); tapAt(2.2f, 2); tool(0);
+        down(1.2f, 0); to(3.2f, 0); up();
+        CHECK(std::fabs(q.rows[0].hits[0].st - 1) < 1e-4 || std::fabs(q.rows[0].hits[0].st - 2) < 1e-4, "no room: the lead stops before the hit at 3");
+        {
+            const float d = q.rows[0].hits[0].st - 1;
+            CHECK(std::fabs(q.rows[2].hits[0].st - (2 + d)) < 1e-4, "no room: the group keeps its distances (moved %.2f)", d);
+            btn(kSelUndo);
+        }
+        // knobs on the selection: VEL relative, one UNDO step for many turns of the same knob
+        q.rows[0].hits[0].v = 0.5f; q.rows[2].hits[0].v = 0.3f;
+        // UNDO brought back the lead as it was before the drag (the hit tapped last, row 3) and its row
+        CHECK(e.testSelRow() == 2 && e.testSel() == 0 && isSel(q.rows[0].hits[0]) && isSel(q.rows[2].hits[0]), "the lead (row 3) is selected");
+        e.set(kVel, 60); block(e, {}); block(e, {});
+        e.set(kVel, 70); block(e, {}); block(e, {});
+        CHECK(std::fabs(q.rows[0].hits[0].v - 0.9f) < 1e-4 && std::fabs(q.rows[2].hits[0].v - 0.7f) < 1e-4, "VEL: the lead 30 -> 70, the other +40 too: %f %f",
+              q.rows[0].hits[0].v, q.rows[2].hits[0].v);
+        btn(kSelUndo);
+        CHECK(std::fabs(q.rows[0].hits[0].v - 0.5f) < 1e-4 && std::fabs(q.rows[2].hits[0].v - 0.3f) < 1e-4, "one UNDO takes back both VEL turns");
+        // Move knob on the selection: + 1 snap step
+        e.set(kMove, 3); block(e, {}); block(e, {});   // the lead (row 3, at 2) to 3
+        CHECK(std::fabs(q.rows[0].hits[0].st - 2) < 1e-4 && std::fabs(q.rows[2].hits[0].st - 3) < 1e-4, "Move knob moves the group");
+        btn(kSelUndo);
+        // DUP: right after the selection (span 1 .. 2.5): copies at 2.5 and 3.5; the copies become the selection
+        btn(kSelDup);
+        CHECK(n() == 6 && nSel() == 2 && q.rows[0].count == 3 && q.rows[2].count == 2, "DUP: two copies (%d hits)", n());
+        CHECK(isSel(q.rows[0].hits[1]) && std::fabs(q.rows[0].hits[1].st - 2.5f) < 1e-4 && std::fabs(q.rows[2].hits[1].st - 3.5f) < 1e-4,
+              "DUP: placed after the span, selected");
+        // DEL deletes the selection; UNDO brings it back
+        btn(kSelDel);
+        CHECK(n() == 4 && nSel() == 0, "DEL: the selected copies are deleted");
+        btn(kSelUndo);
+        CHECK(n() == 6, "UNDO brings them back");
+        btn(kSelUndo);
+        CHECK(n() == 4, "UNDO again takes the DUP back");
+        // COPY + PASTE of 2 hits: they keep their rows, the earliest at the tapped time
+        tool(1); btn(kSelAll); btn(kSelAll); tapAt(1.2f, 0); tapAt(2.2f, 2); tool(0);
+        btn(kHitCopy);
+        for (int i = 0; i < 160 * 48 / 64; ++i) block(e, {});
+        btn(kHitPaste);
+        tapAt(5.3f, 9);
+        CHECK(n() == 6 && q.rows[9].count == 0 && q.rows[0].count == 3 && q.rows[2].count == 2, "PASTE of 2: they keep their rows (%d)", n());
+        CHECK(std::fabs(q.rows[0].hits[2].st - 5) < 1e-4 && std::fabs(q.rows[2].hits[1].st - 6) < 1e-4 && !e.getBool(kHitPaste),
+              "PASTE of 2: the earliest at 5, the other 1 later; PASTE off");
+        // ERASE: a tap deletes the hit; a drag deletes what it passes in that row
+        tool(2);
+        tapAt(5.2f, 0);
+        CHECK(q.rows[0].count == 2, "ERASE tap deletes");
+        down(0.5f, 0); to(3.8f, 0); up();
+        CHECK(q.rows[0].count == 0 && q.rows[2].count == 2, "ERASE drag deletes row 1 only");
+        btn(kSelUndo);
+        CHECK(q.rows[0].count == 2, "UNDO takes the ERASE drag back");
+        tool(0);
+        // DRAW: a tap on an unselected hit makes it the only selected hit
+        tool(1); if (!e.getBool(kSelAll)) btn(kSelAll); tapAt(4.2f, 5); tool(0);   // all but row 6's hit
+        CHECK(nSel() == n() - 1, "all but one selected");
+        tapAt(4.2f, 5);
+        CHECK(nSel() == 1 && isSel(q.rows[5].hits[0]), "DRAW tap on an unselected hit: the only selected hit");
+        // C9: a jump of more than 40 px cancels the gesture (the new hit is taken back), nothing until the lift
+        {
+            const int n0 = n();
+            down(7.2f, 12);
+            CHECK(n() == n0 + 1, "C9: a press on empty space adds a hit");
+            e.set(kRollTX, X(7.2f - 0.5f)); block(e, {}); block(e, {});   // 55 px in one report: a second finger
+            CHECK(n() == n0, "C9: the jump cancels the gesture: the hit is taken back");
+            e.set(kRollTX + 1, Y(14)); block(e, {}); e.set(kRollTX, X(2.2f)); block(e, {});
+            up();
+            CHECK(n() == n0, "C9: nothing is added until the lift");
+            // a press less than 15 ms after a release (a false release of two fingers): ignored
+            e.set(kRollTX, X(6.2f)); e.set(kRollTX + 1, Y(13)); block(e, {}); block(e, {});
+            up();
+            e.set(kRollTX, X(6.2f)); e.set(kRollTX + 1, Y(11)); block(e, {}); block(e, {});
+            CHECK(q.rows[11].count == 0, "C9: a press 4 ms after a release adds nothing");
+            up();
+            btn(kSelUndo);
+        }
+        // a sequence switch clears the selection and the UNDO history
+        tool(1); btn(kSelAll);
+        CHECK(nSel() > 0, "selected before the switch");
+        e.set(kSequence, 2); block(e, {}); block(e, {});
+        e.set(kSequence, 1); block(e, {}); block(e, {});
+        CHECK(nSel() == 0, "a sequence switch clears the selection");
+        {
+            const int n0 = n();
+            btn(kSelUndo);
+            CHECK(n() == n0, "after a switch UNDO has nothing to take back");
+        }
+        tool(0);
+    }
+    // ---- selection phase, more paths (advisor review)
+    {
+        PercSeq e;
+        e.internalSetSampleRate(48000); e.internalSetBlockSize(kFr); e.internalResume(); block(e, {});
+        clearSeq(e);
+        Sequence& q = e.testModel().seqs[0];
+        auto pv = [](float px, float pad) { return std::max(0.0f, std::min(1.0f, (px - 1) / (pad - 2))); };
+        auto z = [&]() { return (float)(8 << e.getInt(kZoom)); };
+        auto X = [&](float st) { return pv(st / z() * kGW, kGW); };
+        auto Y = [&](float r) { return pv((r + 0.5f) * kRowH, kGH); };
+        float cx = 0, cy = 0;
+        auto wait = [&]() { for (int k = 0; k < 12; ++k) block(e, {}); };
+        auto down = [&](float st, float r) { wait(); cx = st; cy = r; e.set(kRollTX, X(st)); e.set(kRollTX + 1, Y(r)); block(e, {}); block(e, {}); };
+        auto to = [&](float st, float r) {
+            const int n = (int)std::ceil(std::max(std::fabs(st - cx) * kGW / z() / 14, std::fabs(r - cy) * kRowH / 14)) + 1;
+            const float x0 = cx, y0 = cy;
+            for (int k = 1; k <= n; ++k) { cx = x0 + (st - x0) * k / n; cy = y0 + (r - y0) * k / n; e.set(kRollTX, X(cx)); e.set(kRollTX + 1, Y(cy)); block(e, {}); }
+            block(e, {});
+        };
+        auto up = [&]() { e.set(kRollTX, 0); block(e, {}); e.set(kRollTX + 1, 0); block(e, {}); block(e, {}); };
+        auto tapAt = [&](float st, float r) { down(st, r); up(); };
+        auto btn = [&](int i) { e.set(i, 1 - e.get(i)); block(e, {}); block(e, {}); };
+        auto nSel = [&]() { int n = 0; for (auto& w : q.rows) for (int i = 0; i < w.count; ++i) n += isSel(w.hits[i]) ? 1 : 0; return n; };
+        auto n = [&]() { int k = 0; for (auto& w : q.rows) k += w.count; return k; };
+        auto tool = [&](int t) { e.set(kTool, (float)t); block(e, {}); block(e, {}); };
+        auto none = [&]() { tool(1); btn(kSelAll); if (nSel() > 0) btn(kSelAll); };
+        // dense zoom (64 steps/page: 13.75 px a step): a DRAW tap in the middle of the empty step right after a hit
+        addHit(e, 3, 10, 1); rebuild(e); block(e, {});
+        e.set(kZoom, 3); block(e, {}); block(e, {});
+        tool(0);
+        tapAt(11.5f, 3);
+        CHECK(q.rows[3].count == 2, "64 steps/page: a tap in the middle of the empty step after a hit adds a hit (tolerance half a step)");
+        btn(kSelUndo);
+        tapAt(11.2f, 3);
+        CHECK(q.rows[3].count == 1, "64 steps/page: a tap 2.75 px after the hit's end takes the hit");
+        e.set(kZoom, 2); block(e, {}); block(e, {});
+        tapAt(11.5f, 3);
+        CHECK(q.rows[3].count == 2, "32 steps/page: the same tap adds a hit");
+        btn(kSelUndo);
+        e.set(kZoom, 0); block(e, {}); block(e, {});
+        tapAt(11.15f, 3);   // 8 steps/page: 16.5 px after the end: within 21 px
+        CHECK(q.rows[3].count == 1 && e.testSel() == 0 && e.testSelRow() == 3, "8 steps/page: 16.5 px after the end takes the hit");
+        clearSeq(e); rebuild(e); block(e, {});
+        // UNDO brings the lead hit back with the hits (a group move changes the order of the hits in the row)
+        addHit(e, 3, 1, 1); addHit(e, 3, 4, 1); addHit(e, 3, 6, 1); rebuild(e); block(e, {});
+        e.set(kZoom, 1); block(e, {}); block(e, {});
+        none(); tapAt(6.25f, 3); tapAt(1.25f, 3); tool(0);
+        CHECK(nSel() == 2 && e.testSel() == 0, "the hits at 1 and 6 selected, the one at 1 the lead");
+        e.set(kMove, 5); block(e, {}); block(e, {});   // Snap 1: the lead to step 5
+        CHECK(q.rows[3].count == 3 && q.rows[3].hits[1].st == 5 && q.rows[3].hits[2].st == 10, "Move: 5 and 10: %d %g %g %g lead %d snap %d", q.rows[3].count, q.rows[3].hits[0].st, q.rows[3].hits[1].st, q.rows[3].hits[2].st, e.testSel(), e.getInt(kSnap));
+        btn(kSelUndo);
+        CHECK(q.rows[3].hits[0].st == 1 && e.testSel() == 0 && isSel(q.rows[3].hits[e.testSel()]), "UNDO: the lead is the hit at 1 again (lead %d)", e.testSel());
+        // the same after a group move to another row (Row knob): UNDO, then the lead must be a selected hit
+        e.set(kHitRow, 6); block(e, {}); block(e, {});   // row 3 -> row 5 (index 5)
+        CHECK(q.rows[3].count == 1 && q.rows[5].count == 2, "Row knob: the two selected hits to row 6 (%d %d)", q.rows[3].count, q.rows[5].count);
+        btn(kSelUndo);
+        CHECK(q.rows[3].count == 3 && q.rows[5].count == 0, "UNDO: back in row 4");
+        {
+            const Row& w = q.rows[e.testSelRow()];
+            const bool ok = e.testSel() >= 0 && e.testSel() < w.count && isSel(w.hits[e.testSel()]);
+            CHECK(ok, "UNDO after a Row move: the lead is a selected hit (row %d, hit %d)", e.testSelRow(), e.testSel());
+        }
+        e.set(kZoom, 0); none(); tool(0);
+        clearSeq(e); rebuild(e); block(e, {});
+        // UNDO records chance and lock edits (merged per knob), DELETE, Clear Note, Step Entry
+        e.set(kSequence, 2); block(e, {}); e.set(kSequence, 1); block(e, {}); block(e, {});
+        addHit(e, 1, 2, 1); rebuild(e); block(e, {});
+        e.set(kSelRow, 2); block(e, {}); block(e, {});
+        e.set(kLane0 + 1, 30); block(e, {}); block(e, {});   // lane 1 chance %
+        e.set(kLane0 + 1, 40); block(e, {}); block(e, {});
+        e.set(kLock0, 500); block(e, {}); block(e, {});
+        CHECK(std::fabs(q.rows[1].hits[0].ch[0].prob - 0.4f) < 1e-4 && q.rows[1].hits[0].lock[0] == 500, "chance and lock set");
+        btn(kSelUndo);
+        CHECK(q.rows[1].hits[0].lock[0] == -1 && std::fabs(q.rows[1].hits[0].ch[0].prob - 0.4f) < 1e-4, "UNDO: the lock edit back");
+        btn(kSelUndo);
+        CHECK(std::fabs(q.rows[1].hits[0].ch[0].prob) < 1e-4, "UNDO: both chance turns back in one step");
+        e.set(kDelete, 1); block(e, {}); block(e, {});
+        CHECK(q.rows[1].count == 0, "DELETE");
+        btn(kSelUndo);
+        CHECK(q.rows[1].count == 1, "UNDO: DELETE taken back");
+        e.set(kLane0 + 1, 50); block(e, {}); block(e, {});
+        e.set(kClearNote, 1); block(e, {}); block(e, {});
+        CHECK(std::fabs(q.rows[1].hits[0].ch[0].prob) < 1e-4, "Clear Note");
+        btn(kSelUndo);
+        CHECK(std::fabs(q.rows[1].hits[0].ch[0].prob - 0.5f) < 1e-4, "UNDO: Clear Note taken back");
+        e.set(kStepEntry, 1); e.set(kCursor, 5); block(e, {}); block(e, {});
+        block(e, {mpc::MidiEvent::noteOn(0, (uint8_t)(e.getInt(kPadNote) + 1), 100)});
+        block(e, {mpc::MidiEvent::noteOff(0, (uint8_t)(e.getInt(kPadNote) + 1))});
+        CHECK(q.rows[1].count == 2, "Step Entry adds a hit: %d", q.rows[1].count);
+        btn(kSelUndo);
+        CHECK(q.rows[1].count == 1, "UNDO: the Step Entry hit taken back");
+        e.set(kStepEntry, 0); block(e, {});
+        {   // a VEL lane drag (LANE page, VEL lane) is one UNDO step
+            e.set(kLaneSel, 0); block(e, {}); block(e, {});
+            const float lx = ((2 / z()) * kGW * kLK + kVelW * 0.5f - 1) / (kLW - 2);
+            const float v0 = q.rows[1].hits[0].v;
+            wait(); e.set(kVelTX, lx); e.set(kVelTX + 1, 0.3f); block(e, {}); block(e, {});
+            for (int k = 1; k <= 5; ++k) { e.set(kVelTX + 1, 0.3f + 0.1f * k); block(e, {}); }
+            e.set(kVelTX, 0); block(e, {}); e.set(kVelTX + 1, 0); block(e, {}); block(e, {});
+            CHECK(std::fabs(q.rows[1].hits[0].v - 0.8f) < 0.02f, "VEL lane drag sets VEL: %f", q.rows[1].hits[0].v);
+            btn(kSelUndo);
+            CHECK(std::fabs(q.rows[1].hits[0].v - v0) < 1e-4, "UNDO: the whole VEL lane drag back in one step: %f", q.rows[1].hits[0].v);
+        }
+        clearSeq(e); rebuild(e); block(e, {});
+        // box corners: the press corner and the finger corner, for every drag direction
+        tool(1);
+        const float dirs[4][4] = {{1, 2, 3, 6}, {3, 6, 1, 2}, {1, 6, 3, 2}, {3, 2, 1, 6}};   // press st, row, finger st, row
+        for (auto& d : dirs)
+        {
+            down(d[0], d[1]); to(d[2], d[3]);
+            // corner 1 (press): its horizontal arm starts at the press x (pointing right) or ends there (pointing left)
+            const float hx1 = e.getNormalised(kBoxX0), hx2 = e.getNormalised(kBoxX0 + 4);
+            auto leftPx = [&](float v) { return v * (kOFF + kGW) - kOFF; };
+            const float px = d[0] / z() * kGW, fx = d[2] / z() * kGW;
+            const float l1 = leftPx(hx1), l2 = leftPx(hx2);
+            const bool ok1 = d[2] > d[0] ? std::fabs(l1 - px) < 3 : std::fabs(l1 + kArmL - px) < 3;
+            const bool ok2 = d[0] > d[2] ? std::fabs(l2 - fx) < 3 : std::fabs(l2 + kArmL - fx) < 3;
+            // vertical arms point at the other corner: corner 1's arm centre is above its y when the finger is above
+            const float vy1 = e.getNormalised(kBoxX0 + 3) * (kGH - kArmL) + kArmL / 2, py = (d[1] + 0.5f) * kRowH;
+            const bool ok3 = d[3] > d[1] ? vy1 > py : vy1 < py;
+            CHECK(ok1 && ok2 && ok3, "box corners at the press and the finger (%g,%g -> %g,%g): %f %f / %f %f, %f %f", d[0], d[1], d[2], d[3], l1, px, l2, fx, vy1, py);
+            up();
+        }
+        // chance lanes, locks and Clear Note on the selection (user 2026-12-06)
+        clearSeq(e); rebuild(e); block(e, {});
+        addHit(e, 2, 1, 1); addHit(e, 3, 2, 1); addHit(e, 3, 4, 1); rebuild(e); block(e, {});
+        {
+            Hit& h0 = q.rows[2].hits[0]; Hit& h1 = q.rows[3].hits[0]; Hit& h2 = q.rows[3].hits[1];
+            h1.ch[1].op = 9; h1.ch[1].prob = 0.9f; h1.ch[0].op = 9; h1.ch[0].prob = 0.7f; rebuild(e); block(e, {});
+            tool(1); none(); tool(1); tapAt(2.2f, 3); tapAt(1.2f, 2); tool(0);   // lead: the hit in row 3 (index 2)
+            CHECK(nSel() == 2 && e.testSelRow() == 2, "two selected, the lead in row 3");
+            e.set(kLane0 + 4, 2); block(e, {}); block(e, {});
+            e.set(kLane0 + 4 + 1, 40); block(e, {}); block(e, {});
+            CHECK(h0.ch[1].op != 0 && h1.ch[1].op == h0.ch[1].op && std::fabs(h1.ch[1].prob - 0.4f) < 1e-4 && h1.ch[1].amt == h0.ch[1].amt,
+                  "lane 2 change: the lead's whole lane 2 on the other selected hit (op %d/%d prob %f)", h0.ch[1].op, h1.ch[1].op, h1.ch[1].prob);
+            CHECK(h1.ch[0].op == 9 && h2.ch[1].op == 0 && isSel(h0) && isSel(h1), "lane 1 stays, an unselected hit stays, the selection stays");
+            e.set(lockParam(2), 300); block(e, {}); block(e, {});
+            CHECK(h0.lock[2] == 300 && h1.lock[2] == 300 && h2.lock[2] == -1, "Lock 3 on both selected hits");
+            e.set(kClearNote, 1); block(e, {}); block(e, {});
+            CHECK(h0.ch[1].op == 0 && h1.ch[1].op == 0 && h1.ch[0].op == 0, "Clear Note clears every selected hit");
+            CHECK(isSel(h0) && isSel(h1) && nSel() == 2, "Clear Note keeps the selection");
+            btn(kSelUndo);
+            CHECK(q.rows[3].hits[0].ch[0].op == 9, "UNDO: Clear Note back");
+        }
+        none(); tool(0); clearSeq(e); rebuild(e); block(e, {});
+        // box rule (user 2026-12-06): a hit is in the box when any part of its body is inside the box
+        clearSeq(e); rebuild(e); block(e, {});
+        addHit(e, 2, 0, 1); addHit(e, 2, 2, 3); addHit(e, 2, 6, 1); addHit(e, 4, 0.25f, 0.5f); rebuild(e); block(e, {});
+        tool(1); none(); tool(1);
+        down(0.5f, 1.1f); to(3, 3.4f); up();   // x 0.5 .. 3 steps, rows 2-3: the hit at 0 (end inside), at 2 (start inside)
+        CHECK(isSel(q.rows[2].hits[0]) && isSel(q.rows[2].hits[1]) && !isSel(q.rows[2].hits[2]) && nSel() == 2,
+              "box: the hit at step 0 (only its end inside) and the hit at 2 are taken, the one at 6 not (%d)", nSel());
+        down(3, 1.1f); to(4, 2.3f); up();      // only the middle of the hit 2 .. 5
+        CHECK(isSel(q.rows[2].hits[1]) && nSel() == 1, "box over the middle of a long hit takes it (%d)", nSel());
+        down(1.0f, 3.1f); to(2, 4.1f); up();   // right of the short hit 0.25 .. 0.75 in row 5: not taken
+        CHECK(nSel() == 0, "box right of a hit does not take it (%d)", nSel());
+        addHit(e, 6, 3, 1 / 96.0f); rebuild(e); block(e, {});
+        down(3.05f, 5.1f); to(4, 6.1f); up();   // 5.5 px right of a 1/96-step hit (1.1 px wide at 8 steps/page)
+        CHECK(nSel() == 0, "box: the body as drawn; 5 px right of a very short hit does not take it (%d)", nSel());
+        down(2.9f, 5.1f); to(4, 6.1f); up();
+        CHECK(nSel() == 1 && isSel(q.rows[6].hits[0]), "box over the very short hit takes it (%d)", nSel());
+        tool(0); clearSeq(e); rebuild(e); block(e, {});
+        // UNDO after Steps changed: no active hit outside Steps
+        none(); tool(0);
+        addHit(e, 0, 1); addHit(e, 0, 10); rebuild(e); block(e, {});
+        e.set(kSelRow, 1); block(e, {}); block(e, {});
+        tapAt(1.2f, 0);                      // DRAW tap: selects the hit at 1
+        down(1.2f, 0); to(2.2f, 0); up();    // moves it to 2 (an UNDO step)
+        e.set(kRSteps, 4); block(e, {}); block(e, {});
+        CHECK(q.rows[0].steps == 4 && q.rows[0].count == 1, "Steps 4: one active hit");
+        btn(kSelUndo);
+        {
+            const Row& w = q.rows[0];
+            bool inside = true;
+            for (int i = 0; i < w.count; ++i) inside = inside && w.hits[i].st < w.steps;
+            CHECK(inside && w.count == 1 && std::fabs(w.hits[0].st - 1) < 1e-4 && w.keptOutside() == 1,
+                  "UNDO after a Steps change: the move is taken back, the hit at 10 stays kept (%d %d)", w.count, w.keptOutside());
+            CHECK(e.testSelRow() == 0 && e.testSel() == 0, "UNDO after a Steps change: the lead is the hit at 1 (row %d, hit %d)", e.testSelRow(), e.testSel());
+            for (int k = 0; k < 4; ++k) block(e, {});
+        }
+        e.set(kRSteps, 16); block(e, {}); block(e, {});
+        CHECK(q.rows[0].count == 2, "Steps 16 again: both hits");
+        // group length drag: every selected hit +1 step; group Length knob
+        clearSeq(e); rebuild(e); block(e, {});
+        addHit(e, 0, 1, 1); addHit(e, 2, 3, 1); rebuild(e); block(e, {});
+        tool(1); tapAt(1.2f, 0); tapAt(3.2f, 2); tool(0);
+        down(1.95f, 0); to(2.95f, 0); up();   // the end zone of the hit at 1 .. 2
+        CHECK(std::fabs(q.rows[0].hits[0].len - 2) < 1e-4 && std::fabs(q.rows[2].hits[0].len - 2) < 1e-4, "group length drag: both +1 (%f %f)",
+              q.rows[0].hits[0].len, q.rows[2].hits[0].len);
+        e.set(kSelRow, 1); block(e, {}); e.set(kLen, 3); block(e, {}); block(e, {});
+        CHECK(std::fabs(q.rows[0].hits[0].len - 3) < 1e-4 && std::fabs(q.rows[2].hits[0].len - 3) < 1e-4, "group Length knob: both +1");
+        // group Row knob: +2 rows; group Nudge: +12/96
+        e.set(kHitRow, 3); block(e, {}); block(e, {});
+        CHECK(q.rows[2].count == 1 && q.rows[4].count == 1 && q.rows[0].count == 0, "group Row knob: both 2 rows up");
+        e.set(kNudge, 12); block(e, {}); block(e, {});
+        CHECK(q.rows[2].hits[0].nd == 12 && q.rows[4].hits[0].nd == 12 && std::fabs(q.rows[4].hits[0].st - (3 + 0.125f)) < 1e-4, "group Nudge: both +12/96");
+        // the Hit knob steps the lead through the selected hits only
+        addHit(e, 3, 2, 0.5f); rebuild(e); block(e, {});
+        {
+            const int r0 = e.testSelRow();
+            btn(kHitNext);
+            CHECK(e.testSelRow() != 3 && e.testSelRow() != r0, "Hit > goes to the next selected hit, not the unselected one (row %d)", e.testSelRow() + 1);
+        }
+        // UNDO keeps 8 steps
+        clearSeq(e); rebuild(e); block(e, {});
+        e.set(kSequence, 2); block(e, {}); e.set(kSequence, 1); block(e, {}); block(e, {});   // a fresh UNDO history
+        tool(0);
+        for (int k = 0; k < 10; ++k) tapAt(2.5f, (float)k);   // one hit in each of rows 1-10
+        CHECK(n() == 10, "10 hits drawn: %d", n());
+        for (int k = 0; k < 10; ++k) btn(kSelUndo);
+        CHECK(n() == 2, "UNDO takes back 8 of 10 steps: %d left", n());
+        // C9 during a group drag: the move is taken back, nothing moves
+        clearSeq(e); rebuild(e); block(e, {});
+        addHit(e, 0, 1); addHit(e, 2, 2); rebuild(e); block(e, {});
+        tool(1); tapAt(1.2f, 0); tapAt(2.2f, 2); tool(0);
+        down(1.2f, 0); to(2.2f, 0);
+        e.set(kRollTX, X(5.2f)); block(e, {}); block(e, {});   // a second finger
+        up();
+        CHECK(std::fabs(q.rows[0].hits[0].st - 1) < 1e-4 && std::fabs(q.rows[2].hits[0].st - 2) < 1e-4, "C9 in a group drag: nothing moves");
+        // ALL after a load: the button follows the selection (an empty sequence: it goes dark again)
+        {
+            clearSeq(e); rebuild(e); block(e, {});
+            e.testSaveAll(); block(e, {});
+            std::vector<uint8_t> out;
+            e.saveExtraState(out);
+            PercSeq f;
+            f.internalSetSampleRate(48000); f.internalSetBlockSize(kFr); f.internalResume();
+            f.loadExtraState(out.data(), out.size()); f.internalResume(); block(f, {});
+            clearSeq(f); rebuild(f); block(f, {});
+            f.loadExtraState(out.data(), out.size()); f.internalResume(); block(f, {});
+            f.set(kSelAll, 1); block(f, {}); block(f, {}); block(f, {});
+            CHECK(!f.getBool(kSelAll), "ALL on an empty sequence after a load: dark again");
+        }
+        // a project saved with a selection loads without one
+        {
+            clearSeq(e); addHit(e, 0, 1); rebuild(e); block(e, {});
+            tool(1); tapAt(1.2f, 0);
+            CHECK(nSel() == 1, "selected before saving");
+            e.testSaveAll(); block(e, {});
+            std::vector<uint8_t> out;
+            e.saveExtraState(out);
+            PercSeq f;
+            f.internalSetSampleRate(48000); f.internalSetBlockSize(kFr); f.internalResume();
+            f.loadExtraState(out.data(), out.size()); f.internalResume(); block(f, {});
+            CHECK(f.testModel().seqs[0].rows[0].count == 1 && !isSel(f.testModel().seqs[0].rows[0].hits[0]), "load: the hit, not selected");
+        }
+        tool(0);
     }
     std::printf(g_fail ? "%d FAILED\n" : "all plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;

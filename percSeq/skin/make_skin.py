@@ -42,7 +42,9 @@ NOTEH, NOTCHW, GAPW, BADGEW, NUMW, VELW = 24, 4, 2, 16, 40, 5
 RULER_PAD_H = 2628
 PANELX = GX + GW + PARK + 8             # 998: the Q-Link panel
 QCOLW = 68
-FREEX, FREEY, FREEW, FREEH = PANELX, 488, 4 * QCOLW, 50
+FREEX, FREEY, FREEW, FREEH = PANELX, 548, 4 * QCOLW, 50   # selection phase: under the tool buttons (was y 488)
+TOOLY, TOOLW, TOOLH, TOOL_C = 488, 88, 50, "6cc04a"        # selection phase: DRAW / SELECT / ERASE; the active tool green
+MARKW, MARKH, ARML, ARMT = 19, 34, 22, 4                   # selection phase: the bracket and the box corner arms
 SHOWN, PIECES, GAPS, STEPLINES, SNAPLINES, GRPLINES, NUMS = 32, 10, 7, 65, 89, 65, 64
 BG = "ff1e1d1e"
 ZOOMN = 4                                 # Steps/Page 8, 16, 32, 64
@@ -144,7 +146,11 @@ BANKS = [("HIT", ["Hit", "Row", "Move", "Length"]),
          ("SHAPE", ["VEL", "RATCH", "FADE", "DUTY"]),
          ("ENTRY", ["Nudge", "Entry Len", "Snap", "Page"]),
          ("ROW", ["Sel Row", "Rate", "Steps", "Sequence"])]
-HCP_W = 100     # 2026-11-26 (user): the COPY and PASTE buttons of the header
+HCP_W = 100     # 2026-11-26 (user): the COPY and PASTE buttons of the header (before the selection phase)
+ACT_X, ACT_W, ACT_GAP = 678, 72, 4   # selection phase: ALL COPY PASTE DEL UNDO DUP
+ACTIONS = (("all", "ALL", "All"), ("hcopy", "COPY", "Copy Hit"), ("hpaste", "PASTE", "Paste Hit"),
+           ("del", "DEL", "Del"), ("undo", "UNDO", "Undo"), ("dup", "DUP", "Dup"))
+TOOLS = ("DRAW", "SELECT", "ERASE")
 FOLLOW_W = 74   # the FOLLOW button (its width before 2026-11-24, when it moved left)
 # panel cells without drag: values that percSeq limits (they have < > step controls on the other pages)
 NO_DRAG = {"Hit", "Row", "Move", "Length", "Sel Row"}
@@ -165,12 +171,16 @@ def seq_tab(lists):
     c.append(value_label("v_page", prm("View Text"), f"{x + 42} 2 62 40", 28, "ffffffff", "horizontallyCentred verticallyCentred"))
     c.append(button("pagenext", prm("Page Next"), "psq_next.png", "psq_next.png", 1, 1, f"{x + 106} 2 40 40"))
     c.append(button("follow", prm("Follow"), "psq_followon.png", "psq_followoff.png", 1, 1, f"{x + 152} 2 {FOLLOW_W} 40"))
-    # 2026-11-26 (user): COPY (the selected hit) and PASTE (lit while armed; the next roll touch places the copy)
-    cx = x + 152 + FOLLOW_W + 6
-    c.append(button("hitcopy", prm("Copy Hit"), "psq_hcopyon.png", "psq_hcopyoff.png", 1, 1, f"{cx} 2 {HCP_W} 40"))
-    c.append(button("hitpaste", prm("Paste Hit"), "psq_hpasteon.png", "psq_hpasteoff.png", 1, 1, f"{cx + HCP_W + 6} 2 {HCP_W} 40"))
-    c.append(name_label("h_entry", named("STEP ENTRY", "Step Entry"), f"{PANELX} 2 170 40", 24, "ff8a8885"))
-    c.append(value_label("v_entry", prm("Step Entry"), f"{PANELX + 170} 2 {1276 - PANELX - 170} 40", 30, "ff5dcaa5"))
+    # selection phase (user): ALL COPY PASTE DEL UNDO DUP where COPY and PASTE were (COPY, PASTE: the selection, or the
+    # lead hit; PASTE lit while armed; ALL lit while every hit is selected)
+    assert x + 152 + FOLLOW_W + 6 == ACT_X
+    for k, (nm, t, pname) in enumerate(ACTIONS):
+        bx = ACT_X + k * (ACT_W + ACT_GAP)
+        c.append(button("hitcopy" if nm == "hcopy" else "hitpaste" if nm == "hpaste" else f"act_{nm}", prm(pname),
+                        f"psq_a{nm}on.png", f"psq_a{nm}off.png", 1, 1, f"{bx} 2 {ACT_W} 40"))
+    ex = ACT_X + 6 * ACT_W + 5 * ACT_GAP + 6   # 1136: "ENTRY" (was STEP ENTRY at the panel) and its value
+    c.append(name_label("h_entry", named("ENTRY", "Step Entry"), f"{ex} 2 86 40", 24, "ff8a8885"))
+    c.append(value_label("v_entry", prm("Step Entry"), f"{ex + 86} 2 {1276 - ex - 86} 40", 30, "ff5dcaa5"))
     # Q-Link panel: the 4 banks as columns (the MPC frames the active bank). The names are labels here;
     # the values are touch cells on top of the page (panel_cells)
     for b, (title, names) in enumerate(BANKS):
@@ -224,6 +234,15 @@ def seq_tab(lists):
     for k in range(GAPS):
         c.append(xypad(f"selgap{k + 1}", prm(f"Sel Gap {k + 1}"), prm("Sel Y"), "psq_gap.png", xpark_rect(GX, GAPW, GY, GH)))
     c.append(xypad("selchance", prm("Sel Chance X"), prm("Sel Y"), "psq_chance.png", xpark_rect(GX, BADGEW, GY, GH)))
+    # selection phase (user, M2): a teal bracket [ around each selected hit's start, 3 px outside the body; it uses the
+    # hit's own Hit Y (its pad is 5 px taller at each end, so the 34 px bracket stays centred on the 24 px hit)
+    for j in range(SHOWN):
+        c.append(xypad(f"mark{j + 1}", prm(f"Mark X {j + 1}"), prm(f"Hit Y {j + 1}"), "psq_mark.png",
+                       xpark_rect(GX, MARKW, GY - (MARKH - NOTEH) // 2, GH + MARKH - NOTEH)))
+    # the box: two teal L corners (top left, bottom right), arms pointing in, while a box is drawn
+    for k in (1, 2):
+        c.append(xypad(f"box{k}h", prm(f"Box {k} hx"), prm(f"Box {k} hy"), "psq_boxh.png", xpark_rect(GX, ARML, GY, GH)))
+        c.append(xypad(f"box{k}v", prm(f"Box {k} vx"), prm(f"Box {k} vy"), "psq_boxv.png", xpark_rect(GX, ARMT, GY, GH)))
     # row labels left of the roll: "row note"
     for r in range(ROWS):
         # 2026-11-22 (user): the row number dim grey, the note white (the note right-aligned at the roll)
@@ -238,6 +257,13 @@ def seq_tab(lists):
     # (drawn after the ruler, so the ruler does not cover it)
     # "more" (hits that are not drawn) at the right end of the ruler
     c.append(value_label("v_more", prm("More Text"), f"{GX + GW - 70} {RY} 66 {RH}", 22, "ffd9a64d", "right verticallyCentred"))
+    # selection phase (user): "SEL n" left of it, teal, while hits are selected, on a ruler-coloured box that hides the step
+    # numbers under it (the box's x is Sel Text's value: 1 = in place, 0 = off the screen)
+    selx = GX + GW - 70 - 4 - 92
+    fixed0 = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
+              "displayString '' name '' value 0")
+    c.append(xypad("selbg", prm("Sel Text"), fixed0, "psq_selbg.png", f"{selx - OFF} {RY} {OFF + 92} {RH}"))
+    c.append(value_label("v_sel", prm("Sel Text"), f"{GX + GW - 70 - 4 - 92} {RY} 92 {RH}", 22, "ff5dcaa5", "right verticallyCentred"))
     # cursor, Group lines, then each row's end bar and playhead (on top of the hits)
     c.append(xypad("cursor", prm("Cursor X"), ly, "psq_cursor.png", vpad))
     for i in range(GRPLINES):
@@ -263,9 +289,10 @@ def seq_tab(lists):
     c.append(xypad("freelit", prm("Free Lit"), ly, "psq_freelit.png", xpark_rect(FREEX, FREEW, FREEY, FREEH)))
     c.append(name_label("freetext", named("FREE", "Free Lit"), f"{FREEX} {FREEY} {FREEW} {FREEH}", 26, "ffffffff",
                         "horizontallyCentred verticallyCentred", "SemiBold"))
-    # chance lanes of the selected hit, 4 lines of 20 px under FREE
-    for l in range(4):
-        c.append(value_label(f"chance{l + 1}", prm(f"Chance {l + 1}"), f"{FREEX} {FREEY + FREEH + 10 + 20 * l} {FREEW} 20", 20, "ffb4b2a9"))
+    # selection phase (user): the chance lines left the SEQ page (they stay on CHANCE); DRAW / SELECT / ERASE above FREE
+    for k, t in enumerate(TOOLS):
+        c.append(button(f"tool{k}", prm("Tool"), f"psq_tool{k}on.png", f"psq_tool{k}off.png", k, len(TOOLS),
+                        f"{PANELX + k * (TOOLW + 4)} {TOOLY} {TOOLW} {TOOLH}"))
     # touch guard (see scalaSeq): a fixed XYPad over the page, under the touch surfaces
     fixed = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
              "displayString '' name '' value 0")
@@ -297,7 +324,8 @@ def seq_tab(lists):
     # 2026-11-26 (user: the header buttons could not be pressed): the touch guard (whole page) and the ruler
     # pad (it reaches above the ruler) lay over them. The header buttons go on top of everything, as the
     # LANE header buttons do (those work on the MPC).
-    top = [e for e in c if e["componentData"]["name"] in ("pageprev", "pagenext", "follow", "hitcopy", "hitpaste")]
+    top = [e for e in c if e["componentData"]["name"] in ("pageprev", "pagenext", "follow", "hitcopy", "hitpaste")
+           or e["componentData"]["name"].startswith(("act_", "tool"))]
     c = [e for e in c if e not in top] + top
     root = {"version": 2, "actions": [],
             "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": BG, "image": ""},
@@ -449,9 +477,19 @@ def pictures():
     fw = FOLLOW_W
     skin_ui.text_png(os.path.join(OUT, "psq_followon.png"), fw, 40, "FOLLOW", skin_ui.ON_C, skin_ui.DARK_C, 18)
     skin_ui.text_png(os.path.join(OUT, "psq_followoff.png"), fw, 40, "FOLLOW", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 18)
-    for nm, t in (("hcopy", "COPY"), ("hpaste", "PASTE")):   # 2026-11-26
-        skin_ui.text_png(os.path.join(OUT, f"psq_{nm}on.png"), HCP_W, 40, t, skin_ui.ON_C, skin_ui.DARK_C, 18)
-        skin_ui.text_png(os.path.join(OUT, f"psq_{nm}off.png"), HCP_W, 40, t, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 18)
+    for nm, t, _ in ACTIONS:   # selection phase: the header actions, 17 px
+        skin_ui.text_png(os.path.join(OUT, f"psq_a{nm}on.png"), ACT_W, 40, t, skin_ui.ON_C, skin_ui.DARK_C, 17)
+        skin_ui.text_png(os.path.join(OUT, f"psq_a{nm}off.png"), ACT_W, 40, t, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 17)
+    for k, t in enumerate(TOOLS):   # selection phase: the active tool green with dark text, the others grey
+        skin_ui.text_png(os.path.join(OUT, f"psq_tool{k}on.png"), TOOLW, TOOLH, t, hexc(TOOL_C)[:3], skin_ui.DARK_C, 18)
+        skin_ui.text_png(os.path.join(OUT, f"psq_tool{k}off.png"), TOOLW, TOOLH, t, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 18)
+
+    def bracket(x, y):   # 3 px bar at the left, 3 px arms at the top and bottom
+        return hexc(SEL_C) if x < 3 or y < 3 or y >= MARKH - 3 else (0, 0, 0, 0)
+    png_pixels(os.path.join(OUT, "psq_mark.png"), MARKW, MARKH, bracket)
+    png_pixels(os.path.join(OUT, "psq_selbg.png"), 92, RH, lambda x, y: hexc("262626"))   # the ruler's colour
+    png_pixels(os.path.join(OUT, "psq_boxh.png"), ARML, ARMT, lambda x, y: hexc(SEL_C))
+    png_pixels(os.path.join(OUT, "psq_boxv.png"), ARMT, ARML, lambda x, y: hexc(SEL_C))
     png_pixels(os.path.join(OUT, "psq_togon.png"), TOGW, TOGW, lambda x, y: hexc(ON_C))
     png_pixels(os.path.join(OUT, "psq_togoff.png"), TOGW, TOGW, lambda x, y: hexc(OFF_C))
     png_pixels(os.path.join(OUT, "psq_cursor.png"), 13, GH, lambda x, y: (0x37, 0x8a, 0xdd, 0x60))
