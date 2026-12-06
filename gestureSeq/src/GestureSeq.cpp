@@ -1,0 +1,2456 @@
+// gestureSeq - an MPC instrument plugin by blackdingus
+//
+// gestureSeq = scalaMPE 0.2.0 (everything below "What it does", unchanged: same parameters, same ids, same order) plus a
+// gesture recorder (parameters appended at the end):
+//   REC records what is played on the LinnStrument (notes with their pitch bend, pressure and CC 74 relative to the
+//   note start, and the faders) as played, until REC is pressed again; the punch-out sets the length (whole steps,
+//   1-1024). DUB adds to the sequence while it loops. 32 sequences; Rate as scalaSeq; times are kept in steps.
+//   Loop notes go through the same path as live notes (retuning, voices, paramBridge sources); live wins voices.
+//   Data: gesture_store.h. Threads: the audio thread records into a preallocated take buffer and plays from the
+//   published store; the control thread merges closed take segments, keeps UNDO, and publishes new sequence
+//   versions (three store slots; a replaced version is freed when no loop note reads it).
+//   Loop events go out directly at block time, as scalaSeq (scheduled ALSA output was worse, measured on the G2).
+//
+// What it does (scalaMPE)
+//   A silent instrument for a LinnStrument in channel-per-note (MPE) mode. Input Direct (default, 0.2.0): it reads the
+//   LinnStrument itself through its own ALSA sequencer input (the real release velocity arrives this way; the MPC
+//   track input gives 64); from the track it takes only the MPC's All Notes Off. Input Track: put it on a track whose
+//   MIDI input is the LinnStrument (channel All, MIDI Monitor In), as in 0.1.0. It folds the per-note channels (2-16) onto 1-4 voices and
+//   sends each voice out of its own ALSA MIDI port ("gestureSeq MIDI Out") on channel 1..4, as the nearest 12-TET
+//   note + pitch bend in a Scala tuning. The target tracks (keygroups, OPx-4 ...) listen to that port, one channel
+//   each. X (the pitch bend of a note's channel) is read in pads: one pad = one scale step, so a slide lands on
+//   the pitch of the pad it ends on. Y (CC 74) and Z (channel pressure) go out on the voice's channel; the
+//   faders (CC 1-8 on channel 1) go to every voice channel.
+//   With paramBridge (an add-in for the MPC app, /data/mpc-addins/paramBridge) X, Y, Z and the faders can also drive
+//   parameters of the voice tracks (tracks First Track .. First Track + Voices - 1): one assignment sets the same
+//   parameter on every voice track, and voice n's expression moves it on voice n's track.
+//
+// Signal flow
+//   MIDI in (Direct: ALSA input thread -> lock-free queue -> process(); Track: this track) -> per input channel: last bend / CC 74 / pressure (the LinnStrument sends them just
+//   before the note-on; the MPC passes them on in order, measured 2026-12-01)
+//   -> voice allocation (free voice idle longest; all held: the oldest is stolen)
+//   -> pitch of (key + slide in pads), interpolated through the scale -> bend from the voice's 12-TET note,
+//      clamped to Bend Up / Down, with the target's bend curve
+//   -> lock-free queue -> MIDI thread -> ALSA port -> target tracks
+//   Release velocity (Direct only) -> the voice's note-off and the R source (written at note-off, held).
+//   Expression sources -> control thread (every 10 ms, so at most 100 writes per second per target) -> paramBridge.
+//
+// CPU
+//   process() does no per-sample work. Per MIDI event: a table lookup and a linear interpolation.
+//   Scale files are read and the table is built on the control thread; the audio thread switches a pointer.
+//
+// Threads
+//   audio:   process(); MIDI only.
+//   MIDI:    sends the queued messages to ALSA; sleeps on a semaphore.
+//   input:   Direct: connects to the LinnStrument's sequencer port, polls it every 1 ms, queues its messages.
+//   control: every 10 ms: table rebuild, the touch lists and buttons, paramBridge writes, LEARN, name fetches,
+//            and the reports of changed display parameters to the host (at most 30 every 50 ms).
+//
+// Parameters: see the enum. Ids are permanent; append new ones at the end.
+
+#include "mpc_plugin.h"
+#include "../../common/scala.h"
+#include "../../common/alsa_out.h"
+#include "../../common/alsa_in.h"
+#include "../../common/rt_util.h"
+#include "../../common/finger_list.h"
+#include "../../common/param_bridge_api.h"
+#include "linn_lights.h"
+#include "gesture_store.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <climits>
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+constexpr int kMaxVoices = 4;
+constexpr int kSlots = 24;                 // X1 X2 Y1 Y2 Z1 Z2, F1.1 F1.2 .. F8.1 F8.2, R1 R2 (0.2.0)
+constexpr int kOldSlots = 22;              // slots 0-21: their parameters are contiguous blocks (0.1.0)
+constexpr int kScRows = 7, kMpRows = 2, kPrRows = 9;    // rows on the screen (34 px rows)
+constexpr int kBar = flist::kBarPieces;
+constexpr float kSlidePads = 24.0f;        // the LinnStrument's Bend Range (user, 2026-12-01: fixed 24)
+constexpr int kValMax = 1000;              // Min / Max scale
+constexpr int kLoopSlots = 8;              // gestureSeq: loop notes sounding at once (each has its own channel state)
+constexpr int kInSlots = 16 + kLoopSlots;  // input channels 0-15, then the loop slots
+constexpr double kRateQ[8] = {0.125, 1.0 / 6, 0.25, 1.0 / 3, 0.5, 1.0, 2.0, 4.0};   // quarter notes per step (scalaSeq)
+constexpr int kSegRing = 256;              // closed take segments waiting for the control thread
+constexpr int kMaxItems = 1024;            // MIDI messages handled per block
+
+enum ParamIndex
+{
+    kVelocity = 0, kRoot, kRootTune, kBendUp, kBendDown, kCurve, kVoices, kFirstTrack,
+    kScaleQS, kMapQS, kStatus,
+    kScRow0, kScSel0 = kScRow0 + kScRows, kScTX = kScSel0 + kScRows, kScTY, kScBar0,
+    kMpRow0 = kScBar0 + 2 * kBar, kMpSel0 = kMpRow0 + kMpRows, kMpTX = kMpSel0 + kMpRows, kMpTY, kMpBar0,
+    kMin0 = kMpBar0 + 2 * kBar, kMax0 = kMin0 + kOldSlots, kAsBtn0 = kMax0 + kOldSlots, kAsOn0 = kAsBtn0 + kOldSlots,
+    kAsName0 = kAsOn0 + kOldSlots,
+    kAsOpen = kAsName0 + kOldSlots, kAsTitle, kLearn, kPopulate, kAsText,
+    kPrRow0, kPrSel0 = kPrRow0 + kPrRows, kPrTX = kPrSel0 + kPrRows, kPrTY, kPrBar0, kPrQS = kPrBar0 + 2 * kBar,
+    kOutCC0,                      // F1 CC .. F8 CC: the CC each fader sends (-1 = Off); user 2026-12-01
+    kStatus2 = kOutCC0 + 8,       // the second status line: the names of the voice tracks (user 2026-12-01: two lines)
+    kUnlink,                      // assign panel: UNLINK clears the slot's target (user 2026-12-01)
+    kSmooth,                      // glide of the paramBridge targets, 0 (Off) - 50 ms (user 2026-12-01)
+    // LinnStrument lights and setup (user 2026-12-02; patterns ported from linn.lights.js)
+    kPattern,                     // root ji kite factors steps consonance harmonics
+    kPrimes,                      // ji / kite / factors: highest prime 3 5 7 11 13
+    kHarm,                        // harmonics: 1-16 / 16-32
+    kSubharm,                     // harmonics: also the subharmonics
+    kBottomLeft,                  // MIDI note of the bottom-left pad, -1 = Auto (root on row 4, column 1)
+    kRowOffset,                   // pads between rows, in scale steps
+    kLightSend, kLightDefault,    // SEND (layout + lights), DEFAULT (the LinnStrument's own lights)
+    kLegend1, kLegend2, kLightStatus,
+    kSendConfig, kConfigStatus,   // SETUP: SEND CONFIG (the global settings), its status
+    kFaders,                      // SETUP: FADERS on/off (shows the state read from the LinnStrument)
+    // 0.2.0 (user 2026-12-05)
+    kInput,                       // Direct (own ALSA input, real release velocity) / Track (the track's MIDI input)
+    kRMin0, kRMax0 = kRMin0 + 2, kRAsBtn0 = kRMax0 + 2, kRAsOn0 = kRAsBtn0 + 2, kRAsName0 = kRAsOn0 + 2,   // R1, R2
+    // gestureSeq 0.1.0 (user 2026-12-06): the recorder
+    kSequence = kRAsName0 + 2,    // 1-32: the sequence (the playing one follows at the loop end; a sequence note: at once)
+    kSteps,                       // the length of the edited sequence (REC sets it at the punch-out)
+    kZoom,                        // Steps/Page (the SEQ page)
+    kRate,                        // step size, as scalaSeq
+    kRec, kDub, kPlay, kStop,     // transport buttons (Rec / Dub lit while recording or armed)
+    kSnap,                        // Free / Snap: recorded note starts go to the nearest step
+    kUndo,                        // 8 steps; while recording: discards the take
+    kSeqStatus,                   // the recorder's status line
+    kNumParams
+};
+
+const char* kBuiltin12 = "! built-in\n12-EDO\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n";
+
+// the parameter of slot s in each per-slot block (R1 / R2 were appended in 0.2.0)
+inline int minIdx(int s)    { return s < kOldSlots ? kMin0 + s    : kRMin0 + s - kOldSlots; }
+inline int maxIdx(int s)    { return s < kOldSlots ? kMax0 + s    : kRMax0 + s - kOldSlots; }
+inline int asBtnIdx(int s)  { return s < kOldSlots ? kAsBtn0 + s  : kRAsBtn0 + s - kOldSlots; }
+inline int asOnIdx(int s)   { return s < kOldSlots ? kAsOn0 + s   : kRAsOn0 + s - kOldSlots; }
+inline int asNameIdx(int s) { return s < kOldSlots ? kAsName0 + s : kRAsName0 + s - kOldSlots; }
+// the slot of a parameter in one of the blocks, or -1
+inline int slotOf(int i, int base0, int rBase0)
+{
+    if (i >= base0 && i < base0 + kOldSlots) return i - base0;
+    if (i >= rBase0 && i < rBase0 + 2) return kOldSlots + i - rBase0;
+    return -1;
+}
+
+std::string slotName(int s)
+{
+    if (s >= kOldSlots) return "R" + std::to_string(s - kOldSlots + 1);
+    if (s < 6) { const char src[3] = {'X', 'Y', 'Z'}; return std::string(1, src[s / 2]) + std::to_string(s % 2 + 1); }
+    const int f = (s - 6) / 2, t = (s - 6) % 2;
+    return "F" + std::to_string(f + 1) + "." + std::to_string(t + 1);
+}
+
+// The pitch table: everything process() needs, built on the control thread.
+struct MpeTable
+{
+    static constexpr int kExt = 24;          // keys -24 .. 151 for slides past the keyboard
+    int8_t note[128];                         // 12-TET note to play, -1 = unmapped
+    float pitch[128 + 2 * kExt];              // MIDI pitch of key k at [k + kExt], NAN = unmapped
+    float avgStep = 1.0f;                     // semitones per key where a neighbour is unmapped
+    float perSemiUp = 8192.0f / 24, perSemiDown = 8192.0f / 24;
+    float rangeUp = 24, rangeDown = 24;
+};
+
+void buildMpeTable(const scala::Scale& s, const scala::Mapping& m, int up, int down, scala::BendCurve curve, MpeTable& t)
+{
+    t.rangeUp = (float)up; t.rangeDown = (float)down;
+    t.perSemiUp = (curve == scala::BendCurve::Opx4 ? 8064.0f : 8192.0f) / (float)up;
+    t.perSemiDown = 8192.0f / (float)down;
+    double avg = 1.0;
+    if (s.valid())
+    {
+        const int n = s.size();
+        if (m.mapSize == 0) avg = s.cents[(size_t)n] / n / 100.0;
+        else
+        {
+            const int oct = m.octaveDegree > 0 ? m.octaveDegree : n;
+            const double octCents = scala::detail::floorDiv(oct, n) * s.cents[(size_t)n]
+                                  + s.cents[(size_t)(oct - scala::detail::floorDiv(oct, n) * n)];
+            avg = octCents / m.mapSize / 100.0;
+        }
+    }
+    t.avgStep = (float)avg;
+    for (int k = -MpeTable::kExt; k < 128 + MpeTable::kExt; ++k)
+    {
+        const double p = scala::keyPitch(s, m, k);
+        t.pitch[k + MpeTable::kExt] = (float)p;
+        if (k < 0 || k > 127) continue;
+        t.note[k] = -1;
+        if (std::isnan(p)) continue;
+        const long n = std::lround(p);
+        if (n >= 0 && n <= 127) t.note[k] = (int8_t)n;
+    }
+}
+
+// Pitch of key + pads (pads may be fractional), linear between neighbouring keys. Audio thread: no
+// transcendental functions.
+inline float slidePitch(const MpeTable& t, int key, float pads)
+{
+    const float base = t.pitch[key + MpeTable::kExt];
+    const float pos = (float)key + pads;
+    const int i = (int)std::floor(pos);
+    const float f = pos - (float)i;
+    const int a = i + MpeTable::kExt;
+    if (a < 0 || a + 1 >= 128 + 2 * MpeTable::kExt) return base + pads * t.avgStep;
+    const float p0 = t.pitch[a], p1 = t.pitch[a + 1];
+    if (std::isnan(p0) || std::isnan(p1)) return base + pads * t.avgStep;
+    return p0 + (p1 - p0) * f;
+}
+
+// 14-bit bend (-8192..8191) for the voice's note: clamped to the target's range (user: clamp, no re-strike).
+inline int bendOf(const MpeTable& t, int key, int note, float pads)
+{
+    float semis = slidePitch(t, key, pads) - (float)note;
+    semis = std::max(-t.rangeDown, std::min(t.rangeUp, semis));
+    const float v = semis >= 0.0f ? semis * t.perSemiUp : semis * t.perSemiDown;
+    const int r = (int)(v + (v >= 0.0f ? 0.5f : -0.5f));
+    return r > 8191 ? 8191 : (r < -8192 ? -8192 : r);
+}
+
+std::atomic<int> g_instances{0};
+
+// gestureSeq: the sequences as the audio thread sees them (one of three slots, published by the control thread)
+struct StoreSlot { gs::SeqPtr seq[gs::kSeqs]; };
+// one MIDI message of this block (track or direct input), at its sample offset
+struct Item { int off = 0; uint8_t m[3] = {0, 0, 0}; bool direct = false; };
+// a loop note sounding in a loop slot (its own channel state in in_[16 + slot])
+struct LoopNote { bool on = false; const gs::Seq* seq = nullptr; gs::Note n; uint32_t k = 0; };
+
+} // namespace
+
+class GestureSeq : public mpc::Plugin
+{
+public:
+    GestureSeq() : mpc::Plugin(makeInfo())
+    {
+        addParam(mpc::floatParam ("velocity", "Velocity",  1.0f, 200.0f, 100.0f, "%", 0));
+        addParam(mpc::intParam   ("root",     "Root",      0, 127, 60));
+        addParam(mpc::floatParam ("roottune", "Root Tune", -100.0f, 100.0f, 0.0f, "ct", 1));
+        addParam(mpc::intParam   ("bendup",   "Bend Up",   1, 24, 24, "st"));
+        addParam(mpc::intParam   ("benddown", "Bend Down", 1, 24, 24, "st"));
+        addParam(mpc::choiceParam("curve",    "Curve",     {"Symmetric", "OPx-4"}, 0));
+        addParam(mpc::intParam   ("voices",   "Voices",    1, kMaxVoices, 3));
+        addParam(mpc::intParam   ("firsttrack", "First Track", 1, 32, 2));
+        addParam(mpc::floatParam ("scaleqs",  "Scale",     0.0f, 1.0f, 0.5f, "", 2));   // Q-Link scroll, rests at 0.5
+        addParam(mpc::floatParam ("mapqs",    "Mapping",   0.0f, 1.0f, 0.5f, "", 2));
+        disp("status", "Status");
+        listParams("sc", "Scale", kScRows);
+        listParams("mp", "Mapping", kMpRows);
+        slotParams(0, kOldSlots);
+        addParam(mpc::choiceParam("asopen", "Assign Open", {"Off", "On"}, 0));
+        disp("astitle", "Assign Title");
+        addParam(mpc::boolParam("learn", "Learn", false));
+        addParam(mpc::boolParam("populate", "Populate", false));
+        disp("astext", "Assign");
+        listParams("pr", "Param", kPrRows);
+        addParam(mpc::floatParam("prqs", "Param Scroll", 0.0f, 1.0f, 0.5f, "", 2));
+        for (int f = 0; f < 8; ++f) addParam(mpc::intParam(("outcc" + id(f)).c_str(), ("F" + id(f) + " CC").c_str(), -1, 119, f + 1));
+        disp("status2", "Status 2");
+        addParam(mpc::boolParam("unlink", "Unlink", false));
+        addParam(mpc::intParam("smooth", "Smooth", 0, 50, 20, "ms"));   // default 20 ms: the smallest value that glides (user)
+        addParam(mpc::choiceParam("pattern", "Pattern", {"root", "ji", "kite", "factors", "steps", "consonance", "harmonics"}, 1));
+        addParam(mpc::choiceParam("primes", "Primes", {"3", "5", "7", "11", "13"}, 2));
+        addParam(mpc::choiceParam("harm", "Harm", {"1-16", "16-32"}, 0));
+        addParam(mpc::choiceParam("subharm", "Subharm", {"Off", "On"}, 1));
+        addParam(mpc::intParam("bottomleft", "Bottom-Left", -1, 127, -1));
+        addParam(mpc::intParam("rowoffset", "Row Offset", 1, 25, 5, "st"));
+        addParam(mpc::boolParam("lightsend", "Send", false));
+        addParam(mpc::boolParam("lightdefault", "Default", false));
+        disp("legend1", "Legend 1");
+        disp("legend2", "Legend 2");
+        disp("lightstatus", "Lights");
+        addParam(mpc::boolParam("sendconfig", "Send Config", false));
+        disp("configstatus", "Config");
+        addParam(mpc::choiceParam("faders", "Faders", {"Off", "On"}, 0));
+        addParam(mpc::choiceParam("input", "Input", {"Direct", "Track"}, 0));   // 0.2.0
+        slotParams(kOldSlots, kSlots);                                            // R1, R2 (0.2.0)
+        // gestureSeq 0.1.0 (user 2026-12-06)
+        addParam(mpc::intParam   ("sequence", "Sequence",   1, gs::kSeqs, 1));
+        addParam(mpc::intParam   ("steps",    "Steps",      1, gs::kMaxSteps, gs::kDefSteps));
+        addParam(mpc::intParam   ("zoom",     "Steps/Page", 1, gs::kMaxSteps, 16));
+        addParam(mpc::choiceParam("rate",     "Rate",       {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4", "1/2", "1 bar"}, 2));
+        addParam(mpc::boolParam  ("rec",      "Rec",        false));
+        addParam(mpc::boolParam  ("dub",      "Dub",        false));
+        addParam(mpc::boolParam  ("play",     "Play",       true));
+        addParam(mpc::boolParam  ("stop",     "Stop",       false));
+        addParam(mpc::choiceParam("snap",     "Snap",       {"Free", "Snap"}, 0));
+        addParam(mpc::boolParam  ("undo",     "Undo",       false));
+        disp("seqstatus", "Seq Status");
+
+        for (auto& n : notify_) n.store(false);
+        for (auto& r : replyVal_) r.store(-1);
+        for (auto& g : replyGen_) g.store(0);
+        for (bool& d : slotDirty_) d = true;
+        for (float& c : computed_) c = -1.0f;
+        for (float& c : lastSeen_) c = -1.0f;
+        for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f;
+        for (auto& a : srcX_) a.store(0.5f);
+        for (auto& a : srcY_) a.store(0.0f);
+        for (auto& a : srcZ_) a.store(0.0f);
+        for (auto& a : srcR_) a.store(0.0f);
+        for (auto& a : srcRSeen_) a.store(false);
+        for (auto& a : fader_) a.store(0.0f);
+        for (auto& a : srcSeen_) a.store(false);
+        for (auto& a : faderSeen_) a.store(false);
+
+        // the shared scale folder (user, 2026-12-01); missing or empty: built-in 12-EDO only
+        scales_ = rt::listFilesIn(rt::sharedScalesDir(), ".scl");
+        maps_ = rt::listFilesIn(rt::sharedScalesDir(), ".kbm");
+        haveFolder_ = !scales_.empty();
+        scaleName_ = "12-EDO"; scaleText_ = kBuiltin12;
+        for (const auto& f : scales_)
+            if (f.name == "12-edo") { std::string t; if (mpc::readTextFile(f.path, t)) { scaleName_ = f.name; scaleText_ = t; } }
+        rebuild();
+
+        // gestureSeq: 32 empty sequences in every store slot, and the take buffer (allocated once)
+        for (int q = 0; q < gs::kSeqs; ++q)
+        {
+            auto e = std::make_shared<gs::Seq>();
+            e->uid = ++uidCounter_;
+            master_[q] = e;
+            for (StoreSlot& sl : stSlots_) sl.seq[q] = e;
+        }
+        storeUsed_.store(0);
+        tNotes_.reset(new gs::TNote[gs::kTakeNotes]);
+        tEvs_.reset(new gs::TEv[gs::kTakeEvs]);
+        tFads_.reset(new gs::TFad[gs::kTakeFads]);
+        for (int& o : openTake_) o = -1;
+        for (float& b : btnSeen_) b = -1.0f;
+        for (auto& h : hz_) h.store(nullptr);
+
+        pb_ = pb_load();
+        const int n = g_instances.fetch_add(1);
+        if (n == 0) std::snprintf(clientName_, sizeof clientName_, "gestureSeq");
+        else        std::snprintf(clientName_, sizeof clientName_, "gestureSeq %d", n + 1);
+        midiThread_ = std::thread([this] { midiLoop(); });
+#ifndef GESTURESEQ_TEST
+        inThread_ = std::thread([this] { inLoop(); });
+        ctlThread_ = std::thread([this] { ctlLoop(); });   // the tests call ctlTick() themselves
+        linnThread_ = std::thread([this] { linnLoop(); });
+#endif
+    }
+
+    ~GestureSeq() override
+    {
+        quit_.store(true);
+        wake_.post();
+        if (midiThread_.joinable()) midiThread_.join();
+        if (ctlThread_.joinable()) ctlThread_.join();
+        if (linnThread_.joinable()) linnThread_.join();
+        if (inThread_.joinable()) inThread_.join();
+    }
+
+    void prepare(double, int) override {}
+
+    // Audio thread, after resume or a state load: release every voice; a take being recorded is thrown away.
+    void reset() override
+    {
+        if (recMode_) discardTake(0);
+        armed_ = 0;
+        btnInit_ = false;            // the buttons are read again (a loaded project brings its own values)
+        releaseLoop();
+        for (int v = 0; v < kMaxVoices; ++v) if (voices_[v].active) releaseVoice(v);
+        for (InCh& c : in_) c = InCh();
+        wake_.post();
+    }
+
+    void process(mpc::ProcessContext& ctx) override
+    {
+        // Outputs are already zeroed: this plugin makes no sound.
+        const MpeTable& t = acquireTable();
+        curT_ = &t;
+        count_ = std::max(1, std::min(kMaxVoices, getInt(kVoices)));
+        sent_ = false;
+        // fewer voices: release the ones above
+        for (int v = count_; v < kMaxVoices; ++v) if (voices_[v].active) { releaseVoice(v); sent_ = true; }
+        // a new table: the held voices follow it
+        if (&t != lastTable_)
+        {
+            lastTable_ = &t;
+            for (int v = 0; v < count_; ++v) if (voices_[v].active) { sendBend(v, bendFor(t, v)); sent_ = true; }
+        }
+        velScale_ = get(kVelocity) * 0.01f;
+        const bool direct = getInt(kInput) == 0;
+        // Input changed: the held notes' note-offs would come from the other input, so release them now
+        if (direct != lastDirect_)
+        {
+            lastDirect_ = direct;
+            for (int v = 0; v < kMaxVoices; ++v) if (voices_[v].active && voices_[v].inCh < 16) { releaseVoice(v); sent_ = true; }
+            for (int c = 0; c < 16; ++c) in_[c] = InCh();
+        }
+
+        // ---- clock (as scalaSeq: own steady clock, follows the MPC slowly; a jump goes back to the song grid) ----
+        const double sr = ctx.sampleRate > 0 ? ctx.sampleRate : 44100.0;
+        sr_ = sr;
+        frames_ = std::max(0, ctx.numFrames);
+#ifdef GESTURESEQ_TEST
+        const int64_t now = testClock_ ? (int64_t)((double)sampleCount_ * 1e9 / sr) + 1000000000LL : rt::monoNs();
+#else
+        const int64_t now = rt::monoNs();
+#endif
+        sclock_.update(now, sampleCount_, sr);
+        const mpc::Transport& tr = ctx.transport;
+        const bool playing = tr.valid && tr.playing && tr.ppqValid;
+        bpm_ = (tr.tempoValid && tr.bpm > 1) ? tr.bpm : 120.0;
+        qps_ = bpm_ / 60.0 / sr;
+        const int rate = std::max(0, std::min(7, getInt(kRate)));
+        stepQ_ = kRateQ[rate];
+        dU_ = qps_ / stepQ_;
+        const bool jump = !wasPlaying_ || std::fabs(tr.ppqPos - expectPpq_) > 0.05;
+        base_ = jump ? tr.ppqPos : expectPpq_ + std::max(0.0, 0.05 * (tr.ppqPos - expectPpq_));
+        playing_ = playing;
+        store_ = &acquireStore();
+        if (!btnInit_) initButtons();
+
+        if (!playing && wasPlaying_) transportStopped();
+        syncSeq();
+        if (playing && !wasPlaying_) transportStarted();
+        else if (playing && (jump || rate != lastRate_)) reposition(0, jump);
+        wasPlaying_ = playing;
+        lastRate_ = rate;
+        buttons();
+
+        // ---- the MPC's track and the direct input, in time order ----
+        int n = 0;
+        {
+            uint8_t m[3];
+            int64_t tns;
+            const int64_t t0 = sclock_.timeOf(sampleCount_);
+            const int last = frames_ > 0 ? frames_ - 1 : 0;
+            while (n < kMaxItems && inRing_.pop(m, tns))
+            {
+                if (!direct) continue;   // Track: the direct input is emptied and dropped
+                const double off = std::floor((double)(tns - t0) * sr / 1e9);
+                Item& it = items_[n++];
+                it.off = (int)std::max(-1e6, std::min((double)last, off));
+                it.m[0] = m[0]; it.m[1] = m[1]; it.m[2] = m[2]; it.direct = true;
+            }
+            for (int i = 0; i < ctx.numMidiEvents && n < kMaxItems; ++i)
+            {
+                const mpc::MidiEvent& e = ctx.midi[i];
+                Item& it = items_[n++];
+                it.off = std::max(0, std::min(last, e.sampleOffset));
+                it.m[0] = e.data[0]; it.m[1] = e.data[1]; it.m[2] = e.data[2]; it.direct = false;
+            }
+            for (int i = 1; i < n; ++i)   // stable insertion sort by offset (both lists are already in order)
+            {
+                Item x = items_[i];
+                int j = i - 1;
+                while (j >= 0 && items_[j].off > x.off) { items_[j + 1] = items_[j]; --j; }
+                items_[j + 1] = x;
+            }
+        }
+        int cur = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            const Item& it = items_[i];
+            if (playing && it.off > cur) { advance(cur, it.off); cur = it.off; }
+            curOff_ = std::max(0, it.off);
+            handleItem(it, direct);
+        }
+        if (playing) advance(cur, frames_);
+
+        expectPpq_ = base_ + frames_ * qps_;
+        recPos_ += frames_ * dU_;
+        statusCode_.store(statusNow(), std::memory_order_relaxed);
+        for (int s = 0; s < kLoopSlots; ++s) hz_[s].store(loop_[s].on ? loop_[s].seq : nullptr);
+        sampleCount_ += (uint64_t)frames_;
+        if (sent_) wake_.post();
+    }
+
+    // One message of the track or the direct input.
+    void handleItem(const Item& it, bool direct)
+    {
+        const uint8_t* d = it.m;
+        const int type = d[0] & 0xF0, ch = d[0] & 0x0F;
+        if (!it.direct)
+        {
+            // sequence notes: track notes 60-91 on channel 1 (both Input modes; user 2026-12-06)
+            if (ch == 0 && (type == 0x90 || type == 0x80) && d[1] >= 60 && d[1] <= 91)
+            {
+                if (type == 0x90 && d[2] > 0) seqNote(d[1] - 60, std::max(0, it.off));
+                return;
+            }
+            // Direct: from the track only the MPC's All Notes Off (user 2026-12-05)
+            if (direct && !(type == 0xB0 && (d[1] == 120 || d[1] == 123))) return;
+        }
+        sent_ |= handle(d, it.direct, it.off);
+    }
+
+    // One MIDI message from the LinnStrument (or the MPC's All Notes Off). direct: from the ALSA input, so a note-off
+    // carries the real release velocity. off: its sample offset in this block (the recording position).
+    // Returns true if something was queued for the output.
+    bool handle(const uint8_t* d, bool direct, int off)
+    {
+        const MpeTable& t = *curT_;
+        bool sent = false;
+        const int type = d[0] & 0xF0, ch = d[0] & 0x0F;
+        if (type == 0x90 && d[2] > 0)
+        {
+            recNoteOn(ch, d[1], d[2], off);
+            noteOn(t, ch, d[1], d[2], true);
+            sent = true;
+        }
+        else if (type == 0x80 || type == 0x90)
+        {
+            // release velocity (Direct only, user 2026-12-05): to the note-off and the R source (held)
+            const int rv = direct && type == 0x80 ? d[2] : 0;
+            recNoteOff(ch, d[1], rv, off);
+            const int v = in_[ch].voice;
+            if (v >= 0 && voices_[v].key == d[1])
+            {
+                if (direct)
+                {
+                    srcR_[v].store(rv / 127.0f, std::memory_order_relaxed);
+                    srcRSeen_[v].store(true, std::memory_order_release);
+                }
+                releaseVoice(v, rv);
+                sent = true;
+            }
+        }
+        else if (type == 0xE0)
+        {
+            recEv(ch, 0xE0, d[1], d[2], off);
+            sent |= chanBend(t, ch, (d[1] | (d[2] << 7)) - 8192);
+        }
+        else if (type == 0xD0)
+        {
+            recEv(ch, 0xD0, d[1], 0, off);
+            sent |= chanAt(ch, d[1]);
+        }
+        else if (type == 0xB0)
+        {
+            const int cc = d[1], val = d[2];
+            if (cc == 120 || cc == 123)
+            {
+                releaseLoop();
+                for (int v = 0; v < kMaxVoices; ++v) if (voices_[v].active) releaseVoice(v);
+                for (int v = 0; v < count_; ++v) outMsg((uint8_t)(0xB0 | v), 123, 0);
+                sent = true;
+            }
+            else if (cc == 74 && ch != 0)
+            {
+                recEv(ch, 0xB0, 74, (uint8_t)val, off);
+                sent |= chanCC74(ch, val);
+            }
+            else if (ch == 0 && (cc == 99 || cc == 98 || cc == 6 || cc == 38))   // a LinnStrument NRPN reply
+            {
+                if (cc == 99) nr_[0] = val; else if (cc == 98) nr_[1] = val; else if (cc == 6) nr_[2] = val;
+                else
+                {
+                    const int prm = (nr_[0] << 7) | nr_[1];
+                    if (prm >= 0 && prm < kLinnParams)
+                    {
+                        replyVal_[prm].store((nr_[2] << 7) | val, std::memory_order_relaxed);
+                        replyGen_[prm].fetch_add(1, std::memory_order_release);
+                    }
+                }
+            }
+            else if (ch == 0 && cc >= 1 && cc <= 8)   // the faders: to every voice channel, as F1 CC .. F8 CC (-1 = Off)
+            {
+                liveMute_[cc - 1] = true;             // user 2026-12-06: a live fader mutes its lane until the loop wraps
+                recFader(cc - 1, val, off);
+                applyFader(cc - 1, val);
+                sent = true;
+            }
+        }
+        return sent;
+    }
+
+    void parameterChanged(int index, float) override
+    {
+        if (index >= kRoot && index <= kCurve) dirty_.store(true);
+    }
+
+    bool formatValue(int index, float plain, std::string& out) override
+    {
+        char b[48];
+        if (index == kRoot)
+        {
+            static const char* names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            const int n = (int)std::lround(plain);
+            std::snprintf(b, sizeof b, "%s%d (%d)", names[n % 12], n / 12 - 1, n);
+            out = b; return true;
+        }
+        if (index == kFirstTrack || index == kVoices) { out = std::to_string((int)std::lround(plain)); return true; }
+        if (index == kBottomLeft)
+        {
+            const int n = (int)std::lround(plain);
+            if (n < 0) { out = "Auto"; return true; }
+            static const char* nm[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            std::snprintf(b, sizeof b, "%s%d (%d)", nm[n % 12], n / 12 - 1, n);
+            out = b; return true;
+        }
+        if (index == kRowOffset) { out = std::to_string((int)std::lround(plain)) + " st"; return true; }
+        if (index == kLegend1 || index == kLegend2 || index == kLightStatus || index == kConfigStatus)
+        {
+            std::lock_guard<std::mutex> l(linnTextMutex_);
+            out = index == kLegend1 ? legend1_ : index == kLegend2 ? legend2_ : index == kLightStatus ? lightStatus_ : configStatus_;
+            return true;
+        }
+        if (index == kSmooth)
+        {
+            const int ms = (int)std::lround(plain);
+            out = ms <= 0 ? "Off" : std::to_string(ms) + " ms";
+            return true;
+        }
+        if (index >= kOutCC0 && index < kOutCC0 + 8)
+        {
+            const int c = (int)std::lround(plain);
+            out = c < 0 ? "Off" : std::to_string(c);
+            return true;
+        }
+        if (index == kSeqStatus) { out = statusText(statusCode_.load(std::memory_order_relaxed)); return true; }
+        std::lock_guard<std::mutex> l(textMutex_);
+        if (index == kStatus) { out = status_; return true; }
+        if (index == kStatus2) { out = status2_; return true; }
+        if (index == kScaleQS || index == kMapQS || index == kPrQS)
+        {
+            const flist::List& L = index == kScaleQS ? sc_ : (index == kMapQS ? mp_ : pr_);
+            out = std::to_string(std::min(L.count, L.scroll + 1)) + " / " + std::to_string(L.count);
+            return true;
+        }
+        if (index >= kScRow0 && index < kScRow0 + kScRows) { out = scRowText_[index - kScRow0]; return true; }
+        if (index >= kMpRow0 && index < kMpRow0 + kMpRows) { out = mpRowText_[index - kMpRow0]; return true; }
+        if (index >= kPrRow0 && index < kPrRow0 + kPrRows) { out = prRowText_[index - kPrRow0]; return true; }
+        if (const int s = slotOf(index, kMin0, kRMin0); s >= 0) { out = minText_[s]; return !out.empty(); }
+        if (const int s = slotOf(index, kMax0, kRMax0); s >= 0) { out = maxText_[s]; return !out.empty(); }
+        if (const int si = slotOf(index, kAsName0, kRAsName0); si >= 0)
+        {
+            const Slot& s = slots_[(size_t)si];
+            out = s.on() ? s.name : "-";
+            return true;
+        }
+        if (index == kAsTitle) { out = "ASSIGN " + slotName(asSlot_); return true; }
+        if (index == kAsText) { out = asStatus_; return true; }
+        return false;
+    }
+
+    // State: the scale and mapping texts (the project keeps its tuning when files change) and the slot targets.
+    void saveExtraState(std::vector<uint8_t>& out) override
+    {
+        std::lock_guard<std::mutex> l(textMutex_);
+        out.insert(out.end(), {'S', 'M', 'P', '1'});
+        for (const std::string* s : {&scaleName_, &scaleText_, &mapName_, &mapText_}) putStr(out, *s);
+        out.push_back((uint8_t)kSlots);
+        for (const Slot& s : slots_) { put32(out, (uint32_t)s.inst); put32(out, (uint32_t)s.id); putStr(out, s.name); }
+        // gestureSeq: the 32 sequences
+        std::lock_guard<std::mutex> l2(storeMutex_);
+        out.insert(out.end(), {'G', 'S', 'Q', '1'});
+        put32(out, (uint32_t)gs::kSeqs);
+        for (int q = 0; q < gs::kSeqs; ++q)
+            gs::saveSeq(out, stagePending_ && q < (int)staged_.size() ? staged_[(size_t)q] : *master_[q]);
+    }
+
+    void loadExtraState(const uint8_t* data, size_t size) override
+    {
+        if (size < 4 || std::memcmp(data, "SMP1", 4) != 0) return;
+        size_t pos = 4;
+        std::string parts[4];
+        for (std::string& p : parts) if (!getStr(data, size, pos, p)) return;
+        scala::Scale sc;
+        if (!scala::parseScl(parts[1], sc)) return;
+        std::array<Slot, kSlots> sl;
+        if (pos < size)
+        {
+            const int n = data[pos++];
+            for (int i = 0; i < n; ++i)
+            {
+                Slot s;
+                uint32_t a = 0, b = 0;
+                if (!get32(data, size, pos, a) || !get32(data, size, pos, b) || !getStr(data, size, pos, s.name)) return;
+                s.inst = (int)a; s.id = (int)b;
+                if (i < kSlots) sl[(size_t)i] = s;
+            }
+        }
+        // gestureSeq: the sequences (all or nothing: broken data keeps what the plugin has)
+        std::vector<gs::Seq> seqs;
+        if (pos + 8 <= size && std::memcmp(data + pos, "GSQ1", 4) == 0)
+        {
+            pos += 4;
+            uint32_t n = 0;
+            if (get32(data, size, pos, n) && n == (uint32_t)gs::kSeqs)
+            {
+                seqs.resize(n);
+                for (gs::Seq& q : seqs) if (!gs::loadSeq(data, size, pos, q)) { seqs.clear(); break; }
+            }
+        }
+        if (!seqs.empty())
+        {
+            std::lock_guard<std::mutex> l(storeMutex_);
+            staged_ = std::move(seqs);
+            stagePending_ = true;
+        }
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            scaleName_ = parts[0]; scaleText_ = parts[1]; mapName_ = parts[2]; mapText_ = parts[3];
+            slots_ = sl;
+        }
+        dirty_.store(true);
+        slotsChanged_.store(true);
+    }
+
+private:
+    struct Slot
+    {
+        int inst = -1, id = -1;   // paramBridge address on each voice track; -1 = none
+        std::string name;
+        bool on() const { return id >= 0; }
+    };
+    struct Voice
+    {
+        bool active = false;
+        int inCh = -1, key = -1, note = 0;
+        int bend = INT_MIN, cc74 = -1, at = -1;   // last sent (INT_MIN / -1: unknown)
+        uint32_t started = 0, released = 0;
+    };
+    struct InCh { int bend = 0, cc74 = 64, at = 0, voice = -1; };
+
+    static mpc::PluginInfo makeInfo()
+    {
+        mpc::PluginInfo info;
+        info.name         = "gestureSeq";
+        info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
+        info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
+        info.version      = 100;             // 0.1.0
+        info.isInstrument = true;
+        info.numInputs    = 0;
+        info.numOutputs   = 2;
+        info.tailSamples  = 1;               // silent
+        return info;
+    }
+    static constexpr char kUid[5] = "BxGs";
+
+    static std::string id(int s) { return std::to_string(s + 1); }
+    void disp(const char* idv, const char* name) { addParam(mpc::floatParam(idv, name, 0.0f, 1.0f, 0.0f, "", 2)); }
+    // the five per-slot blocks (Min, Max, Assign, On, Name) for slots a .. b-1 (0.1.0 ids unchanged)
+    void slotParams(int a, int b)
+    {
+        for (int s = a; s < b; ++s) addParam(mpc::intParam(("min" + id(s)).c_str(), (slotName(s) + " Min").c_str(), 0, kValMax, 0));
+        for (int s = a; s < b; ++s) addParam(mpc::intParam(("max" + id(s)).c_str(), (slotName(s) + " Max").c_str(), 0, kValMax, kValMax));
+        for (int s = a; s < b; ++s) addParam(mpc::boolParam(("as" + id(s)).c_str(), (slotName(s) + " Assign").c_str(), false));
+        for (int s = a; s < b; ++s) addParam(mpc::choiceParam(("ason" + id(s)).c_str(), (slotName(s) + " On").c_str(), {"Off", "On"}, 0));
+        for (int s = a; s < b; ++s) disp(("asname" + id(s)).c_str(), (slotName(s) + " Name").c_str());
+    }
+    void listParams(const char* tag, const char* name, int rows)
+    {
+        const std::string t = tag, n = name;
+        for (int r = 0; r < rows; ++r) disp((t + "row" + id(r)).c_str(), (n + " Row " + id(r)).c_str());
+        for (int r = 0; r < rows; ++r) addParam(mpc::choiceParam((t + "sel" + id(r)).c_str(), (n + " Sel " + id(r)).c_str(), {"Off", "On"}, 0));
+        disp((t + "tx").c_str(), (n + " Touch X").c_str());
+        disp((t + "ty").c_str(), (n + " Touch Y").c_str());
+        for (int p = 0; p < kBar; ++p)
+        {
+            disp((t + "barx" + std::to_string(p)).c_str(), (n + " Bar X" + std::to_string(p)).c_str());
+            disp((t + "bary" + std::to_string(p)).c_str(), (n + " Bar Y" + std::to_string(p)).c_str());
+        }
+    }
+
+    static void put32(std::vector<uint8_t>& o, uint32_t n) { for (int b = 0; b < 4; ++b) o.push_back((uint8_t)(n >> (8 * b))); }
+    static void putStr(std::vector<uint8_t>& o, const std::string& s) { put32(o, (uint32_t)s.size()); o.insert(o.end(), s.begin(), s.end()); }
+    static bool get32(const uint8_t* d, size_t n, size_t& pos, uint32_t& v)
+    {
+        if (pos + 4 > n) return false;
+        v = 0;
+        for (int b = 0; b < 4; ++b) v |= (uint32_t)d[pos + (size_t)b] << (8 * b);
+        pos += 4;
+        return true;
+    }
+    static bool getStr(const uint8_t* d, size_t n, size_t& pos, std::string& s)
+    {
+        uint32_t len = 0;
+        if (!get32(d, n, pos, len) || pos + len > n) return false;
+        s.assign((const char*)d + pos, len);
+        pos += len;
+        return true;
+    }
+
+    // ===== audio thread =========================================================================
+    const MpeTable& acquireTable()
+    {
+        int idx;
+        do { idx = published_.load(); inUse_.store(idx); } while (published_.load() != idx);
+        return tables_[idx];
+    }
+    static float pads(int bend) { return (bend >= 0 ? bend / 8191.0f : bend / 8192.0f) * kSlidePads; }
+    int bendFor(const MpeTable& t, int v) const
+    {
+        const Voice& w = voices_[v];
+        return bendOf(t, w.key, w.note, w.inCh >= 0 ? pads(in_[w.inCh].bend) : 0.0f);
+    }
+    // a free voice released longest ago; all held: the one started longest ago (user, 2026-12-01).
+    // gestureSeq (user 2026-12-06, live wins): a live note steals a loop voice first; a loop note never steals (-1).
+    int pickVoice(int count, bool live) const
+    {
+        int best = -1, oldest = 0, oldestLoop = -1;
+        for (int v = 0; v < count; ++v)
+        {
+            const Voice& w = voices_[v];
+            if (!w.active) { if (best < 0 || w.released < voices_[best].released) best = v; continue; }
+            if (w.started < voices_[oldest].started) oldest = v;
+            if (w.inCh >= 16 && (oldestLoop < 0 || w.started < voices_[oldestLoop].started)) oldestLoop = v;
+        }
+        if (best >= 0) return best;
+        if (!live) return -1;
+        return oldestLoop >= 0 ? oldestLoop : oldest;
+    }
+    // slot: an input channel (0-15) or a loop slot (16 + s)
+    void noteOn(const MpeTable& t, int slot, int key, int vel, bool live)
+    {
+        if (in_[slot].voice >= 0) releaseVoice(in_[slot].voice);
+        const int note = t.note[key];
+        if (note < 0) return;
+        const int v = pickVoice(count_, live);
+        if (v < 0) return;                         // a loop note with no free voice is dropped
+        if (voices_[v].active) releaseVoice(v);   // steal
+        Voice& w = voices_[v];
+        w.active = true; w.inCh = slot; w.key = key; w.note = note; w.started = ++clock_;
+        in_[slot].voice = v;
+        const InCh& c = in_[slot];
+        sendBend(v, bendFor(t, v));
+        sendCC74(v, c.cc74);
+        sendAt(v, c.at);
+        srcX_[v].store(std::max(0.0f, std::min(1.0f, (pads(c.bend) + kSlidePads) / (2 * kSlidePads))), std::memory_order_relaxed);
+        srcY_[v].store(c.cc74 / 127.0f, std::memory_order_relaxed);
+        srcZ_[v].store(c.at / 127.0f, std::memory_order_relaxed);
+        srcSeen_[v].store(true, std::memory_order_relaxed);
+        int ov = (int)std::lround(vel * velScale_);
+        ov = ov < 1 ? 1 : (ov > 127 ? 127 : ov);
+        outMsg((uint8_t)(0x90 | v), (uint8_t)note, (uint8_t)ov);
+    }
+    bool chanBend(const MpeTable& t, int slot, int bend)
+    {
+        in_[slot].bend = bend;
+        const int v = in_[slot].voice;
+        if (v < 0) return false;
+        sendBend(v, bendFor(t, v));
+        srcX_[v].store(std::max(0.0f, std::min(1.0f, (pads(bend) + kSlidePads) / (2 * kSlidePads))), std::memory_order_relaxed);
+        return true;
+    }
+    bool chanAt(int slot, int val)
+    {
+        in_[slot].at = val;
+        const int v = in_[slot].voice;
+        if (v < 0) return false;
+        sendAt(v, val);
+        srcZ_[v].store(val / 127.0f, std::memory_order_relaxed);
+        return true;
+    }
+    bool chanCC74(int slot, int val)
+    {
+        in_[slot].cc74 = val;
+        const int v = in_[slot].voice;
+        if (v < 0) return false;
+        sendCC74(v, val);
+        srcY_[v].store(val / 127.0f, std::memory_order_relaxed);
+        return true;
+    }
+    // a fader value (live or from a lane): to every voice channel, as F1 CC .. F8 CC (-1 = Off)
+    void applyFader(int f, int val)
+    {
+        const int out = getInt(kOutCC0 + f);
+        if (out >= 0) for (int v = 0; v < count_; ++v) outMsg((uint8_t)(0xB0 | v), (uint8_t)out, (uint8_t)val);
+        fader_[f].store(val / 127.0f, std::memory_order_relaxed);
+        faderSeen_[f].store(true, std::memory_order_relaxed);
+    }
+
+    void releaseVoice(int v, int vel = 0)
+    {
+        Voice& w = voices_[v];
+        if (!w.active) return;
+        outMsg((uint8_t)(0x80 | v), (uint8_t)w.note, (uint8_t)vel);
+        w.active = false;
+        w.released = ++clock_;
+        if (w.inCh >= 0 && in_[w.inCh].voice == v) in_[w.inCh].voice = -1;
+        w.inCh = -1;
+    }
+    void sendBend(int v, int bend)
+    {
+        if (bend == voices_[v].bend) return;
+        const int x = bend + 8192;
+        outMsg((uint8_t)(0xE0 | v), (uint8_t)(x & 0x7F), (uint8_t)(x >> 7));
+        voices_[v].bend = bend;
+    }
+    void sendCC74(int v, int val)
+    {
+        if (val == voices_[v].cc74) return;
+        outMsg((uint8_t)(0xB0 | v), 74, (uint8_t)val);
+        voices_[v].cc74 = val;
+    }
+    void sendAt(int v, int val)
+    {
+        if (val == voices_[v].at) return;
+        outMsg((uint8_t)(0xD0 | v), (uint8_t)val, 0);
+        voices_[v].at = val;
+    }
+
+    // ===== the recorder (audio thread) ==========================================================
+    // Position: U = (song position - anchor) / step size, in steps (as scalaSeq: a jump puts the anchor back to 0,
+    // REC start and a sequence note set it). The loop position is U - pass * length. REC keeps its own running
+    // counter (recPos_), so it records through an MPC loop or a locate (user 2026-12-06).
+    const StoreSlot& acquireStore()
+    {
+        int idx;
+        do { idx = stPub_.load(); stUse_.store(idx); } while (stPub_.load() != idx);
+        return stSlots_[idx];
+    }
+    double ppqAt(int i) const { return base_ + i * qps_; }
+    double uAt(int i) const { return (ppqAt(i) - anchorQ_) / stepQ_; }
+    double lpAt(int i) const { return len_ > 0 ? uAt(i) - (double)passIdx_ * len_ : 0.0; }
+    double recPosAt(int i) const { return recPos_ + i * dU_; }
+    int seqParam() const { return std::max(0, std::min(gs::kSeqs - 1, getInt(kSequence) - 1)); }
+    uint32_t rng() { uint32_t x = rngState_; x ^= x << 13; x ^= x >> 17; x ^= x << 5; return rngState_ = x; }
+
+    // a button or knob value written by the audio thread (the control thread reports it to the host)
+    void echoA(int i, float plain)
+    {
+        const float n = param(i).toNormalised(plain);
+        if (getNormalised(i) != n) setNormalised(i, n);
+        btnSeen_[i - kSequence] = n;
+        notify_[i].store(true, std::memory_order_release);
+    }
+    bool pressed(int i)
+    {
+        const float v = getNormalised(i);
+        if (v == btnSeen_[i - kSequence]) return false;
+        btnSeen_[i - kSequence] = v;
+        return true;
+    }
+    void initButtons()
+    {
+        btnInit_ = true;
+        for (int i = kSequence; i <= kUndo; ++i) btnSeen_[i - kSequence] = getNormalised(i);
+        eng_ = pendSeq_ = seqParam();
+        playOn_ = getBool(kPlay);
+        armed_ = 0;
+        for (int i : {(int)kRec, (int)kDub, (int)kStop, (int)kUndo}) if (getNormalised(i) != 0.0f) echoA(i, 0);
+    }
+
+    // the playing sequence: a new version (a merge, UNDO, a Steps change) or a new length
+    void syncSeq()
+    {
+        const gs::Seq* S = store_->seq[eng_].get();
+        if (pendTake_ && S->take >= pendTake_) { pendTake_ = 0; pendLen_ = 0; }
+        silent_ = pendTake_ != 0;
+        curEmpty_ = S->empty() && !silent_;
+        const int len = recMode_ == gs::kRec ? 0 : (pendTake_ ? pendLen_ : S->steps);
+        const bool newVer = S->uid != curUid_;
+        curSeq_ = S;
+        curUid_ = S->uid;
+        if (len != len_)
+        {
+            len_ = len;
+            if (playing_ && wasPlaying_) reposition(0, false);
+            lastGen_ = S->gen;
+        }
+        else if (newVer)
+        {
+            if (playing_ && wasPlaying_ && len_ > 0) resync(lpAt(0), true);
+            lastGen_ = S->gen;
+        }
+    }
+    // the cursors at loop position lp. catchUp: notes of a new merge that should have started less than 50 ms ago
+    // start now (the control thread merges a DUB pass just after the loop end).
+    void resync(double lp, bool catchUp)
+    {
+        const gs::Seq* S = curSeq_;
+        if (catchUp && playOn_ && !silent_)
+        {
+            const double win = 0.05 * bpm_ / 60.0 / stepQ_;
+            for (const gs::Note& n : S->notes)
+                if (n.gen > lastGen_ && (double)n.start < lp && (double)n.start >= lp - win) startLoopNote(S, n);
+        }
+        noteCur_ = (size_t)(std::lower_bound(S->notes.begin(), S->notes.end(), lp,
+                       [](const gs::Note& n, double p) { return (double)n.start < p; }) - S->notes.begin());
+        fadCur_ = (size_t)(std::lower_bound(S->fad.begin(), S->fad.end(), lp,
+                       [](const gs::FaderEv& e, double p) { return (double)e.t < p; }) - S->fad.begin());
+        lastGen_ = S->gen;
+    }
+    // the loop position changes (a jump, a Rate or length change). DUB: held notes are cut and go on as new notes.
+    void reposition(int s, bool anchorZero)
+    {
+        const bool dub = recMode_ == gs::kDub;
+        if (dub) closeSeg(false, lastLp_, false);
+        if (anchorZero) { anchorQ_ = 0; jumped_ = true; }
+        releaseLoop();
+        passIdx_ = len_ > 0 ? (int64_t)std::floor(uAt(s) / len_) : 0;
+        if (len_ > 0) resync(lpAt(s), false);
+        if (dub) openSeg(gs::kDub, lpAt(s), true);
+    }
+    void transportStarted()
+    {
+        reposition(0, true);
+        if (armed_ == gs::kRec) startRec(0);
+        else if (armed_ == gs::kDub && len_ > 0 && lpAt(0) < 1e-3) startDub(0, false);
+    }
+    void transportStopped()
+    {
+        if (recMode_) punchOut(0);   // user 2026-12-06: the MPC's Stop punches out and keeps the take
+        releaseLoop();
+    }
+
+    void setPlay(bool on)
+    {
+        if (getBool(kPlay) != on) echoA(kPlay, on ? 1.0f : 0.0f);
+        if (on == playOn_) return;
+        playOn_ = on;
+        if (!on) releaseLoop();
+        else if (playing_ && len_ > 0) resync(lpAt(0), false);
+    }
+    void buttons()
+    {
+        if (pressed(kSequence))
+        {
+            const int q = seqParam();
+            pendSeq_ = q;
+            if (!playing_) switchSeq(q, 0, false);
+            else if (recMode_ == gs::kRec) punchOut(0);   // the switch waits for the loop end (DUB: punched out there)
+        }
+        if (pressed(kPlay)) setPlay(getBool(kPlay));
+        if (pressed(kStop))
+        {
+            if (recMode_) punchOut(0);
+            armed_ = 0; stickyStatus_ = 0;
+            echoA(kStop, 0); echoA(kRec, 0); echoA(kDub, 0);
+            setPlay(false);
+        }
+        if (pressed(kRec)) pressRec();
+        if (pressed(kDub)) pressDub();
+        if (pressed(kUndo))
+        {
+            echoA(kUndo, 0);
+            if (recMode_) discardTake(0);   // user 2026-12-06: UNDO while recording discards the take
+            else undoReq_.fetch_add(1, std::memory_order_release);
+        }
+    }
+    void pressRec()
+    {
+        stickyStatus_ = 0;
+        if (recMode_ == gs::kRec) { punchOut(0); return; }
+        if (armed_ == gs::kRec) { armed_ = 0; echoA(kRec, 0); return; }
+        if (recMode_ == gs::kDub) punchOut(0);   // DUB -> REC: REC arms for the next loop start
+        armed_ = gs::kRec;
+        echoA(kRec, 1); echoA(kDub, 0);
+        setPlay(true);
+    }
+    void pressDub()
+    {
+        stickyStatus_ = 0;
+        if (recMode_ == gs::kDub) { punchOut(0); return; }
+        if (armed_ == gs::kDub) { armed_ = 0; echoA(kDub, 0); return; }
+        setPlay(true);
+        if (recMode_ == gs::kRec) { punchOut(0); startDub(0, true); echoA(kRec, 0); return; }   // REC -> DUB at once
+        armed_ = gs::kDub;
+        echoA(kDub, 1); echoA(kRec, 0);
+    }
+    int statusNow() const
+    {
+        if (stickyStatus_) return stickyStatus_;
+        if (!playing_ && armed_ == gs::kRec) return 3;
+        if (!playing_ && armed_ == gs::kDub) return 4;
+        return 0;
+    }
+
+    // Samples [a, b) of this block while the MPC plays: the loop, its end, REC's maximum length, an armed REC start.
+    void advance(int a, int b)
+    {
+        enum { kNone, kWrap, kMaxLen, kRecGo };
+        while (a < b)
+        {
+            const double ua = uAt(a), ub = uAt(b);
+            int cut = b, what = kNone;
+            if (len_ > 0)
+            {
+                const double wrapU = (double)(passIdx_ + 1) * len_;
+                if (ub >= wrapU)
+                {
+                    const int s = std::max(a, a + (int)std::ceil((wrapU - ua) / dU_ - 1e-9));
+                    if (s < cut) { cut = s; what = kWrap; }
+                }
+            }
+            if (recMode_ == gs::kRec)
+            {
+                const double need = gs::kMaxSteps - recPosAt(a);
+                const int s = need <= 0 ? a : a + (int)std::ceil(need / dU_ - 1e-9);
+                if (s < cut) { cut = s; what = kMaxLen; }
+            }
+            if (armed_ == gs::kRec && curEmpty_)   // REC into an empty sequence starts at the next step
+            {
+                const double g = std::ceil(ua - 1e-9);
+                const int s = std::max(a, a + (int)std::ceil((g - ua) / dU_ - 1e-9));
+                if (s < cut) { cut = s; what = kRecGo; }
+            }
+            if (len_ > 0 && recMode_ != gs::kRec)
+            {
+                const double la = ua - (double)passIdx_ * len_;
+                const double lb = std::min((double)len_, what == kWrap ? (double)len_ : uAt(cut) - (double)passIdx_ * len_);
+                if (lb > la) playRange(la, lb);
+            }
+            a = cut;
+            if (what == kWrap) { ++passIdx_; atWrap(a); }
+            else if (what == kMaxLen) { stickyStatus_ = 2; punchOut(a); }
+            else if (what == kRecGo) startRec(a);
+        }
+    }
+    // the loop between positions la and lb (steps)
+    void playRange(double la, double lb)
+    {
+        const gs::Seq* S = curSeq_;
+        const bool audible = playOn_ && !silent_;
+        const std::vector<gs::Note>& N = S->notes;
+        while (noteCur_ < N.size() && (double)N[noteCur_].start < lb)
+        {
+            const gs::Note& x = N[noteCur_++];
+            if (audible && (double)x.start >= la - 1e-9) startLoopNote(S, x);
+        }
+        const std::vector<gs::FaderEv>& F = S->fad;
+        while (fadCur_ < F.size() && (double)F[fadCur_].t < lb)
+        {
+            const gs::FaderEv& e = F[fadCur_++];
+            const bool latched = recMode_ == gs::kDub && ((latchMask_ >> e.f) & 1);
+            if (audible && !liveMute_[e.f] && !latched) { applyFader(e.f, e.val); sent_ = true; }
+        }
+        for (int s = 0; s < kLoopSlots; ++s) if (loop_[s].on) loopEvents(s, lb);
+        lastLp_ = lb;
+    }
+    void atWrap(int s)
+    {
+        releaseLoop();   // user 2026-12-06: every sounding loop note ends at the loop end
+        for (bool& m : liveMute_) m = false;
+        noteCur_ = 0; fadCur_ = 0;
+        lastLp_ = 0;
+        const bool switching = pendSeq_ != eng_;
+        if (recMode_ == gs::kDub)
+        {
+            if (switching) punchOut(s, (double)len_);   // the take stays in the old sequence
+            else { closeSeg(false, (double)len_, false); openSeg(gs::kDub, 0.0, true); }
+        }
+        if (switching) switchSeq(pendSeq_, s, false);
+        if (armed_ == gs::kRec && !curEmpty_) startRec(s);
+        else if (armed_ == gs::kDub) startDub(s, false);
+    }
+    // atStart: the sequence starts at sample s (a sequence note); otherwise it follows the song grid (as scalaSeq)
+    void switchSeq(int q, int s, bool atStart)
+    {
+        releaseLoop();
+        eng_ = q;
+        const gs::Seq* S = store_->seq[q].get();
+        curSeq_ = S; curUid_ = S->uid;
+        pendTake_ = 0; pendLen_ = 0; silent_ = false;
+        curEmpty_ = S->empty();
+        len_ = S->steps;
+        if (atStart) anchorQ_ = ppqAt(s);
+        passIdx_ = (int64_t)std::floor(uAt(s) / len_);
+        resync(lpAt(s), false);
+    }
+    void seqNote(int q, int s)
+    {
+        if (q < 0 || q >= gs::kSeqs) return;
+        if (recMode_) punchOut(s);   // user 2026-12-06: punch out first, the take stays in the old sequence
+        pendSeq_ = q;
+        echoA(kSequence, (float)(q + 1));
+        if (playing_) switchSeq(q, s, true); else switchSeq(q, 0, false);
+    }
+
+    // ---- loop notes ----
+    void startLoopNote(const gs::Seq* S, const gs::Note& n)
+    {
+        if (n.prob < 100 && (int)(rng() % 100u) >= n.prob) return;   // PROB: rolled on every pass
+        int s = -1;
+        for (int i = 0; i < kLoopSlots; ++i) if (!loop_[i].on) { s = i; break; }
+        if (s < 0) return;
+        LoopNote& L = loop_[s];
+        L.on = true; L.seq = S; L.n = n; L.k = 0;
+        InCh& c = in_[16 + s];
+        c = InCh();
+        c.bend = n.bend; c.cc74 = n.cc74; c.at = n.at;
+        noteOn(*curT_, 16 + s, n.key, n.vel, false);
+        sent_ = true;
+    }
+    void loopEvents(int s, double lb)
+    {
+        LoopNote& L = loop_[s];
+        const gs::Ev* ev = L.seq->evs.data() + L.n.ev0;
+        const int slot = 16 + s;
+        while (L.k < L.n.evN && (double)L.n.start + ev[L.k].dt < lb)
+        {
+            const gs::Ev& e = ev[L.k++];
+            if (e.st == 0xE0) chanBend(*curT_, slot, (e.d1 | (e.d2 << 7)) - 8192);
+            else if (e.st == 0xD0) chanAt(slot, e.d1);
+            else chanCC74(slot, e.d2);
+            sent_ = true;
+        }
+        if ((double)L.n.start + L.n.len < lb) endLoopNote(s, L.n.lift);
+    }
+    void endLoopNote(int s, int lift)
+    {
+        const int v = in_[16 + s].voice;
+        if (v >= 0)
+        {
+            if (getInt(kInput) == 0)
+            {
+                srcR_[v].store(lift / 127.0f, std::memory_order_relaxed);
+                srcRSeen_[v].store(true, std::memory_order_release);
+            }
+            releaseVoice(v, lift);
+        }
+        loop_[s].on = false;
+        loop_[s].seq = nullptr;
+        in_[16 + s] = InCh();
+        sent_ = true;
+    }
+    void releaseLoop() { for (int s = 0; s < kLoopSlots; ++s) if (loop_[s].on) endLoopNote(s, 0); }
+
+    // ---- recording ----
+    void startRec(int s)
+    {
+        if (recMode_ == gs::kDub) punchOut(s);
+        releaseLoop();
+        armed_ = 0; recMode_ = gs::kRec; ++takeId_;
+        anchorQ_ = ppqAt(s);         // the REC start is the loop start
+        jumped_ = false;
+        recPos_ = -s * dU_;          // recPosAt(s) = 0
+        pendTake_ = takeId_; pendLen_ = 0; silent_ = true; len_ = 0; passIdx_ = 0;
+        openSeg(gs::kRec, 0.0, false);
+        stickyStatus_ = 0;
+        echoA(kRec, 1);
+    }
+    void startDub(int s, bool cont)
+    {
+        recMode_ = gs::kDub; armed_ = 0; ++takeId_;
+        latchMask_ = 0;
+        openSeg(gs::kDub, lpAt(s), cont);
+        stickyStatus_ = 0;
+        echoA(kDub, 1);
+    }
+    // ends REC / DUB and keeps the take. REC: the length = the take rounded up to whole steps (1-1024).
+    void punchOut(int s, double dubEnd = -1.0)
+    {
+        if (recMode_ == gs::kRec)
+        {
+            const double rp = std::max(0.0, std::min((double)gs::kMaxSteps, recPosAt(s)));
+            const int L = std::max(1, std::min(gs::kMaxSteps, (int)std::ceil(rp - 1e-6)));
+            seg_.len = (float)L;
+            closeSeg(true, rp, false);
+            recMode_ = 0;
+            pendLen_ = L; len_ = L;
+            if (!jumped_) anchorQ_ = ppqAt(s) - rp * stepQ_;   // the loop goes on from the punch-out position
+            passIdx_ = (int64_t)std::floor(uAt(s) / L);
+            resync(lpAt(s), false);
+            echoA(kRec, 0);
+        }
+        else if (recMode_ == gs::kDub)
+        {
+            const double end = dubEnd >= 0 ? dubEnd : (playing_ ? lpAt(s) : lastLp_);
+            closeSeg(true, std::max(segStart_, std::min((double)len_, end)), false);
+            recMode_ = 0;
+            echoA(kDub, 0);
+        }
+        latchMask_ = 0;
+    }
+    void discardTake(int s)
+    {
+        if (!recMode_) return;
+        const bool rec = recMode_ == gs::kRec;
+        closeSeg(true, rec ? recPosAt(s) : lastLp_, true);
+        recMode_ = 0; latchMask_ = 0;
+        if (rec)
+        {
+            pendTake_ = 0; pendLen_ = 0; silent_ = false;
+            len_ = curSeq_ ? curSeq_->steps : gs::kDefSteps;
+            if (playing_) { passIdx_ = (int64_t)std::floor(uAt(s) / len_); resync(lpAt(s), false); }
+        }
+        echoA(kRec, 0); echoA(kDub, 0);
+    }
+    void openSeg(int kind, double pos, bool cont)
+    {
+        if (!segOpen_ && segTail_.load(std::memory_order_acquire) == segHead_.load(std::memory_order_relaxed))
+            tn_ = te_ = tf_ = 0;   // every closed segment is merged: the buffer starts again
+        seg_ = gs::Segment();
+        seg_.kind = kind; seg_.seq = eng_; seg_.take = takeId_; seg_.len = (float)len_;
+        seg_.n0 = tn_; seg_.e0 = te_; seg_.f0 = tf_;
+        seg_.latch = latchMask_;
+        for (int f = 0; f < gs::kFaders; ++f) if ((latchMask_ >> f) & 1) seg_.latchFrom[f] = (float)pos;
+        segStart_ = pos;
+        segOpen_ = true;
+        for (int& o : openTake_) o = -1;
+        const int held = heldN_;
+        heldN_ = 0;
+        if (cont) for (int i = 0; i < held; ++i) newTakeNote(held_[i].ch, held_[i].key, held_[i].vel, pos, false);
+    }
+    void closeSeg(bool final, double endPos, bool discard)
+    {
+        if (!segOpen_) return;
+        heldN_ = 0;
+        for (int c = 0; c < 16; ++c)
+        {
+            const int k = openTake_[c];
+            if (k < 0) continue;
+            gs::TNote& n = tNotes_[(size_t)k];
+            n.end = (float)std::max((double)n.start, endPos);
+            n.open = 0;
+            held_[heldN_++] = {c, n.key, n.vel};
+            openTake_[c] = -1;
+        }
+        seg_.nN = tn_ - seg_.n0; seg_.eN = te_ - seg_.e0; seg_.fN = tf_ - seg_.f0;
+        seg_.end = (float)endPos; seg_.final = final; seg_.discard = discard;
+        if (seg_.kind == gs::kDub) seg_.len = (float)len_;
+        const uint32_t h = segHead_.load(std::memory_order_relaxed);
+        if (h - segTail_.load(std::memory_order_acquire) < (uint32_t)kSegRing)
+        {
+            segRing_[h % kSegRing] = seg_;
+            segHead_.store(h + 1, std::memory_order_release);
+        }
+        segOpen_ = false;
+    }
+    // where a live message at sample offset off lands in the take
+    double recWhere(int off) const
+    {
+        if (recMode_ == gs::kRec) return std::max(segStart_, recPosAt(off));
+        return std::max(segStart_, std::min(lpAt(off), (double)len_ - 1e-4));
+    }
+    // room for k more recorded items (D6: 256k shared); none: recording stops (punch-out, the take is kept)
+    bool room(uint32_t k, bool phys)
+    {
+        const uint64_t pending = recorded_ - consumed_.load(std::memory_order_acquire);
+        if (phys && (uint64_t)storeUsed_.load(std::memory_order_relaxed) + pending + k <= gs::kPool) return true;
+        stickyStatus_ = 1;
+        punchOut(curOff_);
+        return false;
+    }
+    void newTakeNote(int ch, int key, int vel, double p, bool snap)
+    {
+        if (!room(1, tn_ < gs::kTakeNotes)) return;
+        gs::TNote& n = tNotes_[tn_];
+        n = gs::TNote();
+        n.start = n.end = (float)p;
+        n.ch = (uint8_t)ch; n.key = (uint8_t)key; n.vel = (uint8_t)vel;
+        n.cc74 = (uint8_t)in_[ch].cc74; n.at = (uint8_t)in_[ch].at; n.bend = (int16_t)in_[ch].bend;
+        n.snap = snap ? 1 : 0; n.open = 1;
+        openTake_[ch] = (int)tn_++;
+        ++recorded_;
+    }
+    void recNoteOn(int ch, int key, int vel, int off)
+    {
+        if (!recMode_) return;
+        const double p = recWhere(off);
+        if (openTake_[ch] >= 0) { gs::TNote& o = tNotes_[(size_t)openTake_[ch]]; o.end = (float)p; o.open = 0; openTake_[ch] = -1; }
+        newTakeNote(ch, key, vel, p, getInt(kSnap) == 1);
+    }
+    void recNoteOff(int ch, int key, int lift, int off)
+    {
+        if (!recMode_) return;
+        const int k = openTake_[ch];
+        if (k < 0 || tNotes_[(size_t)k].key != key) return;
+        gs::TNote& n = tNotes_[(size_t)k];
+        n.end = (float)recWhere(off); n.lift = (uint8_t)lift; n.open = 0;
+        openTake_[ch] = -1;
+    }
+    void recEv(int ch, uint8_t st, uint8_t d1, uint8_t d2, int off)
+    {
+        if (!recMode_ || openTake_[ch] < 0) return;
+        if (!room(1, te_ < gs::kTakeEvs)) return;
+        gs::TEv& e = tEvs_[te_++];
+        e.t = (float)recWhere(off); e.note = (uint32_t)openTake_[ch]; e.st = st; e.d1 = d1; e.d2 = d2;
+        ++recorded_;
+    }
+    void recFader(int f, int val, int off)
+    {
+        if (!recMode_) return;
+        if (!room(1, tf_ < gs::kTakeFads)) return;
+        const double p = recWhere(off);
+        gs::TFad& e = tFads_[tf_++];
+        e.t = (float)p; e.f = (uint8_t)f; e.val = (uint8_t)val;
+        ++recorded_;
+        if (recMode_ == gs::kDub && !((latchMask_ >> f) & 1))   // user 2026-12-06: replace from the first move
+        {
+            latchMask_ |= (uint8_t)(1 << f);
+            seg_.latch |= (uint8_t)(1 << f);
+            seg_.latchFrom[f] = (float)p;
+        }
+    }
+
+    // ===== the store (control thread) ===========================================================
+    // The control thread owns the sequences (master_). Each change makes a new Seq, puts it into a store slot that the
+    // audio thread does not use, and publishes it. A replaced Seq is freed only when no loop note still reads it.
+    void publish()
+    {
+        const int pub = stPub_.load(), use = stUse_.load();
+        int w = 0;
+        while (w == pub || w == use) ++w;
+        StoreSlot& sl = stSlots_[w];
+        uint32_t used = 0;
+        for (int q = 0; q < gs::kSeqs; ++q)
+        {
+            if (sl.seq[q] != master_[q]) { retired_.push_back(sl.seq[q]); sl.seq[q] = master_[q]; }
+            used += master_[q]->used();
+        }
+        stPub_.store(w);
+        storeUsed_.store(used, std::memory_order_relaxed);
+    }
+    void mergeSegment(const gs::Segment& g)
+    {
+        const int q = std::max(0, std::min(gs::kSeqs - 1, g.seq));
+        if (g.take != preTakeId_) { preTakeId_ = g.take; preTake_ = master_[q]; }
+        if (g.discard)
+        {
+            if (preTake_ && master_[q] != preTake_) { master_[q] = preTake_; publish(); stepsEchoReq_ = q == edSeq_; }
+            return;
+        }
+        std::shared_ptr<gs::Seq> s;
+        if (g.kind == gs::kRec)
+        {
+            s = std::make_shared<gs::Seq>();
+            s->steps = std::max(1, std::min(gs::kMaxSteps, (int)std::lround(g.len)));
+        }
+        else s = std::make_shared<gs::Seq>(*master_[q]);
+        gs::addSegment(*s, g, tNotes_.get(), tEvs_.get(), tFads_.get(), ++genCounter_);
+        s->uid = ++uidCounter_;
+        master_[q] = s;
+        publish();
+        if (g.final && q == edSeq_)   // one UNDO step per take (user 2026-12-06: 8 steps)
+        {
+            undo_.push_back(preTake_);
+            if (undo_.size() > 8) undo_.erase(undo_.begin());
+        }
+        if (g.kind == gs::kRec && q == edSeq_) stepsEchoReq_ = true;
+    }
+    void storePass()
+    {
+        bool loaded = false;
+        {
+            std::lock_guard<std::mutex> l(storeMutex_);
+            if (stagePending_)   // a loaded project
+            {
+                stagePending_ = false;
+                loaded = true;
+                for (int q = 0; q < gs::kSeqs && q < (int)staged_.size(); ++q)
+                {
+                    auto p = std::make_shared<gs::Seq>(std::move(staged_[(size_t)q]));
+                    p->uid = ++uidCounter_;
+                    master_[q] = p;
+                }
+                staged_.clear();
+                undo_.clear(); preTake_.reset(); preTakeId_ = 0;
+                publish();
+                stepsEchoReq_ = true;
+            }
+            uint32_t tail = segTail_.load(std::memory_order_relaxed);
+            const uint32_t head = segHead_.load(std::memory_order_acquire);
+            while (tail != head)
+            {
+                const gs::Segment& g = segRing_[tail % kSegRing];
+                mergeSegment(g);
+                consumed_.fetch_add((uint64_t)g.nN + g.eN + g.fN, std::memory_order_release);
+                segTail_.store(++tail, std::memory_order_release);
+            }
+            const int u = undoReq_.load(std::memory_order_acquire);
+            while (undoSeen_ != u)
+            {
+                ++undoSeen_;
+                if (undo_.empty()) continue;
+                master_[edSeq_] = undo_.back();
+                undo_.pop_back();
+                publish();
+                stepsEchoReq_ = true;
+            }
+            retired_.erase(std::remove_if(retired_.begin(), retired_.end(), [this](const gs::SeqPtr& p) {
+                for (const auto& h : hz_) if (h.load() == p.get()) return false;
+                return true; }), retired_.end());
+        }
+        if (changed(kSequence))   // the edited sequence: its UNDO history is dropped (as scalaSeq)
+        {
+            edSeq_ = std::max(0, std::min(gs::kSeqs - 1, getInt(kSequence) - 1));
+            std::lock_guard<std::mutex> l(storeMutex_);
+            undo_.clear();
+            stepsEchoReq_ = true;
+        }
+        // the Steps knob sets the edited sequence's length; not on the first pass or a load (the sequence's own
+        // length wins over the knob's value there, and is echoed below)
+        const bool stepsMoved = changed(kSteps);
+        if (stepsMoved && !loaded && storeInit_)
+        {
+            const int v = std::max(1, std::min(gs::kMaxSteps, getInt(kSteps)));
+            std::lock_guard<std::mutex> l(storeMutex_);
+            if (master_[edSeq_]->steps != v)
+            {
+                auto s = std::make_shared<gs::Seq>(*master_[edSeq_]);
+                s->steps = v;
+                s->uid = ++uidCounter_;
+                master_[edSeq_] = s;
+                publish();
+            }
+        }
+        storeInit_ = true;
+        if (stepsEchoReq_)
+        {
+            stepsEchoReq_ = false;
+            int st;
+            { std::lock_guard<std::mutex> l(storeMutex_); st = master_[edSeq_]->steps; }
+            if (getInt(kSteps) != st) echo(kSteps, (float)st);
+        }
+        const int code = statusCode_.load(std::memory_order_relaxed);
+        if (code != statusShown_) { statusShown_ = code; textNotify(kSeqStatus); }
+    }
+    static const char* statusText(int code)
+    {
+        switch (code)   // user 2026-12-06
+        {
+            case 1: return "Memory full: recording stopped";
+            case 2: return "Max length: recording stopped";
+            case 3: return "REC armed: starts with the MPC";
+            case 4: return "DUB armed: starts with the MPC";
+            default: return "";
+        }
+    }
+
+    // every message to the voices goes through here (audio thread)
+    void outMsg(uint8_t a, uint8_t b, uint8_t c)
+    {
+        ring_.push(a, b, c);
+#ifdef GESTURESEQ_TEST
+        if (testOutOn_) testOut_.push_back({sampleCount_, {a, b, c}});
+#endif
+    }
+
+    // ===== MIDI thread ==========================================================================
+    void midiLoop()
+    {
+        alsa_.open(clientName_, "MIDI Out");
+        while (!quit_.load())
+        {
+            wake_.waitMs(20);
+            uint8_t m[3];
+            int n = 0;
+            while (ring_.pop(m)) { deliver(m); ++n; }
+            while (linnRing_.pop(m)) { deliverLinn(m); ++n; }
+            if (n) alsa_.flush();
+        }
+        uint8_t m[3];
+        while (ring_.pop(m)) deliver(m);
+        for (int c = 0; c < kMaxVoices; ++c) { const uint8_t off[3] = {(uint8_t)(0xB0 | c), 123, 0}; deliver(off); }
+        alsa_.flush();
+        alsa_.close();
+    }
+    void deliverLinn(const uint8_t* m)
+    {
+        alsa_.sendTo(m, linnClient_.load(), 0);
+#ifdef GESTURESEQ_TEST
+        std::lock_guard<std::mutex> l(testMutex_);
+        testLinn_.push_back({m[0], m[1], m[2]});
+#endif
+    }
+    void deliver(const uint8_t* m)
+    {
+        alsa_.send(m);
+#ifdef GESTURESEQ_TEST
+        std::lock_guard<std::mutex> l(testMutex_);
+        testLog_.push_back({m[0], m[1], m[2]});
+#endif
+    }
+
+    // ===== input thread (Direct) =================================================================
+    // Measured on the MPC (2026-12-05, mpeProbe): own ALSA input connected from the LinnStrument, polled every 1 ms,
+    // gets the same events as the track input and the real release velocity. Input Track: disconnected, sleeps.
+    void inLoop()
+    {
+        alsa::Input in;
+        char name[64];
+        std::snprintf(name, sizeof name, "%s In", clientName_);
+        const bool opened = in.open(name, "LinnStrument In");
+        auto lastFind = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+        while (!quit_.load())
+        {
+            if (!opened || getInt(kInput) != 0)
+            {
+                if (in.connectedClient() >= 0) in.disconnect();
+                inConnected_.store(false);
+                uint8_t m[3];
+                while (opened && in.read(m)) {}
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                continue;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastFind >= std::chrono::milliseconds(500))
+            {
+                lastFind = now;
+                const int client = alsa::Output::findClient("LinnStrument");
+                if (client < 0) { if (in.connectedClient() >= 0) in.disconnect(); }
+                else if (client != in.connectedClient()) { if (in.connectFrom(client, 0) < 0) in.disconnect(); }
+                inConnected_.store(in.connectedClient() >= 0);
+            }
+            uint8_t m[3];
+            while (in.read(m)) inRing_.push(m[0], m[1], m[2], rt::monoNs());
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        in.close();
+    }
+
+    // ===== control thread =======================================================================
+    static constexpr int kTickMs = 10, kNotifyTicks = 5, kMaxNotify = 30;
+    void ctlLoop()
+    {
+        int tick = 0;
+        while (!quit_.load())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kTickMs));
+            ctlTick(++tick);
+        }
+        if (pb_ && watching_) pb_->watch_end();
+    }
+public:
+    // one control step (public for the tests)
+    void ctlTick(int tick)
+    {
+        if (dirty_.exchange(false)) rebuild();
+        uiPass();
+        if (pb_) bridgePass();
+        if (tick % 5 == 0) { learnPass(); fetchPass(); }
+        refreshTexts();
+        storePass();
+        if (tick % kNotifyTicks == 0) notifyPass();
+    }
+private:
+    // Reads nothing from disk: the texts are already in memory (picked on this thread or loaded with the project).
+    void rebuild()
+    {
+        scala::Scale scale;
+        scala::Mapping map;
+        bool useKbm;
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            if (!scala::parseScl(scaleText_, scale)) scala::parseScl(kBuiltin12, scale);
+            useKbm = !mapText_.empty() && scala::parseKbm(mapText_, map);
+        }
+        if (!useKbm) map = scala::linearMapping(getInt(kRoot), get(kRootTune));
+        const auto curve = getInt(kCurve) == 1 ? scala::BendCurve::Opx4 : scala::BendCurve::Symmetric;
+        const int pub = published_.load(), use = inUse_.load();
+        int slot = 0;
+        while (slot == pub || slot == use) ++slot;
+        buildMpeTable(scale, map, getInt(kBendUp), getInt(kBendDown), curve, tables_[slot]);
+        published_.store(slot);
+        listsDirty_ = true;
+    }
+
+    // ---- display parameters (as percSeq: write only changes; report them in notifyPass) ----
+    void setDisp(int i, float norm)
+    {
+        if (computed_[i] == norm && getNormalised(i) == norm) return;
+        computed_[i] = norm;
+        if (getNormalised(i) != norm) setNormalised(i, norm);
+        lastSeen_[i] = norm;
+        notify_[i].store(true, std::memory_order_release);
+    }
+    void echo(int i, float plain) { const float n = param(i).toNormalised(plain); setNormalised(i, n); lastSeen_[i] = n; notify_[i].store(true); }
+    void textNotify(int i) { notify_[i].store(true, std::memory_order_release); }
+    int notifyPass()
+    {
+        int sent = 0, i = notifyCursor_;
+        for (int k = 0; k < kNumParams && sent < kMaxNotify; ++k, i = (i + 1) % kNumParams)
+            if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
+        notifyCursor_ = i;
+        return sent;
+    }
+    bool changed(int i) { const float v = getNormalised(i); if (v == lastSeen_[i]) return false; lastSeen_[i] = v; return true; }
+
+    // ---- the lists and buttons ----
+    void uiPass()
+    {
+        // SCALE / MAPPING / PARAM: touches and Q-Link scroll knobs
+        bool scroll = false;
+        int pick = -1;
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            pick = sc_.touch(getNormalised(kScTX), getNormalised(kScTY), &scroll);
+            if (scroll) listsDirty_ = true;
+        }
+        if (pick >= 0) pickScale(pick);
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            pick = mp_.touch(getNormalised(kMpTX), getNormalised(kMpTY), &scroll);
+            if (scroll) listsDirty_ = true;
+        }
+        if (pick >= 0) pickMap(pick);
+        if (getInt(kAsOpen) == 1)
+        {
+            {
+                std::lock_guard<std::mutex> l(textMutex_);
+                pick = pr_.touch(getNormalised(kPrTX), getNormalised(kPrTY), &scroll);
+                if (scroll) listsDirty_ = true;
+            }
+            if (pick >= 0) pickParam(pick);
+        }
+        for (int qs : {kScaleQS, kMapQS, kPrQS})
+            if (changed(qs))
+            {
+                bool moved;
+                {
+                    std::lock_guard<std::mutex> l(textMutex_);
+                    flist::List& L = qs == kScaleQS ? sc_ : (qs == kMapQS ? mp_ : pr_);
+                    moved = L.knob(getNormalised(qs));
+                }
+                if (moved) { echo(qs, 0.5f); listsDirty_ = true; }
+            }
+        // ASSIGN buttons: open the panel for that slot
+        for (int s = 0; s < kSlots; ++s)
+            if (changed(asBtnIdx(s)) && getNormalised(asBtnIdx(s)) >= 0.5f)
+            {
+                echo(asBtnIdx(s), 0);
+                openPanel(s);
+            }
+        if (changed(kAsOpen) && getInt(kAsOpen) == 0) { learnArmed_ = false; echo(kLearn, 0); }
+        if (changed(kLearn))
+        {
+            learnArmed_ = getInt(kLearn) == 1 && pb_ != nullptr;
+            if (!pb_) echo(kLearn, 0);
+            statusAssign();
+        }
+        if (changed(kPopulate) && getInt(kPopulate) == 1) { echo(kPopulate, 0); populateReq_ = true; }
+        // LinnStrument buttons: the LinnStrument thread does the work
+        if (changed(kLightSend) && getInt(kLightSend) == 1) { echo(kLightSend, 0); linnJob_.store(kJobSend); }
+        if (changed(kLightDefault) && getInt(kLightDefault) == 1) { echo(kLightDefault, 0); linnJob_.store(kJobDefault); }
+        if (changed(kSendConfig) && getInt(kSendConfig) == 1) { echo(kSendConfig, 0); linnJob_.store(kJobConfig); }
+        if (changed(kFaders) && getInt(kFaders) != fadersShown_.load()) linnJob_.store(getInt(kFaders) == 1 ? kJobFadersOn : kJobFadersOff);
+        for (int i : {kPattern, kPrimes, kHarm, kSubharm}) if (changed(i)) legendDirty_ = true;
+        if (legendDirty_) { legendDirty_ = false; updateLegend(); }
+        if (changed(kUnlink) && getInt(kUnlink) == 1)   // UNLINK: the slot has no target; Min / Max stay
+        {
+            echo(kUnlink, 0);
+            learnArmed_ = false; echo(kLearn, 0);
+            { std::lock_guard<std::mutex> l(textMutex_); slots_[(size_t)asSlot_] = Slot(); }
+            slotsChanged_.store(true);
+            statusAssign();
+        }
+        for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
+        for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) slotDirty_[s] = textsDirty_ = true; }
+        if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
+    }
+    void openPanel(int s)
+    {
+        { std::lock_guard<std::mutex> l(textMutex_); asSlot_ = s; }
+        echo(kAsOpen, 1);
+        textNotify(kAsTitle);
+        learnArmed_ = false; echo(kLearn, 0);
+        statusAssign();
+        listsDirty_ = true;
+        prShowSlot_ = true;
+    }
+    void statusAssign()
+    {
+        std::lock_guard<std::mutex> l(textMutex_);
+        const Slot& s = slots_[(size_t)asSlot_];
+        if (!pb_) asStatus_ = "paramBridge not loaded";
+        else if (learnArmed_) asStatus_ = "LEARN: move a parameter";
+        else asStatus_ = s.on() ? s.name : "no target";
+        textNotify(kAsText);
+    }
+    void pickScale(int e)
+    {
+        std::string name, text;
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            if (scales_.empty()) { name = "12-EDO"; text = kBuiltin12; }
+            else if (e < (int)scales_.size()) { name = scales_[(size_t)e].name; if (!mpc::readTextFile(scales_[(size_t)e].path, text)) return; }
+            else return;
+        }
+        scala::Scale s;
+        if (!scala::parseScl(text, s)) return;
+        { std::lock_guard<std::mutex> l(textMutex_); scaleName_ = name; scaleText_ = text; }
+        echo(kRowOffset, (float)linn::defaultRowOffset(s.size()));   // user 2026-12-02: recomputed on a scale change
+        rebuild();
+        legendDirty_ = true;
+    }
+    void pickMap(int e)
+    {
+        std::string name, text;
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            if (e > 0 && e - 1 < (int)maps_.size()) { name = maps_[(size_t)e - 1].name; if (!mpc::readTextFile(maps_[(size_t)e - 1].path, text)) return; }
+            else if (e != 0) return;
+        }
+        if (!text.empty()) { scala::Mapping m; if (!scala::parseKbm(text, m)) return; }
+        { std::lock_guard<std::mutex> l(textMutex_); mapName_ = name; mapText_ = text; }
+        rebuild();
+    }
+    // PARAM row e: 0 = [none] (clears the slot), else entry e - 1
+    void pickParam(int e)
+    {
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            Slot& s = slots_[(size_t)asSlot_];
+            if (e == 0) s = Slot();
+            else if (e - 1 < (int)prEntries_.size())
+            {
+                const PrEntry& p = prEntries_[(size_t)e - 1];
+                if (p.id < 0) return;   // a hint row ("use LEARN")
+                s.inst = p.inst; s.id = p.id; s.name = p.name;
+            }
+            else return;
+        }
+        slotsChanged_.store(true);
+        statusAssign();
+    }
+
+    // ---- paramBridge: the voice tracks ----
+    struct PrEntry { int inst = -1, id = -1; std::string name; };
+    void fetchPass()
+    {
+        if (!pb_) return;
+        if (!tracksReq_ && !populateReq_) return;
+        const bool full = populateReq_;
+        tracksReq_ = false; populateReq_ = false;
+        const int first = getInt(kFirstTrack), count = getInt(kVoices);
+        std::array<std::string, kMaxVoices> names;
+        for (int v = 0; v < count; ++v)
+        {
+            char ty[16] = {0}, pn[64] = {0};
+            if (pb_->track_info(first + v, ty, sizeof ty, pn, sizeof pn) != 0) { names[(size_t)v] = "-"; continue; }
+            names[(size_t)v] = pn[0] ? std::string(pn) : std::string(ty);
+        }
+        // the PARAM list: the parameters of voice 1's track
+        std::vector<PrEntry> e;
+        char ty[16] = {0}, pn[64] = {0};
+        if (pb_->track_info(first, ty, sizeof ty, pn, sizeof pn) == 0)
+        {
+            const bool plug = std::strcmp(ty, "plugin") == 0;
+            const int np = plug ? pb_->plug_param_count(first) : -1;
+            if (plug && std::strcmp(pn, "(empty)") == 0) e.push_back({-1, -1, "empty"});
+            else if (plug && np < 0) e.push_back({-1, -1, "built-in: use LEARN"});   // MPC built-in synth: no names (user 2026-12-01)
+            else if (np > 0)
+                for (int k = 0; k < np && k < 4096; ++k)
+                {
+                    char nm[64] = {0};
+                    pb_->plug_param_name(first, k, nm, sizeof nm);
+                    e.push_back({PB_INST_PLUG, PB_PLUG_ID_BASE + k, nm});
+                }
+            else if (std::strcmp(ty, "drum") == 0)
+                for (int i = 0; i < pb_->param_table_count(); ++i)
+                {
+                    int pid = 0; const char* nm = nullptr;
+                    pb_->param_table_entry(i, &pid, &nm, nullptr, nullptr);
+                    if (pid >= 512 && pid <= 553) continue;   // pad parameters: not program-level
+                    e.push_back({PB_INST_PROG, pid, nm ? nm : std::to_string(pid)});
+                }
+            else e.push_back({-1, -1, "use LEARN"});
+        }
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            trackNames_ = names;
+            namesKnown_ = true;
+            prEntries_.swap(e);
+            populated_ = true;
+        }
+        (void)full;
+        listsDirty_ = true;
+        allSlotsDirty();
+    }
+    void learnPass()
+    {
+        if (!pb_) return;
+        if (!learnArmed_) { if (watching_) { pb_->watch_end(); watching_ = false; } return; }
+        if (!watching_) { pb_->watch_begin(); watching_ = true; return; }
+        int tr = 0, in = 0, pid = 0;
+        float val = 0;
+        const int rc = pb_->watch_poll(&tr, &in, &pid, &val);
+        if (rc == -1) { pb_->watch_begin(); return; }
+        if (rc != 1) return;
+        char ty[16] = {0}, pn[64] = {0};
+        pb_->track_info(tr, ty, sizeof ty, pn, sizeof pn);
+        if (in == PB_INST_PLUG && std::strcmp(pn, "gestureSeq") == 0) return;   // our own knobs
+        const int first = getInt(kFirstTrack), count = getInt(kVoices);
+        if (tr < first || tr >= first + count) return;   // only the voice tracks
+        char nm[64] = {0};
+        if (in == PB_INST_PLUG) pb_->plug_param_name(tr, pid - PB_PLUG_ID_BASE, nm, sizeof nm);
+        else if (pb_->version >= 3) pb_->param_name(pid, nm, sizeof nm, nullptr, nullptr);
+        {
+            std::lock_guard<std::mutex> l(textMutex_);
+            Slot& s = slots_[(size_t)asSlot_];
+            // built-in synths have no names in paramBridge: "Param <plugin parameter number>" (user 2026-12-01)
+            s.inst = in; s.id = pid;
+            s.name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : std::to_string(pid));
+        }
+        learnArmed_ = false;
+        echo(kLearn, 0);
+        pb_->watch_end(); watching_ = false;
+        slotsChanged_.store(true);
+        statusAssign();
+    }
+    // At most one write per target per tick (10 ms = 100 Hz, user 2026-12-01), only when the value changed
+    // and the source has sent something since the plugin started.
+    void bridgePass()
+    {
+        const int first = getInt(kFirstTrack), count = getInt(kVoices);
+        const int smoothTicks = (getInt(kSmooth) + kTickMs - 1) / kTickMs;   // 10 ms -> 1 step ... 50 ms -> 5 steps
+        std::array<Slot, kSlots> sl;
+        { std::lock_guard<std::mutex> l(textMutex_); sl = slots_; }
+        for (int s = 0; s < kSlots; ++s)
+        {
+            if (!sl[(size_t)s].on()) continue;
+            const float lo = getInt(minIdx(s)) / (float)kValMax, hi = getInt(maxIdx(s)) / (float)kValMax;
+            for (int v = 0; v < count; ++v)
+            {
+                float src;
+                if (s >= kOldSlots)   // R: the release velocity of the voice's last note-off (Direct only)
+                {
+                    if (getInt(kInput) != 0 || !srcRSeen_[v].load(std::memory_order_acquire)) continue;
+                    src = srcR_[v].load(std::memory_order_relaxed);
+                }
+                else if (s < 6)
+                {
+                    if (!srcSeen_[v].load(std::memory_order_relaxed)) continue;
+                    src = (s < 2 ? srcX_ : (s < 4 ? srcY_ : srcZ_))[v].load(std::memory_order_relaxed);
+                }
+                else
+                {
+                    const int f = (s - 6) / 2;
+                    if (!faderSeen_[f].load(std::memory_order_relaxed)) continue;
+                    src = fader_[f].load(std::memory_order_relaxed);
+                }
+                const float target = lo + (hi - lo) * src;
+                // Smooth (user 2026-12-01): glide to each new value in 10 ms steps (one write per tick, as before)
+                Glide& g = glide_[s][v];
+                if (lastSent_[s][v] < 0.0f || smoothTicks <= 1) { g.left = 0; g.target = target; }
+                else if (target != g.target)
+                {
+                    g.target = target;
+                    g.left = smoothTicks;
+                    g.step = (target - lastSent_[s][v]) / (float)smoothTicks;
+                }
+                float val = target;
+                if (g.left > 0) { val = --g.left == 0 ? g.target : lastSent_[s][v] + g.step; }
+                if (val == lastSent_[s][v]) continue;
+                if (pb_->set(first + v, sl[(size_t)s].inst, sl[(size_t)s].id, val)) lastSent_[s][v] = val;
+#ifdef GESTURESEQ_TEST
+                { std::lock_guard<std::mutex> l(testMutex_); testSets_.push_back({first + v, sl[(size_t)s].id, val}); }
+#endif
+            }
+        }
+    }
+
+    // ---- texts and list rows (control thread) ----
+    void refreshTexts()
+    {
+        if (listsDirty_)
+        {
+            listsDirty_ = false;
+            std::lock_guard<std::mutex> l(textMutex_);
+            // SCALE
+            sc_.rows = kScRows;
+            sc_.count = scales_.empty() ? 1 : (int)scales_.size();
+            int hiS = 0;
+            for (int i = 0; i < (int)scales_.size(); ++i) if (scales_[(size_t)i].name == scaleName_) hiS = i;
+            if (scaleNameShown_ != scaleName_) { scaleNameShown_ = scaleName_; sc_.show(hiS); }
+            sc_.clampScroll();
+            for (int r = 0; r < kScRows; ++r)
+            {
+                const int e = sc_.scroll + r;
+                std::string t = scales_.empty() ? (e == 0 ? "12-EDO" : "") : (e < (int)scales_.size() ? scales_[(size_t)e].name : "");
+                if (t != scRowText_[r]) { scRowText_[r] = t; textNotify(kScRow0 + r); }
+                setDisp(kScSel0 + r, e == hiS && e < sc_.count ? 1.0f : 0.0f);
+            }
+            // MAPPING
+            mp_.rows = kMpRows;
+            mp_.count = 1 + (int)maps_.size();
+            int hiM = 0;
+            for (int i = 0; i < (int)maps_.size(); ++i) if (!mapText_.empty() && maps_[(size_t)i].name == mapName_) hiM = i + 1;
+            if (mapNameShown_ != mapName_) { mapNameShown_ = mapName_; mp_.show(hiM); }
+            mp_.clampScroll();
+            for (int r = 0; r < kMpRows; ++r)
+            {
+                const int e = mp_.scroll + r;
+                std::string t = e == 0 ? "Linear" : (e - 1 < (int)maps_.size() ? maps_[(size_t)e - 1].name : "");
+                if (t != mpRowText_[r]) { mpRowText_[r] = t; textNotify(kMpRow0 + r); }
+                setDisp(kMpSel0 + r, e == hiM ? 1.0f : 0.0f);
+            }
+            // PARAM: [none] + the entries of voice 1's track
+            pr_.rows = kPrRows;
+            pr_.count = populated_ ? 1 + (int)prEntries_.size() : 1;
+            const Slot& s = slots_[(size_t)asSlot_];
+            int hiP = s.on() ? -1 : 0;
+            for (int i = 0; i < (int)prEntries_.size() && s.on(); ++i)
+                if (prEntries_[(size_t)i].id == s.id && prEntries_[(size_t)i].inst == s.inst) hiP = i + 1;
+            if (prShowSlot_) { prShowSlot_ = false; pr_.scroll = hiP > 0 ? hiP : 0; }
+            pr_.clampScroll();
+            for (int r = 0; r < kPrRows; ++r)
+            {
+                const int e = pr_.scroll + r;
+                std::string t;
+                if (!populated_) t = e == 0 ? "touch POPULATE" : "";
+                else t = e == 0 ? "[none]" : (e - 1 < (int)prEntries_.size() ? prEntries_[(size_t)e - 1].name : "");
+                if (t != prRowText_[r]) { prRowText_[r] = t; textNotify(kPrRow0 + r); }
+                setDisp(kPrSel0 + r, populated_ && e == hiP ? 1.0f : 0.0f);
+            }
+            float bx[kBar], by[kBar];
+            for (int l = 0; l < 3; ++l)
+            {
+                const flist::List& L = l == 0 ? sc_ : (l == 1 ? mp_ : pr_);
+                const int base = l == 0 ? kScBar0 : (l == 1 ? kMpBar0 : kPrBar0);
+                L.bar(bx, by);
+                for (int p = 0; p < kBar; ++p) { setDisp(base + 2 * p, bx[p]); setDisp(base + 2 * p + 1, by[p]); }
+            }
+            textNotify(kScaleQS); textNotify(kMapQS); textNotify(kPrQS);
+        }
+        // touched bar pieces go back (marker pads are touchable)
+        for (int l = 0; l < 3; ++l)
+        {
+            const int base = l == 0 ? kScBar0 : (l == 1 ? kMpBar0 : kPrBar0);
+            for (int p = 0; p < 2 * kBar; ++p)
+                if (computed_[base + p] >= 0 && getNormalised(base + p) != computed_[base + p]) { listsDirty_ = true; computed_[base + p] = -1; }
+        }
+        if (textsDirty_)
+        {
+            textsDirty_ = false;
+            std::array<Slot, kSlots> sl;
+            { std::lock_guard<std::mutex> l(textMutex_); sl = slots_; }
+            const int first = getInt(kFirstTrack);
+            for (int s = 0; s < kSlots; ++s)
+            {
+                if (!slotDirty_[s]) continue;   // only the slots whose Min, Max or target changed
+                slotDirty_[s] = false;
+                setDisp(asOnIdx(s), sl[(size_t)s].on() ? 1.0f : 0.0f);
+                std::string mn, mx;
+                if (sl[(size_t)s].on() && pb_)
+                {
+                    char b[64] = {0};
+                    if (pb_->display(first, sl[(size_t)s].inst, sl[(size_t)s].id, getInt(minIdx(s)) / (float)kValMax, b, sizeof b) == 0) mn = b;
+                    b[0] = 0;
+                    if (pb_->display(first, sl[(size_t)s].inst, sl[(size_t)s].id, getInt(maxIdx(s)) / (float)kValMax, b, sizeof b) == 0) mx = b;
+                }
+                std::lock_guard<std::mutex> l(textMutex_);
+                if (mn != minText_[s]) { minText_[s] = mn; textNotify(minIdx(s)); }
+                if (mx != maxText_[s]) { maxText_[s] = mx; textNotify(maxIdx(s)); }
+                textNotify(asNameIdx(s));
+            }
+            statusAssign();
+        }
+        // the status line (two lines: the framework sends at most 31 characters of value text)
+        std::string st, st2;
+        if (!haveFolder_) st = "No /storage/Scales: 12-EDO only";
+        else if (!pb_) st = "paramBridge not loaded: MIDI only";
+        else if (getInt(kInput) == 0 && !inConnected_.load()) st = "Direct: no LinnStrument";   // user 2026-12-05
+        else
+        {
+            const int first = getInt(kFirstTrack), count = getInt(kVoices);
+            st = count == 1 ? "Voices on track " + std::to_string(first)
+                            : "Voices on tracks " + std::to_string(first) + "-" + std::to_string(first + count - 1);
+            std::lock_guard<std::mutex> l(textMutex_);
+            if (namesKnown_)
+            {
+                bool same = true;
+                for (int v = 1; v < count; ++v) same = same && trackNames_[(size_t)v] == trackNames_[0];
+                if (same && count > 1) st2 = trackNames_[0] + " x" + std::to_string(count);
+                else for (int v = 0; v < count; ++v) st2 += (v ? ", " : "") + trackNames_[(size_t)v];
+            }
+        }
+        std::lock_guard<std::mutex> l(textMutex_);
+        if (st2 != status2_) { status2_ = st2; textNotify(kStatus2); }
+        if (st != status_) { status_ = st; textNotify(kStatus); }
+    }
+
+
+    // ===== LinnStrument thread (user 2026-12-02; as linn.lights.js) ==============================
+    // Messages go to the LinnStrument's own port (the sequencer client named "LinnStrument", port 0) through the MIDI
+    // thread, 2 ms apart (as linnkit). Replies to queries (NRPN 299 = parameter) come back as NRPN on channel 1 through
+    // this track's MIDI input (process() stores them in replyVal_).
+    enum { kJobNone = 0, kJobSend, kJobDefault, kJobConfig, kJobFadersOn, kJobFadersOff };
+    static constexpr int kSplitOn = 200, kSplitCur = 201, kSplitPoint = 202, kSpecial = 35, kRight = 100, kNoteLights = 247;
+    static constexpr int kSlot = 2;
+    void linnOut(uint8_t a, uint8_t b, uint8_t c)
+    {
+        linnRing_.push(a, b, c);
+        wake_.post();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    void setNRPN(int prm, int value)
+    {
+        linnOut(0xB0, 99, (uint8_t)(prm >> 7)); linnOut(0xB0, 98, (uint8_t)(prm & 0x7F));
+        linnOut(0xB0, 6, (uint8_t)(value >> 7)); linnOut(0xB0, 38, (uint8_t)(value & 0x7F));
+        linnOut(0xB0, 101, 127); linnOut(0xB0, 100, 127);
+    }
+    // reads parameters (queries); false if any did not answer within timeoutMs
+    bool linnRead(const std::vector<int>& prms, std::vector<int>& out, int timeoutMs = 600)
+    {
+        std::vector<unsigned> gen;
+        for (int p : prms) gen.push_back(replyGen_[p].load(std::memory_order_acquire));
+        for (int p : prms) setNRPN(299, p);
+        out.assign(prms.size(), -1);
+        for (int t = 0; t < timeoutMs && !quit_.load(); t += 10)
+        {
+            bool all = true;
+            for (size_t i = 0; i < prms.size(); ++i)
+            {
+                if (replyGen_[prms[i]].load(std::memory_order_acquire) != gen[i]) out[i] = replyVal_[prms[i]].load(std::memory_order_relaxed);
+                else all = false;
+            }
+            if (all) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    }
+    void setLinnText(std::string& field, int idx, const std::string& t)
+    {
+        { std::lock_guard<std::mutex> l(linnTextMutex_); field = t; }
+        textNotify(idx);
+    }
+    // the split values (on, current, point, left special, right special): dark columns and the FADERS state
+    void applySplit(const std::vector<int>& v)
+    {
+        for (int c = 0; c < 25; ++c) dark_[c] = false;
+        const int on = v[0], cur = v[1], sp = v[2];
+        const bool lf = v[3] == 2, rf = v[4] == 2;
+        if (on == 1 && sp >= 2 && sp <= 25)
+        {
+            if (lf) for (int c = 1; c < sp; ++c) dark_[c - 1] = true;
+            if (rf) for (int c = sp; c <= 25; ++c) dark_[c - 1] = true;
+        }
+        else if (on == 0 && (cur == 1 ? rf : lf)) for (int c = 0; c < 25; ++c) dark_[c] = true;
+        fadersShown_ = on == 1 && rf ? 1 : 0;
+        if (getInt(kFaders) != fadersShown_.load()) echo(kFaders, (float)fadersShown_.load());
+    }
+    bool readSplit()
+    {
+        std::vector<int> v;
+        const bool ok = linnRead({kSplitOn, kSplitCur, kSplitPoint, kSpecial, kSpecial + kRight}, v);
+        if (ok) { applySplit(v); lastSplit_ = v; }
+        else for (int c = 0; c < 25; ++c) dark_[c] = false;
+        return ok;
+    }
+    // the colours of the 8 x 25 pads (row 0 nearest the player) for the current scale, mapping and settings
+    void buildPattern(int col[8][25], int rows[8])
+    {
+        std::string st, mt;
+        { std::lock_guard<std::mutex> l(textMutex_); st = scaleText_; mt = mapText_; }
+        linn::Scl ls;
+        scala::Scale sc;
+        if (!linn::readScl(st, ls) || !scala::parseScl(st, sc)) { linn::readScl(kBuiltin12, ls); scala::parseScl(kBuiltin12, sc); }
+        scala::Mapping map;
+        const bool kbm = !mt.empty() && scala::parseKbm(mt, map);
+        if (!kbm) map = scala::linearMapping(getInt(kRoot), get(kRootTune));
+        const int limits[5] = {3, 5, 7, 11, 13};
+        const std::vector<linn::Swatch> sw = linn::Painter(ls).swatches(getInt(kPattern), limits[std::max(0, std::min(4, getInt(kPrimes)))],
+                                                                       getInt(kHarm) == 1, getInt(kSubharm) == 1);
+        linn::rowStarts(getInt(kRowOffset), map.middleNote, getInt(kBottomLeft), rows);
+        for (int r = 0; r < 8; ++r)
+            for (int c = 0; c < 25; ++c)
+            {
+                const int note = rows[r] + c;
+                int colour = linn::kOff;
+                double cents = 0; int deg = 0;
+                if (note >= 0 && note <= 127 && !dark_[c] && scala::keyCents(sc, map, note, cents, false, &deg) && deg >= 0 && deg < (int)sw.size())
+                    colour = sw[(size_t)deg].colour;
+                col[r][c] = colour;
+            }
+    }
+    void paint(const int col[8][25])
+    {
+        for (int c = 1; c <= 25; ++c)
+            for (int r = 0; r < 8; ++r) { linnOut(0xB0, 20, (uint8_t)c); linnOut(0xB0, 21, (uint8_t)r); linnOut(0xB0, 22, (uint8_t)col[r][c - 1]); }
+    }
+    // SEND (as linn.lights 'send'): MIDI setup of both splits, bend range, row layout, the pattern into slot 2, save
+    void jobSend()
+    {
+        const bool split = readSplit();
+        for (int base : {0, kRight})
+        {
+            setNRPN(base + 0, 1); setNRPN(base + 1, 1);
+            for (int ch = 1; ch <= 16; ++ch) setNRPN(base + 1 + ch, ch == 1 ? 0 : 1);
+            setNRPN(base + 20, 1); setNRPN(base + 24, 1); setNRPN(base + 39, 2); setNRPN(base + 25, 74);
+            setNRPN(base + 27, 1); setNRPN(base + 28, 1);
+        }
+        setNRPN(19, 24); setNRPN(19 + kRight, 24);   // bend range 24 (scalaMPE reads X with 24 pads)
+        int col[8][25], rows[8];
+        buildPattern(col, rows);
+        setNRPN(227, 13);                             // row offset: guitar tuning, the rows below
+        for (int r = 0; r < 8; ++r) setNRPN(263 + r, std::max(0, std::min(127, rows[r])));
+        setNRPN(kNoteLights, 9 + kSlot);
+        paint(col);
+        linnOut(0xB0, 23, kSlot);                     // saves the slot and all settings
+        setLinnText(lightStatus_, kLightStatus, split ? "sent to LinnStrument" : "split not read: all lit");
+    }
+    void jobConfig()
+    {
+        std::string text;
+        if (!mpc::readTextFile(mpc::contentPath("LinnStrument/linnstrument-globals.json"), text))
+        { setLinnText(configStatus_, kConfigStatus, "settings file missing"); return; }
+        int count = 0;
+        size_t pos = 0;
+        while ((pos = text.find("\"param\":", pos)) != std::string::npos)
+        {
+            const int prm = std::atoi(text.c_str() + pos + 8);
+            const size_t vp = text.find("\"value\":", pos);
+            if (vp == std::string::npos) break;
+            const int val = std::atoi(text.c_str() + vp + 8);
+            pos = vp + 8;
+            if (prm < 200 || prm > 270 || prm == 234 || prm == 243 || prm == 245) continue;   // globals only, never these
+            setNRPN(prm, val);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            ++count;
+        }
+        linnOut(0xB0, 23, kSlot);   // save (re-saves light slot 2 and all settings)
+        setLinnText(configStatus_, kConfigStatus, "sent " + std::to_string(count) + " settings, saved");
+    }
+    void jobFaders(bool on)
+    {
+        if (on) { setNRPN(kSplitOn, 1); setNRPN(kSpecial + kRight, 2); setNRPN(kRight + 1, 1); }
+        else { setNRPN(kSpecial + kRight, 0); setNRPN(kSplitOn, 0); }
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        if (!readSplit()) { setLinnText(configStatus_, kConfigStatus, "no answer from LinnStrument"); return; }
+        setLinnText(configStatus_, kConfigStatus, fadersShown_.load() ? "faders on" : "faders off");
+        std::vector<int> v;
+        if (linnRead({kNoteLights}, v) && v[0] == 9 + kSlot)   // repaint so the fader columns are dark or lit
+        {
+            int col[8][25], rows[8];
+            buildPattern(col, rows);
+            paint(col);
+            linnOut(0xB0, 23, kSlot);
+        }
+    }
+    // about once a second: the split; on a change, repaint (unsaved) when slot 2 shows (as linn.lights' poll)
+    void pollSplit()
+    {
+        std::vector<int> v;
+        if (!linnRead({kSplitOn, kSplitCur, kSplitPoint, kSpecial, kSpecial + kRight, kNoteLights}, v)) return;
+        const std::vector<int> sv(v.begin(), v.begin() + 5);
+        if (sv == lastSplit_) return;
+        lastSplit_ = sv;
+        applySplit(sv);
+        if (v[5] != 9 + kSlot) return;
+        int col[8][25], rows[8];
+        buildPattern(col, rows);
+        paint(col);
+    }
+    void linnLoop()
+    {
+        auto lastPoll = std::chrono::steady_clock::now();
+        while (!quit_.load())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            const int job = linnJob_.exchange(kJobNone);
+            const int client = alsa::Output::findClient("LinnStrument");
+            linnClient_.store(client);
+            if (client < 0)
+            {
+                if (job == kJobSend || job == kJobDefault) setLinnText(lightStatus_, kLightStatus, "LinnStrument not found");
+                else if (job != kJobNone) setLinnText(configStatus_, kConfigStatus, "LinnStrument not found");
+                continue;
+            }
+            switch (job)
+            {
+                case kJobSend: jobSend(); break;
+                case kJobDefault: setNRPN(kNoteLights, 0); setLinnText(lightStatus_, kLightStatus, "LinnStrument lights on"); break;
+                case kJobConfig: jobConfig(); break;
+                case kJobFadersOn: jobFaders(true); break;
+                case kJobFadersOff: jobFaders(false); break;
+                default:
+                    if (std::chrono::steady_clock::now() - lastPoll >= std::chrono::milliseconds(1000))
+                    {
+                        lastPoll = std::chrono::steady_clock::now();
+                        pollSplit();
+                    }
+            }
+        }
+    }
+    // the legend of the pattern on two lines of at most 31 characters (the framework's limit)
+    void updateLegend()
+    {
+        const int limits[5] = {3, 5, 7, 11, 13};
+        const std::string t = linn::Painter::legend(getInt(kPattern), limits[std::max(0, std::min(4, getInt(kPrimes)))],
+                                                    getInt(kHarm) == 1, getInt(kSubharm) == 1);
+        std::string a = t, b;
+        if (t.size() > 31)
+        {
+            size_t cut = t.rfind(' ', 31);
+            if (cut == std::string::npos || cut == 0) cut = 31;
+            a = t.substr(0, cut);
+            b = t.substr(cut + (t[cut] == ' ' ? 1 : 0));
+            if (b.size() > 31) b = b.substr(0, 31);
+        }
+        if (!a.empty() && a.back() == ',') a.pop_back();
+        setLinnText(legend1_, kLegend1, a);
+        setLinnText(legend2_, kLegend2, b);
+    }
+
+    // ===== data =================================================================================
+    // file lists (constant after construction)
+    std::vector<rt::FileEntry> scales_, maps_;
+    bool haveFolder_ = false;
+
+    // tables: written by the control thread, read by the audio thread
+    MpeTable tables_[3] = {};
+    std::atomic<int> published_{0}, inUse_{0};
+    std::atomic<bool> dirty_{false}, quit_{false}, slotsChanged_{false};
+    const MpeTable* lastTable_ = nullptr;
+
+    // audio-thread state
+    Voice voices_[kMaxVoices];
+    InCh in_[kInSlots];                                       // input channels 0-15, then the loop slots
+    uint32_t clock_ = 0;
+    bool lastDirect_ = true;                                  // the Input of the last block (Direct = default)
+
+    // expression sources (audio thread -> control thread)
+    std::atomic<float> srcX_[kMaxVoices], srcY_[kMaxVoices], srcZ_[kMaxVoices], fader_[8];
+    std::atomic<bool> srcSeen_[kMaxVoices], faderSeen_[8];
+    std::atomic<float> srcR_[kMaxVoices];                     // release velocity of the voice's last note-off (Direct)
+    std::atomic<bool> srcRSeen_[kMaxVoices];
+
+    // shared texts and targets (textMutex_)
+    std::mutex textMutex_;
+    std::string scaleName_, scaleText_, mapName_, mapText_, scaleNameShown_ = "\x01", mapNameShown_ = "\x01";
+    std::array<Slot, kSlots> slots_;
+    int asSlot_ = 0;
+    std::string status_, status2_, asStatus_;
+    std::string scRowText_[kScRows], mpRowText_[kMpRows], prRowText_[kPrRows];
+    std::string minText_[kSlots], maxText_[kSlots];
+    std::array<std::string, kMaxVoices> trackNames_;
+    bool namesKnown_ = false, populated_ = false;
+    std::vector<PrEntry> prEntries_;
+    flist::List sc_, mp_, pr_;
+
+    // control-thread state
+    float computed_[kNumParams], lastSeen_[kNumParams];
+    float lastSent_[kSlots][kMaxVoices];
+    struct Glide { float target = -1.0f, step = 0.0f; int left = 0; };
+    Glide glide_[kSlots][kMaxVoices];
+    std::atomic<bool> notify_[kNumParams];
+    int notifyCursor_ = 0;
+    bool listsDirty_ = true, textsDirty_ = true, prShowSlot_ = false;
+    bool slotDirty_[kSlots];
+    void allSlotsDirty() { for (bool& d : slotDirty_) d = true; textsDirty_ = true; }
+    bool learnArmed_ = false, watching_ = false, populateReq_ = false, tracksReq_ = true;
+    const PbApi* pb_ = nullptr;
+
+    rt::MsgRing ring_;
+    // LinnStrument (user 2026-12-02)
+    static constexpr int kLinnParams = 300;
+    rt::MsgRing linnRing_;                                    // LinnStrument thread -> MIDI thread
+    std::atomic<int> linnClient_{-1}, linnJob_{0};
+    std::atomic<int> replyVal_[kLinnParams];
+    std::atomic<unsigned> replyGen_[kLinnParams];
+    int nr_[3] = {0, 0, 0};                                   // audio thread: NRPN reply being received
+    bool dark_[25] = {};                                      // LinnStrument thread: fader columns left dark
+    std::vector<int> lastSplit_;
+    std::atomic<int> fadersShown_{0};
+    bool legendDirty_ = true;
+    std::mutex linnTextMutex_;
+    std::string legend1_, legend2_, lightStatus_, configStatus_;
+    std::thread linnThread_;
+    // direct input (0.2.0): input thread -> audio thread, with the arrival time (gestureSeq: the recording position)
+    rt::TimedRing inRing_;
+    std::atomic<bool> inConnected_{false};
+    std::thread inThread_;
+    rt::Wakeup wake_;
+    alsa::Output alsa_;
+    char clientName_[48] = {};
+    std::thread midiThread_, ctlThread_;
+
+    // ---- gestureSeq: the recorder ----
+    // audio thread
+    const MpeTable* curT_ = nullptr;
+    int count_ = 1;
+    float velScale_ = 1.0f;
+    bool sent_ = false;
+    double sr_ = 44100.0, bpm_ = 120.0, qps_ = 0, stepQ_ = 0.25, dU_ = 0, base_ = 0, expectPpq_ = 0, anchorQ_ = 0;
+    double recPos_ = 0, lastLp_ = 0, segStart_ = 0;
+    int frames_ = 0, lastRate_ = -1, curOff_ = 0;
+    bool playing_ = false, wasPlaying_ = false, playOn_ = true, silent_ = false, curEmpty_ = true, jumped_ = false;
+    bool btnInit_ = false, segOpen_ = false;
+    uint64_t sampleCount_ = 0;
+    rt::SampleClock sclock_;
+    const StoreSlot* store_ = nullptr;
+    const gs::Seq* curSeq_ = nullptr;
+    uint64_t curUid_ = 0;
+    uint32_t lastGen_ = 0;
+    int eng_ = 0, pendSeq_ = 0, len_ = 0, recMode_ = 0, armed_ = 0, pendLen_ = 0, stickyStatus_ = 0;
+    int64_t passIdx_ = 0;
+    uint32_t takeId_ = 0, pendTake_ = 0;
+    size_t noteCur_ = 0, fadCur_ = 0;
+    LoopNote loop_[kLoopSlots];
+    bool liveMute_[gs::kFaders] = {};
+    uint8_t latchMask_ = 0;
+    float btnSeen_[kNumParams - kSequence];
+    Item items_[kMaxItems];
+    uint32_t rngState_ = 0x9E3779B9u;
+    // the take buffer (audio thread writes; the control thread reads closed segments)
+    std::unique_ptr<gs::TNote[]> tNotes_;
+    std::unique_ptr<gs::TEv[]> tEvs_;
+    std::unique_ptr<gs::TFad[]> tFads_;
+    uint32_t tn_ = 0, te_ = 0, tf_ = 0;
+    int openTake_[16];
+    struct Held { int ch, key, vel; };
+    Held held_[16];
+    int heldN_ = 0;
+    gs::Segment seg_;
+    gs::Segment segRing_[kSegRing];
+    std::atomic<uint32_t> segHead_{0}, segTail_{0};
+    uint64_t recorded_ = 0;
+    std::atomic<uint64_t> consumed_{0};
+    std::atomic<int> statusCode_{0}, undoReq_{0};
+    std::atomic<const gs::Seq*> hz_[kLoopSlots];             // loop notes' sequences (hazards)
+    // the store (control thread; storeMutex_ also for the UI thread's save / load)
+    StoreSlot stSlots_[3];
+    std::atomic<int> stPub_{0}, stUse_{0};
+    std::atomic<uint32_t> storeUsed_{0};
+    std::mutex storeMutex_;
+    gs::SeqPtr master_[gs::kSeqs];
+    std::vector<gs::SeqPtr> retired_, undo_;
+    gs::SeqPtr preTake_;
+    uint64_t uidCounter_ = 0;
+    uint32_t genCounter_ = 0, preTakeId_ = 0;
+    int edSeq_ = 0, undoSeen_ = 0, statusShown_ = -1;
+    bool stepsEchoReq_ = true, storeInit_ = false;
+    std::vector<gs::Seq> staged_;
+    bool stagePending_ = false;
+
+#ifdef GESTURESEQ_TEST
+public:
+    std::mutex testMutex_;
+    std::vector<std::array<uint8_t, 3>> testLog_, testLinn_;
+    struct TestSet { int track, id; float value; };
+    std::vector<TestSet> testSets_;
+    const MpeTable& tableForTest() { return tables_[published_.load()]; }
+    void testLinnJob(int job) { linnClient_.store(99); if (job == 1) jobSend(); else if (job == 3) jobConfig(); }
+    int testReply(int prm) { return replyVal_[prm].load(); }
+    void testPattern(int col[8][25], int rows[8]) { buildPattern(col, rows); }
+    void testLegend() { updateLegend(); }
+    void testSetBridge(const PbApi* api) { pb_ = api; tracksReq_ = true; }
+    // the direct input: a message as the input thread queues it; the connection state the status shows
+    void testDirect(uint8_t a, uint8_t b, uint8_t c) { inRing_.push(a, b, c, testClock_ ? testTimeOf(sampleCount_) : rt::monoNs()); }
+    // gestureSeq: a steady test clock (sample n is at 1 s + n / rate), a direct message at a given sample
+    bool testClock_ = false;
+    struct TestOut { uint64_t block; std::array<uint8_t, 3> m; };
+    bool testOutOn_ = false;
+    std::vector<TestOut> testOut_;   // the audio thread's messages with their block's first sample
+    int64_t testTimeOf(uint64_t sample) const { return (int64_t)((double)sample * 1e9 / sr_) + 1000000000LL; }
+    void testDirectAt(uint8_t a, uint8_t b, uint8_t c, uint64_t sample) { inRing_.push(a, b, c, testTimeOf(sample) + 500); }
+    uint64_t testSample() const { return sampleCount_; }
+    void testStore() { storePass(); }
+    gs::SeqPtr testSeq(int q) { std::lock_guard<std::mutex> l(storeMutex_); return master_[q]; }
+    int testRecMode() const { return recMode_; }
+    int testArmed() const { return armed_; }
+    int testEng() const { return eng_; }
+    double testLoopPos() const { return lastLp_; }
+    void testDirectConnected(bool on) { inConnected_.store(on); }
+    void testAssign(int s, int inst, int idv, const char* name)
+    {
+        { std::lock_guard<std::mutex> l(textMutex_); slots_[(size_t)s].inst = inst; slots_[(size_t)s].id = idv; slots_[(size_t)s].name = name; }
+        slotsChanged_.store(true);
+    }
+    std::string testText(int i) { std::string s; formatValue(i, get(i), s); return s; }
+    static constexpr int kTestMin0 = kMin0, kTestMax0 = kMax0, kTestScTX = kScTX, kTestScRow0 = kScRow0,
+                         kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
+                         kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumParams,
+                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumParams,
+                         kTestSequence = kSequence, kTestSteps = kSteps, kTestRate = kRate, kTestRec = kRec, kTestDub = kDub, kTestPlay = kPlay, kTestStop = kStop, kTestSnap = kSnap, kTestUndo = kUndo, kTestSeqStatus = kSeqStatus;
+#endif
+};
+
+MPC_PLUGIN_ENTRY(GestureSeq)

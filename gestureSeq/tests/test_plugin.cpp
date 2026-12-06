@@ -1,0 +1,573 @@
+// Unit tests for gestureSeq (the scalaMPE part) (runs on the Mac/Linux build machine, no ALSA, no paramBridge: a fake API).
+// Build + run: sh tests/run.sh
+#define GESTURESEQ_TEST 1
+#include "../src/GestureSeq.cpp"
+
+#include <cstdio>
+#include <cstdlib>
+
+static int g_fail = 0;
+#define CHECK(cond, ...) do { if (!(cond)) { ++g_fail; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+using Msg = std::array<uint8_t, 3>;
+
+static void waitMidi() { std::this_thread::sleep_for(std::chrono::milliseconds(40)); }
+
+static std::vector<Msg> takeLog(GestureSeq& p)
+{
+    waitMidi();
+    std::lock_guard<std::mutex> l(p.testMutex_);
+    auto v = p.testLog_;
+    p.testLog_.clear();
+    return v;
+}
+
+// the 0.1.0 tests use the track input (0.2.0 default: Direct)
+static void trackInput(GestureSeq& p) { p.setNormalised(GestureSeq::kTestInput, 1.0f); }
+
+static void run(GestureSeq& p, std::vector<mpc::MidiEvent> ev)
+{
+    float l[64] = {}, r[64] = {};
+    float* outs[2] = {l, r};
+    mpc::ProcessContext ctx;
+    ctx.outputs = outs; ctx.numOutputs = 2; ctx.numFrames = 64;
+    ctx.midi = ev.data(); ctx.numMidiEvents = (int)ev.size();
+    p.process(ctx);
+}
+
+static mpc::MidiEvent ev3(int status, int ch, int a, int b) { mpc::MidiEvent e; e.size = 3; e.data[0] = (uint8_t)(status | ch); e.data[1] = (uint8_t)a; e.data[2] = (uint8_t)b; return e; }
+static mpc::MidiEvent on(int ch, int key, int vel = 100) { return ev3(0x90, ch, key, vel); }
+static mpc::MidiEvent off(int ch, int key) { return ev3(0x80, ch, key, 64); }
+static mpc::MidiEvent bend(int ch, int v) { const int x = v + 8192; return ev3(0xE0, ch, x & 0x7F, x >> 7); }
+static mpc::MidiEvent cc(int ch, int n, int v) { return ev3(0xB0, ch, n, v); }
+static mpc::MidiEvent at(int ch, int v) { mpc::MidiEvent e; e.size = 2; e.data[0] = (uint8_t)(0xD0 | ch); e.data[1] = (uint8_t)v; return e; }
+
+static int bendOfMsg(const Msg& m) { return (m[1] | (m[2] << 7)) - 8192; }
+static std::vector<Msg> onChannel(const std::vector<Msg>& v, int ch) { std::vector<Msg> o; for (auto& m : v) if ((m[0] & 15) == ch) o.push_back(m); return o; }
+
+// a fake paramBridge: records set() calls, plugin tracks with 8 parameters
+static std::vector<std::array<float, 3>> g_sets;
+static int f_set(int t, int, int id, float v) { g_sets.push_back({(float)t, (float)id, v}); return 1; }
+static int f_get(int, int, int, float* v) { *v = 0; return 0; }
+static int f_count() { return 8; }
+static bool g_builtin = false;   // the voice tracks hold a built-in synth (no parameter names)
+static int f_info(int t, char* ty, int tl, char* pn, int pl)
+{
+    std::snprintf(ty, (size_t)tl, "plugin");
+    if (g_builtin) std::snprintf(pn, (size_t)pl, "TubeSynth"); else std::snprintf(pn, (size_t)pl, "Synth%d", t);
+    return 0;
+}
+static int f_ppc(int) { return g_builtin ? -1 : 8; }
+static int f_ppn(int t, int k, char* o, int l) { if (g_builtin) { if (l > 0) o[0] = 0; return -1; } if (t == 7) std::snprintf(o, (size_t)l, "Q%d", k); else std::snprintf(o, (size_t)l, "P%d", k); return 0; }
+static int f_ptc() { return 0; }
+static int f_pte(int, int*, const char**, int*, int*) { return -1; }
+static int f_disp(int, int, int, float v, char* o, int l) { std::snprintf(o, (size_t)l, "%.2f", v); return 0; }
+static int f_wb() { return 0; }
+static std::vector<std::array<int, 3>> g_moves;   // LEARN: moves the fake watch reports (track, inst, id)
+static int f_wp(int* t, int* in, int* id, float* v)
+{
+    if (g_moves.empty()) return 0;
+    *t = g_moves[0][0]; *in = g_moves[0][1]; *id = g_moves[0][2]; *v = 0.5f;
+    g_moves.erase(g_moves.begin());
+    return 1;
+}
+static void f_we() {}
+static int f_pn(int, char* o, int l, int*, int*) { std::snprintf(o, (size_t)l, "x"); return 0; }
+static const PbApi g_fake = {3, f_set, f_get, f_count, f_info, f_ppc, f_ppn, f_ptc, f_pte, f_disp, f_wb, f_wp, f_we, f_pn};
+
+// touch the pad of a list: press at row r (from the top), then lift (MPC resets X, then Y)
+static void tap(GestureSeq& p, int tx, int rows, int r, int& tick)
+{
+    const float ph = flist::padHeight(rows);
+    const float y = 1.0f - (r * flist::kPitch + 20.0f) / ph;
+    p.setNormalised(tx, 0.5f); p.setNormalised(tx + 1, y); p.ctlTick(++tick);
+    p.setNormalised(tx, 0.0f); p.ctlTick(++tick);
+    p.setNormalised(tx + 1, 0.0f); p.ctlTick(++tick);
+}
+
+int main()
+{
+    const std::string scales = std::string(std::getenv("SCALES_DIR") ? std::getenv("SCALES_DIR") : "");
+    setenv("MPC_SCALES_DIR", scales.c_str(), 1);
+
+    // --- 1. slide maths (22edo, linear on 60) -----------------------------------------------------------------
+    {
+        std::string text; scala::Scale s;
+        CHECK(mpc::readTextFile(scales + "/22edo.scl", text) && scala::parseScl(text, s), "22edo parse");
+        MpeTable t;
+        buildMpeTable(s, scala::linearMapping(60, 0), 24, 24, scala::BendCurve::Symmetric, t);
+        const double step = 1200.0 / 22 / 100.0;   // semitones per pad
+        CHECK(std::fabs(slidePitch(t, 60, 0) - 60) < 1e-4, "pad 60 = 60");
+        CHECK(std::fabs(slidePitch(t, 60, 1) - (60 + step)) < 1e-4, "one pad up = one step: %f", slidePitch(t, 60, 1));
+        CHECK(std::fabs(slidePitch(t, 60, 0.5f) - (60 + step / 2)) < 1e-4, "half pad");
+        CHECK(std::fabs(slidePitch(t, 60, -3) - (60 - 3 * step)) < 1e-4, "three pads down");
+        // a slide lands on the pitch of the pad it ends on
+        for (int k = 50; k < 80; ++k)
+            for (int d = -5; d <= 5; ++d)
+                CHECK(std::fabs(slidePitch(t, k, (float)d) - t.pitch[k + d + MpeTable::kExt]) < 1e-4, "land %d %+d", k, d);
+        // bend value: struck key 61 (60 + 1 step, note 61 -> resid), slide 2 pads up
+        const int note = t.note[61];
+        const int b = bendOf(t, 61, note, 2.0f);
+        const double want = (60 + 3 * step - note) * 8192.0 / 24;
+        CHECK(std::abs(b - (int)std::lround(want)) <= 1, "bend %d want %.1f", b, want);
+    }
+    // --- 2. clamp: ji_7 (large steps), 24 pads up exceeds +24 semitones ------------------------------------------
+    {
+        std::string text; scala::Scale s;
+        CHECK(mpc::readTextFile(scales + "/ji_7.scl", text) && scala::parseScl(text, s), "ji_7 parse");
+        MpeTable t;
+        buildMpeTable(s, scala::linearMapping(60, 0), 24, 24, scala::BendCurve::Symmetric, t);
+        CHECK(slidePitch(t, 60, 24) - 60 > 24, "ji_7: 24 pads > 24 semitones (%f)", slidePitch(t, 60, 24) - 60);
+        CHECK(bendOf(t, 60, t.note[60], 24) == 8191, "clamped up: %d", bendOf(t, 60, t.note[60], 24));
+        CHECK(bendOf(t, 60, t.note[60], -24) == -8192, "clamped down: %d", bendOf(t, 60, t.note[60], -24));
+        // OPx-4 curve: up is value / 8064
+        buildMpeTable(s, scala::linearMapping(60, 0), 24, 24, scala::BendCurve::Opx4, t);
+        CHECK(std::abs(bendOf(t, 60, 60, 0.0f)) == 0, "no slide, no bend");
+    }
+
+    // --- 3. plugin: voices, order, stealing, expression --------------------------------------------------------
+    {
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        p.ctlTick(++tick);
+        takeLog(p);
+        // the LinnStrument sends bend, CC 74, pressure before the note-on (the MPC keeps the order)
+        run(p, {bend(4, 0), cc(4, 74, 90), at(4, 0)});
+        run(p, {on(4, 62, 100)});
+        auto log = takeLog(p);
+        CHECK(log.size() == 4, "note-on sends 4 messages, got %zu", log.size());
+        if (log.size() == 4)
+        {
+            CHECK(log[0][0] == 0xE0 && bendOfMsg(log[0]) == 0, "bend first, centred (12-edo): %02x %d", log[0][0], bendOfMsg(log[0]));
+            CHECK(log[1][0] == 0xB0 && log[1][1] == 74 && log[1][2] == 90, "CC 74 held back: %02x %d %d", log[1][0], log[1][1], log[1][2]);
+            CHECK(log[2][0] == 0xD0 && log[2][1] == 0, "pressure");
+            CHECK(log[3][0] == 0x90 && log[3][1] == 62 && log[3][2] == 100, "note-on on voice 1 (ch 1)");
+        }
+        // a slide of one pad (bend 8191/24) on 12-edo = one semitone
+        run(p, {bend(4, (int)std::lround(8191.0 / 24))});
+        log = takeLog(p);
+        CHECK(log.size() == 1 && log[0][0] == 0xE0 && std::abs(bendOfMsg(log[0]) - 341) <= 1, "one pad = +1 semitone = 341");
+        // expression on the note's channel goes to its voice
+        run(p, {at(4, 77), cc(4, 74, 10)});
+        log = takeLog(p);
+        CHECK(log.size() == 2 && log[0][0] == 0xD0 && log[0][1] == 77 && log[1][0] == 0xB0 && log[1][2] == 10, "Z and Y forwarded");
+        // a second and third note: voices 2 and 3 (free voices idle longest: never used = 0)
+        run(p, {on(5, 64)}); run(p, {on(6, 67)});
+        log = takeLog(p);
+        int ons[3] = {0, 0, 0};
+        for (auto& m : log) if ((m[0] & 0xF0) == 0x90) { const int c = m[0] & 15; if (c < 3) ++ons[c]; }
+        CHECK(ons[1] == 1 && ons[2] == 1, "notes on voices 2 and 3");
+        // a 4th note with 3 voices: the oldest (voice 1) is stolen
+        run(p, {on(7, 69)});
+        log = takeLog(p);
+        CHECK(log.size() >= 2 && log[0][0] == 0x80 && log[0][1] == 62, "steal: note-off of voice 1 first (note %d)", log.empty() ? -1 : log[0][1]);
+        CHECK(!log.empty() && log.back()[0] == 0x90 && log.back()[1] == 69, "then the new note on voice 1");
+        // the stolen note's channel is unlinked: its expression goes nowhere
+        run(p, {at(4, 55)});
+        CHECK(takeLog(p).empty(), "stolen channel unlinked");
+        // release voice 2, then voice 3; a new note takes voice 2 (idle longest)
+        run(p, {off(5, 64)}); run(p, {off(6, 67)});
+        takeLog(p);
+        run(p, {on(8, 60)});
+        log = takeLog(p);
+        CHECK(!log.empty() && log.back()[0] == 0x91, "idle longest: voice 2 (%02x)", log.empty() ? 0 : log.back()[0]);
+        // faders go to every voice channel
+        run(p, {cc(0, 3, 99)});
+        log = takeLog(p);
+        CHECK(log.size() == 3 && onChannel(log, 0).size() == 1 && onChannel(log, 2).size() == 1 && log[0][1] == 3 && log[0][2] == 99, "fader to 3 channels");
+        // F3 CC = 22: fader 3 goes out as CC 22; Off: no MIDI
+        p.setNormalised(GestureSeq::kTestOutCC0 + 2, p.param(GestureSeq::kTestOutCC0 + 2).toNormalised(22));
+        run(p, {cc(0, 3, 50)});
+        log = takeLog(p);
+        CHECK(log.size() == 3 && log[0][1] == 22 && log[0][2] == 50, "fader 3 remapped to CC 22");
+        CHECK(p.testText(GestureSeq::kTestOutCC0 + 2) == "22", "value text '%s'", p.testText(GestureSeq::kTestOutCC0 + 2).c_str());
+        p.setNormalised(GestureSeq::kTestOutCC0 + 2, p.param(GestureSeq::kTestOutCC0 + 2).toNormalised(-1));
+        run(p, {cc(0, 3, 51)});
+        CHECK(takeLog(p).empty(), "fader 3 Off: no MIDI");
+        CHECK(p.testText(GestureSeq::kTestOutCC0 + 2) == "Off", "Off text");
+        CHECK(p.testText(GestureSeq::kTestOutCC0) == "1", "F1 CC default 1");
+        // CC 74 on channel 1 is not a fader and not forwarded
+        run(p, {cc(0, 74, 5)});
+        CHECK(takeLog(p).empty(), "ch 1 CC 74 ignored");
+        // all notes off
+        run(p, {cc(0, 123, 0)});
+        log = takeLog(p);
+        int offs = 0;
+        for (auto& m : log) if ((m[0] & 0xF0) == 0x80) ++offs;
+        CHECK(offs == 2, "all notes off releases the 2 held voices (%d)", offs);
+        // Voices 1: mono, last note wins
+        p.setNormalised(GestureSeq::kTestVoices, p.param(GestureSeq::kTestVoices).toNormalised(1));
+        run(p, {on(2, 60)}); run(p, {on(3, 62)});
+        log = takeLog(p);
+        CHECK(log.size() >= 2 && log[log.size() - 2][0] == 0x80 && log.back()[0] == 0x90 && log.back()[1] == 62, "mono: last note");
+        run(p, {cc(0, 123, 0)});
+        takeLog(p);
+    }
+
+    // --- 4. paramBridge: Z1 -> parameter 2 of each voice track, at most one write per tick ------------------------
+    {
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&g_fake);
+        p.ctlTick(++tick);
+        p.testAssign(4, PB_INST_PLUG, PB_PLUG_ID_BASE + 2, "P2");
+        p.ctlTick(++tick);
+        g_sets.clear();
+        p.ctlTick(++tick);
+        CHECK(g_sets.empty(), "no write before the source sent anything");
+        run(p, {on(2, 60)});
+        for (int k = 1; k <= 5; ++k) run(p, {at(2, k * 20)});   // 5 pressure values within one tick
+        p.ctlTick(++tick);
+        CHECK(g_sets.size() == 1, "one write per tick per target, got %zu", g_sets.size());
+        if (!g_sets.empty())
+        {
+            CHECK((int)g_sets[0][0] == 2 && (int)g_sets[0][1] == PB_PLUG_ID_BASE + 2, "track 2 (First Track), id");
+            CHECK(std::fabs(g_sets[0][2] - 100 / 127.0f) < 1e-5, "last value %.4f", g_sets[0][2]);
+        }
+        g_sets.clear();
+        p.ctlTick(++tick);
+        CHECK(g_sets.empty(), "unchanged: no write");
+        // Smooth 40 ms: a jump glides in 4 writes, one per tick
+        p.setNormalised(GestureSeq::kTestSmooth, p.param(GestureSeq::kTestSmooth).toNormalised(40));
+        run(p, {at(2, 0)});
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
+        g_sets.clear();
+        run(p, {at(2, 127)});
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
+        CHECK(g_sets.size() == 4, "glide in 4 writes, got %zu", g_sets.size());
+        if (g_sets.size() == 4)
+            CHECK(std::fabs(g_sets[0][2] - 0.25f) < 1e-4 && std::fabs(g_sets[1][2] - 0.5f) < 1e-4 && g_sets[3][2] == 1.0f,
+                  "glide values %.3f %.3f %.3f %.3f", g_sets[0][2], g_sets[1][2], g_sets[2][2], g_sets[3][2]);
+        CHECK(p.testText(GestureSeq::kTestSmooth) == "40 ms", "Smooth text '%s'", p.testText(GestureSeq::kTestSmooth).c_str());
+        p.setNormalised(GestureSeq::kTestSmooth, 0.0f);
+        CHECK(p.testText(GestureSeq::kTestSmooth) == "Off", "Smooth Off text");
+        run(p, {at(2, 100)});
+        p.ctlTick(++tick);
+        g_sets.clear();
+        // Min / Max: 200..600
+        p.setNormalised(GestureSeq::kTestMin0 + 4, 0.2f); p.setNormalised(GestureSeq::kTestMax0 + 4, 0.6f);
+        run(p, {at(2, 127)});
+        p.ctlTick(++tick);
+        CHECK(g_sets.size() == 1 && std::fabs(g_sets[0][2] - 0.6f) < 1e-4, "Max 600 at full pressure");
+        // a second voice writes to track 3
+        g_sets.clear();
+        run(p, {on(3, 64)});
+        p.ctlTick(++tick);
+        bool t3 = false;
+        for (auto& s : g_sets) if ((int)s[0] == 3) t3 = true;
+        CHECK(t3, "voice 2 -> track 3");
+        // faders: F2.1 on all voice tracks
+        p.testAssign(6 + 2, PB_INST_PLUG, PB_PLUG_ID_BASE + 5, "P5");
+        p.ctlTick(++tick);
+        g_sets.clear();
+        run(p, {cc(0, 2, 127)});
+        p.ctlTick(++tick);
+        int n5 = 0;
+        for (auto& s : g_sets) if ((int)s[1] == PB_PLUG_ID_BASE + 5 && s[2] == 1.0f) ++n5;
+        CHECK(n5 == 3, "fader 2 on the 3 voice tracks (%d)", n5);
+        // the status line names the voice tracks
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
+        const std::string st = p.testText(GestureSeq::kTestStatus);
+        CHECK(st == "Voices on tracks 2-4", "status '%s'", st.c_str());
+        const std::string st2 = p.testText(GestureSeq::kTestStatus2);
+        CHECK(st2 == "Synth2, Synth3, Synth4", "status 2 '%s'", st2.c_str());
+        run(p, {cc(0, 123, 0)});
+    }
+
+    // --- 5. the SCALE list: a tap picks a scale; state round trip ------------------------------------------------
+    {
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
+        // the shared folder (sorted): 12-edo, 22edo, 31-edo, ji_7 (test fixture)
+        CHECK(p.testText(GestureSeq::kTestScRow0) == "12-edo", "row 1 '%s'", p.testText(GestureSeq::kTestScRow0).c_str());
+        CHECK(p.getInt(GestureSeq::kTestScSel0) == 1, "12-edo picked at start");
+        tap(p, GestureSeq::kTestScTX, 7, 1, tick);   // row 2 = 22edo
+        p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestScSel0 + 1) == 1 && p.getInt(GestureSeq::kTestScSel0) == 0, "22edo picked");
+        const MpeTable& t = p.tableForTest();
+        CHECK(std::fabs(t.pitch[61 + MpeTable::kExt] - (60 + 1200.0 / 22 / 100)) < 1e-3, "table is 22edo");
+        std::vector<uint8_t> st;
+        p.saveExtraState(st);
+        GestureSeq q;
+        trackInput(q);
+        q.loadExtraState(st.data(), st.size());
+        for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
+        CHECK(std::fabs(q.tableForTest().pitch[61 + MpeTable::kExt] - (60 + 1200.0 / 22 / 100)) < 1e-3, "state keeps 22edo");
+        CHECK(q.getInt(GestureSeq::kTestScSel0 + 1) == 1, "loaded: 22edo picked in the list");
+    }
+
+    // --- 6. no shared folder: built-in 12-EDO and the status text ----------------------------------------------
+    {
+        setenv("MPC_SCALES_DIR", "/nonexistent-scalampe", 1);
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
+        CHECK(p.testText(GestureSeq::kTestStatus) == "No /storage/Scales: 12-EDO only", "status '%s'", p.testText(GestureSeq::kTestStatus).c_str());
+        CHECK(p.testText(GestureSeq::kTestScRow0) == "12-EDO", "built-in row");
+        CHECK(std::fabs(p.tableForTest().pitch[61 + MpeTable::kExt] - 61) < 1e-3, "12-EDO table");
+    }
+
+    // --- 7. the assign path: ASSIGN button -> panel -> PARAM row; [none]; save / load of the targets ----------------
+    {
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&g_fake);
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);   // names fetched (track 2 = voice 1)
+        p.setNormalised(GestureSeq::kTestAsBtn0 + 2, 1.0f);   // Y1
+        p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestAsOpen) == 1, "ASSIGN opens the panel");
+        CHECK(p.getInt(GestureSeq::kTestAsBtn0 + 2) == 0, "the button goes back to 0");
+        CHECK(p.testText(GestureSeq::kTestPrRow0) == "[none]" && p.testText(GestureSeq::kTestPrRow0 + 1) == "P0", "PARAM rows '%s' '%s'",
+              p.testText(GestureSeq::kTestPrRow0).c_str(), p.testText(GestureSeq::kTestPrRow0 + 1).c_str());
+        tap(p, GestureSeq::kTestPrTX, 9, 3, tick);   // row 4 = P2
+        p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestAsOn0 + 2) == 1, "Y1 assigned (amber)");
+        CHECK(p.testText(GestureSeq::kTestAsName0 + 2) == "P2", "Y1 name '%s'", p.testText(GestureSeq::kTestAsName0 + 2).c_str());
+        std::vector<uint8_t> st;
+        p.saveExtraState(st);
+        tap(p, GestureSeq::kTestPrTX, 9, 0, tick);   // [none]
+        p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestAsOn0 + 2) == 0 && p.testText(GestureSeq::kTestAsName0 + 2) == "-", "[none] clears");
+        GestureSeq q;
+        trackInput(q);
+        q.testSetBridge(&g_fake);
+        q.loadExtraState(st.data(), st.size());
+        for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
+        CHECK(q.getInt(GestureSeq::kTestAsOn0 + 2) == 1 && q.testText(GestureSeq::kTestAsName0 + 2) == "P2", "target kept by the state");
+        g_sets.clear();
+        run(q, {on(2, 60), cc(2, 74, 127)});
+        q.ctlTick(++tick);
+        CHECK(g_sets.size() == 1 && (int)g_sets[0][1] == PB_PLUG_ID_BASE + 2 && g_sets[0][2] == 1.0f, "loaded target writes");
+        run(q, {cc(0, 123, 0)});
+    }
+
+    // --- 8. LEARN: a move on a voice track is taken, a move on another track is not ---------------------------------
+    {
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&g_fake);
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
+        p.setNormalised(GestureSeq::kTestAsBtn0 + 0, 1.0f);   // X1
+        p.ctlTick(++tick);
+        p.setNormalised(GestureSeq::kTestLearn, 1.0f);
+        g_moves = {{9, PB_INST_PLUG, PB_PLUG_ID_BASE + 1}, {3, PB_INST_PLUG, PB_PLUG_ID_BASE + 4}};   // track 9: not a voice track
+        for (int k = 0; k < 20; ++k) p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestAsOn0) == 1 && p.testText(GestureSeq::kTestAsName0) == "P4", "LEARN took track 3's P4: '%s'",
+              p.testText(GestureSeq::kTestAsName0).c_str());
+        CHECK(p.getInt(GestureSeq::kTestLearn) == 0, "LEARN off after a move");
+        // UNLINK clears the target, keeps Min / Max
+        p.setNormalised(GestureSeq::kTestMin0, 0.3f);
+        p.setNormalised(GestureSeq::kTestUnlink, 1.0f);
+        p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestAsOn0) == 0 && p.testText(GestureSeq::kTestAsName0) == "-", "UNLINK clears X1");
+        CHECK(p.getInt(GestureSeq::kTestUnlink) == 0 && std::fabs(p.getNormalised(GestureSeq::kTestMin0) - 0.3f) < 1e-6, "UNLINK back to 0, Min kept");
+        CHECK(g_moves.empty(), "both moves seen");
+    }
+
+    // --- 9. MAPPING: a tap picks the .kbm; Linear again ------------------------------------------------------------
+    {
+        setenv("MPC_SCALES_DIR", scales.c_str(), 1);
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestMpSel0) == 1, "Linear at start");
+        tap(p, GestureSeq::kTestMpTX, 2, 1, tick);   // 31edo.kbm
+        p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestMpSel0 + 1) == 1 && p.getInt(GestureSeq::kTestMpSel0) == 0, "31edo.kbm picked");
+        std::string text; scala::Mapping m;
+        CHECK(mpc::readTextFile(scales + "/31edo.kbm", text) && scala::parseKbm(text, m), "kbm parse");
+        std::string sct; scala::Scale sc;
+        mpc::readTextFile(scales + "/12-edo.scl", sct); scala::parseScl(sct, sc);
+        const double want = scala::keyPitch(sc, m, 62);
+        CHECK(std::fabs(p.tableForTest().pitch[62 + MpeTable::kExt] - want) < 1e-3, "table uses the kbm (%f vs %f)",
+              p.tableForTest().pitch[62 + MpeTable::kExt], want);
+        tap(p, GestureSeq::kTestMpTX, 2, 0, tick);
+        p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestMpSel0) == 1, "Linear again");
+        CHECK(std::fabs(p.tableForTest().pitch[62 + MpeTable::kExt] - 62) < 1e-3, "linear table");
+    }
+
+    // --- 10. built-in synths on the voice tracks: 'TubeSynth x3', PARAM row 'built-in: use LEARN' ----------------------
+    {
+        g_builtin = true;
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&g_fake);
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
+        CHECK(p.testText(GestureSeq::kTestStatus2) == "TubeSynth x3", "status 2 '%s'", p.testText(GestureSeq::kTestStatus2).c_str());
+        CHECK(p.testText(GestureSeq::kTestPrRow0 + 1) == "built-in: use LEARN", "row '%s'", p.testText(GestureSeq::kTestPrRow0 + 1).c_str());
+        // LEARN on a built-in: no name -> "Param 30"
+        p.setNormalised(GestureSeq::kTestAsBtn0 + 4, 1.0f);   // Z1
+        p.ctlTick(++tick);
+        p.setNormalised(GestureSeq::kTestLearn, 1.0f);
+        g_moves = {{2, PB_INST_PLUG, PB_PLUG_ID_BASE + 30}};
+        for (int k = 0; k < 20; ++k) p.ctlTick(++tick);
+        CHECK(p.testText(GestureSeq::kTestAsName0 + 4) == "Param 30", "built-in name '%s'", p.testText(GestureSeq::kTestAsName0 + 4).c_str());
+        g_builtin = false;
+    }
+
+    // --- 11. LinnStrument: replies, SEND sequence, pattern, legend ------------------------------------------------
+    {
+        setenv("MPC_SCALES_DIR", scales.c_str(), 1);
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        p.ctlTick(++tick);
+        // an NRPN reply (param 202 = 18) on channel 1, as the LinnStrument sends it
+        run(p, {cc(0, 99, 1), cc(0, 98, 74), cc(0, 6, 0), cc(0, 38, 18), cc(0, 101, 127), cc(0, 100, 127)});
+        CHECK(p.testReply(202) == 18, "reply 202 = %d", p.testReply(202));
+        CHECK(takeLog(p).empty(), "replies are not forwarded");
+        // the pattern: 12-edo, ji, root 60, row offset 5, Auto: root on row 4 (index 3), column 1
+        int col[8][25], rows[8];
+        p.setNormalised(GestureSeq::kTestRowOffset, p.param(GestureSeq::kTestRowOffset).toNormalised(5));
+        p.testPattern(col, rows);
+        CHECK(rows[3] == 60 && rows[0] == 45 && rows[7] == 80, "rows %d %d %d", rows[0], rows[3], rows[7]);
+        CHECK(col[3][0] == linn::kMagenta, "root pad magenta (%d)", col[3][0]);
+        CHECK(col[3][7] == linn::kWhite, "the fifth (3-limit) white (%d)", col[3][7]);
+        CHECK(col[3][4] == linn::kGreen, "the major third (5-limit) green (%d)", col[3][4]);
+        // SEND without an answer: MIDI setup, bend, layout, 200 pads, save; status says the split was not read
+        { std::lock_guard<std::mutex> l(p.testMutex_); p.testLinn_.clear(); }
+        p.testLinnJob(1);
+        waitMidi();
+        std::vector<Msg> lm;
+        { std::lock_guard<std::mutex> l(p.testMutex_); lm = p.testLinn_; }
+        int pads = 0, saves = 0;
+        for (size_t i = 0; i + 2 < lm.size(); ++i) if (lm[i][1] == 20 && lm[i + 1][1] == 21 && lm[i + 2][1] == 22) ++pads;
+        for (auto& m : lm) if (m[1] == 23 && m[2] == 2) ++saves;
+        CHECK(pads == 200, "200 pads painted (%d)", pads);
+        CHECK(saves == 1 && lm.back()[1] == 23, "saved at the end");
+        // legend on two lines of at most 31 characters
+        p.testLegend();
+        const std::string l1 = p.testText(GestureSeq::kTestLegend1), l2 = p.testText(GestureSeq::kTestLegend1 + 1);
+        CHECK(!l1.empty() && l1.size() <= 31 && l2.size() <= 31, "legend '%s' / '%s'", l1.c_str(), l2.c_str());
+    }
+
+    // --- 12. Input Direct (0.2.0): the LinnStrument read through the plugin's own ALSA input -------------------------
+    {
+        GestureSeq p;   // default Input: Direct
+        int tick = 0;
+        p.testSetBridge(&g_fake);
+        p.ctlTick(++tick);
+        CHECK(p.getInt(GestureSeq::kTestInput) == 0, "default Input is Direct");
+        CHECK(p.testText(GestureSeq::kTestStatus) == "Direct: no LinnStrument", "status '%s'", p.testText(GestureSeq::kTestStatus).c_str());
+        p.testDirectConnected(true);
+        p.ctlTick(++tick);
+        CHECK(p.testText(GestureSeq::kTestStatus) == "Voices on tracks 2-4", "connected: status '%s'", p.testText(GestureSeq::kTestStatus).c_str());
+        p.testAssign(22, PB_INST_PLUG, PB_PLUG_ID_BASE + 3, "P3");   // R1
+        p.ctlTick(++tick);
+        takeLog(p);
+        // the track's notes are ignored
+        run(p, {on(2, 60)});
+        CHECK(takeLog(p).empty(), "Direct: a note from the track is ignored");
+        // the direct input plays; the note-off carries the release velocity
+        p.testDirect(0x92, 60, 100);
+        run(p, {});
+        auto log = takeLog(p);
+        CHECK(!log.empty() && log.back()[0] == 0x90 && log.back()[1] == 60 && log.back()[2] == 100, "Direct: note-on on voice 1");
+        g_sets.clear();
+        p.ctlTick(++tick);
+        CHECK(g_sets.empty(), "R: no write before a note-off");
+        p.testDirect(0x82, 60, 37);
+        run(p, {});
+        log = takeLog(p);
+        CHECK(log.size() == 1 && log[0][0] == 0x80 && log[0][1] == 60 && log[0][2] == 37, "note-off with release velocity 37");
+        p.ctlTick(++tick);
+        CHECK(g_sets.size() == 1, "R: one write after the note-off, got %zu", g_sets.size());
+        if (!g_sets.empty())
+            CHECK((int)g_sets[0][0] == 2 && (int)g_sets[0][1] == PB_PLUG_ID_BASE + 3 && std::fabs(g_sets[0][2] - 37 / 127.0f) < 1e-5,
+                  "R: track 2, id, 37/127 (%.4f)", g_sets[0][2]);
+        g_sets.clear();
+        p.ctlTick(++tick);
+        CHECK(g_sets.empty(), "R: held, no further writes");
+        // the MPC's All Notes Off from the track still releases the direct notes
+        p.testDirect(0x93, 64, 90);
+        run(p, {});
+        takeLog(p);
+        run(p, {cc(0, 123, 0)});
+        log = takeLog(p);
+        bool released = false;
+        for (auto& m : log) released |= (m[0] & 0xF0) == 0x80 && m[1] == 64 && m[2] == 0;
+        CHECK(released, "Direct: the track's All Notes Off releases the voice");
+        // Input Track: a held direct note is released at the switch; the direct input is dropped; the note-off has
+        // velocity 0; the held R value is not written again (also when Min changes)
+        p.testDirect(0x94, 65, 80);
+        run(p, {});
+        takeLog(p);
+        p.setNormalised(GestureSeq::kTestInput, 1.0f);
+        run(p, {});
+        log = takeLog(p);
+        bool rel = false;
+        for (auto& m : log) rel |= (m[0] & 0xF0) == 0x80 && m[1] == 65;
+        CHECK(rel, "Input switch: the held note is released");
+        g_sets.clear();
+        p.setNormalised(GestureSeq::kTestRMin0, 0.1f);
+        p.ctlTick(++tick);
+        bool rHeld = false;
+        for (auto& w : g_sets) rHeld |= (int)w[1] == PB_PLUG_ID_BASE + 3;
+        CHECK(!rHeld, "Track: the held R value is not written after R1 Min changes");
+        p.testDirect(0x92, 61, 100);
+        run(p, {});
+        CHECK(takeLog(p).empty(), "Track: the direct input is dropped");
+        run(p, {on(5, 62)});
+        takeLog(p);
+        g_sets.clear();
+        run(p, {off(5, 62)});
+        log = takeLog(p);
+        CHECK(log.size() == 1 && (log[0][0] & 0xF0) == 0x80 && log[0][1] == 62 && log[0][2] == 0, "Track: note-off velocity 0");
+        p.ctlTick(++tick);
+        bool rWrite = false;
+        for (auto& w : g_sets) rWrite |= (int)w[1] == PB_PLUG_ID_BASE + 3;
+        CHECK(!rWrite, "Track: no R writes");
+        CHECK(p.testText(GestureSeq::kTestStatus) == "Voices on tracks 2-4", "Track: status '%s'", p.testText(GestureSeq::kTestStatus).c_str());
+        // the R parameters exist with the right names and ranges
+        CHECK(p.param(GestureSeq::kTestRMin0).name == std::string("R1 Min") && p.param(GestureSeq::kTestRMax0 + 1).name == std::string("R2 Max"),
+              "R names '%s' '%s'", p.param(GestureSeq::kTestRMin0).name.c_str(), p.param(GestureSeq::kTestRMax0 + 1).name.c_str());
+        // gestureSeq: scalaMPE 0.2.0's list ends just before the recorder's parameters, which come last
+        CHECK(p.param(GestureSeq::kTestSequence - 1).id == std::string("asname24"), "last scalaMPE id '%s'", p.param(GestureSeq::kTestSequence - 1).id.c_str());
+        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("seqstatus"), "last id '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
+        run(p, {cc(0, 123, 0)});
+    }
+
+    // --- 13. a 0.1.0 state (22 slots) loads: Z1 keeps its target, R1 / R2 have none ------------------------------------
+    {
+        std::vector<uint8_t> st = {'S', 'M', 'P', '1'};
+        auto put32 = [&](uint32_t n) { for (int b = 0; b < 4; ++b) st.push_back((uint8_t)(n >> (8 * b))); };
+        auto putStr = [&](const std::string& x) { put32((uint32_t)x.size()); st.insert(st.end(), x.begin(), x.end()); };
+        putStr("12-EDO"); putStr("! 12\n12\n!\n12\n 100.\n 200.\n 300.\n 400.\n 500.\n 600.\n 700.\n 800.\n 900.\n 1000.\n 1100.\n 2/1\n"); putStr(""); putStr("");
+        st.push_back(22);
+        for (int i = 0; i < 22; ++i)
+        {
+            if (i == 4) { put32((uint32_t)PB_INST_PLUG); put32((uint32_t)(PB_PLUG_ID_BASE + 2)); putStr("P2"); }
+            else { put32((uint32_t)-1); put32((uint32_t)-1); putStr(""); }
+        }
+        GestureSeq q;
+        int tick = 0;
+        q.testSetBridge(&g_fake);
+        q.loadExtraState(st.data(), st.size());
+        q.testDirectConnected(true);
+        for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
+        g_sets.clear();
+        q.testDirect(0x92, 60, 100);
+        q.testDirect(0xD2, 90, 0);
+        q.testDirect(0x82, 60, 50);
+        run(q, {});
+        q.ctlTick(++tick);
+        bool z = false, r = false;
+        for (auto& w : g_sets) { z |= (int)w[1] == PB_PLUG_ID_BASE + 2; r |= (int)w[1] != PB_PLUG_ID_BASE + 2; }
+        CHECK(z, "0.1.0 state: Z1 target loaded");
+        CHECK(!r, "0.1.0 state: R1 / R2 have no target");
+        run(q, {cc(0, 123, 0)});
+    }
+
+    std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);
+    return g_fail ? 1 : 0;
+}

@@ -1,0 +1,17 @@
+{
+  "name": "gestureSeq",
+  "manufacturer": "blackdingus",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "BxGs",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/gestureseq-arm32.so",
+  "file64": "VST/gestureseq-arm64.so",
+  "description": "Gesture sequencer for a LinnStrument in MPE mode: records and loops played notes with all their expression (X/Y/Z, faders) in 32 sequences, and plays live and loop through scalaMPE's Scala retuning, voice folding and MIDI port.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}

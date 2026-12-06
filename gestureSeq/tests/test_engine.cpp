@@ -1,0 +1,486 @@
+// Recorder engine tests for gestureSeq (Mac/Linux build machine, no ALSA). Build + run: sh tests/run.sh
+#define GESTURESEQ_TEST 1
+#include "../src/GestureSeq.cpp"
+
+#include <cstdio>
+#include <cstdlib>
+
+static int g_fail = 0;
+#define CHECK(cond, ...) do { if (!(cond)) { ++g_fail; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+constexpr double kSr = 44100.0;
+constexpr double kStep = 0.25 * 60.0 / 120.0 * kSr;   // samples per 1/16 step at 120 bpm (5512.5)
+
+static mpc::MidiEvent ev3(int status, int ch, int a, int b) { mpc::MidiEvent e; e.size = 3; e.data[0] = (uint8_t)(status | ch); e.data[1] = (uint8_t)a; e.data[2] = (uint8_t)b; return e; }
+
+struct Rig
+{
+    GestureSeq p;
+    double ppq = 0, bpm = 120;
+    bool playing = false;
+    int frames = 32, tick = 0, sinceCtl = 0;
+    Rig() { p.testClock_ = true; p.testOutOn_ = true; }   // sample 0 = song position 0
+    void block(std::vector<mpc::MidiEvent> ev = {})
+    {
+        float l[512] = {}, r[512] = {};
+        float* outs[2] = {l, r};
+        mpc::ProcessContext ctx;
+        ctx.outputs = outs; ctx.numOutputs = 2; ctx.numFrames = frames; ctx.sampleRate = kSr;
+        ctx.midi = ev.data(); ctx.numMidiEvents = (int)ev.size();
+        ctx.transport.valid = true; ctx.transport.playing = playing; ctx.transport.tempoValid = true; ctx.transport.ppqValid = true;
+        ctx.transport.bpm = bpm; ctx.transport.ppqPos = ppq;
+        p.process(ctx);
+        if (playing) ppq += frames * bpm / 60.0 / kSr;
+        if (++sinceCtl >= 14) ctl();   // about every 10 ms
+    }
+    void ctl() { sinceCtl = 0; p.ctlTick(++tick); }
+    uint64_t now() const { return p.testSample(); }
+    void runTo(double sample) { while ((double)now() < sample) block(); }
+    void set(int i, float plain) { p.setNormalised(i, p.param(i).toNormalised(plain)); }
+    void press(int i) { p.setNormalised(i, p.getNormalised(i) >= 0.5f ? 0.0f : 1.0f); }   // a toggle button touch
+    // a LinnStrument message through the direct input, at sample s (>= the next block's first sample)
+    void direct(int a, int b, int c, double s) { p.testDirectAt((uint8_t)a, (uint8_t)b, (uint8_t)c, (uint64_t)s); }
+    void directAt(int a, int b, int c, double s) { runTo(s - frames); direct(a, b, c, s); }
+    void play(double fromPpq = 0) { playing = true; ppq = fromPpq; }
+};
+
+static uint64_t firstOn(const std::vector<GestureSeq::TestOut>& o, int note, uint64_t from)
+{
+    for (const auto& x : o) if (x.block >= from && (x.m[0] & 0xF0) == 0x90 && x.m[1] == note) return x.block;
+    return UINT64_MAX;
+}
+static int countOn(const std::vector<GestureSeq::TestOut>& o, int note, uint64_t from, uint64_t to)
+{
+    int n = 0;
+    for (const auto& x : o) if (x.block >= from && x.block < to && (x.m[0] & 0xF0) == 0x90 && x.m[1] == note) ++n;
+    return n;
+}
+static bool near(uint64_t got, double want, double tol) { return got != UINT64_MAX && std::fabs((double)got - want) <= tol; }
+
+// REC into an empty sequence at the next step; play a note with bend; punch out; returns the REC start sample
+static double recordOne(Rig& r, double& noteAt)
+{
+    r.play();
+    r.runTo(10 * 32);
+    r.press(GestureSeq::kTestRec);
+    r.runTo(kStep + 64);                                       // REC starts at step 1 (sample 5512.5)
+    const double recStart = kStep;
+    noteAt = recStart + 1000;
+    r.directAt(0xE1, 0, 64 + 1, noteAt - 200);                // pre bend on channel 2 (+128)
+    r.directAt(0x91, 60, 100, noteAt);
+    r.directAt(0xD1, 50, 0, noteAt + 3000);
+    r.directAt(0xE1, 0, 64 + 2, noteAt + 6000);
+    r.directAt(0x81, 60, 90, noteAt + 15000);                // real release velocity 90
+    r.runTo(recStart + 3.3 * kStep);
+    r.press(GestureSeq::kTestRec);                            // punch out at 3.3 steps: length 4
+    r.block();
+    for (int i = 0; i < 3; ++i) r.ctl();
+    return recStart;
+}
+
+int main()
+{
+    setenv("MPC_SCALES_DIR", "/nonexistent-gestureseq", 1);
+
+    // --- 1. REC into an empty sequence: starts at the next step, punch-out sets the length, the take replays ------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        auto q = r.p.testSeq(0);
+        CHECK(q->steps == 4, "REC length 4 steps, got %d", q->steps);
+        CHECK(r.p.getInt(GestureSeq::kTestSteps) == 4, "Steps shows 4, got %d", r.p.getInt(GestureSeq::kTestSteps));
+        CHECK(q->notes.size() == 1, "one note, got %zu", q->notes.size());
+        if (q->notes.size() == 1)
+        {
+            const gs::Note& n = q->notes[0];
+            CHECK(std::fabs(n.start - 1000 / kStep) < 0.01, "note start %.4f", n.start);
+            CHECK(std::fabs(n.len - 15000 / kStep) < 0.01, "note length %.4f", n.len);
+            CHECK(n.bend == 128 && n.lift == 90 && n.key == 60 && n.ch == 1, "pre bend %d lift %d", n.bend, n.lift);
+            CHECK(n.evN == 2, "two events (pressure, bend), got %u", n.evN);
+        }
+        // the take replays one loop length (4 steps) after it was played
+        const uint64_t from = (uint64_t)(noteAt + 100);
+        r.runTo(recStart + 9 * kStep);
+        const uint64_t at1 = firstOn(r.p.testOut_, 60, from);
+        CHECK(near(at1, noteAt + 4 * kStep, 40), "replay at %llu, want %.0f", (unsigned long long)at1, noteAt + 4 * kStep);
+        const uint64_t at2 = firstOn(r.p.testOut_, 60, at1 + 100);
+        CHECK(near(at2, noteAt + 8 * kStep, 40), "2nd replay at %llu, want %.0f", (unsigned long long)at2, noteAt + 8 * kStep);
+        // the note's pre bend goes out before its note-on (same voice)
+        int bendBefore = INT_MIN;
+        for (const auto& x : r.p.testOut_)
+        {
+            if (x.block > at1) break;
+            if (x.block + 64 >= at1 && (x.m[0] & 0xF0) == 0xE0) bendBefore = (x.m[1] | (x.m[2] << 7)) - 8192;
+        }
+        CHECK(bendBefore != INT_MIN && bendBefore != 0, "pre bend sent before the replayed note-on (%d)", bendBefore);
+    }
+
+    // --- 2. DUB adds a note on the next pass; UNDO removes it -----------------------------------------------------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        r.runTo(recStart + 4.5 * kStep);
+        r.press(GestureSeq::kTestDub);                            // arms: starts at the next loop start (8 steps)
+        r.block();
+        CHECK(r.p.testArmed() == gs::kDub, "DUB armed");
+        r.runTo(recStart + 8 * kStep + 64);
+        CHECK(r.p.testRecMode() == gs::kDub, "DUB running at the loop start");
+        const double dubNote = recStart + 9 * kStep;
+        r.directAt(0x92, 64, 80, dubNote);
+        r.directAt(0x82, 64, 0, dubNote + 2000);
+        r.runTo(recStart + 13 * kStep + 2000);                   // one pass later: it plays back while DUB goes on
+        const uint64_t back = firstOn(r.p.testOut_, 64, (uint64_t)(dubNote + 100));
+        CHECK(near(back, dubNote + 4 * kStep, 60), "dubbed note replays at %llu, want %.0f", (unsigned long long)back, dubNote + 4 * kStep);
+        r.press(GestureSeq::kTestDub);                            // punch out
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testRecMode() == 0, "DUB punched out");
+        auto q = r.p.testSeq(0);
+        CHECK(q->notes.size() == 2, "two notes after DUB, got %zu", q->notes.size());
+        r.press(GestureSeq::kTestUndo);
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testSeq(0)->notes.size() == 1, "UNDO: one note again, got %zu", r.p.testSeq(0)->notes.size());
+        r.press(GestureSeq::kTestUndo);
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testSeq(0)->notes.empty(), "UNDO again: the REC take is gone");
+    }
+
+    // --- 3. DUB: a note held over the loop end is cut there and goes on as a new note from step 1 ------------------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        r.press(GestureSeq::kTestDub);
+        r.runTo(recStart + 8 * kStep + 64);
+        CHECK(r.p.testRecMode() == gs::kDub, "DUB running");
+        r.directAt(0x93, 67, 100, recStart + 11 * kStep);       // 3 steps into the pass
+        r.runTo(recStart + 13 * kStep);                          // held over the loop end (12 steps)
+        r.directAt(0x83, 67, 0, recStart + 13 * kStep);
+        r.runTo(recStart + 14 * kStep);
+        r.press(GestureSeq::kTestDub);
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        auto q = r.p.testSeq(0);
+        int cut = 0, cont = 0;
+        for (const gs::Note& n : q->notes)
+        {
+            if (n.key != 67) continue;
+            if (std::fabs(n.start - 3) < 0.02 && std::fabs(n.start + n.len - 4) < 0.02) ++cut;
+            if (n.start < 0.01 && std::fabs(n.len - 1) < 0.02) ++cont;
+        }
+        CHECK(cut == 1 && cont == 1, "cut %d continued %d (notes %zu)", cut, cont, q->notes.size());
+    }
+
+    // --- 4. REC -> DUB at once (classic overdub); held note continues; the REC take keeps its length -------------
+    {
+        Rig r;
+        r.play();
+        r.runTo(320);
+        r.press(GestureSeq::kTestRec);
+        r.runTo(kStep + 64);
+        const double recStart = kStep;
+        r.directAt(0x91, 62, 100, recStart + 2 * kStep);
+        r.runTo(recStart + 5.5 * kStep);
+        r.press(GestureSeq::kTestDub);                            // REC punches out (length 6), DUB starts now
+        r.block();
+        CHECK(r.p.testRecMode() == gs::kDub, "DUB started at once");
+        CHECK(r.p.getInt(GestureSeq::kTestRec) == 0 && r.p.getInt(GestureSeq::kTestDub) == 1, "buttons: Rec off, Dub on");
+        r.directAt(0x81, 62, 0, recStart + 6.5 * kStep);
+        r.runTo(recStart + 7 * kStep);
+        r.press(GestureSeq::kTestDub);
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        auto q = r.p.testSeq(0);
+        CHECK(q->steps == 6, "REC length 6, got %d", q->steps);
+        int a = 0, b = 0;
+        for (const gs::Note& n : q->notes)
+        {
+            if (std::fabs(n.start - 2) < 0.02 && std::fabs(n.start + n.len - 5.5) < 0.02) ++a;   // REC part
+            if (std::fabs(n.start - 5.5) < 0.02 && std::fabs(n.len - 0.5) < 0.02) ++b;           // continued in DUB
+        }
+        CHECK(a == 1 && b == 1, "REC part %d, DUB continuation %d (notes %zu)", a, b, q->notes.size());
+    }
+
+    // --- 5. live wins: a live note steals a loop voice; a loop note with no free voice is dropped -----------------
+    {
+        Rig r;
+        r.set(GestureSeq::kTestVoices, 1);
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        // a live note held over the next replay: the loop note is dropped
+        r.directAt(0x95, 72, 100, recStart + 7 * kStep);
+        const uint64_t from = (uint64_t)(recStart + 7 * kStep + 100);
+        r.runTo(recStart + 8.5 * kStep);
+        CHECK(countOn(r.p.testOut_, 60, from, r.now()) == 0, "loop note dropped while live holds the only voice");
+        r.directAt(0x85, 72, 0, recStart + 8.5 * kStep);
+        // the next replay sounds; a live note during it steals its voice
+        r.runTo(recStart + 12 * kStep + 2000);
+        CHECK(countOn(r.p.testOut_, 60, (uint64_t)(recStart + 12 * kStep), r.now()) == 1, "loop note sounds again");
+        r.directAt(0x95, 74, 100, recStart + 12 * kStep + 3000);
+        r.runTo(recStart + 12 * kStep + 4000);
+        CHECK(countOn(r.p.testOut_, 74, (uint64_t)(recStart + 12 * kStep), r.now()) == 1, "live note took the voice");
+    }
+
+    // --- 6. the MPC's Stop during REC punches out and keeps the take --------------------------------------------
+    {
+        Rig r;
+        r.play();
+        r.runTo(320);
+        r.press(GestureSeq::kTestRec);
+        r.runTo(kStep + 64);
+        r.directAt(0x91, 60, 100, kStep + 1000);
+        r.runTo(kStep + 2.5 * kStep);
+        r.playing = false;
+        r.block(); r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testRecMode() == 0, "stopped: not recording");
+        auto q = r.p.testSeq(0);
+        CHECK(q->steps == 3 && q->notes.size() == 1, "kept: steps %d notes %zu", q->steps, q->notes.size());
+    }
+
+    // --- 7. REC armed while stopped: starts with the MPC; status texts -------------------------------------------
+    {
+        Rig r;
+        r.block();
+        r.press(GestureSeq::kTestRec);
+        r.block();
+        r.ctl();
+        CHECK(r.p.testText(GestureSeq::kTestSeqStatus) == "REC armed: starts with the MPC", "status '%s'", r.p.testText(GestureSeq::kTestSeqStatus).c_str());
+        r.play(0);
+        r.block();
+        CHECK(r.p.testRecMode() == gs::kRec, "REC started with the MPC");
+        r.ctl();
+        CHECK(r.p.testText(GestureSeq::kTestSeqStatus).empty(), "status cleared");
+    }
+
+    // --- 8. Snap: a note start goes to the nearest step; the take end wraps to step 1 ---------------------------
+    {
+        Rig r;
+        r.set(GestureSeq::kTestSnap, 1);
+        r.play();
+        r.runTo(320);
+        r.press(GestureSeq::kTestRec);
+        r.runTo(kStep + 64);
+        const double rs = kStep;
+        r.directAt(0x91, 60, 100, rs + 1.6 * kStep);
+        r.directAt(0x81, 60, 0, rs + 1.9 * kStep);
+        r.directAt(0x92, 62, 100, rs + 3.8 * kStep);
+        r.directAt(0x82, 62, 0, rs + 3.9 * kStep);
+        r.runTo(rs + 3.95 * kStep);
+        r.press(GestureSeq::kTestRec);   // length 4
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        auto q = r.p.testSeq(0);
+        bool a = false, b = false;
+        for (const gs::Note& n : q->notes)
+        {
+            if (n.key == 60) a = std::fabs(n.start - 2) < 1e-4 && std::fabs(n.len - 0.3) < 0.02;
+            if (n.key == 62) b = n.start == 0;
+        }
+        CHECK(a && b && q->steps == 4, "snapped starts (notes %zu, steps %d)", q->notes.size(), q->steps);
+    }
+
+    // --- 9. a sequence note (track ch 1, note 61) switches at once and the sequence starts there -----------------
+    {
+        Rig r;
+        double noteAt;
+        recordOne(r, noteAt);
+        r.p.setNormalised(GestureSeq::kTestInput, 1.0f);   // Track input
+        r.block();
+        mpc::MidiEvent e = ev3(0x90, 0, 61, 100);
+        e.sampleOffset = 5;
+        r.block({e});
+        CHECK(r.p.testEng() == 1 && r.p.getInt(GestureSeq::kTestSequence) == 2, "sequence 2 playing (eng %d)", r.p.testEng());
+        // back to sequence 1 by note 60: its take starts there
+        mpc::MidiEvent e2 = ev3(0x90, 0, 60, 100);
+        r.runTo(r.now() + 1000);
+        const uint64_t at = r.now();
+        r.block({e2});
+        r.runTo(at + 2000);
+        CHECK(near(firstOn(r.p.testOut_, 60, at), at + 1000, 40), "sequence 1 starts at the note: replay at %llu, want %llu",
+              (unsigned long long)firstOn(r.p.testOut_, 60, at), (unsigned long long)(at + 1000));
+    }
+
+    // --- 10. state round trip -------------------------------------------------------------------------------------
+    {
+        Rig r;
+        double noteAt;
+        recordOne(r, noteAt);
+        std::vector<uint8_t> st;
+        r.p.saveExtraState(st);
+        Rig r2;
+        r2.p.loadExtraState(st.data(), st.size());
+        r2.ctl();
+        auto a = r.p.testSeq(0), b = r2.p.testSeq(0);
+        bool same = a->steps == b->steps && a->notes.size() == b->notes.size() && a->evs.size() == b->evs.size();
+        for (size_t i = 0; same && i < a->notes.size(); ++i)
+            same = a->notes[i].start == b->notes[i].start && a->notes[i].len == b->notes[i].len && a->notes[i].bend == b->notes[i].bend
+                && a->notes[i].lift == b->notes[i].lift && a->notes[i].evN == b->notes[i].evN;
+        for (size_t i = 0; same && i < a->evs.size(); ++i) same = a->evs[i].dt == b->evs[i].dt && a->evs[i].st == b->evs[i].st && a->evs[i].d2 == b->evs[i].d2;
+        CHECK(same, "state round trip");
+        std::vector<uint8_t> st2;
+        r2.p.saveExtraState(st2);
+        CHECK(st2 == st, "saved again: same bytes (%zu / %zu)", st2.size(), st.size());
+        // broken data keeps what the plugin has
+        std::vector<uint8_t> bad = st;
+        bad.resize(bad.size() - 3);
+        Rig r3;
+        r3.p.loadExtraState(bad.data(), bad.size());
+        r3.ctl();
+        CHECK(r3.p.testSeq(0)->notes.empty(), "broken state: sequences unchanged");
+    }
+
+    // --- 11. UNDO while recording discards the take; the old take plays again ---------------------------------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        r.press(GestureSeq::kTestRec);                         // REC again: arms for the next loop start (8 steps)
+        r.runTo(recStart + 8 * kStep + 64);
+        CHECK(r.p.testRecMode() == gs::kRec, "second REC running");
+        r.directAt(0x92, 70, 100, recStart + 8.5 * kStep);
+        r.runTo(recStart + 9 * kStep);
+        r.press(GestureSeq::kTestUndo);
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testRecMode() == 0, "UNDO stopped REC");
+        auto q = r.p.testSeq(0);
+        CHECK(q->notes.size() == 1 && q->notes[0].key == 60 && q->steps == 4, "old take kept (notes %zu)", q->notes.size());
+        r.directAt(0x82, 70, 0, recStart + 9.2 * kStep);
+        r.runTo(recStart + 13 * kStep);
+        CHECK(countOn(r.p.testOut_, 60, (uint64_t)(recStart + 9 * kStep), r.now()) >= 1, "old take plays again");
+    }
+
+    // --- 12. fader lanes: REC records the moves; DUB replaces a moved fader's lane from the first move -----------
+    {
+        Rig r;
+        r.play();
+        r.runTo(320);
+        r.press(GestureSeq::kTestRec);
+        r.runTo(kStep + 64);
+        const double rs = kStep;
+        r.directAt(0xB0, 1, 10, rs + 0.5 * kStep);
+        r.directAt(0xB0, 1, 20, rs + 1.5 * kStep);
+        r.directAt(0xB0, 1, 30, rs + 2.5 * kStep);
+        r.directAt(0xB0, 2, 99, rs + 2.5 * kStep);
+        r.runTo(rs + 3.5 * kStep);
+        r.press(GestureSeq::kTestRec);                          // length 4
+        r.block();
+        r.press(GestureSeq::kTestDub);                          // starts at 4 steps
+        r.runTo(rs + 4 * kStep + 64);
+        r.directAt(0xB0, 1, 77, rs + 5.0 * kStep);              // F1 moved at position 1.0
+        r.runTo(rs + 7.8 * kStep);
+        r.press(GestureSeq::kTestDub);                          // punch out at 3.8
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        auto q = r.p.testSeq(0);
+        std::string got;
+        for (const gs::FaderEv& e : q->fad) { char b[32]; std::snprintf(b, sizeof b, "%d:%.1f=%d ", e.f, e.t, e.val); got += b; }
+        CHECK(got == "0:0.5=10 0:1.0=77 1:2.5=99 ", "F1 replaced from 1.0 to the punch-out; F2 kept: '%s'", got.c_str());
+    }
+
+    // --- 13. maximum length: REC stops at 1024 steps and says so --------------------------------------------------
+    {
+        Rig r;
+        r.frames = 512;
+        r.set(GestureSeq::kTestRate, 0);   // 1/32
+        r.play();
+        r.block();
+        r.press(GestureSeq::kTestRec);
+        const double step32 = kStep / 2;
+        r.runTo(step32 * 1030);
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testRecMode() == 0, "REC stopped at the maximum");
+        CHECK(r.p.testSeq(0)->steps == 1024, "length 1024, got %d", r.p.testSeq(0)->steps);
+        CHECK(r.p.testText(GestureSeq::kTestSeqStatus) == "Max length: recording stopped", "status '%s'", r.p.testText(GestureSeq::kTestSeqStatus).c_str());
+    }
+
+    // --- 14. memory full: recording stops, the take is kept, the status says so -------------------------------
+    {
+        Rig r;
+        r.frames = 512;
+        r.play();
+        r.block();
+        r.press(GestureSeq::kTestRec);
+        r.runTo(kStep + 600);
+        r.direct(0x91, 60, 100, (double)r.now());
+        r.block();
+        int sent = 0;
+        while (r.p.testRecMode() == gs::kRec && sent < 400000)
+        {
+            for (int k = 0; k < 900; ++k, ++sent) r.direct(0xD1, (sent % 120) + 1, 0, (double)r.now());
+            r.block();
+            if (r.p.testRecMode() == gs::kRec) r.ctl();
+        }
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testRecMode() == 0, "REC stopped when the pool was full (%d sent)", sent);
+        CHECK(r.p.testText(GestureSeq::kTestSeqStatus) == "Memory full: recording stopped", "status '%s'", r.p.testText(GestureSeq::kTestSeqStatus).c_str());
+        const auto q = r.p.testSeq(0);
+        CHECK(q->used() <= gs::kPool && q->used() > gs::kPool - 1000, "pool used %u", q->used());
+    }
+
+    // --- 15. a jump (locate) while playing: the take follows the song grid; idle with no take: nothing plays ----
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        (void)recStart;
+        r.ppq = 8.0;   // locate to bar 3 (anchor 0: 32 steps = 8 whole loops of 4 steps)
+        const uint64_t at = r.now();
+        r.runTo(at + 4 * kStep + 100);
+        const uint64_t on = firstOn(r.p.testOut_, 60, at);
+        CHECK(near(on, at + 1000, 40), "after the jump the note plays at grid position 0.18: %llu want %llu",
+              (unsigned long long)on, (unsigned long long)(at + 1000));
+    }
+
+    // --- 16. a jump during DUB: a held note is cut at the jump and goes on from the new position ---------------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        r.press(GestureSeq::kTestDub);
+        r.runTo(recStart + 8 * kStep + 64);
+        r.directAt(0x93, 67, 100, recStart + 9 * kStep);          // loop position 1
+        r.runTo(recStart + 10 * kStep);                            // held to position 2
+        r.ppq = 16.0 + 0.25 * 2.5;                                 // locate: song step 66.5 = loop position 2.5
+        r.block();
+        r.directAt(0x83, 67, 0, r.now() + 0.5 * kStep);            // released at position 3
+        r.runTo(r.now() + 0.6 * kStep);
+        r.press(GestureSeq::kTestDub);
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        int cut = 0, cont = 0;
+        for (const gs::Note& n : r.p.testSeq(0)->notes)
+        {
+            if (n.key != 67) continue;
+            if (std::fabs(n.start - 1) < 0.02 && std::fabs(n.start + n.len - 2) < 0.03) ++cut;
+            if (std::fabs(n.start - 2.5) < 0.03 && std::fabs(n.start + n.len - 3) < 0.03) ++cont;
+        }
+        CHECK(cut == 1 && cont == 1, "jump in DUB: cut %d continued %d", cut, cont);
+    }
+
+    // --- 17. the Sequence knob during DUB: DUB punches out at the loop end, then the sequence changes --------------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        r.press(GestureSeq::kTestDub);
+        r.runTo(recStart + 8 * kStep + 64);
+        r.set(GestureSeq::kTestSequence, 2);
+        r.runTo(recStart + 11 * kStep);
+        CHECK(r.p.testRecMode() == gs::kDub && r.p.testEng() == 0, "still dubbing sequence 1 before the loop end");
+        r.runTo(recStart + 12 * kStep + 64);
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testRecMode() == 0 && r.p.testEng() == 1, "loop end: DUB punched out (%d), sequence 2 plays (%d)", r.p.testRecMode(), r.p.testEng());
+        CHECK(r.p.getInt(GestureSeq::kTestDub) == 0, "Dub button off");
+        CHECK(r.p.getInt(GestureSeq::kTestSteps) == gs::kDefSteps, "Steps shows sequence 2 (%d)", r.p.getInt(GestureSeq::kTestSteps));
+    }
+
+    if (g_fail) { std::printf("%d FAILED\n", g_fail); return 1; }
+    std::printf("engine: all tests passed\n");
+    return 0;
+}

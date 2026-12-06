@@ -1,0 +1,345 @@
+{
+  "description": "LinnStrument global settings for scalaMPE: sent as NRPNs on MIDI channel 1 (CC99/98 = parameter, CC6/38 = value, then CC101 = CC100 = 127), about 31 ms apart, then the save step. Restored and confirmed by the user on 2026-12-02.",
+  "source": "linnkit backup ~/.config/linnkit/backups/2026-09-13T00-09-43.json, global NRPNs 200 and up",
+  "left_out": {
+    "200-202": "split active / selected split / split point (keep the current split for the faders)",
+    "234": "MIDI I/O (would cut the USB connection)",
+    "243": "preset load",
+    "245": "user firmware mode",
+    "299": "query"
+  },
+  "send_route": "ALSA sequencer to the LinnStrument port (aplaymidi -p 32:0 worked); the raw MIDI device is busy while the MPC app runs",
+  "nrpn": [
+    {
+      "param": 203,
+      "name": "Global Main Note Lights 1",
+      "value": 1
+    },
+    {
+      "param": 204,
+      "name": "Global Main Note Lights 2",
+      "value": 0
+    },
+    {
+      "param": 205,
+      "name": "Global Main Note Lights 3",
+      "value": 1
+    },
+    {
+      "param": 206,
+      "name": "Global Main Note Lights 4",
+      "value": 0
+    },
+    {
+      "param": 207,
+      "name": "Global Main Note Lights 5",
+      "value": 1
+    },
+    {
+      "param": 208,
+      "name": "Global Main Note Lights 6",
+      "value": 1
+    },
+    {
+      "param": 209,
+      "name": "Global Main Note Lights 7",
+      "value": 1
+    },
+    {
+      "param": 210,
+      "name": "Global Main Note Lights 8",
+      "value": 0
+    },
+    {
+      "param": 211,
+      "name": "Global Main Note Lights 9",
+      "value": 1
+    },
+    {
+      "param": 212,
+      "name": "Global Main Note Lights 10",
+      "value": 0
+    },
+    {
+      "param": 213,
+      "name": "Global Main Note Lights 11",
+      "value": 1
+    },
+    {
+      "param": 214,
+      "name": "Global Main Note Lights 12",
+      "value": 0
+    },
+    {
+      "param": 215,
+      "name": "Global Accent Note Lights 1",
+      "value": 1
+    },
+    {
+      "param": 216,
+      "name": "Global Accent Note Lights 2",
+      "value": 0
+    },
+    {
+      "param": 217,
+      "name": "Global Accent Note Lights 3",
+      "value": 0
+    },
+    {
+      "param": 218,
+      "name": "Global Accent Note Lights 4",
+      "value": 0
+    },
+    {
+      "param": 219,
+      "name": "Global Accent Note Lights 5",
+      "value": 0
+    },
+    {
+      "param": 220,
+      "name": "Global Accent Note Lights 6",
+      "value": 0
+    },
+    {
+      "param": 221,
+      "name": "Global Accent Note Lights 7",
+      "value": 0
+    },
+    {
+      "param": 222,
+      "name": "Global Accent Note Lights 8",
+      "value": 0
+    },
+    {
+      "param": 223,
+      "name": "Global Accent Note Lights 9",
+      "value": 0
+    },
+    {
+      "param": 224,
+      "name": "Global Accent Note Lights 10",
+      "value": 0
+    },
+    {
+      "param": 225,
+      "name": "Global Accent Note Lights 11",
+      "value": 0
+    },
+    {
+      "param": 226,
+      "name": "Global Accent Note Lights 12",
+      "value": 0
+    },
+    {
+      "param": 227,
+      "name": "Global Row Offset",
+      "value": 13
+    },
+    {
+      "param": 228,
+      "name": "Global Switch 1 Assignment",
+      "value": 2
+    },
+    {
+      "param": 229,
+      "name": "Global Switch 2 Assignment",
+      "value": 4
+    },
+    {
+      "param": 230,
+      "name": "Global Foot Left Assignment",
+      "value": 4
+    },
+    {
+      "param": 231,
+      "name": "Global Foot Right Assignment",
+      "value": 2
+    },
+    {
+      "param": 232,
+      "name": "Global Velocity Sensitivity",
+      "value": 1
+    },
+    {
+      "param": 233,
+      "name": "Global Pressure Sensitivity",
+      "value": 1
+    },
+    {
+      "param": 235,
+      "name": "Global Arp Direction",
+      "value": 4
+    },
+    {
+      "param": 236,
+      "name": "Global Arp Tempo Note Value",
+      "value": 4
+    },
+    {
+      "param": 237,
+      "name": "Global Arp Octave Extension",
+      "value": 0
+    },
+    {
+      "param": 238,
+      "name": "Global Clock BPM",
+      "value": 87
+    },
+    {
+      "param": 239,
+      "name": "Global Switch 1 Both Splits",
+      "value": 0
+    },
+    {
+      "param": 240,
+      "name": "Global Switch 2 Both Splits",
+      "value": 0
+    },
+    {
+      "param": 241,
+      "name": "Global Foot Left Both Splits",
+      "value": 0
+    },
+    {
+      "param": 242,
+      "name": "Global Foot Right Both Splits",
+      "value": 0
+    },
+    {
+      "param": 244,
+      "name": "Global Pressure Aftertouch Active",
+      "value": 0
+    },
+    {
+      "param": 246,
+      "name": "Device Left Handed Operation Active",
+      "value": 0
+    },
+    {
+      "param": 247,
+      "name": "Active note lights preset",
+      "value": 11
+    },
+    {
+      "param": 248,
+      "name": "Global MIDI CC For Switch CC65 for all Switches",
+      "value": 65
+    },
+    {
+      "param": 249,
+      "name": "Global Minimum Value For Velocity",
+      "value": 1
+    },
+    {
+      "param": 250,
+      "name": "Global Maximum Value For Velocity",
+      "value": 127
+    },
+    {
+      "param": 251,
+      "name": "Global Value For Fixed Velocity",
+      "value": 96
+    },
+    {
+      "param": 252,
+      "name": "Device Minimum Interval Between MIDI Bytes Over USB",
+      "value": 235
+    },
+    {
+      "param": 253,
+      "name": "Global Custom Row Offset Instead Of Octave",
+      "value": 28
+    },
+    {
+      "param": 254,
+      "name": "Global MIDI Through",
+      "value": 0
+    },
+    {
+      "param": 255,
+      "name": "Global MIDI CC For Foot Left CC65",
+      "value": 65
+    },
+    {
+      "param": 256,
+      "name": "Global MIDI CC For Foot Right CC65",
+      "value": 65
+    },
+    {
+      "param": 257,
+      "name": "Global MIDI CC For Switch 1 CC65",
+      "value": 65
+    },
+    {
+      "param": 258,
+      "name": "Global MIDI CC For Switch 2 CC65",
+      "value": 65
+    },
+    {
+      "param": 259,
+      "name": "Global MIDI CC For Foot Left Sustain",
+      "value": 64
+    },
+    {
+      "param": 260,
+      "name": "Global MIDI CC For Foot Right Sustain",
+      "value": 64
+    },
+    {
+      "param": 261,
+      "name": "Global MIDI CC For Switch 1 Sustain",
+      "value": 64
+    },
+    {
+      "param": 262,
+      "name": "Global MIDI CC For Switch 2 Sustain",
+      "value": 64
+    },
+    {
+      "param": 263,
+      "name": "Global Note Number For Guitar Tuning Row 1",
+      "value": 48
+    },
+    {
+      "param": 264,
+      "name": "Global Note Number For Guitar Tuning Row 2",
+      "value": 52
+    },
+    {
+      "param": 265,
+      "name": "Global Note Number For Guitar Tuning Row 3",
+      "value": 56
+    },
+    {
+      "param": 266,
+      "name": "Global Note Number For Guitar Tuning Row 4",
+      "value": 60
+    },
+    {
+      "param": 267,
+      "name": "Global Note Number For Guitar Tuning Row 5",
+      "value": 64
+    },
+    {
+      "param": 268,
+      "name": "Global Note Number For Guitar Tuning Row 6",
+      "value": 68
+    },
+    {
+      "param": 269,
+      "name": "Global Note Number For Guitar Tuning Row 7",
+      "value": 72
+    },
+    {
+      "param": 270,
+      "name": "Global Note Number For Guitar Tuning Row 8",
+      "value": 76
+    }
+  ],
+  "save": {
+    "cc": 23,
+    "value": 2,
+    "channel": 1,
+    "note": "linnkit save: re-saves custom light slot 2 (note-lights preset 11) and stores all settings in flash"
+  }
+}

@@ -13,6 +13,7 @@ Plugins for Akai MPC standalone hardware, made with the official [MPC Plugin SDK
 | [Scala Retuner](Scala%20Retuner/) | Instrument (silent) | Retunes the notes of its track to a Scala scale. Keygroup and OPx-4 tracks play the retuned notes. |
 | [scalaSeq](scalaSeq/) | Instrument (silent) | A monophonic pitch and gate sequencer for Scala tunings, with lanes, chance operations, parameter lanes and locks (with paramBridge). It plays MIDI on keygroup and OPx-4 tracks. |
 | [scalaMPE](scalaMPE/) | Instrument (silent) | Plays a LinnStrument in MPE mode on the MPC, in a Scala tuning, with 1-4 voices on their own tracks. With paramBridge, the finger expression (X, Y, Z) and 8 faders move parameters of the voice tracks. |
+| [gestureSeq](gestureSeq/) | Instrument (silent) | Records a LinnStrument in MPE mode with all its expression and loops it in 32 sequences, in a Scala tuning. Contains all of scalaMPE. No recorder page yet. |
 | [percSeq](percSeq/) | Instrument (silent) | A 16-row step sequencer for drum tracks and chopped samples. Each row has its own playhead, rate and length. Chance operations with a sound pool, FLAM, sample reverse, parameter lanes and locks (with paramBridge). It plays MIDI on a drum track. |
 | [scalaCV](scalaCV/) | Instrument (silent) | Changes the notes and pitch bend of scalaSeq, percSeq or Scala Retuner into pitch, gate and velocity on the CV outputs of the MPC. Needs paramBridge and a CV track. |
 | [seqSwitch](seqSwitch/) | Instrument (silent) | Switches all scalaSeq, percSeq and gestureSeq instances to the same sequence (1-32) from one place, at once or at the next bar line. The seqs do not follow it yet. |
@@ -34,7 +35,7 @@ Code that more than one plugin uses is in `common/`.
 
 paramBridge is an add-in for the MPC app. It lets a plugin set and read MPC parameters directly. It works on pad parameters of drum tracks, program parameters, keygroup parameters and the parameters of plugins (VST plugins and the MPC's own plugins). You do not need MIDI Learn.
 
-These plugins use paramBridge: percSeq, scalaSeq, scalaMPE and scalaCV. Each plugin README tells what paramBridge adds and what does not work without it.
+These plugins use paramBridge: percSeq, scalaSeq, scalaMPE, gestureSeq and scalaCV. Each plugin README tells what paramBridge adds and what does not work without it.
 
 Save your project before you install, update or remove paramBridge: the MPC app restarts.
 

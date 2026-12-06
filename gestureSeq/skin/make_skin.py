@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""gestureSeq skin (hand-written, in skins/): run after parameter or ui.json changes. Needs build/params.json.
+
+Pages (user, 2026-12-01; Q-Link groups are ROWS, bank direction RowTopDown):
+- TUNE: SCALE list (7 rows) over MAPPING list (2 rows) on the left; on the right two rows of four value cells
+  (Root, Root Tune, Voices, First Track / Bend Up, Bend Down, Curve, Velocity); the status line at the bottom.
+- SETUP row 2 (0.2.0): Bend Up, Bend Down, Curve, Input.
+  Q-Links 13-16 and 9-12: the cells; Q-Link 5 scrolls SCALE, Q-Link 6 scrolls MAPPING.
+- EXPR: rows X, Y, Z, R (R = release velocity, 0.2.0; rows as on FADERS); FADERS (sub-pages F1-F4, F5-F8): rows F1 .. F8. Each row: two slots, each a half-height ASSIGN
+  button (amber while assigned), the target name under it, and a Min and a Max fader. Row Q-Links: 1 Min, 1 Max,
+  2 Min, 2 Max (EXPR bank 4 = row R, 0.2.0).
+- CC OUT (third FADERS sub-page): F1 CC .. F8 CC, the CC each fader sends (Off = none).
+- The assign panel (over EXPR and FADERS while Assign Open = On): title "ASSIGN X1", PARAM list (9 rows); right column
+  LEARN, the status text, UNLINK, POPULATE; X closes it.
+
+The kit components (knob overlay, faderUni ...) come from the SDK generator (tools/gen_ui.py) run on ui.json.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJECT = os.path.dirname(HERE)
+SDK = os.path.normpath(os.path.join(PROJECT, "..", ".."))
+OUT = os.path.join(PROJECT, "skins")
+sys.path.insert(0, os.path.join(PROJECT, "..", "common"))
+sys.path.insert(0, os.path.join(SDK, "tools"))
+import skin_ui  # noqa: E402
+import make_ui_kit  # noqa: E402
+
+TAG = "smp"
+P = {}
+KIT_THEME = "mono"
+FADER_W = 200              # the narrow Min / Max faders (slot width); strip FADER_W - 30
+ASSIGN_W, ASSIGN_H = 130, 44
+SLOT_GAP = 8
+LABEL_X, LABEL_W = 10, 48
+SLOT_X0 = (64, 630)        # the two slots of a row
+FADERS_Y = (40, 190, 340, 490)   # row tops (a fader is 107 px tall)
+EXPR_Y = FADERS_Y          # 0.2.0: four rows X, Y, Z, R (was 44, 244, 444 for three)
+GREY, WHITE, DARK = "ff8a8885", "ffffffff", "ff1e1d1e"
+
+
+def prm(name):
+    return f"Parameter {P[name]}"
+
+
+def entry(name, wtype, data, rect, remap=None, focus="No", vis=None):
+    e = skin_ui._entry(name, wtype, data, rect, vis)
+    e["bounds"]["acceptsHWFocus"] = focus
+    if remap:
+        e["handle remapping"]["map"] = [{"key": "Data", "value": remap}]
+    return e
+
+
+def label(name, handle, kind, rect, h, colour, just="left verticallyCentred", vis=None, text=None):
+    e = skin_ui._label(name, handle, kind, rect, h, colour, just, vis)
+    if text is not None:
+        e["componentData"]["data"]["text"] = text
+    return e
+
+
+def text(name, t, rect, h, colour, just="left verticallyCentred", vis=None):
+    return label(name, "Invalid", "Text", rect, h, colour, just, vis, t)
+
+
+def button(name, handle, on_img, off_img, bid, n, rect, vis=None):
+    return skin_ui._button(name, handle, on_img, off_img, bid, n, rect, vis)
+
+
+def block(head, key):
+    """(start, end) of the {"key": key, "value": ...} object in the TUI text."""
+    i = head.index(f'"key": "{key}"')
+    start = head.rindex("{", 0, i)
+    depth, j = 0, start
+    while True:
+        ch = head[j]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return start, j + 1
+        elif ch == '"':
+            j += 1
+            while head[j] != '"':
+                j += 2 if head[j] == "\\" else 1
+        j += 1
+
+
+def narrow_fader(head):
+    """faderNarrow: the generated faderUni at FADER_W px (name left, value right on one line, strip under it)."""
+    a, b = block(head, "faderUni")
+    d = json.loads(head[a:b])
+    d["key"] = "faderNarrow"
+    for e in d["value"]["componentsData"]:
+        n = e["componentData"]["name"]
+        if n == "focus":
+            e["bounds"]["bounds"] = f"0 0 {FADER_W} 107"
+        elif n in ("name", "value"):   # as driftLoop: names 34 px white, values 4 px larger than the kit's (user)
+            st = e["componentData"]["data"]["textStyle"]
+            st["font"]["height"] = 34.0 if n == "name" else 30.0
+            st["colour"] = "ffffffff"
+            st["justification"] = ("left" if n == "name" else "right") + " verticallyCentred"
+            e["bounds"]["bounds"] = f"10 4 {FADER_W - 20} 44"
+        elif n == "fader":
+            e["componentData"]["data"]["filmStrip"] = f"{TAG}_fader.png"
+            e["bounds"]["bounds"] = f"15 54 {FADER_W - 30} 36"
+    return head[:b] + ",\n" + json.dumps(d) + head[b:]
+
+
+def tab(name, key, sub, children, qbounds):
+    return {"version": 1, "tabName": name, "fnKeyIndex": key, "fnKeySubIndex": sub,
+            "componentDefinition": {"version": 2, "actions": [],
+                                    "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "ff1e1d1e", "image": ""},
+                                                       "unfocussed": {"version": 1, "colour": "ff1e1d1e", "image": ""}},
+                                    "ignoreMousePresses": False, "disableCoarseDataWheel": True, "componentsData": children},
+            "qlinkBoundsData": qbounds}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def bank_frame(xs, w, y):
+    """The frame of one Q-Link bank: around its cells (x positions xs, width w, name at y - 6, cell to y + 100), with
+    room above for the MPC's Q badge."""
+    return f"{min(xs) - 10} {y - 36} {max(xs) + w + 10 - (min(xs) - 10)} {136 + 10}"
+
+
+def tune_tab(lists, none, bars):
+    c, under = [], []
+    lx, lw = 23, 300
+    top, u = skin_ui.finger_list(f"{TAG}_sc", "SCALE", P["Scale Row 1"], P["Scale Sel 1"], P["Scale Touch X"],
+                                 P["Scale Bar X0"], lx, 2, 44, lw, 7, none, bars, head_px=34, head_colour=WHITE)
+    c += top; under += u
+    top, u = skin_ui.finger_list(f"{TAG}_mp", "MAPPING", P["Mapping Row 1"], P["Mapping Sel 1"], P["Mapping Touch X"],
+                                 P["Mapping Bar X0"], lx, 438, 480, lw, 2, none, bars, head_px=34, head_colour=WHITE)
+    c += top; under += u
+    # the value cells, one row per Q-Link bank (bank n = row n, top knob = leftmost): name over a 64 px value cell.
+    # User 2026-12-02: row 1 tuning, row 2 the LinnStrument light pattern, row 3 the pad layout, row 4 SEND / DEFAULT.
+    cols = [370, 600, 830, 1060]
+    rows = [(40, ["Root", "Root Tune", "Scale", "Mapping"]), (190, ["Pattern", "Primes", "Harm", "Subharm"]),
+            (340, ["Bottom-Left", "Row Offset", None, None])]
+    pat = P["Pattern"]
+    vis = {"Primes": [f"RangedEnabling/1/3/7/Parameter {pat}"],            # ji, kite, factors
+           "Harm": [f"IndexedEnabling/6/7/Parameter {pat}"], "Subharm": [f"IndexedEnabling/6/7/Parameter {pat}"]}
+    for y, names in rows:
+        for x, nm in zip(cols, names):
+            if nm:
+                n_e = label(f"n_{P[nm]}", prm(nm), "Name", f"{x} {y - 6} 200 40", 34, WHITE)
+                c_e = lists.seq_cell(f"c_{P[nm]}", P[nm], f"{x} {y + 36} 200 64", quiet_knob=True)
+                if nm in vis:
+                    n_e = vis_(n_e, vis[nm]); c_e = vis_(c_e, vis[nm])
+                c += [n_e, c_e]
+    # row 4: SEND and DEFAULT, the legend (2 lines) and the status of the last send
+    by = 470
+    for k, (pname, lab) in enumerate((("Send", "SEND"), ("Default", "DEFAULT"))):
+        on = lists._img(f"lt_{lab}_on", 200, 64, lab, skin_ui.ON_C, skin_ui.DARK_C, 30)
+        off = lists._img(f"lt_{lab}_off", 200, 64, lab, skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 30)
+        c.append(button(f"lt_{lab}", prm(pname), on, off, 1, 1, f"{cols[k]} {by} 200 64"))
+    c.append(label("legend1", prm("Legend 1"), "Value", f"{cols[2]} {by - 6} 430 36", 26, WHITE))
+    c.append(label("legend2", prm("Legend 2"), "Value", f"{cols[2]} {by + 30} 430 36", 26, WHITE))
+    c.append(label("lightstatus", prm("Lights"), "Value", f"{cols[0]} {by + 80} 890 36", 26, "ffb4b2a9"))
+    guard = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
+             "displayString '' name '' value 0")
+    children = under + [skin_ui.xypad("guard", guard, guard, none, "0 0 1280 628")] + c
+    q = [bank_frame([x for x, nm in zip(cols, names) if nm], 200, y) for y, names in rows]
+    return tab("TUNE", 0, 0, children, q), [names for _, names in rows]
+
+
+def setup_tab(lists):
+    """SETUP (user 2026-12-02): row 1 Voices, First Track, Velocity, Smooth; row 2 Bend Up, Bend Down, Curve, Input; row 3
+    SEND CONFIG, FADERS (lit while the LinnStrument shows faders) and their status; the voice-track status lines."""
+    c = []
+    cols = [40, 340, 640, 940]
+    rows = [(40, ["Voices", "First Track", "Velocity", "Smooth"]), (210, ["Bend Up", "Bend Down", "Curve", "Input"])]
+    for y, names in rows:
+        for x, nm in zip(cols, names):
+            if nm:
+                c.append(label(f"n_{P[nm]}", prm(nm), "Name", f"{x} {y - 6} 260 40", 34, WHITE))
+                c.append(lists.seq_cell(f"c_{P[nm]}", P[nm], f"{x} {y + 36} 260 64", quiet_knob=True))
+    by = 380
+    on = lists._img("sc_on", 260, 64, "SEND CONFIG", skin_ui.ON_C, skin_ui.DARK_C, 30)
+    off = lists._img("sc_off", 260, 64, "SEND CONFIG", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 30)
+    c.append(button("sendconfig", prm("Send Config"), on, off, 1, 1, f"{cols[0]} {by} 260 64"))
+    on = lists._img("fd_on", 260, 64, "FADERS", skin_ui.ON_C, skin_ui.DARK_C, 30)
+    off = lists._img("fd_off", 260, 64, "FADERS", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 30)
+    c.append(button("faders", prm("Faders"), on, off, 1, 1, f"{cols[1]} {by} 260 64"))
+    c.append(label("configstatus", prm("Config"), "Value", f"{cols[2]} {by} 560 64", 30, WHITE))
+    c.append(label("status", prm("Status"), "Value", f"{cols[0]} 490 1200 44", 32, WHITE))
+    c.append(label("status2", prm("Status 2"), "Value", f"{cols[0]} 536 1200 44", 32, WHITE))
+    q = [bank_frame([x for x, nm in zip(cols, names) if nm], 260, y) for y, names in rows]
+    return tab("SETUP", 3, 0, c, q), [names for _, names in rows]
+
+
+def ccout_tab(lists):
+    """CC OUT (user, 2026-12-01): the CC each fader sends, F1-F4 CC on row 1, F5-F8 CC on row 2, as the TUNE cells."""
+    c = []
+    cols = [40, 340, 640, 940]
+    rows = [(40, [1, 2, 3, 4]), (210, [5, 6, 7, 8])]
+    for y, fs in rows:
+        for x, f in zip(cols, fs):
+            nm = f"F{f} CC"
+            c.append(label(f"n_{P[nm]}", prm(nm), "Name", f"{x} {y - 6} 260 40", 34, WHITE))
+            c.append(lists.seq_cell(f"c_{P[nm]}", P[nm], f"{x} {y + 36} 260 64", quiet_knob=True))
+    q = [bank_frame(cols, 260, y) for y, _ in rows]
+    return tab("CC OUT", 2, 2, c, q), [[f"F{f} CC" for f in fs] for _, fs in rows]
+
+
+def slot_row(lists, label_text, slots, y):
+    c = []
+    c.append(label(f"lbl_{label_text}", f"WithName[{label_text}]/{prm(slots[0] + ' Min')}", "Name", f"{LABEL_X} {y + 6} {LABEL_W} 44", 34, WHITE))
+    for x0, s in zip(SLOT_X0, slots):
+        on = f"IndexedEnabling/1/2/{prm(f'{s} On')}"
+        off = f"IndexedEnabling/0/2/{prm(f'{s} On')}"
+        r = f"{x0} {y + 8} {ASSIGN_W} {ASSIGN_H}"
+        c.append(button(f"as_{s}", prm(f"{s} Assign"), f"{TAG}_asgn_off.png", f"{TAG}_asgn_off.png", 1, 1, r, [off]))
+        c.append(button(f"asa_{s}", prm(f"{s} Assign"), f"{TAG}_asgn_on.png", f"{TAG}_asgn_on.png", 1, 1, r, [on]))
+        c.append(label(f"nm_{s}", prm(f"{s} Name"), "Value", f"{x0} {y + 56} {ASSIGN_W} 50", 28, WHITE))
+        fx = x0 + ASSIGN_W + SLOT_GAP
+        for k, part in enumerate(("Min", "Max")):
+            c.append(entry(f"f_{s}_{part}", "faderNarrow", {"version": 1, "handleName": "Data"},
+                           f"{fx + k * (FADER_W + SLOT_GAP)} {y} {FADER_W} 107", prm(f"{s} {part}"), focus="Yes"))
+    return c
+
+
+def slot_tab(lists, name, key, sub, rows, ys):
+    c = []
+    for (lt, slots), y in zip(rows, ys):
+        c += slot_row(lists, lt, slots, y)
+    x1 = SLOT_X0[1] + ASSIGN_W + SLOT_GAP + 2 * FADER_W + SLOT_GAP
+    q = [f"{LABEL_X - 6} {y - 32} {x1 + 10 - (LABEL_X - 6)} {107 + 40}" for y in ys]
+    return tab(name, key, sub, c, q), [[f"{sl[0]} Min", f"{sl[0]} Max", f"{sl[1]} Min", f"{sl[1]} Max"] for _, sl in rows]
+
+
+def assign_panel(lists, name, none, bars):
+    op = f"IndexedEnabling/1/2/{prm('Assign Open')}"
+    bg = lists._img("aspanel_bg", 1280, 628, "", skin_ui.PANEL_C, (0, 0, 0))
+    x_img = lists._img("close", 44, 44, "X", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
+    base = [button(f"asp_bg_{name}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
+            label(f"asp_title_{name}", prm("Assign Title"), "Value", "38 8 600 44", skin_ui.TITLE_PX, WHITE)]
+    out = lists._container(f"{TAG}_aspanel_{name}", base, "0 0 1280 628", [op], hide_qlink=True)
+    top, under = skin_ui.finger_list(f"{TAG}_pr_{name}", "PARAM", P["Param Row 1"], P["Param Sel 1"], P["Param Touch X"],
+                                     P["Param Bar X0"], 337, 52, 96, 420, 9, none, bars, [op], head_px=34, head_colour=WHITE)
+    guard = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
+             "displayString '' name '' value 0")
+    out += under + [skin_ui.xypad(f"asp_guard_{name}", guard, guard, none, "0 0 1280 628", [op])] + top
+    # right column (user 2026-12-01): LEARN, the status under it, UNLINK, POPULATE
+    for pname, lab, k in (("Learn", "LEARN", 3), ("Unlink", "UNLINK", 11), ("Populate", "POPULATE", 15)):
+        out += [vis(e, [op]) for e in lists.text_button(f"t{P[pname]}_{name}", P[pname], lab, k)]
+    out.append(label(f"asp_text_{name}", prm("Assign"), "Value", f"{skin_ui.SLOT_X[3] + 15} 156 248 176", 32, WHITE,
+                     "left top", [op]))
+    out.append(button(f"asp_x_{name}", prm("Assign Open"), x_img, x_img, 0, 2, "1226 0 44 44", [op]))
+    return out
+
+
+def vis_(e, hs):
+    return vis(e, hs)
+
+
+def vis(e, hs):
+    b = e["bounds"]
+    b["version"] = 2
+    b["additionalInvalidatingHandles"] = list(b.get("additionalInvalidatingHandles", [])) + list(hs)
+    return e
+
+
+def fine_by_default(tui):
+    """Knobs, faders and the data wheel move by the fine step without Shift (as the other blackdingus plugins)."""
+    import re
+    tui = tui.replace('"disableCoarseDataWheel": false', '"disableCoarseDataWheel": true')
+    return re.sub(r'("key": "Data",\s*"value": ")(Parameter \d+")', r'\1DisableCoarseIncrement/\2', tui)
+
+
+def main():
+    params = os.path.join(PROJECT, "build", "params.json")
+    if not os.path.exists(params):
+        sys.exit("build/params.json is missing: build the plugin first")
+    pj = json.load(open(params))
+    for e in (pj if isinstance(pj, list) else pj["params"]):
+        P[e["name"]] = e["index"]
+    tmp = tempfile.mkdtemp()
+    try:
+        subprocess.run([sys.executable, os.path.join(SDK, "tools", "gen_ui.py"), "--params", params,
+                        "--ui", os.path.join(PROJECT, "ui.json"), "--out", tmp,
+                        "--kit-cache", os.path.join(PROJECT, "build"), "--quiet"], check=True)
+        if os.path.isdir(OUT):
+            shutil.rmtree(OUT)
+        os.makedirs(OUT)
+        tui = open(os.path.join(tmp, "TUI.json")).read()
+        head, _tabs, tail = skin_ui.split_tabs(tui)
+        head = narrow_fader(head)
+        lists = skin_ui.Lists(OUT, TAG, 0, 1)
+        none, bars = skin_ui.bar_pictures(OUT, TAG)
+        expr_rows = [("X", ["X1", "X2"]), ("Y", ["Y1", "Y2"]), ("Z", ["Z1", "Z2"]), ("R", ["R1", "R2"])]
+        fa = [(f"F{f}", [f"F{f}.1", f"F{f}.2"]) for f in (1, 2, 3, 4)]
+        fb = [(f"F{f}", [f"F{f}.1", f"F{f}.2"]) for f in (5, 6, 7, 8)]
+        built = [tune_tab(lists, none, bars),
+                 slot_tab(lists, "EXPR", 1, 0, expr_rows, EXPR_Y),
+                 slot_tab(lists, "FADERS", 2, 0, fa, FADERS_Y),
+                 slot_tab(lists, "FADERS", 2, 1, fb, FADERS_Y),
+                 ccout_tab(lists),
+                 setup_tab(lists)]
+        tabs = [t for t, _ in built]
+        for t in tabs[1:4]:   # EXPR, FADERS 1-4, FADERS 5-8
+            skin_ui.add_to_tab(t, assign_panel(lists, f"{t['fnKeyIndex']}{t['fnKeySubIndex']}", none, bars))
+
+        # Q-Links (user 2026-12-02): the MPC One G2 has 4 knobs in one column (top = knob 1); bank n = the n-th row on
+        # the page, top knob = leftmost control. With Bank Direction RowTopDown, bank 1 = Q-Links 13-16, bank 2 = 9-12,
+        # bank 3 = 5-8, bank 4 = 1-4 (ui-reference 8.3). The banks come from the same row lists that place the controls.
+        def qmap(banks):
+            m = {f"Q-Link {n}": -1 for n in range(1, 17)}
+            assert len(banks) <= 4
+            for b, names in enumerate(banks):
+                assert len(names) <= 4
+                for k, nm in enumerate(names):
+                    if nm:
+                        m[f"Q-Link {13 - 4 * b + k}"] = P[nm]
+            return m
+        entries = []
+        for t, banks in built:
+            entries.append({"Tab": t["fnKeyIndex"] + 1, "SubTab": t["fnKeySubIndex"] + 1, "Bank Direction": "RowTopDown",
+                            "Q-Links": qmap(banks)})
+        ql = {"version": 4, "info": {"version": 1, "type": "CompleteDescription"},
+              "Screen Mode Q-Links": {"version": 4, "map": entries},
+              "Program Mode Q-Links": qmap(built[0][1])}
+        tui = skin_ui.add_definitions(head, lists) + json.dumps(tabs, indent=4) + tail
+        tui = fine_by_default(tui)
+        with open(os.path.join(OUT, "TUI.json"), "w") as f:
+            f.write(tui)
+        with open(os.path.join(OUT, "Q-Links.json"), "w") as f:
+            json.dump(ql, f, indent=4)
+        for n in os.listdir(tmp):
+            if n.lower().endswith(".png"):
+                shutil.copy(os.path.join(tmp, n), OUT)
+        rows = make_ui_kit.render_fader(FADER_W - 30, 36, 127, make_ui_kit.make_theme(KIT_THEME), False, False)
+        make_ui_kit.write_png(os.path.join(OUT, f"{TAG}_fader.png"), FADER_W - 30, rows)
+        skin_ui.text_png(os.path.join(OUT, f"{TAG}_asgn_off.png"), ASSIGN_W, ASSIGN_H, "ASSIGN", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 26)
+        skin_ui.text_png(os.path.join(OUT, f"{TAG}_asgn_on.png"), ASSIGN_W, ASSIGN_H, "ASSIGN", skin_ui.ON_C, skin_ui.DARK_C, 26)
+        lists.write_images()
+        print(f"skin written to {OUT}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

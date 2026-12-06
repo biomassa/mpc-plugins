@@ -1,0 +1,61 @@
+# Known issues
+
+## Recorder
+
+- No SEQ page: Rec, Dub, Undo and the other recorder parameters have no touch controls or Q-Links yet.
+- The first time a Dub note plays back, at the very start of the next pass, it can start up to about 10 ms late.
+  From the pass after that it plays on time.
+- When all voices are in use, recorded notes do not play. Set more Voices, or play fewer live notes.
+- Not tested on the MPC: everything in the recorder (tested in the host simulator only).
+- The CPU use is not measured on the MPC.
+- The project size with full memory (262144 items) is not measured on the MPC.
+
+## Release velocity
+
+- Input Track: the MPC sends every note-off to the plugin with velocity 64 (measured on the MPC One G2, MPC OS 3.10.1). gestureSeq sends note-offs with velocity 0, and R writes nothing.
+- Input Direct gets the real release velocity (measured with a test plugin: the same events as the track input, plus the release velocity; about 1 ms earlier than the track input).
+
+## Release tails and the bend
+
+- A voice keeps its output channel. A new note on that voice sends a new bend, and the release tail of the previous note on the same track follows it (measured with Scala Retuner: within about 150 ms). gestureSeq gives a new note to the free voice that stopped first, so the tail had the most time to fade. With Voices 1 the bend jump cannot be avoided.
+
+## Not tested on the MPC
+
+- The pages, the lists and the assign panel (built from the percSeq parts, which work on the MPC One G2).
+- The CPU use of paramBridge writes with 3 voices and dense pressure.
+- The LinnStrument Bend Range 24 against the plugin's fixed 24 pads.
+
+## Input Direct (not tested on the MPC)
+
+- The connection: gestureSeq's input port is not open for connections from other programs, and gestureSeq connects the LinnStrument to it itself. The test plugin used an open port, and the MPC app connected to it as a MIDI output. The closed port is not tested on the MPC.
+- gestureSeq looks for the LinnStrument two times each second and reads its input each 1 ms. The CPU use of this is not measured on the MPC.
+- With Input Direct: is the setting Preferences → MIDI / Sync → Input Ports → LinnStrument → Track necessary? Unknown (the test plugin was measured with Track on).
+- When the LinnStrument disconnects while notes are held, their note-offs do not arrive and the voices keep playing until All Notes Off, a voice steal or a change of Input.
+- The EXPR page with four rows (layout not seen on the MPC).
+- Two gestureSeq instances with Input Direct both read the LinnStrument. Not tested.
+
+## Q-Link list scroll
+
+- The Scale and Mapping cells (TUNE bank 3) scroll the lists with the same method as percSeq. In percSeq the Q-Link scroll sometimes moved several rows for one step, and sometimes backwards. The cause is not known. A finger drag on the list works.
+
+## Faders as MIDI
+
+- By default the faders go to the targets as CC 1-8. On some targets these CCs have a function: CC 6 (Data Entry), CC 7 (Volume), CC 8 (Balance). Set other numbers, or Off, on the CC OUT page. Not tested on keygroup and OPx-4 targets.
+
+## Targets that step
+
+- Some plugins apply parameter changes in audible steps. With OP3000 (Stampman3000) as target, FM Bite and Feedback stepped also with Smooth at 50 ms; with LIVEWIRED LW37 the same moves were smooth (user test with scalaMPE, 2026-12-02). gestureSeq writes a target at most each 10 ms (measured: about 60 writes per second without Smooth, about 92 with Smooth 20 ms).
+
+## LinnStrument setup from the MPC
+
+- gestureSeq talks to the LinnStrument through the ALSA sequencer port; the raw MIDI device is busy while the MPC app runs.
+- The replies of the LinnStrument (split read, faders state) come in through gestureSeq's input: with Input Track the track input (works on the MPC One G2), with Input Direct the ALSA input (not tested on the MPC). Without them, SEND paints all columns and says "split not read: all lit".
+- The split read about once a second sends a few messages to the LinnStrument. With Input Track its replies come in on the gestureSeq track (MIDI channel 1). If the track records, the MPC may record them. Not tested.
+- DEFAULT does not save: after a power cycle the LinnStrument shows the saved lights again.
+
+## Other
+
+- The MIDI channel 1 of the LinnStrument: only CC 1-8 (faders), CC 120 and CC 123 are used. Other messages on channel 1 are ignored.
+- The scale list is read when the plugin loads. After you add files to `/storage/Scales`, load the plugin again.
+- The display parameters (lists, names, status) show in the parameter and automation lists of the MPC.
+- The output port is not part of the official SDK host contract. A future MPC OS can change this behavior.
