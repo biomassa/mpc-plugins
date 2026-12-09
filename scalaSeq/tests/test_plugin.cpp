@@ -1,10 +1,13 @@
 // Plugin-level tests for scalaSeq 2.0: step entry, knobs, playback to MIDI, the piano roll
 // display, the touch gestures (roll, ruler, labels, velocity lane, FREE) and state.
 #define SCALASEQ_TEST 1
+#define private public   // 3.2.0: the SCALE list tests read the list state
 #define SEQBUS_NAME "/blackdingus-seqbus-test-ssq"
 #include "../src/ScalaSeq.cpp"
+#undef private
 
 #include <cstdio>
+#include <cstring>
 
 static int g_fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++g_fail; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
@@ -124,7 +127,7 @@ int main()
     waitWorker();
     block(p, {});
     takeLog(p);
-    CHECK(kNumParams < 2000, "parameter count %d", (int)kNumParams);
+    CHECK(kNumParams < 2050, "parameter count %d", (int)kNumParams);
 
     // ---- step entry: pads 1, 3, 5 (Pad 1 Note = 92, so keys 92, 94, 96 = rows 0, 2, 4)
     p.set(kPadNote, 92);
@@ -345,9 +348,8 @@ int main()
     // ---- rows sized by cents: ji_7 rows follow its intervals
     {
         block(p, {});
-        int ji = -1;
-        for (size_t i = 0; i < p.param(kScale).choices.size(); ++i) if (p.param(kScale).choices[i] == "ji_7") ji = (int)i;
-        CHECK(ji >= 0, "ji_7 listed");
+        const int ji = scales::find(p.scales_, "ji_7") + 1;   // 3.2.0: the knob is the list entry 1-64
+        CHECK(ji >= 2, "ji_7 listed");
         knob(kViewLow, 0);
         p.set(kScale, (float)ji);
         waitWorker(); block(p, {}); waitWorker(); block(p, {});
@@ -358,7 +360,69 @@ int main()
         CHECK(std::fabs((r1 - r0) / (r2 - r1) - c1 / (c2 - c1)) < 3e-2, "ji_7 row heights by cents: %f vs %f", (r1 - r0) / (r2 - r1), c1 / (c2 - c1));
         CHECK(std::fabs(rowFrac(p.get(kPerLine0), 2) - r0) < 3e-3, "period line at degree 0 (the bottom edge clamps by 1 px)");
         CHECK(std::fabs(rowFrac(p.get(kLab0 + 0), 17) - (r0 + r1) / 2) < 1e-3, "label 0 centred on its row");
-        p.set(kScale, 0); waitWorker(); block(p, {}); waitWorker(); block(p, {});
+        p.set(kScale, 1); waitWorker(); block(p, {}); waitWorker(); block(p, {});
+    }
+
+    // ---- 3.2.0: the SCALE list (shared folder: tests/Scales via MPC_SCALES_DIR), the knob, the project's scale
+    {
+        ScalaSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        auto txt = [&](int i) { std::string t; u.formatValue(i, 0.0f, t); return t; };
+        CHECK(u.scales_.size() == 4 && u.scales_[0].name == "12-EDO" && u.scales_[0].path.empty() && scales::find(u.scales_, "12-edo") < 0,
+              "the built-in 12-EDO first, the folder's 12-edo.scl not listed (%d)", (int)u.scales_.size());
+        CHECK(u.getInt(kScale) == 1 && txt(kScName) == "12-EDO" && u.getInt(kScSel0) == 1, "new instance: 12-EDO, row 1 lit");
+        u.set(kScale, 30.0f); waitWorker(); block(u, {}); waitWorker();
+        CHECK(u.getInt(kScale) == 4 && txt(kScName) == u.scales_[3].name && u.getInt(kScSel0 + 3) == 1, "knob past the end: entry 4 (%d %s)", u.getInt(kScale), txt(kScName).c_str());
+        CHECK(txt(kScRow0 + 1) == "22edo", "row 2 text (%s)", txt(kScRow0 + 1).c_str());
+        // the panel is open; a tap on row 2 picks 22edo and closes the panel (as any pick in a list)
+        u.set(kListOpen, 11); block(u, {}); waitWorker();
+        const float y = 1.0f - (56.0f * 1 + 26.0f) / flist::padHeight(kScRows);
+        u.set(kScTX, 0.5f); u.set(kScTY, y); waitWorker(); u.set(kScTX, 0.0f); waitWorker(); u.set(kScTY, 0.0f); waitWorker();
+        block(u, {}); waitWorker(); block(u, {});
+        CHECK(u.getInt(kScale) == 2 && txt(kScName) == "22edo" && u.getInt(kListOpen) == 0, "tap on row 2: 22edo, panel closed (%d %s, open %d)", u.getInt(kScale), txt(kScName).c_str(), u.getInt(kListOpen));
+        // a project's scale that is not in the folder: the name and the tuning stay, no row lit
+        std::vector<uint8_t> st;
+        u.saveExtraState(st);
+        bool renamed = false;
+        for (size_t i = 0; i + 5 <= st.size(); ++i)
+            if (std::memcmp(st.data() + i, "22edo", 5) == 0) { std::memcpy(st.data() + i, "gone1", 5); renamed = true; break; }
+        CHECK(renamed, "the scale name is in the state");
+        ScalaSeq g;
+        g.internalSetSampleRate(48000); g.internalSetBlockSize(64); g.internalResume();
+        waitWorker(); block(g, {});
+        g.set(kScale, 3.0f); waitWorker(); block(g, {});   // the knob on another existing entry before the load
+        g.loadExtraState(st.data(), st.size());
+        block(g, {}); waitWorker(); block(g, {}); waitWorker();
+        std::string gn; g.formatValue(kScName, 0.0f, gn);
+        bool lit = false;
+        for (int r = 0; r < kScRows; ++r) lit |= g.getInt(kScSel0 + r) == 1;
+        CHECK(gn == "gone1" && g.scLit_ == -1 && !lit, "missing project scale: name kept, no row lit (%s, lit %d)", gn.c_str(), g.scLit_);
+        // the same through the host's path (the whole state: parameters, then the extra state; the knob on entry 3)
+        {
+            std::vector<uint8_t> full = u.internalSaveState();
+            for (size_t i = 0; i + 5 <= full.size(); ++i)
+                if (std::memcmp(full.data() + i, "22edo", 5) == 0) { std::memcpy(full.data() + i, "gone2", 5); break; }
+            ScalaSeq f;
+            f.internalSetSampleRate(48000); f.internalSetBlockSize(64); f.internalResume();
+            waitWorker(); block(f, {});
+            f.set(kScale, 3.0f); waitWorker(); block(f, {});
+            f.internalLoadState(full.data(), full.size());
+            for (int k = 0; k < 4; ++k) { block(f, {}); waitWorker(); }
+            std::string fn; f.formatValue(kScName, 0.0f, fn);
+            bool flit = false;
+            for (int r = 0; r < kScRows; ++r) flit |= f.getInt(kScSel0 + r) == 1;
+            CHECK(fn == "gone2" && !flit, "host load, missing scale: name kept, no row lit (%s, lit %d)", fn.c_str(), (int)flit);
+        }
+        // the same project with the file there: the knob and the lit row follow it
+        std::vector<uint8_t> s2;
+        u.saveExtraState(s2);
+        ScalaSeq h;
+        h.internalSetSampleRate(48000); h.internalSetBlockSize(64); h.internalResume();
+        waitWorker(); block(h, {});
+        h.loadExtraState(s2.data(), s2.size());
+        block(h, {}); waitWorker(); block(h, {}); waitWorker();
+        CHECK(h.getInt(kScale) == 2 && h.scLit_ == 1 && h.getInt(kScSel0 + 1) == 1, "project scale 22edo: knob 2, row 2 lit (%d, lit %d)", h.getInt(kScale), h.scLit_);
     }
 
     // ---- 2.3 chance text, Clear Note, Clear All (arm, confirm within 3 s; or time out)
@@ -1188,7 +1252,7 @@ int main()
         auto nSel = [&]() { int n = 0; for (int i = 0; i < q.count; ++i) n += isSel(q.notes[i]) ? 1 : 0; return n; };
         auto text = [&](int i) { std::string x; e.formatValue(i, e.get(i), x); return x; };
         auto none = [&]() { tool(1); btn(kSelAll); if (nSel() > 0) btn(kSelAll); };
-        CHECK(kNumParams < 2000, "selection phase: parameter count %d", (int)kNumParams);
+        CHECK(kNumParams < 2050, "selection phase: parameter count %d", (int)kNumParams);
         add(1, 2); add(3, 2); add(2, 4); add(5, 7);
         e.internalResume(); block(e, {});
         CHECK(e.getInt(kTool) == 0 && nSel() == 0 && text(kSelText).empty(), "start: DRAW, nothing selected");

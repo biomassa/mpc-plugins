@@ -7,5 +7,5 @@ c++ -std=c++17 -O2 -Wall -Wextra -I../../framework -o "$OUT/scalaseq_engine_test
 "$OUT/scalaseq_engine_tests"
 if [ -f tests/test_plugin.cpp ]; then
   c++ -std=c++17 -O2 -Wall -Wextra -I../../framework -o "$OUT/scalaseq_plugin_tests" tests/test_plugin.cpp -lpthread
-  MPC_PLUGIN_FOLDER="$(pwd)" "$OUT/scalaseq_plugin_tests"
+  MPC_SCALES_DIR="$(pwd)/tests/Scales" MPC_PLUGIN_FOLDER="$(pwd)" "$OUT/scalaseq_plugin_tests"
 fi

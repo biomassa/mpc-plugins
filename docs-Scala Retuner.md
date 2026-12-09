@@ -6,7 +6,7 @@ For the parameter table and the technical details, see the [README](Scala%20Retu
 
 ## Features
 
-- Scala scales (.scl) and keyboard mappings (.kbm). Included: 12-edo, 22edo, 31-edo, ji_7 and a 31edo mapping.
+- Scala scales (.scl) and keyboard mappings (.kbm) from the shared folder `/storage/Scales` on the MPC, and a built-in 12-EDO. The package has example files: 12-edo, 22edo, 31-edo, ji_7 and a 31edo mapping.
 - Accuracy measured on the MPC One G2: keygroups within 0.3 cents, OPx-4 within 3.3 cents (22edo).
 - Up to 16 voices. Each note gets its own MIDI channel, so each note has its own bend.
 - Bend wheel range in scale steps (In Bend).
@@ -44,7 +44,7 @@ If the MIDI Monitor of a target track is Auto and you select that track, you hea
 - Mapping Linear: degree 0 of the scale is on the Root key. Each next key is the next degree.
 - Root Tune moves the pitch of Root in cents, relative to 12-TET.
 - A .kbm mapping sets which key plays which degree, and the reference pitch. With a .kbm file, Root and Root Tune have no effect.
-- Put more .scl and .kbm files in `Content/Scales/` in the plugin folder. The plugin reads the list when it loads.
+- Put more .scl and .kbm files in `/storage/Scales` on the MPC. The plugin reads the list when it loads.
 
 ## ROLL page
 

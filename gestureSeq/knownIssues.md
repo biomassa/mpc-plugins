@@ -1,5 +1,14 @@
 # Known issues
 
+## Scales
+
+- The list is read when the plugin loads. After you add files to `/storage/Scales`, load the plugin again.
+- Files after entry 64 are not in the list.
+- Only `/storage/Scales` is read. Scale files on a USB drive or an SD card are not read.
+- Not measured on the MPC: one Q-Link detent selects exactly one entry. Without fixed steps, one detent moves 1/128
+  of the range (measured with gestureSeq Steps). These knobs have 64 fixed steps in the skin. In gestureSeq, a knob
+  with 32 fixed steps moved one value for each detent (seen on the MPC, not logged).
+
 ## seqSwitch
 
 - Not tested on the MPC: the switch by a seqSwitch command. Tested in the unit tests only.
@@ -60,7 +69,7 @@
 
 ## Q-Link list scroll
 
-- The Scale and Mapping cells (TUNE bank 3) scroll the lists with the same method as percSeq. In percSeq the Q-Link scroll sometimes moved several rows for one step, and sometimes backwards. The cause is not known. A finger drag on the list works.
+- The PARAM list's scroll knob (assign panel) scrolls the list with the same method as percSeq. In percSeq the Q-Link scroll sometimes moved several rows for one step, and sometimes backwards. The cause is not known. A finger drag on the list works.
 
 ## Faders as MIDI
 
@@ -80,6 +89,5 @@
 ## Other
 
 - The MIDI channel 1 of the LinnStrument: only CC 1-8 (faders), CC 120 and CC 123 are used. Other messages on channel 1 are ignored.
-- The scale list is read when the plugin loads. After you add files to `/storage/Scales`, load the plugin again.
 - The display parameters (lists, names, status) show in the parameter and automation lists of the MPC.
 - The output port is not part of the official SDK host contract. A future MPC OS can change this behavior.

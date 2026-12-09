@@ -128,6 +128,25 @@ def bank_frame(xs, w, y):
     return f"{min(xs) - 10} {y - 36} {max(xs) + w + 10 - (min(xs) - 10)} {136 + 10}"
 
 
+def name_cell(lists, cell, name_p):
+    """0.3.0 (user 2026-12-06): a copy of the seq cell whose value text is the name parameter (the knob itself has
+    64 fixed steps); a double-tap or Enter does nothing (the list is the picker)."""
+    import copy
+    base = next(d for n, d in lists.defs if n == cell["componentData"]["type"])
+    name = cell["componentData"]["type"] + "Read"
+    if not any(n == name for n, _ in lists.defs):
+        d = copy.deepcopy(base)
+        d["actions"] = [a for a in d["actions"] if a["handler"] != "Show Overlay"]
+        for e in d["componentsData"]:
+            if e["componentData"]["type"] == "Label" and e["componentData"]["data"].get("type") == "Value":
+                e["componentData"]["data"]["handleName"] = "Read"
+        lists.defs.append((name, d))
+    cell["componentData"]["type"] = name
+    cell["componentData"]["name"] = name
+    cell["handle remapping"]["map"].append({"key": "Read", "value": f"Parameter {name_p}"})
+    return cell
+
+
 def tune_tab(lists, none, bars):
     c, under = [], []
     lx, lw = 23, 300
@@ -150,6 +169,8 @@ def tune_tab(lists, none, bars):
             if nm:
                 n_e = label(f"n_{P[nm]}", prm(nm), "Name", f"{x} {y - 6} 200 40", 34, WHITE)
                 c_e = lists.seq_cell(f"c_{P[nm]}", P[nm], f"{x} {y + 36} 200 64", quiet_knob=True)
+                if nm in ("Scale", "Mapping"):   # 0.3.0: the knob is the list entry; the cell shows the name in use
+                    c_e = name_cell(lists, c_e, P[f"{nm} Name"])
                 if nm in vis:
                     n_e = vis_(n_e, vis[nm]); c_e = vis_(c_e, vis[nm])
                 c += [n_e, c_e]
@@ -325,6 +346,11 @@ def main():
         ql = {"version": 4, "info": {"version": 1, "type": "CompleteDescription"},
               "Screen Mode Q-Links": {"version": 4, "map": entries},
               "Program Mode Q-Links": qmap(built[0][1])}
+        # 0.3.0: the Scale and Mapping knobs have 64 fixed steps (one per list entry)
+        rkey = '"replacementStrings": ['
+        assert head.count(rkey) == 1
+        head = head.replace(rkey, rkey + "\n" + ",\n".join(json.dumps({"key": f"Parameter {P[n]}", "value": [str(i) for i in range(1, 65)]})
+                                                         for n in ("Scale", "Mapping")) + ",", 1)
         tui = skin_ui.add_definitions(head, lists) + json.dumps(tabs, indent=4) + tail
         tui = fine_by_default(tui)
         with open(os.path.join(OUT, "TUI.json"), "w") as f:

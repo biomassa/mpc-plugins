@@ -7,10 +7,21 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
 ### Changed
 
 - SEQ page: the Q-Link Seq moves by 1 for each detent. Steps, Zoom and Page move by about 8 for each detent (the MPC
   gives a Q-Link about 128 detents for the full range); push SHIFT to move them by 1.
+- The Scale list starts with the built-in 12-EDO, the Mapping list with Linear. A file named 12-edo.scl in the folder
+  is not shown a second time.
+- The Scale and Mapping knobs select one list entry for each step (1-64), as in the other Scala plugins of
+  blackdingus. Before, they scrolled the lists. A value after the last entry selects the last entry.
+- The Scale and Mapping cells show the name of the file in use. A double tap on these cells does nothing.
+
+### Added
+
+- New parameters at the end: Scale Name, Mapping Name.
 
 ## [0.2.0] - 2026-12-06
 

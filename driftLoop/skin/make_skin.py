@@ -847,6 +847,28 @@ def speed_pitch_label(head, voice):
         voice["componentDefinition"]["componentsData"].append(lab)
 
 
+def tuning_setup(head, tab, none, bars):
+    """SETUP (0.4.0, user 2026-12-06): the Tuning cell shows the tuning's name (the knob itself is the list entry 1-64,
+    fixed steps in replacementStrings), and the TUNING list (9 rows, common finger_list) fills column 3."""
+    base = component_def(head, "knobUni")
+    if "knobUniRead" not in DEFS:
+        d = json.loads(json.dumps(base))
+        # user 2026-12-06: a double-tap or Enter on this cell does nothing (no overlay: the list is the picker)
+        d["actions"] = [a for a in d["actions"] if a["handler"] != "Show Overlay"]
+        for e in d["componentsData"]:
+            if e["componentData"]["name"] == "value":
+                e["componentData"]["data"]["handleName"] = "Read"
+        DEFS["knobUniRead"] = d
+    cd = tab["componentDefinition"]["componentsData"]
+    slot = next(e for e in cd if e["componentData"]["type"] == "knobUni" and {"key": "Data", "value": prm("Tuning")} in e["handle remapping"]["map"])
+    slot["componentData"]["type"] = "knobUniRead"
+    slot["handle remapping"]["map"].append({"key": "Read", "value": prm("Tuning Name")})
+    top, under = skin_ui.finger_list("tn", "TUNING", P["Tuning Row 1"], P["Tuning Sel 1"], P["Tuning Touch X"],
+                                     P["Tuning Bar X0"], skin_ui.SLOT_X[2], 0, 44, 262, 9, none, bars, head_px=34, head_colour=WHITE)
+    cd[:0] = under
+    cd.extend(top)
+
+
 def main():
     params = os.path.join(PROJECT, "build", "params.json")
     if not os.path.exists(params):
@@ -867,6 +889,7 @@ def main():
         os.makedirs(OUT)
         head, gtabs, tail = skin_ui.split_tabs(tui)
         head = bigger_labels(head)
+        tn_none, tn_bars = skin_ui.bar_pictures(OUT, "tn")
         # function keys (max 6 top-level): PLAY 0, VOICE 1, ENV 2 (AMP ENV / PAN ENV), MOD 3 (LFO 1, LFO 2, ENV 1, ENV 2),
         # EFFECTS 4 (FX 1-4), SETUP 5 (SETUP / LEARN)
         keys = {"VOICE": (1, 0), "LFO 1": (3, 0), "LFO 2": (3, 1), "ENV 1": (3, 2), "ENV 2": (3, 3),
@@ -877,6 +900,8 @@ def main():
             if t["tabName"] == "FX 1":
                 name_switch(head, t, "faderUni", "Reso Width", ("Reso Width", "Reso Bal"), "Reso Out", "rwn")
                 skin_ui.add_to_tab(t, fx_buttons(t["tabName"]) + fx1_header())
+            elif t["tabName"] == "SETUP":
+                tuning_setup(head, t, tn_none, tn_bars)
             elif t["tabName"] == "LEARN":   # LEARN on/off as a header button (text in the picture)
                 x, _ = skin_ui.slot_xy(0)
                 skin_ui.add_to_tab(t, [button("learnbtn", prm("Learn"), "dl_on_LEARN.png", "dl_off_LEARN.png", 1, 1, f"{x + 15} 1 100 32")])
@@ -929,6 +954,7 @@ def main():
         rs += [{"key": prm(f"L{k} Polarity"), "value": ["Bipolar", "Unipolar"]} for k in (1, 2)]
         rs.append({"key": prm("Reso Out"), "value": ["Stereo", "Mono"]})
         rs.append({"key": prm("Learn"), "value": ["Off", "On"]})
+        rs.append({"key": prm("Tuning"), "value": [str(i) for i in range(1, 65)]})   # one knob step = one list entry (0.4.0)
         head = head.replace(key3, key3 + "\n" + ",\n".join(json.dumps(r) for r in rs) + ",", 1)
         key2 = '"localComponentDefinitions": ['
         assert head.count(key2) == 1

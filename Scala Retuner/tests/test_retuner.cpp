@@ -1,7 +1,9 @@
 // Unit tests for Scala Retuner (runs on the Mac/Linux build machine, no ALSA needed).
 // Build + run: see tests/run.sh
 #define SCALA_RETUNER_TEST 1
+#define private public   // the 1.3 list tests read the lists and lit rows
 #include "../src/ScalaRetuner.cpp"
+#undef private
 
 #include <cstdio>
 
@@ -21,12 +23,15 @@ static double played(const scala::RetuneTable& t, int key, bool opx)
 
 static void waitWorker() { std::this_thread::sleep_for(std::chrono::milliseconds(30)); }
 
+// 1.3: the knob value (list entry 1-64) of a file in the Scale / Mapping list, or -1
 static int indexOf(ScalaRetuner& p, int param, const char* name)
 {
-    const auto& ch = p.param(param).choices;
-    for (size_t i = 0; i < ch.size(); ++i) if (ch[i] == name) return (int)i;
-    return -1;
+    const int e = scales::find(param == kScale ? p.scales_ : p.maps_, name);
+    return e < 0 ? -1 : e + 1;
 }
+// a test file (tests/Scales, the shared folder of the tests via MPC_SCALES_DIR)
+static std::string fixture(const char* name) { return rt::sharedScalesDir() + "/" + name; }
+static std::string text(ScalaRetuner& p, int i) { std::string s; p.formatValue(i, 0.0f, s); return s; }
 
 static std::vector<std::array<uint8_t, 3>> takeLog(ScalaRetuner& p)
 {
@@ -52,7 +57,7 @@ int main()
     // --- 1. Pure math --------------------------------------------------------------------
     {
         std::string text; scala::Scale s;
-        CHECK(mpc::readTextFile(mpc::contentPath("Scales/ji_7.scl"), text) && scala::parseScl(text, s), "ji_7 parse");
+        CHECK(mpc::readTextFile(fixture("ji_7.scl"), text) && scala::parseScl(text, s), "ji_7 parse");
         CHECK(s.size() == 7, "ji_7 size %d", s.size());
         CHECK(std::fabs(s.cents[1] - 1200 * std::log2(10.0 / 9.0)) < 1e-9, "ji_7 10/9");
         CHECK(std::fabs(s.cents[7] - 1200) < 1e-9, "ji_7 period");
@@ -74,7 +79,7 @@ int main()
             std::printf("ji_7 linear, curve %s: worst error %.3f cents\n", curve ? "OPx-4" : "Symmetric", worst);
         }
 
-        CHECK(mpc::readTextFile(mpc::contentPath("Scales/22edo.scl"), text) && scala::parseScl(text, s), "22edo parse");
+        CHECK(mpc::readTextFile(fixture("22edo.scl"), text) && scala::parseScl(text, s), "22edo parse");
         scala::buildTable(s, scala::linearMapping(60, 0), 24, 24, scala::BendCurve::Symmetric, 2, t);
         double worst = 0;
         for (int k = 0; k < 128; ++k)
@@ -97,7 +102,7 @@ int main()
         CHECK(std::fabs(wheelPitch(60, -1.0f) - (60 - 2 * 12.0 / 22)) < 0.004, "wheel down = key-2 steps");
         CHECK(std::fabs(wheelPitch(61, 0.5f) - (60 + 2 * 12.0 / 22)) < 0.004, "half wheel = 1 step");
         scala::Scale j7; std::string jt;
-        mpc::readTextFile(mpc::contentPath("Scales/ji_7.scl"), jt); scala::parseScl(jt, j7);
+        mpc::readTextFile(fixture("ji_7.scl"), jt); scala::parseScl(jt, j7);
         scala::buildTable(j7, scala::linearMapping(60, 0), 24, 24, scala::BendCurve::Symmetric, 1, t);
         CHECK(std::fabs(wheelPitch(60, 1.0f) - (60 + 1200 * std::log2(10.0 / 9) / 100)) < 0.004, "ji_7 wheel up = 10/9");
         scala::buildTable(j7, scala::linearMapping(60, 0), 24, 24, scala::BendCurve::Symmetric, 0, t);
@@ -107,8 +112,8 @@ int main()
         scala::buildTable(s, scala::linearMapping(57, 50), 24, 24, scala::BendCurve::Symmetric, 2, t);
         CHECK(std::fabs(played(t, 57, false) - 57.5) < 0.004, "root tune");
         scala::Scale s31; scala::Mapping k31;
-        CHECK(mpc::readTextFile(mpc::contentPath("Scales/31-edo.scl"), text) && scala::parseScl(text, s31), "31 parse");
-        CHECK(mpc::readTextFile(mpc::contentPath("Scales/31edo.kbm"), text) && scala::parseKbm(text, k31), "kbm parse");
+        CHECK(mpc::readTextFile(fixture("31-edo.scl"), text) && scala::parseScl(text, s31), "31 parse");
+        CHECK(mpc::readTextFile(fixture("31edo.kbm"), text) && scala::parseKbm(text, k31), "kbm parse");
         scala::buildTable(s31, k31, 24, 24, scala::BendCurve::Symmetric, 2, t);
         CHECK(std::fabs(played(t, 60, false) - 60) < 0.004 && std::fabs(played(t, 91, false) - 72) < 0.004 &&
               std::fabs(played(t, 61, false) - (60 + 12.0 / 31)) < 0.004, "31edo kbm");
@@ -125,8 +130,9 @@ int main()
         takeLog(p);
         const int i22 = indexOf(p, kScale, "22edo");
         CHECK(i22 >= 0, "22edo listed");
-        CHECK(indexOf(p, kMapping, "31edo") == 1, "kbm listed");
-        CHECK(p.param(kScale).choices[(size_t)p.getInt(kScale)] == "12-edo", "default 12-edo");
+        CHECK(indexOf(p, kMapping, "31edo") == 2, "kbm listed after Linear");
+        CHECK(p.getInt(kScale) == 1 && text(p, kScName) == "12-EDO" && text(p, kMpName) == "Linear", "default: the built-in 12-EDO, Linear");
+        CHECK(p.scales_.size() == 4 && p.scales_[0].path.empty() && indexOf(p, kScale, "12-edo") == -1, "the folder's 12-edo.scl is not listed twice");
 
         // 12-edo: identity, bend 0 (sent once per channel since the channel's bend is unknown)
         sendMidi(p, {mpc::MidiEvent::noteOn(0, 64, 100)});
@@ -272,10 +278,52 @@ int main()
         std::vector<uint8_t> st;
         p.saveExtraState(st);
         ScalaRetuner q;
-        q.set(kScale, 0);
+        q.set(kScale, 1);
         q.loadExtraState(st.data(), st.size());
         waitWorker();
         CHECK(std::memcmp(&q.tableForTest(), &p.tableForTest(), sizeof(scala::RetuneTable)) == 0, "state restores the embedded scale");
+        CHECK(q.getInt(kScale) == i22 && q.scLit_ == i22 - 1, "the knob and the lit row follow the saved scale (%d, lit %d)", q.getInt(kScale), q.scLit_);
+
+        // 1.3: the lists
+        {
+            ScalaRetuner r;
+            waitWorker();
+            r.set(kScale, 20.0f); waitWorker(); waitWorker();   // past the last entry (4): back to the last one
+            CHECK(r.getInt(kScale) == 4 && text(r, kScName) == r.scales_[3].name, "knob past the end: entry 4 (%d %s)", r.getInt(kScale), text(r, kScName).c_str());
+            CHECK(r.getInt(kScSel0 + 3) == 1 && r.getInt(kScSel0) == 0, "row 4 lit");
+            CHECK(text(r, kScRow0 + 1) == "22edo" && text(r, kMpRow0 + 1) == "31edo", "row texts (%s, %s)", text(r, kScRow0 + 1).c_str(), text(r, kMpRow0 + 1).c_str());
+            // a bar piece and a row light moved from outside are put back
+            const float bar = r.getNormalised(kScBar0 + 1), sel = r.getNormalised(kScSel0 + 3);
+            r.setNormalised(kScBar0 + 1, bar > 0.5f ? 0.1f : 0.9f);
+            r.setNormalised(kScSel0 + 3, 0.0f);
+            waitWorker(); waitWorker();
+            CHECK(r.getNormalised(kScBar0 + 1) == bar && r.getNormalised(kScSel0 + 3) == sel, "moved bar piece / row light put back (%f %f)", r.getNormalised(kScBar0 + 1), r.getNormalised(kScSel0 + 3));
+            // a tap on SCALE row 2 (22edo), then on MAPPING row 2 (31edo)
+            const float ys = 1.0f - (56.0f * 1 + 26.0f) / flist::padHeight(kScRows), ym = 1.0f - (56.0f * 1 + 26.0f) / flist::padHeight(kMpRows);
+            r.set(kScTX, 0.5f); r.set(kScTY, ys); waitWorker(); r.set(kScTX, 0.0f); waitWorker(); r.set(kScTY, 0.0f); waitWorker(); waitWorker();
+            CHECK(r.getInt(kScale) == i22 && text(r, kScale) == "22edo", "tap on row 2 picks 22edo (%d %s)", r.getInt(kScale), text(r, kScale).c_str());
+            r.set(kMpTX, 0.5f); r.set(kMpTY, ym); waitWorker(); r.set(kMpTX, 0.0f); waitWorker(); r.set(kMpTY, 0.0f); waitWorker(); waitWorker();
+            CHECK(r.getInt(kMapping) == 2 && text(r, kMpName) == "31edo" && r.getInt(kMpSel0 + 1) == 1, "tap on MAPPING row 2 picks 31edo (%d %s)", r.getInt(kMapping), text(r, kMpName).c_str());
+            // a saved scale that is not in the folder: the name stays, no row lit
+            std::vector<uint8_t> s2;
+            r.saveExtraState(s2);
+            for (size_t i = 8; i + 5 <= s2.size(); ++i)   // the scale name follows "SRT1" + its u32 length
+                if (std::memcmp(s2.data() + i, "22edo", 5) == 0) { std::memcpy(s2.data() + i, "gone1", 5); break; }
+            ScalaRetuner g;
+            waitWorker();
+            g.set(kScale, 3.0f); waitWorker();   // as the framework: the knob (entry 3, a file that exists) comes back first
+            g.loadExtraState(s2.data(), s2.size());
+            waitWorker(); waitWorker();
+            bool lit = false;
+            for (int k = 0; k < kScRows; ++k) lit |= g.getInt(kScSel0 + k) == 1;
+            CHECK(text(g, kScName) == "gone1" && g.scLit_ == -1 && !lit, "missing saved scale: name kept, no row lit (%s, lit %d)", text(g, kScName).c_str(), g.scLit_);
+            CHECK(std::memcmp(&g.tableForTest(), &r.tableForTest(), sizeof(scala::RetuneTable)) == 0, "missing saved scale: the saved tuning plays");
+            // a tap on the row of the entry the knob shows still loads that file
+            const int was = g.getInt(kScale);
+            const float yw = 1.0f - (56.0f * (was - 1 - g.scL_.scroll) + 26.0f) / flist::padHeight(kScRows);
+            g.set(kScTX, 0.5f); g.set(kScTY, yw); waitWorker(); g.set(kScTX, 0.0f); waitWorker(); g.set(kScTY, 0.0f); waitWorker(); waitWorker();
+            CHECK(text(g, kScName) == g.scales_[(size_t)was - 1].name && g.scLit_ == was - 1, "tap on the shown entry loads it (%s)", text(g, kScName).c_str());
+        }
     }
 
     std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);

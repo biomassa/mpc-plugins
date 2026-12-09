@@ -61,8 +61,8 @@ If the MIDI Monitor of a target track is Auto and you select that track, the tra
 | # | Name | Range | Function |
 |---|---|---|---|
 | 0 | Velocity | 1-200 % | Scales the velocity of the output notes. |
-| 1 | Scale | .scl files | The scale. |
-| 2 | Mapping | Linear, .kbm files | Linear: scale degree 0 is on Root, and each key is the next scale degree. |
+| 1 | Scale | 1-64 | Entry of the Scale list: the built-in 12-EDO, then the .scl files. |
+| 2 | Mapping | 1-64 | Entry of the Mapping list: Linear, then the .kbm files. Linear: scale degree 0 is on Root, and each key is the next scale degree. |
 | 3 | Root | 0-127 | The key of scale degree 0. Only for Linear. |
 | 4 | Root Tune | -100 to +100 cents | The pitch of Root, relative to 12-TET. Only for Linear. |
 | 5 | Bend Up | 1-24 semitones | Must be equal to the bend range up of the target. |
@@ -72,6 +72,9 @@ If the MIDI Monitor of a target track is Auto and you select that track, the tra
 | 9 | Voices | 1-16 | The number of output channels. This is the polyphony. |
 | 10 | In Bend | 0-24 scale steps | The range of your bend wheel in scale steps. 0 disables the wheel. |
 | 11-197 | Grid X, Grid 1-31, Trace 1-8, Last Deg, Last Oct, Last Cents, Col X 1-16, C1 V1 to C16 V8 | | Display parameters for the ROLL page. The plugin writes them. Do not change them. |
+| 198-261 | Scale Name, Mapping Name, Scale Row 1-7, Scale Sel 1-7, Scale Touch X / Y, Scale Bar X0-X9 / Y0-Y9, Mapping Row 1-2, Mapping Sel 1-2, Mapping Touch X / Y, Mapping Bar X0-X9 / Y0-Y9 | | Display parameters for the SCALE and MAPPING lists. The plugin writes them. Do not change them. |
+
+RETUNE page, column 4: the SCALE list and the MAPPING list. Touch a row to select it. Drag to scroll.
 
 ## ROLL page
 
@@ -87,11 +90,20 @@ The ROLL page uses more CPU while it is on the screen (see [known issues](knownI
 
 ## Scales
 
-The plugin reads `.scl` and `.kbm` files from `Content/Scales/` in the plugin folder. It reads the list when the plugin loads.
+All Scala plugins of blackdingus read the scales from one shared folder on the MPC: `/storage/Scales`. Put .scl
+and .kbm files there. Scala Retuner reads the list when it loads.
+
+- The first entry of the Scale list is the built-in 12-EDO. A file named 12-edo.scl in the folder is not shown a
+  second time. The first entry of the Mapping list is Linear.
+- A list shows at most 64 entries (the built-in entry included).
+- The Scale knob selects one entry for each step. A value after the last entry selects the last entry.
+- The project stores the scale and the mapping. A project keeps its tuning if you rename or delete the file.
+  If the file is not in the folder, the cell shows the stored name and no row of the list is lit.
+- The package has example files in the folder `Scales`. Copy them to `/storage/Scales` (see INSTALL.txt):
 
 | File | Description |
 |---|---|
-| 12-edo.scl | 12 equal divisions of the octave. The default. |
+| 12-edo.scl | 12 equal divisions of the octave. |
 | 22edo.scl | 22 equal divisions of the octave. |
 | 31-edo.scl | 31 equal divisions of the octave. |
 | ji_7.scl | 7-limit just intonation interpretation of 7-tET (Manuel Op de Coul). |

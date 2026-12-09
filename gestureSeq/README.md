@@ -205,9 +205,9 @@ The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button
 
 ### TUNE
 
-- **SCALE** list: the .scl files in `/storage/Scales`. Touch a row to choose it. Drag to scroll, or use the Scale cell.
-- **MAPPING** list: Linear, or the .kbm files in `/storage/Scales`. The Mapping cell scrolls it.
-- Bank 1: **Root** (0-127, the key of scale degree 0, Linear only), **Root Tune** (-100 to +100 cents, Linear only), **Scale** and **Mapping** (scroll the lists).
+- **SCALE** list: the built-in 12-EDO and the .scl files in `/storage/Scales`. Touch a row to choose it. Drag to scroll, or turn the Scale knob.
+- **MAPPING** list: Linear and the .kbm files in `/storage/Scales`. The Mapping knob selects an entry.
+- Bank 1: **Root** (0-127, the key of scale degree 0, Linear only), **Root Tune** (-100 to +100 cents, Linear only), **Scale** and **Mapping** (select an entry of the lists).
 - Bank 2, the LinnStrument pad lights (ported from the Max patch linn.lights.js):
   - **Pattern**: root, ji (colour by prime limit), kite (Kite's colour notation), factors (primes 3 / 5 / 7 as red / green / blue), steps (step sizes), consonance (odd limit), harmonics (the root's harmonic series). Default ji.
   - **Primes**: the highest prime for ji, kite and factors (3, 5, 7, 11, 13; default 7). Shows only for these patterns.
@@ -277,10 +277,24 @@ Press FADERS a third time for **CC OUT**: F1 CC .. F8 CC, the CC number that eac
 
 ## Scales
 
-All scala plugins of blackdingus read the scales from one shared folder on the MPC: `/storage/Scales`. Put .scl and .kbm files there. gestureSeq reads the list when it loads.
+All Scala plugins of blackdingus read the scales from one shared folder on the MPC: `/storage/Scales`. Put .scl
+and .kbm files there. gestureSeq reads the list when it loads.
 
-- If the folder is missing or empty, gestureSeq uses a built-in 12-EDO scale.
-- The project stores the scale and the mapping. A project keeps its tuning if you rename or delete the files.
+- The first entry of the Scale list is the built-in 12-EDO. A file named 12-edo.scl in the folder is not shown a
+  second time. The first entry of the Mapping list is Linear.
+- A list shows at most 64 entries (the built-in entry included).
+- The Scale knob selects one entry for each step. A value after the last entry selects the last entry.
+- The project stores the scale and the mapping. A project keeps its tuning if you rename or delete the file.
+  If the file is not in the folder, the cell shows the stored name and no row of the list is lit.
+- The package has example files in the folder `Scales`. Copy them to `/storage/Scales` (see INSTALL.txt):
+
+| File | Description |
+|---|---|
+| 12-edo.scl | 12 equal divisions of the octave. |
+| 22edo.scl | 22 equal divisions of the octave. |
+| 31-edo.scl | 31 equal divisions of the octave. |
+| ji_7.scl | 7-limit just intonation interpretation of 7-tET (Manuel Op de Coul). |
+| 31edo.kbm | Scale degree 0 on MIDI note 60, 261.63 Hz. |
 
 ## paramBridge
 

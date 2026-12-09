@@ -1,5 +1,14 @@
 # Known issues
 
+## Scales
+
+- The list is read when the plugin loads. After you add files to `/storage/Scales`, load the plugin again.
+- Files after entry 64 are not in the list.
+- Only `/storage/Scales` is read. Scale files on a USB drive or an SD card are not read.
+- Not measured on the MPC: one Q-Link detent selects exactly one entry. Without fixed steps, one detent moves 1/128
+  of the range (measured with gestureSeq Steps). These knobs have 64 fixed steps in the skin. In gestureSeq, a knob
+  with 32 fixed steps moved one value for each detent (seen on the MPC, not logged).
+
 ## Selection and UNDO
 
 - These functions are not tested on the MPC: the tools, the selection, the header buttons, UNDO and the group

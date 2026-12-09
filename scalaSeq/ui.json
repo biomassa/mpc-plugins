@@ -51,7 +51,8 @@
         "empty",
         {
           "param": "DUTY",
-          "widget": "fader"
+          "widget": "fader",
+          "polarity": "unipolar"
         },
         "empty"
       ]

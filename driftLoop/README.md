@@ -171,7 +171,28 @@ The Q-Links edit the focused voice. The VOICE page has the same knobs in the sam
 - A file loads when you pick it. Voices that use the same file share one copy. A file that no voice uses any more is freed. A file over 5 minutes, or one that cannot be read, is refused (the panel title says why) and the voice keeps its sample.
 - The project keeps the path of each voice's file. If the file is not there, the voice shows "(missing) name" and plays nothing.
 - The 4 test samples (test1-drone, test2-metal, test3-clicks, test4-swells) are made by `tools/make_test_samples.py` (synthesised, no licence issues).
-- Tunings: `.scl` files in `Content/Scales` (12-edo, 22edo, 31-edo, ji_7, as scalaSeq). The default is 12-edo.
+- Tunings: the built-in 12-EDO and the `.scl` files in `/storage/Scales` (see [Scales](#scales)). The default is 12-EDO.
+
+## Scales
+
+All Scala plugins of blackdingus read the scales from one shared folder on the MPC: `/storage/Scales`. Put .scl
+and .kbm files there. driftLoop reads the list when it loads.
+
+- The first entry of the Tuning list is the built-in 12-EDO. A file named 12-edo.scl in the folder is not shown a
+  second time.
+- A list shows at most 64 entries (the built-in entry included).
+- The Tuning knob selects one entry for each step. A value after the last entry selects the last entry.
+- The project stores the scale. A project keeps its tuning if you rename or delete the file.
+  If the file is not in the folder, the cell shows the stored name and no row of the list is lit.
+- The package has example files in the folder `Scales`. Copy them to `/storage/Scales` (see INSTALL.txt):
+
+| File | Description |
+|---|---|
+| 12-edo.scl | 12 equal divisions of the octave. |
+| 22edo.scl | 22 equal divisions of the octave. |
+| 31-edo.scl | 31 equal divisions of the octave. |
+| ji_7.scl | 7-limit just intonation interpretation of 7-tET (Manuel Op de Coul). |
+| 31edo.kbm | Scale degree 0 on MIDI note 60, 261.63 Hz. |
 
 ## Parameters and automation
 

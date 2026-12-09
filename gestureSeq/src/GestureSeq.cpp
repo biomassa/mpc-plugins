@@ -54,6 +54,7 @@
 #include "../../common/alsa_in.h"
 #include "../../common/rt_util.h"
 #include "../../common/finger_list.h"
+#include "../../common/scale_files.h"   // 0.3.0: the lists (built-in 12-EDO / Linear first)
 #include "../../common/param_bridge_api.h"
 #include "../../common/seq_bus.h"
 #include "linn_lights.h"
@@ -153,6 +154,7 @@ enum ParamIndex
                                        // grid; Ignore = the loop runs on from MPC Play (step 1) to Stop
     kPreview,                          // SETUP: On = a touched note on the SEQ page plays once with its gesture
     kBegTrim,                          // SEQ: On = at the REC punch-out the take starts at its first note (the loop goes on)
+    kScName, kMpName,                  // 0.3.0 (user 2026-12-06): the names in use, shown by the Scale / Mapping cells
     kNumParams
 };
 
@@ -289,8 +291,8 @@ public:
         addParam(mpc::choiceParam("curve",    "Curve",     {"Symmetric", "OPx-4"}, 0));
         addParam(mpc::intParam   ("voices",   "Voices",    1, kMaxVoices, 3));
         addParam(mpc::intParam   ("firsttrack", "First Track", 1, 32, 2));
-        addParam(mpc::floatParam ("scaleqs",  "Scale",     0.0f, 1.0f, 0.5f, "", 2));   // Q-Link scroll, rests at 0.5
-        addParam(mpc::floatParam ("mapqs",    "Mapping",   0.0f, 1.0f, 0.5f, "", 2));
+        addParam(mpc::intParam   ("scaleqs",  "Scale",     1, scales::kMaxEntries, 1));   // 0.3.0: list entry (1 = 12-EDO)
+        addParam(mpc::intParam   ("mapqs",    "Mapping",   1, scales::kMaxEntries, 1));   // 0.3.0: list entry (1 = Linear)
         disp("status", "Status");
         listParams("sc", "Scale", kScRows);
         listParams("mp", "Mapping", kMpRows);
@@ -387,6 +389,8 @@ public:
         addParam(mpc::choiceParam("mpcjump", "MPC Jump", {"Reset", "Ignore"}, 0));
         addParam(mpc::choiceParam("preview", "Preview", {"Off", "On"}, 1));
         addParam(mpc::choiceParam("begtrim", "Beg Trim", {"Off", "On"}, 0));
+        disp("scname", "Scale Name");     // 0.3.0
+        disp("mpname", "Mapping Name");
 
         for (auto& n : notify_) n.store(false);
         for (auto& r : replyVal_) r.store(-1);
@@ -394,6 +398,7 @@ public:
         for (bool& d : slotDirty_) d = true;
         for (float& c : computed_) c = -1.0f;
         for (float& c : lastSeen_) c = -1.0f;
+        lastSeen_[kScaleQS] = getNormalised(kScaleQS); lastSeen_[kMapQS] = getNormalised(kMapQS);   // 0.3.0: no pick at start
         for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f;
         for (auto& a : srcX_) a.store(0.5f);
         for (auto& a : srcY_) a.store(0.0f);
@@ -405,12 +410,11 @@ public:
         for (auto& a : faderSeen_) a.store(false);
 
         // the shared scale folder (user, 2026-12-01); missing or empty: built-in 12-EDO only
-        scales_ = rt::listFilesIn(rt::sharedScalesDir(), ".scl");
-        maps_ = rt::listFilesIn(rt::sharedScalesDir(), ".kbm");
-        haveFolder_ = !scales_.empty();
-        scaleName_ = "12-EDO"; scaleText_ = kBuiltin12;
-        for (const auto& f : scales_)
-            if (f.name == "12-edo") { std::string t; if (mpc::readTextFile(f.path, t)) { scaleName_ = f.name; scaleText_ = t; } }
+        // 0.3.0: the built-in 12-EDO / Linear first, then the folder's files (common/scale_files.h)
+        scales_ = scales::scaleList(rt::sharedScalesDir());
+        maps_ = scales::mappingList(rt::sharedScalesDir());
+        haveFolder_ = scales_.size() > 1;
+        scaleName_ = scales::builtin12Name(); scaleText_ = kBuiltin12;
         rebuild();
 
         // gestureSeq: 32 empty sequences in every store slot, and the take buffer (allocated once)
@@ -765,9 +769,11 @@ public:
         std::lock_guard<std::mutex> l(textMutex_);
         if (index == kStatus) { out = status_; return true; }
         if (index == kStatus2) { out = status2_; return true; }
-        if (index == kScaleQS || index == kMapQS || index == kPrQS)
+        if (index == kScaleQS || index == kScName) { out = scaleName_; return true; }   // 0.3.0: the name in use
+        if (index == kMapQS || index == kMpName) { out = mapText_.empty() ? std::string("Linear") : mapName_; return true; }
+        if (index == kPrQS)
         {
-            const flist::List& L = index == kScaleQS ? sc_ : (index == kMapQS ? mp_ : pr_);
+            const flist::List& L = pr_;
             out = std::to_string(std::min(L.count, L.scroll + 1)) + " / " + std::to_string(L.count);
             return true;
         }
@@ -848,6 +854,7 @@ public:
             scaleName_ = parts[0]; scaleText_ = parts[1]; mapName_ = parts[2]; mapText_ = parts[3];
             slots_ = sl;
         }
+        stateLoaded_.store(true);   // 0.3.0
         dirty_.store(true);
         slotsChanged_.store(true);
     }
@@ -1941,13 +1948,26 @@ private:
             }
             if (pick >= 0) pickParam(pick);
         }
-        for (int qs : {kScaleQS, kMapQS, kPrQS})
+        // 0.3.0: the Scale / Mapping knobs are list entries 1-64: a step picks; past the last entry back to the last one.
+        // After a state load the project's names win: the restored knob values are taken as seen (the list refresh then
+        // moves the knobs to the names' entries)
+        if (stateLoaded_.exchange(false)) { lastSeen_[kScaleQS] = getNormalised(kScaleQS); lastSeen_[kMapQS] = getNormalised(kMapQS); }
+        for (int qs : {kScaleQS, kMapQS})
+            if (changed(qs))
+            {
+                const int n = qs == kScaleQS ? (int)scales_.size() : (int)maps_.size();
+                const int e = scales::entryOfStep(getInt(qs), n);
+                if (getInt(qs) != e + 1) echo(qs, (float)(e + 1));
+                if (qs == kScaleQS) pickScale(e); else pickMap(e);
+                listsDirty_ = true;
+            }
+        for (int qs : {kPrQS})
             if (changed(qs))
             {
                 bool moved;
                 {
                     std::lock_guard<std::mutex> l(textMutex_);
-                    flist::List& L = qs == kScaleQS ? sc_ : (qs == kMapQS ? mp_ : pr_);
+                    flist::List& L = pr_;
                     moved = L.knob(getNormalised(qs));
                 }
                 if (moved) { echo(qs, 0.5f); listsDirty_ = true; }
@@ -2010,8 +2030,8 @@ private:
         std::string name, text;
         {
             std::lock_guard<std::mutex> l(textMutex_);
-            if (scales_.empty()) { name = "12-EDO"; text = kBuiltin12; }
-            else if (e < (int)scales_.size()) { name = scales_[(size_t)e].name; if (!mpc::readTextFile(scales_[(size_t)e].path, text)) return; }
+            if (e == 0) { name = scales::builtin12Name(); text = kBuiltin12; }
+            else if (e > 0 && e < (int)scales_.size()) { name = scales_[(size_t)e].name; if (!mpc::readTextFile(scales_[(size_t)e].path, text)) return; }
             else return;
         }
         scala::Scale s;
@@ -2026,7 +2046,7 @@ private:
         std::string name, text;
         {
             std::lock_guard<std::mutex> l(textMutex_);
-            if (e > 0 && e - 1 < (int)maps_.size()) { name = maps_[(size_t)e - 1].name; if (!mpc::readTextFile(maps_[(size_t)e - 1].path, text)) return; }
+            if (e > 0 && e < (int)maps_.size()) { name = maps_[(size_t)e].name; if (!mpc::readTextFile(maps_[(size_t)e].path, text)) return; }
             else if (e != 0) return;
         }
         if (!text.empty()) { scala::Mapping m; if (!scala::parseKbm(text, m)) return; }
@@ -2197,29 +2217,40 @@ private:
             std::lock_guard<std::mutex> l(textMutex_);
             // SCALE
             sc_.rows = kScRows;
-            sc_.count = scales_.empty() ? 1 : (int)scales_.size();
-            int hiS = 0;
-            for (int i = 0; i < (int)scales_.size(); ++i) if (scales_[(size_t)i].name == scaleName_) hiS = i;
-            if (scaleNameShown_ != scaleName_) { scaleNameShown_ = scaleName_; sc_.show(hiS); }
+            sc_.count = (int)scales_.size();
+            const int hiS = scales::find(scales_, scaleName_);   // -1: a project's scale that is not in the folder
+            if (scaleNameShown_ != scaleName_)
+            {
+                scaleNameShown_ = scaleName_;
+                sc_.show(hiS);
+                textNotify(kScName); textNotify(kScaleQS);
+                if (hiS >= 0 && getInt(kScaleQS) != hiS + 1) echo(kScaleQS, (float)(hiS + 1));   // the knob follows (no pick)
+            }
             sc_.clampScroll();
             for (int r = 0; r < kScRows; ++r)
             {
                 const int e = sc_.scroll + r;
-                std::string t = scales_.empty() ? (e == 0 ? "12-EDO" : "") : (e < (int)scales_.size() ? scales_[(size_t)e].name : "");
+                std::string t = e < (int)scales_.size() ? scales_[(size_t)e].name : "";
                 if (t != scRowText_[r]) { scRowText_[r] = t; textNotify(kScRow0 + r); }
                 setDisp(kScSel0 + r, e == hiS && e < sc_.count ? 1.0f : 0.0f);
             }
             // MAPPING
             mp_.rows = kMpRows;
-            mp_.count = 1 + (int)maps_.size();
-            int hiM = 0;
-            for (int i = 0; i < (int)maps_.size(); ++i) if (!mapText_.empty() && maps_[(size_t)i].name == mapName_) hiM = i + 1;
-            if (mapNameShown_ != mapName_) { mapNameShown_ = mapName_; mp_.show(hiM); }
+            mp_.count = (int)maps_.size();
+            const int hiM = mapText_.empty() ? 0 : scales::find(maps_, mapName_);
+            const std::string mshown = mapText_.empty() ? std::string("Linear") : mapName_;
+            if (mapNameShown_ != mshown)
+            {
+                mapNameShown_ = mshown;
+                mp_.show(hiM);
+                textNotify(kMpName); textNotify(kMapQS);
+                if (hiM >= 0 && getInt(kMapQS) != hiM + 1) echo(kMapQS, (float)(hiM + 1));
+            }
             mp_.clampScroll();
             for (int r = 0; r < kMpRows; ++r)
             {
                 const int e = mp_.scroll + r;
-                std::string t = e == 0 ? "Linear" : (e - 1 < (int)maps_.size() ? maps_[(size_t)e - 1].name : "");
+                std::string t = e < (int)maps_.size() ? maps_[(size_t)e].name : "";
                 if (t != mpRowText_[r]) { mpRowText_[r] = t; textNotify(kMpRow0 + r); }
                 setDisp(kMpSel0 + r, e == hiM ? 1.0f : 0.0f);
             }
@@ -2533,8 +2564,9 @@ private:
 
     // ===== data =================================================================================
     // file lists (constant after construction)
-    std::vector<rt::FileEntry> scales_, maps_;
+    std::vector<scales::Entry> scales_, maps_;   // 0.3.0: entry 0 = the built-in 12-EDO / Linear
     bool haveFolder_ = false;
+    std::atomic<bool> stateLoaded_{false};   // 0.3.0: a state load: the restored knob values do not pick
 
     // tables: written by the control thread, read by the audio thread
     MpeTable tables_[3] = {};
@@ -2772,7 +2804,7 @@ public:
     static constexpr int kTestMin0 = kMin0, kTestMax0 = kMax0, kTestScTX = kScTX, kTestScRow0 = kScRow0,
                          kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
                          kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumParams,
-                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumParams,
+                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumParams, kTestScName = kScName, kTestMpName = kMpName,
                          kTestSequence = kSequence, kTestSteps = kSteps, kTestRate = kRate, kTestRec = kRec, kTestDub = kDub, kTestPlay = kPlay, kTestStop = kStop, kTestSnap = kSnap, kTestUndo = kUndo, kTestSeqStatus = kSeqStatus, kTestMpcJump = kMpcJump, kTestPreview = kPreview, kTestBegTrim = kBegTrim;
 #endif
 };

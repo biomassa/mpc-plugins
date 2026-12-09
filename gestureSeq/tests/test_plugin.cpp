@@ -4,6 +4,7 @@
 #include "../src/GestureSeq.cpp"
 
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 
 static int g_fail = 0;
@@ -282,9 +283,9 @@ int main()
         trackInput(p);
         int tick = 0;
         for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
-        // the shared folder (sorted): 12-edo, 22edo, 31-edo, ji_7 (test fixture)
-        CHECK(p.testText(GestureSeq::kTestScRow0) == "12-edo", "row 1 '%s'", p.testText(GestureSeq::kTestScRow0).c_str());
-        CHECK(p.getInt(GestureSeq::kTestScSel0) == 1, "12-edo picked at start");
+        // 0.3.0: the built-in 12-EDO first, then the shared folder (sorted) without its 12-edo.scl: 22edo, 31-edo, ji_7
+        CHECK(p.testText(GestureSeq::kTestScRow0) == "12-EDO", "row 1 '%s'", p.testText(GestureSeq::kTestScRow0).c_str());
+        CHECK(p.getInt(GestureSeq::kTestScSel0) == 1, "12-EDO picked at start");
         tap(p, GestureSeq::kTestScTX, 7, 1, tick);   // row 2 = 22edo
         p.ctlTick(++tick);
         CHECK(p.getInt(GestureSeq::kTestScSel0 + 1) == 1 && p.getInt(GestureSeq::kTestScSel0) == 0, "22edo picked");
@@ -298,6 +299,32 @@ int main()
         for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
         CHECK(std::fabs(q.tableForTest().pitch[61 + MpeTable::kExt] - (60 + 1200.0 / 22 / 100)) < 1e-3, "state keeps 22edo");
         CHECK(q.getInt(GestureSeq::kTestScSel0 + 1) == 1, "loaded: 22edo picked in the list");
+        CHECK(q.getInt(8) == 2 && q.testText(GestureSeq::kTestScName) == "22edo", "loaded: the Scale knob follows (%d %s)", q.getInt(8), q.testText(GestureSeq::kTestScName).c_str());
+        // 0.3.0: the Scale knob is the list entry 1-64; past the last entry it goes back to the last one
+        q.set(8, 30.0f);
+        for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
+        CHECK(q.getInt(8) == 4 && q.testText(GestureSeq::kTestScName) == "ji_7" && q.getInt(GestureSeq::kTestScSel0 + 3) == 1,
+              "knob past the end: ji_7 (%d %s)", q.getInt(8), q.testText(GestureSeq::kTestScName).c_str());
+        q.set(8, 20.0f);   // again past the end, while ji_7 is already in use: the knob still goes back to 4
+        for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
+        CHECK(q.getInt(8) == 4, "knob past the end again: back to 4 (%d)", q.getInt(8));
+        q.set(9, 2.0f);   // Mapping entry 2: 31edo
+        for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
+        CHECK(q.testText(GestureSeq::kTestMpName) == "31edo" && q.getInt(GestureSeq::kTestMpSel0 + 1) == 1, "Mapping knob 2: 31edo (%s)", q.testText(GestureSeq::kTestMpName).c_str());
+        // a project's scale that is not in the folder: the name and the tuning stay, no row lit, the knob stays
+        std::vector<uint8_t> s2;
+        p.saveExtraState(s2);
+        for (size_t i = 0; i + 5 <= s2.size(); ++i)
+            if (std::memcmp(s2.data() + i, "22edo", 5) == 0) { std::memcpy(s2.data() + i, "gone1", 5); break; }
+        GestureSeq g;
+        trackInput(g);
+        g.set(8, 2.0f);   // as the framework: the parameters (here the knob, entry 2 = 22edo) come back before the extra state
+        g.loadExtraState(s2.data(), s2.size());
+        for (int k = 0; k < 3; ++k) g.ctlTick(++tick);
+        bool lit = false;
+        for (int r = 0; r < 7; ++r) lit |= g.getInt(GestureSeq::kTestScSel0 + r) == 1;
+        CHECK(g.testText(GestureSeq::kTestScName) == "gone1" && !lit && std::fabs(g.tableForTest().pitch[61 + MpeTable::kExt] - (60 + 1200.0 / 22 / 100)) < 1e-3,
+              "missing project scale: name and tuning kept, no row lit (%s)", g.testText(GestureSeq::kTestScName).c_str());
     }
 
     // --- 6. no shared folder: built-in 12-EDO and the status text ----------------------------------------------
@@ -536,7 +563,7 @@ int main()
         CHECK(p.param(GestureSeq::kTestSeqStatus).id == std::string("seqstatus"), "Seq Status id '%s'", p.param(GestureSeq::kTestSeqStatus).id.c_str());
         // the SEQ page's parameters follow (0.2.0); the last is MPC Jump
         CHECK(p.param(GestureSeq::kTestSeqStatus + 1).id == std::string("note"), "first SEQ page id '%s'", p.param(GestureSeq::kTestSeqStatus + 1).id.c_str());
-        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("begtrim"), "last id '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("mpname"), "last id '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
         run(p, {cc(0, 123, 0)});
     }
 

@@ -5,6 +5,7 @@
 #undef private
 
 #include <cstdio>
+#include <cstring>
 #ifdef __APPLE__
 // heap allocations on this thread while g_count is set (macOS malloc logger: called for every malloc / free)
 extern "C" void (*malloc_logger)(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t);
@@ -183,7 +184,7 @@ static void recTests()
         std::this_thread::sleep_for(std::chrono::milliseconds(300)); waitWorker();
         CHECK(!p.recRun_[0].load() && p.sampleOf(0) && !p.sampleOf(0)->live && p.vpath_[0] == p.origPath_[0], "RELOAD: the take stops, the voice plays its original (%s; run %d, sample %d, live %d)", p.vpath_[0].c_str(), (int)p.recRun_[0].load(), (int)(p.sampleOf(0) != nullptr), p.sampleOf(0) ? (int)p.sampleOf(0)->live : -1);
         DriftLoop q; q.loadExtraState(st.data(), st.size());
-        CHECK(st[0] == 7 && q.origPath_[0] == p.origPath_[0], "the original is saved with the project (%s)", q.origPath_[0].c_str());
+        CHECK(st[0] == 8 && q.origPath_[0] == p.origPath_[0], "the original is saved with the project (%s)", q.origPath_[0].c_str());
         // RELOAD deletes the voice's take file (a finished take), but not while another voice plays it
         {
             run(1, 330, {on(93)}); waitWorker(); run(30, 330); run(1, 330, {on(93)}); run(10, 330);   // a take: saved
@@ -442,7 +443,10 @@ int main()
         const char* names[4] = {"test1-drone", "test2-metal", "test3-clicks", "test4-swells"};
         for (int v = 0; v < 4; ++v) CHECK(vname(p, v) == names[v] && p.sampleOf(v), "voice %d starts on %s (%s)", v + 1, names[v], vname(p, v).c_str());
         CHECK(p.cache_.size() == 4, "4 files loaded (%d)", (int)p.cache_.size());
-        CHECK(p.scales_.size() == 4, "4 scales (%d)", (int)p.scales_.size());
+        // tunings from the shared folder (tests/Scales via MPC_SCALES_DIR): the built-in 12-EDO first, the folder's
+        // 12-edo.scl not listed twice (0.4.0)
+        CHECK(p.scales_.size() == 4 && p.scales_[0].name == "12-EDO" && p.scales_[0].path.empty(), "4 tunings, built-in 12-EDO first (%d)", (int)p.scales_.size());
+        CHECK(p.getInt(kTuning) == 1 && p.tnName_ == "12-EDO", "new instance: 12-EDO (%d %s)", p.getInt(kTuning), p.tnName_.c_str());
 
         // new instance: bottom of the field (silent), side by side in the middle
         const float pans[4] = {-21, -7, 7, 21};
@@ -568,14 +572,68 @@ int main()
         // tuning 22edo: 130c -> 109.09c (2 degrees)
         int i22 = -1;
         for (size_t i = 0; i < p.scales_.size(); ++i) if (p.scales_[i].name == "22edo") i22 = (int)i;
-        p.set(kTuning, (float)i22);
+        p.set(kTuning, (float)(i22 + 1));   // the knob: list entry 1-64
         waitWorker();
+        CHECK(p.tnName_ == "22edo" && p.tnLit_ == i22, "knob step %d: 22edo (%s, lit %d)", i22 + 1, p.tnName_.c_str(), p.tnLit_);
         block(p);
         p0 = p.voices_[0].pos;
         blocks(p, 10);
         d1 = p.voices_[0].pos - p0;
         const double want22 = 10 * kFr * std::pow(2.0, (1200.0 * 2 / 22) / 1200.0);
         CHECK(std::fabs(d1 - want22) < 2, "snap 22edo 130c -> 109.1c (%f want %f)", d1, want22);
+        {   // 0.4.0: the TUNING list and knob
+            p.set(kTuning, 10.0f);   // past the last entry (4): back to the last one
+            waitWorker();
+            CHECK(p.getInt(kTuning) == 4 && p.tnName_ == p.scales_[3].name, "knob past the end: entry 4 (%d %s)", p.getInt(kTuning), p.tnName_.c_str());
+            CHECK(p.getInt(kTnSel0 + 3) == 1 && p.getInt(kTnSel0 + 1) == 0, "row 4 lit");
+            std::string row;
+            p.formatValue(kTnRow0 + 1, 0.0f, row);
+            CHECK(row == "22edo", "row 2 text (%s)", row.c_str());
+            // a tap on row 2 (22edo): press (both values), then the lift (the MPC resets X, then Y)
+            const float ph = flist::padHeight(kTnRows), y = 1.0f - (56.0f * 1 + 26.0f) / ph;
+            p.set(kTnTX, 0.5f); p.set(kTnTY, y); waitWorker();
+            p.set(kTnTX, 0.0f); waitWorker();
+            p.set(kTnTY, 0.0f); waitWorker(); waitWorker();
+            CHECK(p.getInt(kTuning) == i22 + 1 && p.tnName_ == "22edo", "tap on row 2 picks 22edo (%d %s)", p.getInt(kTuning), p.tnName_.c_str());
+            // a short tap (15 ms press) on row 1 (12-EDO) is not missed
+            const float y1 = 1.0f - 26.0f / ph;
+            p.set(kTnTX, 0.5f); p.set(kTnTY, y1); std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            p.set(kTnTX, 0.0f); std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            p.set(kTnTY, 0.0f); waitWorker();
+            CHECK(p.getInt(kTuning) == 1 && p.tnName_ == "12-EDO", "short tap on row 1 picks 12-EDO (%d %s)", p.getInt(kTuning), p.tnName_.c_str());
+            p.set(kTuning, (float)(i22 + 1)); waitWorker();
+            // a bar piece moved from outside (a touch beside the list) is put back
+            const float bar = p.getNormalised(kTnBar0 + 1);
+            p.setNormalised(kTnBar0 + 1, bar > 0.5f ? 0.1f : 0.9f);
+            waitWorker();
+            CHECK(p.getNormalised(kTnBar0 + 1) == bar, "a moved bar piece is put back (%f %f)", p.getNormalised(kTnBar0 + 1), bar);
+            // the project keeps the tuning (name + text) even if the file is gone
+            std::vector<uint8_t> st;
+            p.saveExtraState(st);
+            std::string text = p.tnText_;
+            for (size_t i = st.size() - text.size() - 4 - 5; i + 5 <= st.size(); ++i)   // rename it in the state: "22edo" -> "gone1"
+                if (std::memcmp(st.data() + i, "22edo", 5) == 0) { std::memcpy(st.data() + i, "gone1", 5); break; }
+            DriftLoop q;
+            q.prepare(44100, 512);
+            q.set(kTuning, 3.0f);   // as the framework: the knob (here entry 3, a file that exists) comes back before the extra state
+            q.loadExtraState(st.data(), st.size());
+            std::this_thread::sleep_for(std::chrono::milliseconds(450));   // the worker holds still 300 ms after a load
+            CHECK(q.tnName_ == "gone1" && q.tnText_ == text && q.tnLit_ == -1, "saved tuning not in the folder: name kept, no row lit (%s, lit %d)", q.tnName_.c_str(), q.tnLit_);
+            bool lit = false;
+            for (int r = 0; r < kTnRows; ++r) lit |= q.getInt(kTnSel0 + r) == 1;
+            CHECK(!lit, "no row lit");
+            std::string cell;
+            q.formatValue(kTnName, 0.0f, cell);
+            CHECK(cell == "gone1", "the Tuning cell shows the saved name (%s)", cell.c_str());
+            // the same state with the file there: its row is lit and the knob follows
+            DriftLoop r2;
+            r2.prepare(44100, 512);
+            std::vector<uint8_t> st2;
+            p.saveExtraState(st2);
+            r2.loadExtraState(st2.data(), st2.size());
+            std::this_thread::sleep_for(std::chrono::milliseconds(450));
+            CHECK(r2.tnName_ == "22edo" && r2.tnLit_ == i22 && r2.getInt(kTuning) == i22 + 1, "saved 22edo: row and knob (%s %d %d)", r2.tnName_.c_str(), r2.tnLit_, r2.getInt(kTuning));
+        }
         p.set(vp(0, fSnap), 0);
         p.set(vp(0, fSpeed), 0.0f);
         // reverse
@@ -747,7 +805,7 @@ int main()
         // state: names are stored; a renamed / missing file shows "(missing)"
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        CHECK(st.size() > 8 && st[0] == 7, "extra state written (paths + gestures + playing voices, version 7)");
+        CHECK(st.size() > 8 && st[0] == 8, "extra state written (paths + gestures + playing voices + originals + tuning, version 8)");
         std::vector<uint8_t> bad = {1, 3, 'x', 'y', 'z', 0, 0, 0};   // a 0.1.0 project with a file that is gone
         p.loadExtraState(bad.data(), bad.size());
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
@@ -1328,7 +1386,7 @@ int main()
         p.saveExtraState(st);
         DriftLoop q;
         q.loadExtraState(st.data(), st.size());
-        CHECK(st[0] == 7 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
+        CHECK(st[0] == 8 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
     }
     {
         // ---- effects ----
@@ -1545,7 +1603,7 @@ int main()
         blocks(p, 5);
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        CHECK(st[0] == 7, "state version 7 (%d)", st[0]);   // the playing voices: checked by the load below
+        CHECK(st[0] == 8, "state version 8 (%d)", st[0]);   // the playing voices: checked by the load below
         DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
         q.set(vp(1, fMode), 1);
         q.loadExtraState(st.data(), st.size());

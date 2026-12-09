@@ -7,6 +7,28 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
+### Changed
+
+- The tunings come from the shared folder `/storage/Scales` on the MPC, as in the other Scala plugins of blackdingus.
+  The plugin has no scale files of its own now.
+- The Tuning list starts with the built-in 12-EDO. A file named 12-edo.scl in the folder is not shown a second time.
+- The Tuning knob selects one list entry for each step (1-64). A value after the last entry selects the last entry.
+- SETUP page: the TUNING list (9 rows) is in column 3. Touch a row to select it. Drag to scroll. The Tuning cell shows
+  the name of the tuning in use; a double tap on it does nothing.
+- The project stores the tuning (its name and the scale), so a project keeps its tuning if you rename or delete the
+  file. Before, the project stored only the position in the list.
+
+### Added
+
+- New parameters at the end: Tuning Name, Tuning Row 1-9, Tuning Sel 1-9, Tuning Touch X, Tuning Touch Y,
+  Tuning Bar X0-X9 / Y0-Y9.
+
+### Removed
+
+- `Content/Scales` (12-edo, 22edo, 31-edo, ji_7). The package has these files in the folder `Scales`.
+
 ## [0.3.1] - 2026-12-06
 
 ### Changed

@@ -6,7 +6,7 @@ For the parameter tables and the technical details, see the [README](scalaSeq/RE
 
 ## Features
 
-- Scala tunings (.scl). Included: 12-edo, 22edo, 31-edo and ji_7. The project stores the scale.
+- Scala tunings (.scl) from the shared folder `/storage/Scales` on the MPC, and a built-in 12-EDO. The package has example files: 12-edo, 22edo, 31-edo and ji_7. The project stores the scale.
 - A scale mask: select which degrees of the scale the sequence and the pitch operations use.
 - A piano roll of 16 rows of scale degrees. The row heights follow the cents of the scale.
 - Each note has a start, a length, a scale degree, and the values VEL, GLIDE, RATCH (1-8 hits in the note), FADE and DUTY.

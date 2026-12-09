@@ -10,11 +10,10 @@ BDEF='-DBUNGEE_VISIBILITY= -DBUNGEE_SELF_TEST=0 -Deigen_assert=BUNGEE_ASSERT1 -D
 OBJS=$(cat build/obj/native/objects.txt)
 rm -f "$OUT/driftloop_plugin_tests"   # a compile error must not run an old binary   # written by tools/build.py (the folder may hold old objects)
 c++ -std=c++20 -O2 -Wall -Wextra -I../../framework -I$B -I$B/submodules/eigen -I$B/submodules/pffft -isystem third_party/mutable-instruments $BDEF -o "$OUT/driftloop_plugin_tests" tests/test_plugin.cpp $OBJS -lpthread 2>&1 | grep -v "was built for newer" || true
-MPC_PLUGIN_FOLDER="$(pwd)" "$OUT/driftloop_plugin_tests"
+MPC_SCALES_DIR="$(pwd)/tests/Scales" MPC_PLUGIN_FOLDER="$(pwd)" "$OUT/driftloop_plugin_tests"
 # list scrolling needs more files than rows: a folder with 15 copies of a test sample
 L="$OUT/driftloop_list_test"
-rm -rf "$L" && mkdir -p "$L/Content/Samples" "$L/Content/Scales"
+rm -rf "$L" && mkdir -p "$L/Content/Samples"
 cp plugin.json "$L/"
 for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do cp Content/Samples/test3-clicks.wav "$L/Content/Samples/s$i.wav"; done
-cp Content/Scales/12-edo.scl "$L/Content/Scales/"
-DL_LIST_TEST=1 MPC_PLUGIN_FOLDER="$L" "$OUT/driftloop_plugin_tests"
+DL_LIST_TEST=1 MPC_SCALES_DIR="$(pwd)/tests/Scales" MPC_PLUGIN_FOLDER="$L" "$OUT/driftloop_plugin_tests"

@@ -22,8 +22,8 @@
 //
 // Parameters (ids are permanent; append new ones at the end)
 //   0 Velocity  1..200 %  scales outgoing velocity (parameter 0 is nudged by the host: harmless)
-//   1 Scale     .scl files in Content/Scales
-//   2 Mapping   Linear, or .kbm files in Content/Scales
+//   1 Scale     entry 1-64 of the Scale list: the built-in 12-EDO, then the .scl files in /storage/Scales (1.3)
+//   2 Mapping   entry 1-64 of the Mapping list: Linear, then the .kbm files in /storage/Scales (1.3)
 //   3 Root      key where scale degree 0 sits (Linear mapping only)
 //   4 Root Tune cents offset of the root from its 12-TET pitch (Linear mapping only)
 //   5 Bend Up   semitones; must equal the target's pitch-bend range up (MPC Global Pitch Bend)
@@ -47,6 +47,8 @@
 #include "mpc_plugin.h"
 #include "../../common/scala.h"
 #include "../../common/alsa_out.h"
+#include "../../common/scale_files.h"   // the shared tuning folder /storage/Scales (1.3.0)
+#include "../../common/finger_list.h"   // the SCALE / MAPPING lists (1.3.0)
 
 #include <algorithm>
 #include <cctype>
@@ -89,8 +91,21 @@ enum ParamIndex
     // appended in 1.2: scrolling roll (16 columns x 8 voices of XYPad markers)
     kColX0,
     kCell0 = kColX0 + 16,
-    kNumParams = kCell0 + 16 * 8
+    // appended in 1.3: the SCALE and MAPPING lists (RETUNE page): the names in use (the Scale / Mapping cells), then per
+    // list the rows (text), the picked row, the touch pad (ResetOnGestureEnd) and the position bar (common/finger_list.h)
+    kScName = kCell0 + 16 * 8,
+    kMpName,
+    kScRow0,
+    kScSel0 = kScRow0 + 7,
+    kScTX = kScSel0 + 7, kScTY,
+    kScBar0,
+    kMpRow0 = kScBar0 + 2 * flist::kBarPieces,
+    kMpSel0 = kMpRow0 + 2,
+    kMpTX = kMpSel0 + 2, kMpTY,
+    kMpBar0,
+    kNumParams = kMpBar0 + 2 * flist::kBarPieces
 };
+constexpr int kScRows = 7, kMpRows = 2;   // rows on the screen (user 2026-12-06)
 
 constexpr int kNumTraces = 8;
 constexpr int kRollCols = 16;
@@ -101,34 +116,6 @@ constexpr float kTraceFloor = 0.05f;   // trace value = floor + (1 - floor) * pi
 
 const char* kBuiltin12 = "! built-in\n12-EDO\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n";
 
-struct FileEntry { std::string name, path; };
-
-// .scl / .kbm files in Content/Scales, sorted by name (case-insensitive).
-std::vector<FileEntry> listFiles(const char* ext)
-{
-    std::vector<FileEntry> out;
-    const std::string dir = mpc::contentPath("Scales");
-    if (DIR* d = opendir(dir.c_str()))
-    {
-        while (dirent* e = readdir(d))
-        {
-            std::string n = e->d_name;
-            if (n.empty() || n[0] == '.' || n.size() <= 4) continue;
-            std::string x = n.substr(n.size() - 4);
-            for (char& c : x) c = (char)std::tolower((unsigned char)c);
-            if (x != ext) continue;
-            out.push_back({n.substr(0, n.size() - 4), dir + "/" + n});
-        }
-        closedir(d);
-    }
-    std::sort(out.begin(), out.end(), [](const FileEntry& a, const FileEntry& b) {
-        std::string x = a.name, y = b.name;
-        for (char& c : x) c = (char)std::tolower((unsigned char)c);
-        for (char& c : y) c = (char)std::tolower((unsigned char)c);
-        return x < y;
-    });
-    return out;
-}
 
 // Wakes the worker. sem_post is safe to call from the audio thread; macOS (host_sim only)
 // polls instead.
@@ -203,22 +190,16 @@ class ScalaRetuner : public mpc::Plugin
 public:
     ScalaRetuner() : mpc::Plugin(makeInfo())
     {
-        scales_ = listFiles(".scl");
-        maps_ = listFiles(".kbm");
-
-        std::vector<std::string> scaleNames, mapNames{"Linear"};
-        int defScale = 0;
-        for (size_t i = 0; i < scales_.size(); ++i)
-        {
-            scaleNames.push_back(scales_[i].name);
-            if (scales_[i].name == "12-edo") defScale = (int)i;
-        }
-        if (scaleNames.empty()) scaleNames.push_back("12-EDO");
-        for (const FileEntry& f : maps_) mapNames.push_back(f.name);
+        // 1.3: the lists come from the shared folder: the built-in 12-EDO / Linear first (common/scale_files.h)
+        scales_ = scales::scaleList(rt::sharedScalesDir());
+        maps_ = scales::mappingList(rt::sharedScalesDir());
+        scL_.rows = kScRows; scL_.count = (int)scales_.size();
+        mpL_.rows = kMpRows; mpL_.count = (int)maps_.size();
+        scaleName_ = scales::builtin12Name(); scaleText_ = kBuiltin12;
 
         addParam(mpc::floatParam ("velocity", "Velocity",  1.0f, 200.0f, 100.0f, "%", 0));
-        addParam(mpc::choiceParam("scale",    "Scale",     scaleNames, defScale));
-        addParam(mpc::choiceParam("mapping",  "Mapping",   mapNames, 0));
+        addParam(mpc::intParam   ("scale",    "Scale",     1, scales::kMaxEntries, 1));   // list entry (1 = 12-EDO), 1.3
+        addParam(mpc::intParam   ("mapping",  "Mapping",   1, scales::kMaxEntries, 1));   // list entry (1 = Linear), 1.3
         addParam(mpc::intParam   ("root",     "Root",      0, 127, 60));
         addParam(mpc::floatParam ("roottune", "Root Tune", -100.0f, 100.0f, 0.0f, "ct", 1));
         addParam(mpc::intParam   ("bendup",   "Bend Up",   1, 24, 24, "st"));
@@ -252,11 +233,16 @@ public:
                 addParam(mpc::floatParam(("cell" + std::to_string(c + 1) + "_" + std::to_string(v + 1)).c_str(),
                                          ("C" + std::to_string(c + 1) + " V" + std::to_string(v + 1)).c_str(),
                                          0.0f, 1.0f, 0.0f, "", 3));
+        // 1.3: the lists
+        addParam(mpc::floatParam("scname", "Scale Name", 0.0f, 1.0f, 0.0f, "", 2));
+        addParam(mpc::floatParam("mpname", "Mapping Name", 0.0f, 1.0f, 0.0f, "", 2));
+        listParams("sc", "Scale", kScRows);
+        listParams("mp", "Mapping", kMpRows);
 
-        addProgram("Keygroups ch1-4",  {100, (float)defScale, 0, 60, 0, 24, 24, 0, 1, 4, 2});
-        addProgram("OPx-4 ch1-4",      {100, (float)defScale, 0, 60, 0, 24, 24, 1, 1, 4, 2});
-        addProgram("Keygroups ch1-8",  {100, (float)defScale, 0, 60, 0, 24, 24, 0, 1, 8, 2});
-        addProgram("Mono ch1",         {100, (float)defScale, 0, 60, 0, 24, 24, 0, 1, 1, 2});
+        addProgram("Keygroups ch1-4",  {100, 1, 1, 60, 0, 24, 24, 0, 1, 4, 2});
+        addProgram("OPx-4 ch1-4",      {100, 1, 1, 60, 0, 24, 24, 1, 1, 4, 2});
+        addProgram("Keygroups ch1-8",  {100, 1, 1, 60, 0, 24, 24, 0, 1, 8, 2});
+        addProgram("Mono ch1",         {100, 1, 1, 60, 0, 24, 24, 0, 1, 1, 2});
 
         for (int& k : keyChan_) k = -1;
         for (auto& h : hitKey_) h.store(-1);
@@ -393,6 +379,17 @@ public:
             dirty_.store(true);
             wake_.post();
         }
+        if (index == kScTX || index == kScTY || index == kMpTX || index == kMpTY)   // list touches (1.3)
+        {
+            touchDirty_.store(true);
+            wake_.post();
+        }
+        // a row light or bar piece moved from outside (a touch beside a list moves a bar piece): the worker puts it back
+        if ((index >= kScSel0 && index < kScTX) || (index >= kScBar0 && index < kMpRow0) || (index >= kMpSel0 && index < kMpTX) || index >= kMpBar0)
+        {
+            repairDirty_.store(true);
+            wake_.post();
+        }
     }
 
     bool formatValue(int index, float plain, std::string& out) override
@@ -412,6 +409,17 @@ public:
         {
             std::snprintf(tb, sizeof tb, "%.1fc", plain);
             out = tb; return true;
+        }
+        if (index == kScale || index == kScName) { std::lock_guard<std::mutex> l(srcMutex_); out = scaleName_; return true; }
+        if (index == kMapping || index == kMpName) { std::lock_guard<std::mutex> l(srcMutex_); out = mapName_.empty() ? "Linear" : mapName_; return true; }
+        if ((index >= kScRow0 && index < kScRow0 + kScRows) || (index >= kMpRow0 && index < kMpRow0 + kMpRows))
+        {
+            const bool sc = index < kScSel0;
+            const auto& list = sc ? scales_ : maps_;
+            std::lock_guard<std::mutex> l(listMutex_);
+            const int e = (sc ? scL_.scroll : mpL_.scroll) + index - (sc ? kScRow0 : kMpRow0);
+            out = e >= 0 && e < (int)list.size() ? list[(size_t)e].name : std::string();
+            return true;
         }
         if (index != kRoot) return false;
         static const char* names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -456,8 +464,9 @@ public:
         std::lock_guard<std::mutex> l(srcMutex_);
         scaleName_ = parts[0]; scaleText_ = parts[1];
         mapName_ = parts[2];   mapText_ = parts[3];
-        appliedScale_ = getInt(kScale);     // keep the embedded files, not what the index points to now
-        appliedMap_ = getInt(kMapping);
+        appliedScale_ = scales::entryOfStep(getInt(kScale), (int)scales_.size());   // keep the embedded files, not what the knob points to now
+        appliedMap_ = scales::entryOfStep(getInt(kMapping), (int)maps_.size());
+        stateSync_.store(true);   // 1.3: the worker moves the knobs and lit rows to the saved names
         dirty_.store(true);
         wake_.post();
     }
@@ -560,7 +569,9 @@ private:
             int n = 0;
             while (ring_.pop(m)) { deliver(m); ++n; }
             if (n) alsa_.flush();
+            listPass();   // 1.3: list touches first (a pick moves the knob, the rebuild below loads the file)
             if (dirty_.exchange(false)) { rebuild(); displayDirty_.store(true); }
+            listShowPass();
             // Display: at most one update every kDisplayMs, never from inside a host call.
             if (displayDirty_.load() || pending)
             {
@@ -673,6 +684,70 @@ private:
         notifyCursor_ = i;
     }
     void setDisplayPlain(int i, float plain) { setDisplay(i, param(i).toNormalised(plain)); }
+    // a text changed but not the value: report it anyway (worker thread only)
+    void textNotify(int i) { if (!toNotify_[i]) { toNotify_[i] = true; ++notifyPending_; } }
+
+    // ----- 1.3: the SCALE / MAPPING lists (worker thread) -----
+    void listParams(const char* tag, const char* name, int rows)
+    {
+        const std::string t = tag, n = name;
+        for (int r = 0; r < rows; ++r)
+            addParam(mpc::floatParam((t + "row" + std::to_string(r + 1)).c_str(), (n + " Row " + std::to_string(r + 1)).c_str(), 0.0f, 1.0f, 0.0f, "", 2));
+        for (int r = 0; r < rows; ++r)
+            addParam(mpc::choiceParam((t + "sel" + std::to_string(r + 1)).c_str(), (n + " Sel " + std::to_string(r + 1)).c_str(), {"Off", "On"}, 0));
+        addParam(mpc::floatParam((t + "tx").c_str(), (n + " Touch X").c_str(), 0.0f, 1.0f, 0.0f, "", 4));
+        addParam(mpc::floatParam((t + "ty").c_str(), (n + " Touch Y").c_str(), 0.0f, 1.0f, 0.0f, "", 4));
+        for (int k = 0; k < flist::kBarPieces; ++k)
+        {
+            addParam(mpc::floatParam((t + "barx" + std::to_string(k)).c_str(), (n + " Bar X" + std::to_string(k)).c_str(), 0.0f, 1.0f, 0.0f, "", 4));
+            addParam(mpc::floatParam((t + "bary" + std::to_string(k)).c_str(), (n + " Bar Y" + std::to_string(k)).c_str(), 0.0f, 1.0f, 0.0f, "", 4));
+        }
+    }
+    // touches on the lists: a tap picks the entry (the knob moves to it), a drag scrolls
+    void listPass()
+    {
+        if (!touchDirty_.exchange(false)) return;
+        bool s1 = false, s2 = false;
+        int ps, pm;
+        {
+            std::lock_guard<std::mutex> l(listMutex_);
+            ps = scL_.touch(getNormalised(kScTX), getNormalised(kScTY), &s1);
+            pm = mpL_.touch(getNormalised(kMpTX), getNormalised(kMpTY), &s2);
+        }
+        if (s1 || s2) listsDirty_ = true;
+        // a pick always loads the file (also the entry the knob already shows, after a project with a missing file)
+        if (ps >= 0) { { std::lock_guard<std::mutex> l(srcMutex_); appliedScale_ = -2; } setDisplayPlain(kScale, (float)(ps + 1)); dirty_.store(true); }
+        if (pm >= 0) { { std::lock_guard<std::mutex> l(srcMutex_); appliedMap_ = -2; } setDisplayPlain(kMapping, (float)(pm + 1)); dirty_.store(true); }
+    }
+    // the rows, the lit rows and the bars
+    void listShowPass()
+    {
+        if (repairDirty_.exchange(false)) listsDirty_ = true;
+        if (!listsDirty_) return;
+        listsDirty_ = false;
+        int litS, litM;
+        { std::lock_guard<std::mutex> l(srcMutex_); litS = scLit_; litM = mpLit_; }
+        int ss, ms;
+        float sbx[flist::kBarPieces], sby[flist::kBarPieces], mbx[flist::kBarPieces], mby[flist::kBarPieces];
+        {
+            std::lock_guard<std::mutex> l(listMutex_);
+            if (showSc_ && litS >= 0) scL_.show(litS);
+            if (showMp_ && litM >= 0) mpL_.show(litM);
+            showSc_ = showMp_ = false;
+            scL_.clampScroll(); mpL_.clampScroll();
+            ss = scL_.scroll; ms = mpL_.scroll;
+            scL_.bar(sbx, sby); mpL_.bar(mbx, mby);
+        }
+        if (ss != shownSc_) { shownSc_ = ss; for (int r = 0; r < kScRows; ++r) textNotify(kScRow0 + r); }
+        if (ms != shownMp_) { shownMp_ = ms; for (int r = 0; r < kMpRows; ++r) textNotify(kMpRow0 + r); }
+        for (int r = 0; r < kScRows; ++r) setDisplay(kScSel0 + r, ss + r == litS ? 1.0f : 0.0f);
+        for (int r = 0; r < kMpRows; ++r) setDisplay(kMpSel0 + r, ms + r == litM ? 1.0f : 0.0f);
+        for (int k = 0; k < flist::kBarPieces; ++k)
+        {
+            setDisplay(kScBar0 + 2 * k, sbx[k]); setDisplay(kScBar0 + 2 * k + 1, sby[k]);
+            setDisplay(kMpBar0 + 2 * k, mbx[k]); setDisplay(kMpBar0 + 2 * k + 1, mby[k]);
+        }
+    }
 
     void deliver(const uint8_t* m)
     {
@@ -691,23 +766,40 @@ private:
         bool useKbm = false;
         {
             std::lock_guard<std::mutex> l(srcMutex_);
-            const int si = getInt(kScale), mi = getInt(kMapping);
+            if (stateSync_.exchange(false))   // a project's scale / mapping: knobs and lit rows follow the saved names
+            {
+                scLit_ = scales::find(scales_, scaleName_);
+                mpLit_ = mapName_.empty() ? 0 : scales::find(maps_, mapName_);
+                if (scLit_ >= 0) { setDisplayPlain(kScale, (float)(scLit_ + 1)); appliedScale_ = scLit_; }
+                if (mpLit_ >= 0) { setDisplayPlain(kMapping, (float)(mpLit_ + 1)); appliedMap_ = mpLit_; }
+                textNotify(kScName); textNotify(kMpName);
+                listsDirty_ = showSc_ = showMp_ = true;
+            }
+            // the knobs are list entries 1-64; past the last entry they go back to the last one
+            const int si = scales::entryOfStep(getInt(kScale), (int)scales_.size());
+            const int mi = scales::entryOfStep(getInt(kMapping), (int)maps_.size());
+            if (getInt(kScale) != si + 1) setDisplayPlain(kScale, (float)(si + 1));
+            if (getInt(kMapping) != mi + 1) setDisplayPlain(kMapping, (float)(mi + 1));
             if (si != appliedScale_)
             {
                 appliedScale_ = si;
                 std::string text;
-                if (si < (int)scales_.size() && mpc::readTextFile(scales_[(size_t)si].path, text))
-                { scaleName_ = scales_[(size_t)si].name; scaleText_ = text; }
-                else if (scales_.empty())
-                { scaleName_ = "12-EDO"; scaleText_ = kBuiltin12; }
+                if (si > 0 && mpc::readTextFile(scales_[(size_t)si].path, text))
+                { scaleName_ = scales_[(size_t)si].name; scaleText_ = text; scLit_ = si; }
+                else   // the built-in 12-EDO (also when a file cannot be read: then no row is lit)
+                { scaleName_ = scales::builtin12Name(); scaleText_ = kBuiltin12; scLit_ = si == 0 ? 0 : -1; }
+                textNotify(kScName);
+                listsDirty_ = showSc_ = true;
             }
             if (mi != appliedMap_)
             {
                 appliedMap_ = mi;
                 std::string text;
-                if (mi == 0) { mapName_.clear(); mapText_.clear(); }
-                else if (mi - 1 < (int)maps_.size() && mpc::readTextFile(maps_[(size_t)mi - 1].path, text))
-                { mapName_ = maps_[(size_t)mi - 1].name; mapText_ = text; }
+                if (mi > 0 && mpc::readTextFile(maps_[(size_t)mi].path, text))
+                { mapName_ = maps_[(size_t)mi].name; mapText_ = text; mpLit_ = mi; }
+                else { mapName_.clear(); mapText_.clear(); mpLit_ = mi == 0 ? 0 : -1; }
+                textNotify(kMpName);
+                listsDirty_ = showMp_ = true;
             }
             if (!scala::parseScl(scaleText_, scale)) scala::parseScl(kBuiltin12, scale);
             useKbm = !mapText_.empty() && scala::parseKbm(mapText_, map);
@@ -723,8 +815,15 @@ private:
         published_.store(slot);
     }
 
-    // file lists (constant after construction)
-    std::vector<FileEntry> scales_, maps_;
+    // file lists (constant after construction): the built-in entry first (1.3)
+    std::vector<scales::Entry> scales_, maps_;
+    // 1.3: the lists on the RETUNE page
+    std::mutex listMutex_;                 // scL_, mpL_ (worker writes, the host reads the row texts)
+    flist::List scL_, mpL_;
+    int scLit_ = 0, mpLit_ = 0;            // the entries in use (srcMutex_), -1: a saved file that is not in the list
+    bool listsDirty_ = true, showSc_ = true, showMp_ = true;   // worker only
+    int shownSc_ = -1, shownMp_ = -1;      // worker only: the scroll the row texts were reported for
+    std::atomic<bool> touchDirty_{false}, stateSync_{false}, repairDirty_{false};
 
     // tuning sources, shared by the worker and the UI thread (state save/load)
     std::mutex srcMutex_;

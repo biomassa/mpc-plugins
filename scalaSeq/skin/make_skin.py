@@ -530,6 +530,43 @@ def handles(text):
     return re.sub(r"\{([^}]+)\}", lambda m: prm(m.group(1)), text)
 
 
+def scale_field(lists, k):
+    """3.2.0 (user 2026-12-06): the Scale field on OUTPUT: as the other pop-up fields, but the box shows the scale's
+    name (Scale Name; the Scale knob itself is the list entry 1-64 with fixed steps)."""
+    pidx, name_p = P["Scale"], P["Scale Name"]
+    x, y = skin_ui.slot_xy(k)
+    box = lists._img("field_box", 248, 44, "", skin_ui.PANEL_C, (0, 0, 0), border=(0x6a, 0x6a, 0x6c))
+    clear = lists._img("clear", 278, 107, "", None, (0, 0, 0))
+    out = skin_ui._header("l8", pidx, k, value=False)
+    out.append(skin_ui._entry("l8_box", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": box},
+                              f"{x + 15} {y + skin_ui.BODY_Y} 248 44"))
+    out.append(skin_ui._label("l8_choice", f"Parameter {name_p}", "Value", f"{x + 15} {y + skin_ui.BODY_Y} 248 44",
+                              skin_ui.VALUE_PX, "ffffffff", "horizontallyCentred verticallyCentred"))
+    out.append(skin_ui._button("l8_open", f"Parameter {lists.lo}", clear, clear, LIST_IDS["Scale"], lists.n,
+                               f"{x} {y} {skin_ui.SLOT_W} {skin_ui.SLOT_H}"))
+    return lists._container(f"{lists.tag}_l{pidx}", out, f"{x} {y} {skin_ui.SLOT_W} {skin_ui.SLOT_H}")
+
+
+def scale_panel(lists, none, bars):
+    """3.2.0 (user 2026-12-06, mock-up scalaseq_A): the SCALE pop-up: title, X, and an 8-row finger list (common
+    finger_list) of the built-in 12-EDO and the files in /storage/Scales. Shown while List Open = Scale's list id."""
+    lid = LIST_IDS["Scale"]
+    vis = f"IndexedEnabling/{lid}/{lists.n}/Parameter {lists.lo}"
+    rows, lw = 8, 262
+    pw, ph = 16 + lw + 4 + 6 + 16, 56 + rows * 56 - 4 + 24
+    px, py = (1280 - pw) // 2, max(0, (628 - ph) // 2)
+    bg = lists._img(f"panel_{pw}x{ph}", pw, ph, "", skin_ui.PANEL_C, (0, 0, 0), border=(0x6a, 0x6a, 0x6c))
+    out = [skin_ui._button("psc_panel", f"Parameter {lists.lo}", bg, bg, lid, lists.n, f"{px} {py} {pw} {ph}"),
+           skin_ui._label("psc_title", f"WithName[SCALE]/Parameter {P['Scale']}", "Name", f"{px + 16} {py + 6} {pw - 80} 44",
+                          skin_ui.TITLE_PX, "ffb4b2a9", "left verticallyCentred")]
+    x_img = lists._img("close", 44, 44, "X", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
+    out.append(skin_ui._button("psc_x", f"Parameter {lists.lo}", x_img, x_img, 0, lists.n, f"{px + pw - 52} {py + 6} 44 44"))
+    top, under = skin_ui.finger_list("psc", None, P["Scale Row 1"], P["Scale Sel 1"], P["Scale Touch X"], P["Scale Bar X0"],
+                                     px + 16, 0, py + 56, lw, rows, none, bars)
+    out += under + top
+    return lists._container(f"{lists.tag}_psc", out, "0 0 1280 628", vis, hide_qlink=True)
+
+
 def gen_opts(tab):
     """2.8: titles (WithName) and visibility of the generated controls of a tab (GEN_OPTS)."""
     opts = GEN_OPTS.get(tab["tabName"], {})
@@ -742,6 +779,17 @@ def main():
     # 2.8: the host simulator lists choices that look like numbers as a float; the ratio list (src/seq_model.h)
     for nm in ("Ratio", "Lane Ratio"):
         CHOICES[nm] = CHOICES[nm] or RATIOS
+    # 3.1.0 shows "-" on the note controls while no note is selected (no lead note), so the host simulator cannot read
+    # the choice names of Op 1-4 / PTN 1-4: a small native program prints every choice list from the code
+    missing = [n for n in LIST_IDS if not CHOICES.get(n) and n != "Scale"]
+    if missing:
+        exe = os.path.join(tempfile.gettempdir(), "ssq_dump_choices")
+        subprocess.run(["c++", "-std=c++17", "-O1", "-w", "-I" + os.path.join(SDK, "framework"), "-o", exe,
+                        os.path.join(HERE, "dump_choices.cpp"), "-lpthread"], check=True)
+        dumped = json.loads(subprocess.run([exe], check=True, capture_output=True, text=True).stdout)
+        for nm in missing:
+            CHOICES[nm] = dumped.get(nm) or []
+            assert CHOICES[nm], f"no choices for {nm}"
     tmp = tempfile.mkdtemp()
     try:
         subprocess.run([sys.executable, os.path.join(SDK, "tools", "gen_ui.py"), "--params", params,
@@ -758,6 +806,7 @@ def main():
         global TGT_ON
         TGT_ON = f"IndexedEnabling/1/2/{prm('Target On')}"
         lists = skin_ui.Lists(OUT, "ssq", P["List Open"], N_LISTS)
+        sc_none, sc_bars = skin_ui.bar_pictures(OUT, "ssc")   # 3.2.0: the SCALE list's position bar
         ql = json.load(open(os.path.join(tmp, "Q-Links.json")))
         # the generated Q-Link map of each page, by page name (generated Tab n = ui.json page n)
         qmap = {t["tabName"]: next(m["Q-Links"] for m in ql["Screen Mode Q-Links"]["map"] if m["Tab"] == ti + 1)
@@ -779,6 +828,9 @@ def main():
                     fields += lists.pad_list(f"l{pidx}", pidx, CHOICES[pname], k, title, vis, cols, tall=kind == "tallpads")
                     if kind == "tallpads":
                         tall.add(k)
+                elif pname == "Scale":   # 3.2.0: the shared scale folder: a finger list in the pop-up
+                    fields += scale_field(lists, k)
+                    panels += scale_panel(lists, sc_none, sc_bars)
                 else:
                     fields += lists.popup_field(f"l{pidx}", pidx, LIST_IDS[pname], k, title, vis)
                     panels += lists.popup_panel(f"p{pidx}", pidx, CHOICES[pname], LIST_IDS[pname], (title or pname).upper())
@@ -888,6 +940,10 @@ def main():
             for r, nm in enumerate(names):
                 prog[f"Q-Link {13 + col - 4 * r}"] = P[nm]
         ql["Program Mode Q-Links"] = prog
+        # 3.2.0: the Scale knob has 64 fixed steps (one per list entry)
+        rkey = '"replacementStrings": ['
+        assert head.count(rkey) == 1
+        head = head.replace(rkey, rkey + "\n" + json.dumps({"key": f"Parameter {P['Scale']}", "value": [str(i) for i in range(1, 65)]}) + ",", 1)
         tui = skin_ui.add_definitions(head, lists) + json.dumps(final, indent=4) + tail
         tui = fine_by_default(tui)
         with open(os.path.join(OUT, "TUI.json"), "w") as f:

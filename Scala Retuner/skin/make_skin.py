@@ -21,6 +21,9 @@ import sys
 import tempfile
 import zlib
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "common"))
+import skin_ui   # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(HERE)
 SDK = os.path.dirname(os.path.dirname(PROJECT))
@@ -153,6 +156,58 @@ def roll_tab():
             "componentDefinition": root, "qlinkBoundsData": []}
 
 
+def component_def(head, name):
+    """A generated custom component definition (JSON text in the head) as a dict."""
+    i = head.index(f'"key": "{name}"')
+    j = head.index("{", head.index('"value"', i))
+    depth = 0
+    for k in range(j, len(head)):
+        depth += {"{": 1, "}": -1}.get(head[k], 0)
+        if depth == 0:
+            return json.loads(head[j:k + 1])
+    raise ValueError(name)
+
+
+def retune_lists(tui):
+    """1.3 (user 2026-12-06): the Scale and Mapping knobs are list entries 1-64 (fixed steps in replacementStrings);
+    their cells show the names in use (Scale Name / Mapping Name); the SCALE (7 rows) and MAPPING (2 rows) lists
+    (common finger_list) fill column 4."""
+    P = {p["name"]: p["index"] for p in json.load(open(os.path.join(PROJECT, "build", "params.json")))["params"]}
+    head, tabs, tail = skin_ui.split_tabs(tui)
+    base = component_def(head, "knobUniMenu")
+    read = json.loads(json.dumps(base))
+    # user 2026-12-06: a double-tap or Enter on this cell does nothing (no overlay: the list is the picker)
+    read["actions"] = [a for a in read["actions"] if a["handler"] != "Show Overlay"]
+    for e in read["componentsData"]:
+        if e["componentData"]["name"] == "value":
+            e["componentData"]["data"]["handleName"] = "Read"
+    t = next(t for t in tabs if t["tabName"] == "RETUNE")
+    cd = t["componentDefinition"]["componentsData"]
+    for pname, rname in (("Scale", "Scale Name"), ("Mapping", "Mapping Name")):
+        slot = next(e for e in cd if e["componentData"]["type"] == "knobUniMenu"
+                    and {"key": "Data", "value": f"Parameter {P[pname]}"} in e["handle remapping"]["map"])
+        slot["componentData"]["type"] = "knobUniMenuRead"
+        slot["handle remapping"]["map"].append({"key": "Read", "value": f"Parameter {P[rname]}"})
+    none, bars = skin_ui.bar_pictures(OUT, "rl")
+    x, w = skin_ui.SLOT_X[3], 262
+    top1, under1 = skin_ui.finger_list("sc", "SCALE", P["Scale Row 1"], P["Scale Sel 1"], P["Scale Touch X"],
+                                       P["Scale Bar X0"], x, 0, 44, w, 7, none, bars, head_px=34, head_colour="ffffffff")
+    top2, under2 = skin_ui.finger_list("mp", "MAPPING", P["Mapping Row 1"], P["Mapping Sel 1"], P["Mapping Touch X"],
+                                       P["Mapping Bar X0"], x, 438, 480, w, 2, none, bars, head_px=34, head_colour="ffffffff")
+    cd[:0] = under1 + under2
+    cd.extend(top1 + top2)
+    # replacementStrings: drop the generator's entries for Scale / Mapping (if any), add the 64 fixed steps
+    key = '"replacementStrings": ['
+    assert head.count(key) == 1
+    steps = [str(i) for i in range(1, 65)]
+    rs = [{"key": f"Parameter {P[n]}", "value": steps} for n in ("Scale", "Mapping")]
+    head = head.replace(key, key + "\n" + ",\n".join(json.dumps(r) for r in rs) + ",", 1)
+    key2 = '"localComponentDefinitions": ['
+    assert head.count(key2) == 1
+    head = head.replace(key2, key2 + "\n" + json.dumps({"key": "knobUniMenuRead", "value": read}) + ",", 1)
+    return head + json.dumps(tabs, indent=1) + tail
+
+
 def fine_by_default(tui):
     """Knobs, faders and the data wheel move by the fine step without Shift (user request
     2026-11-21): disableCoarseDataWheel and the documented DisableCoarseIncrement modifier on each
@@ -171,6 +226,10 @@ def main():
                         "--ui", os.path.join(PROJECT, "ui.json"), "--out", tmp,
                         "--kit-cache", os.path.join(PROJECT, "build"), "--quiet"], check=True)
         tui = open(os.path.join(tmp, "TUI.json")).read()
+        if os.path.isdir(OUT):
+            shutil.rmtree(OUT)
+        os.makedirs(OUT)
+        tui = retune_lists(tui)
         # Append the ROLL tab as text: the generated file has duplicate "version" keys
         # (overlay widgets) that a JSON round trip would lose.
         end = tui.rstrip()
@@ -180,9 +239,6 @@ def main():
         tab = json.dumps(roll_tab(), indent=4)
         tui = cut[:-1].rstrip() + ",\n" + tab + "\n]\n}\n}\n"
         tui = fine_by_default(tui)
-        if os.path.isdir(OUT):
-            shutil.rmtree(OUT)
-        os.makedirs(OUT)
         with open(os.path.join(OUT, "TUI.json"), "w") as f:
             f.write(tui)
         ql = json.load(open(os.path.join(tmp, "Q-Links.json")))

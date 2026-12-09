@@ -37,6 +37,8 @@
 #include "../../common/rt_util.h"
 #include "../../common/param_bridge_api.h"
 #include "../../common/seq_bus.h"
+#include "../../common/scale_files.h"   // the shared tuning folder /storage/Scales (3.2.0)
+#include "../../common/finger_list.h"   // the SCALE list in the pop-up panel (3.2.0)
 
 #include <array>
 #include <atomic>
@@ -150,8 +152,16 @@ enum ParamIndex
     // (COPY and PASTE are Copy Note / Paste Note), "SEL n", a bracket per drawn note, the box corners (x, y of each arm)
     kTool, kSelAll, kSelDel, kSelUndo, kSelDup, kSelText,
     kMarkX0, kBoxX0 = kMarkX0 + kShown,
-    kNumParams = kBoxX0 + 8
+    // 3.2.0 (user 2026-12-06): the SCALE list in the OUTPUT pop-up: the name in use (the Scale cell), the rows (text),
+    // the picked row, the touch pad (ResetOnGestureEnd) and the position bar (common/finger_list.h)
+    kScName = kBoxX0 + 8,
+    kScRow0,
+    kScSel0 = kScRow0 + 8,
+    kScTX = kScSel0 + 8, kScTY,
+    kScBar0,
+    kNumParams = kScBar0 + 2 * flist::kBarPieces
 };
+constexpr int kScRows = 8;   // rows of the SCALE list (user 2026-12-06)
 constexpr int kFirstEdit = kSteps, kLastEdit = kSequence;
 // direct-params: parameter index of lock k (0-3 kept from 2.8, 4-7 appended)
 constexpr int lockParam(int k) { return k < 4 ? kLock0 + k : kLock4 + (k - 4); }
@@ -228,15 +238,9 @@ public:
     ScalaSeq() : mpc::Plugin(makeInfo()), model_(new Model), saved_(new Model), staging_(new Model),
                  tables_(new Tables[2]), undo_(new UndoSnap[kUndo + 1]), gScratch_(new Note[kMaxNotes])
     {
-        scales_ = rt::listFiles(".scl");
-        std::vector<std::string> scaleNames;
-        int defScale = 0;
-        for (size_t i = 0; i < scales_.size(); ++i)
-        {
-            scaleNames.push_back(scales_[i].name);
-            if (scales_[i].name == "12-edo") defScale = (int)i;
-        }
-        if (scaleNames.empty()) scaleNames.push_back("12-EDO");
+        // 3.2.0: the scales come from the shared folder, the built-in 12-EDO first (common/scale_files.h)
+        scales_ = scales::scaleList(rt::sharedScalesDir());
+        scL_.rows = kScRows; scL_.count = (int)scales_.size();
         auto num = [](const char* a, int i) { return std::string(a) + std::to_string(i + 1); };
 
         // SETUP
@@ -248,7 +252,7 @@ public:
         addParam(mpc::choiceParam("rate",      "Rate",       {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4", "1/2", "1 bar"}, 2));
         addParam(mpc::choiceParam("direction", "Direction",  {"Fwd", "Rev", "Rnd"}, 0));
         addParam(mpc::choiceParam("snap",      "Snap",       {"1", "1/2", "1/3", "1/4", "1/6", "1/8"}, 3));
-        addParam(mpc::choiceParam("scale",     "Scale",      scaleNames, defScale));
+        addParam(mpc::intParam   ("scale",     "Scale",      1, scales::kMaxEntries, 1));   // list entry (1 = 12-EDO), 3.2.0
         addParam(mpc::intParam   ("root",      "Root",       0, 127, 60));
         addParam(mpc::floatParam ("roottune",  "Root Tune",  -100, 100, 0, "ct", 1));
         addParam(mpc::intParam   ("firstch",   "Out Ch",     1, 16, 1));
@@ -456,6 +460,17 @@ public:
         for (int k = 0; k < 2; ++k)
             for (const char* a : {"hx", "hy", "vx", "vy"}) disp("box" + std::to_string(k + 1) + a, "Box " + std::to_string(k + 1) + " " + a, 0);
         }
+        // 3.2.0: the SCALE list
+        disp("scname", "Scale Name", 0);
+        for (int r = 0; r < kScRows; ++r) disp(num("scrow", r), num("Scale Row ", r), 0);
+        for (int r = 0; r < kScRows; ++r) addParam(mpc::choiceParam(num("scsel", r).c_str(), num("Scale Sel ", r).c_str(), {"Off", "On"}, 0));
+        disp("sctx", "Scale Touch X", 0);
+        disp("scty", "Scale Touch Y", 0);
+        for (int k = 0; k < flist::kBarPieces; ++k)
+        {
+            disp("scbarx" + std::to_string(k), "Scale Bar X" + std::to_string(k), 0);
+            disp("scbary" + std::to_string(k), "Scale Bar Y" + std::to_string(k), 0);
+        }
 
         if (numParams() != kNumParams) std::abort();   // the index layout and the parameter list must match
         for (auto& f : notify_) f.store(false);
@@ -464,7 +479,8 @@ public:
         for (int i = 0; i < kNumParams; ++i) { lastSeen_[i] = getNormalised(i); computed_[i] = -1; }
         for (int& k : keyCh_) k = -1;
 
-        loadScale(choiceAt(kScale), nullptr);   // before the first block
+        loadScale(0, nullptr);   // the built-in 12-EDO, before the first block (a project's state may replace it)
+        appliedScale_ = -1;
         tuning_.sc = &scaleSlots_[scalePub_.load()];
         scaleInUse_ = scalePub_.load();
         applyRoot();
@@ -736,6 +752,7 @@ public:
     void parameterChanged(int index, float) override
     {
         if (index == kScale) { scaleDirty_.store(true); wake_.post(); }
+        if (index == kScTX || index == kScTY) { scTouch_.store(true); wake_.post(); }   // 3.2.0: the SCALE list
     }
 
     // the text of a chance lane's Amount (as the Amount knob shows it)
@@ -760,6 +777,14 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index == kScale || index == kScName) { std::lock_guard<std::mutex> l(scaleMutex_); out = scaleName_; return true; }
+        if (index >= kScRow0 && index < kScRow0 + kScRows)
+        {
+            std::lock_guard<std::mutex> l(scListMutex_);
+            const int e = scL_.scroll + index - kScRow0;
+            out = e >= 0 && e < (int)scales_.size() ? scales_[(size_t)e].name : std::string();
+            return true;
+        }
         char b[32];
         const int v = (int)std::lround(plain);
         auto degTxt = [&](int rel) {
@@ -934,6 +959,11 @@ public:
             const uint8_t* p = reinterpret_cast<const uint8_t*>(saveList_);
             out.insert(out.end(), p, p + sizeof(Note) * (size_t)n);
         }
+        // 3.2.0: a trailer (older versions stop before it): "SCL1" + the SCALE list's scroll
+        out.insert(out.end(), {'S', 'C', 'L', '1'});
+        int sc;
+        { std::lock_guard<std::mutex> ls(scListMutex_); sc = scL_.scroll; }
+        put32((uint32_t)sc);
     }
 
     void loadExtraState(const uint8_t* data, size_t size) override
@@ -1059,11 +1089,18 @@ public:
             std::memcpy(loadList_, q.notes, sizeof(Note) * cnt);
             q.fromList(loadList_, (int)cnt);
         }
+        if (pos + 8 <= size && std::memcmp(data + pos, "SCL1", 4) == 0)   // 3.2.0 trailer: the SCALE list's scroll
+        {
+            pos += 4;
+            uint32_t u;
+            if (get32(u)) scRestoreScroll_.store((int)std::min<uint32_t>(u, scales::kMaxEntries));
+        }
         {
             std::lock_guard<std::mutex> l(scaleMutex_);
             embedName_ = name; embedText_ = text;
-            appliedScale_ = choiceAt(kScale);   // keep the embedded scale, not what the index points to now
+            appliedScale_ = scales::entryOfStep(getInt(kScale), (int)scales_.size());   // keep the embedded scale, not what the knob points to now
         }
+
         for (int k = 0; k < 4; ++k) stagingView_[k] = view[k];
         embedPending_.store(true);
         // 2026-11-25 (performance): the copy for project saving is made here (UI thread), not by a full-model
@@ -1319,7 +1356,7 @@ private:
             closeList(i);
         }
         pollTouch(0, kRollTX); pollTouch(1, kRulTX); pollTouch(2, kLabTX); pollTouch(3, kVelTX); pollTouch(4, kFreeTX);
-        pollList(0, kLtTX); pollList(1, kLpTX); listBars(); panelPass();   // 2026-11-28: the ASSIGN lists, the panel
+        pollList(0, kLtTX); pollList(1, kLpTX); listBars(); scaleMarks(); panelPass();   // 2026-11-28: the ASSIGN lists, the panel
     }
 
     // the degrees of the period that are in the scale mask (the Degree knob is spread over them)
@@ -1839,6 +1876,18 @@ private:
     // the position bar of each list: length = visible rows / entries, place = the scroll position; built from
     // pieces 1, 2, 4 .. 512 px high (x 1 = shown, 0 = parked off the screen; y 1 - top / list height)
     int markTr_[2] = {-2, -2}, markPr_[2] = {-2, -2};   // the last (scroll, pick) the amber rows were set for
+    // 3.2.0: the SCALE list's row lights and position bar, from the worker's scroll and lit entry (audio thread, as the
+    // ASSIGN lists: setDisp keeps the values a project restored until the first edit)
+    void scaleMarks()
+    {
+        flist::List L;
+        L.rows = kScRows; L.count = (int)scales_.size(); L.scroll = scScrollA_.load(std::memory_order_relaxed);
+        const int lit = scLitA_.load(std::memory_order_relaxed);
+        for (int r = 0; r < kScRows; ++r) setDisp(kScSel0 + r, L.scroll + r == lit ? 1.0f : 0.0f);
+        float bx[flist::kBarPieces], by[flist::kBarPieces];
+        L.bar(bx, by);
+        for (int k = 0; k < flist::kBarPieces; ++k) { setDisp(kScBar0 + 2 * k, bx[k]); setDisp(kScBar0 + 2 * k + 1, by[k]); }
+    }
     void listMarks()
     {
         const int ts = trScroll_.load(), th = trCount_.load() > 0 ? getInt(kAsTrack) - 1 : -1;
@@ -3719,8 +3768,8 @@ private:
     {
         std::string text, name;
         if (embeddedText) { text = *embeddedText; name = embedName_; }
-        else if (idx >= 0 && idx < (int)scales_.size() && mpc::readTextFile(scales_[(size_t)idx].path, text)) name = scales_[(size_t)idx].name;
-        else { text = kBuiltin12; name = "12-EDO"; }
+        else if (idx > 0 && idx < (int)scales_.size() && mpc::readTextFile(scales_[(size_t)idx].path, text)) name = scales_[(size_t)idx].name;
+        else { text = kBuiltin12; name = scales::builtin12Name(); }   // entry 0 (also a file that cannot be read)
         const int pub = scalePub_.load(), use = scaleInUse_;
         int slot = 0;
         while (slot == pub || slot == use) ++slot;
@@ -3728,8 +3777,53 @@ private:
         {
             std::lock_guard<std::mutex> l(scaleMutex_);
             scaleName_ = name; scaleText_ = text;
+            // 3.2.0: the lit row: the entry in use (a project's scale: its name in the list, or none)
+            scLit_ = embeddedText ? scales::find(scales_, name) : (name == scales::builtin12Name() && idx != 0 ? -1 : idx);
         }
         scalePub_.store(slot);
+        textNotify(kScale); textNotify(kScName);
+        scShow_ = scDirty_ = true;
+    }
+
+    // 3.2.0: the SCALE knob is the list entry 1-64; past the last entry it goes back to the last one. A tap on a
+    // row picks that entry (the knob moves; the audio thread then closes the panel as for any pick). Worker thread.
+    void setScaleKnob(int step)
+    {
+        setNormalised(kScale, param(kScale).toNormalised((float)step));   // the audio thread sees the change (pick closes the panel)
+        textNotify(kScale);
+    }
+    void scaleListPass()
+    {
+        if (scTouch_.exchange(false))
+        {
+            bool scrolled = false;
+            int pick;
+            {
+                std::lock_guard<std::mutex> l(scListMutex_);
+                pick = scL_.touch(getNormalised(kScTX), getNormalised(kScTY), &scrolled);
+            }
+            if (scrolled) scDirty_ = true;
+            if (pick >= 0)
+            {
+                { std::lock_guard<std::mutex> l(scaleMutex_); appliedScale_ = -2; }   // a pick always loads the file
+                setScaleKnob(pick + 1);
+            }
+        }
+        if (!scDirty_) return;
+        scDirty_ = false;
+        int lit;
+        { std::lock_guard<std::mutex> l(scaleMutex_); lit = scLit_; }
+        int sc;
+        {
+            std::lock_guard<std::mutex> l(scListMutex_);
+            if (scShow_ && lit >= 0) scL_.show(lit);
+            scShow_ = false;
+            scL_.clampScroll();
+            sc = scL_.scroll;
+        }
+        if (sc != scShown_) { scShown_ = sc; for (int r = 0; r < kScRows; ++r) textNotify(kScRow0 + r); }
+        scScrollA_.store(sc, std::memory_order_relaxed);   // the audio thread writes the lights and the bar (scaleMarks)
+        scLitA_.store(lit, std::memory_order_relaxed);
     }
 
     // MIDI thread: only sends the queued messages to ALSA. Real-time priority (if the system
@@ -3792,19 +3886,37 @@ private:
         {
             wake_.waitMs(kNotifyMs);
             seqBus_.tick();   // seqSwitch: the bus and this seq's time stamp
+            scaleListPass();
             if (embedPending_.exchange(false))
             {
                 std::string t;
                 { std::lock_guard<std::mutex> l(scaleMutex_); t = embedText_; }
                 loadScale(-1, &t);
+                int lit;
+                { std::lock_guard<std::mutex> l(scaleMutex_); lit = scLit_; }
+                const int sv = scRestoreScroll_.exchange(-1);
+                if (sv >= 0)   // 3.2.0: the SCALE list scrolls as saved
+                {
+                    std::lock_guard<std::mutex> l(scListMutex_);
+                    scL_.scroll = sv;
+                    scL_.clampScroll();
+                    scShow_ = false;
+                }
+                if (lit >= 0 && getInt(kScale) != lit + 1)   // the knob follows a project's scale (3.2.0)
+                {
+                    { std::lock_guard<std::mutex> l(scaleMutex_); appliedScale_ = lit; }
+                    setScaleKnob(lit + 1);
+                }
             }
-            else if (scaleDirty_.exchange(false))
+            if (scaleDirty_.exchange(false))
             {
-                const int si = choiceAt(kScale);
+                const int si = scales::entryOfStep(getInt(kScale), (int)scales_.size());
+                if (getInt(kScale) != si + 1) setScaleKnob(si + 1);   // past the last entry: back to the last one
                 bool skip;
                 { std::lock_guard<std::mutex> l(scaleMutex_); skip = (si == appliedScale_); appliedScale_ = -1; }
                 if (!skip) loadScale(si, nullptr);
             }
+            scaleListPass();
 #ifdef SCALASEQ_TEST
             if (testHoldNotify.load()) continue;
 #endif
@@ -3949,7 +4061,15 @@ private:
     std::mutex savedMutex_;
     bool savedDirty_ = false, savedAll_ = true, modelDirty_ = false, viewDirty_ = true;
 
-    std::vector<rt::FileEntry> scales_;
+    std::vector<scales::Entry> scales_;   // 3.2.0: the built-in 12-EDO, then /storage/Scales (constant after construction)
+    std::mutex scListMutex_;               // scL_ (worker writes, the host reads the row texts)
+    flist::List scL_;
+    int scLit_ = 0;                        // scaleMutex_: the entry in use, -1: a project's scale that is not in the list
+    bool scDirty_ = true, scShow_ = true;  // worker only
+    int scShown_ = -1;                     // worker only: the scroll the row texts were reported for
+    std::atomic<bool> scTouch_{false};
+    std::atomic<int> scRestoreScroll_{-1}; // a state load: the SCALE list's saved scroll (3.2.0 trailer)
+    std::atomic<int> scScrollA_{0}, scLitA_{0};   // worker -> audio thread (scaleMarks)
     scala::Scale scaleSlots_[3];
     std::atomic<int> scalePub_{0};
     int scaleInUse_ = 0;

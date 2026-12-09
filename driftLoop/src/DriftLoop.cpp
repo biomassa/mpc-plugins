@@ -22,6 +22,8 @@
 #include "dsp/math.h"
 #include "dsp/wav.h"
 #include "../../common/scala.h"
+#include "../../common/scale_files.h"   // the shared tuning folder /storage/Scales (0.4.0)
+#include "../../common/finger_list.h"   // the TUNING list on the SETUP page (0.4.0)
 
 #include <bungee/Bungee.h>   // Bungee Basic (MPL-2.0), third_party/bungee: the Stretch mode
 #include "DriftFx.h"          // per-voice effects
@@ -60,6 +62,7 @@ constexpr int kVoices = 4;
 constexpr int kCols = 240;            // waveform columns (skin: 5 px each)
 constexpr int kLevels = 40;           // heights per column film strip (per colour)
 constexpr int kListRows = 10;         // rows of the sample list panel
+constexpr int kTnRows = 9;            // rows of the TUNING list (SETUP page, 0.4.0)
 constexpr float kMinLoopSec = 0.050f; // shortest loop 50 ms
 constexpr float kGateSec = 0.010f;    // gate fade (no click on pad on/off)
 constexpr int kEnvPts = 16;           // envelope with 2-16 breakpoints
@@ -97,7 +100,7 @@ enum ParamIndex
 {
     kMaster = 0,       // parameter 0: harmless (the host nudges it on load)
     kFocus,            // focused voice 1-4 (the last touched pad or marker)
-    kTuning,           // index into Content/Scales
+    kTuning,           // the tuning: entry 1-64 of the list (built-in 12-EDO, then /storage/Scales), 0.4.0
     kLearn,            // LEARN: the next 4 notes become the notes of voices 1-4
     kMidiCh,           // Omni, 1-16
     kZoom,             // waveform zoom around the loop
@@ -193,7 +196,14 @@ enum ParamIndex
     kQPolM0,
     kQPolV0 = kQPolM0 + 2,
     kQClr0 = kQPolV0 + 2 * kVoices,
-    kNumParams = kQClr0 + 2
+    // 0.4.0: the TUNING list (SETUP page): the name of the tuning in use, then the list rows (text), the picked row, the
+    // touch pad (ResetOnGestureEnd) and the position bar pieces (common/finger_list.h)
+    kTnName = kQClr0 + 2,
+    kTnRow0,
+    kTnSel0 = kTnRow0 + kTnRows,
+    kTnTX = kTnSel0 + kTnRows, kTnTY,
+    kTnBar0,
+    kNumParams = kTnBar0 + 2 * flist::kBarPieces
 };
 // REC fields: the mirror block and each voice block (the voice block's cRec is unused: REC is not saved)
 enum RecField { cRec = 0, cMode, cSync, cFb, cIn, cBuf, cFade, kCF };
@@ -347,9 +357,9 @@ class DriftLoop : public mpc::Plugin
 public:
     DriftLoop() : mpc::Plugin(makeInfo())
     {
-        // ---- content: scales; samples load when a voice picks them (folder browser) ----
+        // ---- content: samples load when a voice picks them (folder browser); tunings: the shared folder ----
         const std::vector<FileEntry> builtIn = listContent("Samples", ".wav");
-        scales_ = listContent("Scales", ".scl");
+        scales_ = scales::scaleList(rt::sharedScalesDir());
 
 #ifdef DL_MEASURE
         mCt_[0] = nowMs();   // load timing: constructor start
@@ -357,11 +367,7 @@ public:
         // ---- parameters (order = ParamIndex; ids never change) ----
         addParam(mpc::floatParam("master", "Master", -60, 6, 0, "dB", 1));
         addParam(mpc::choiceParam("focus", "Voice", {"1", "2", "3", "4"}, 0));
-        std::vector<std::string> scaleNames;
-        int defScale = 0;
-        for (size_t i = 0; i < scales_.size(); ++i) { scaleNames.push_back(scales_[i].name); if (scales_[i].name == "12-edo") defScale = (int)i; }
-        if (scaleNames.size() < 2) { scaleNames.push_back("12-EDO (built in)"); if (scaleNames.size() < 2) scaleNames.push_back("-"); }
-        addParam(mpc::choiceParam("tuning", "Tuning", scaleNames, defScale));
+        addParam(mpc::intParam("tuning", "Tuning", 1, scales::kMaxEntries, 1));   // 1 = the built-in 12-EDO
         addParam(mpc::choiceParam("learn", "Learn", {"Off", "On"}, 0));
         std::vector<std::string> ch = {"Omni"};
         for (int c = 1; c <= 16; ++c) ch.push_back(std::to_string(c));
@@ -565,6 +571,17 @@ public:
                                           ("V" + std::to_string(v + 1) + " ME" + std::to_string(k + 1) + " Polarity").c_str(), {"Bipolar", "Unipolar"}, 1));
         for (int k = 0; k < 2; ++k)
             addDisp(mpc::choiceParam(("mme" + std::to_string(k + 1) + "clr").c_str(), ("ME" + std::to_string(k + 1) + " Clear").c_str(), {"Off", "On"}, 0));
+        // 0.4.0: the TUNING list (texts: the value of a text parameter changes when its text changes, as the sample list)
+        addDisp(mpc::intParam("tnname", "Tuning Name", 0, 100000, 0));
+        for (int r = 0; r < kTnRows; ++r) addDisp(mpc::intParam(("tnrow" + std::to_string(r + 1)).c_str(), ("Tuning Row " + std::to_string(r + 1)).c_str(), 0, 100000, 0));
+        for (int r = 0; r < kTnRows; ++r) addDisp(mpc::choiceParam(("tnsel" + std::to_string(r + 1)).c_str(), ("Tuning Sel " + std::to_string(r + 1)).c_str(), {"Off", "On"}, 0));
+        addDisp(mpc::floatParam("tntx", "Tuning Touch X", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("tnty", "Tuning Touch Y", 0, 1, 0, "", 4));
+        for (int k = 0; k < flist::kBarPieces; ++k)
+        {
+            addDisp(mpc::floatParam(("tnbarx" + std::to_string(k)).c_str(), ("Tuning Bar X" + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
+            addDisp(mpc::floatParam(("tnbary" + std::to_string(k)).c_str(), ("Tuning Bar Y" + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
+        }
 #ifdef DL_MEASURE
         mCt_[1] = nowMs();   // parameters added
 #endif
@@ -580,7 +597,10 @@ public:
 #ifdef DL_MEASURE
         mCt_[2] = nowMs();   // samples loaded
 #endif
-        loadScale(getInt(kTuning));
+        tnL_.rows = kTnRows;
+        tnL_.count = (int)scales_.size();
+        loadTuning(0);   // the built-in 12-EDO (a project's state may replace it)
+        lastScale_ = getInt(kTuning);
         allocStretch();
 #ifdef DL_MEASURE
         mCt_[3] = nowMs();   // STRETCH engines
@@ -968,6 +988,14 @@ public:
             if (getInt(gSync(e, v)) == 0) { out = param(gRate(e, v)).display((float)rtRate(plain)); return true; }
             std::snprintf(b, sizeof b, "%.2f s", rtTime(plain)); out = b; return true;
         }
+        if (index == kTuning || index == kTnName) { std::lock_guard<std::mutex> l(tnM_); out = tnName_; return true; }
+        if (index >= kTnRow0 && index < kTnRow0 + kTnRows)
+        {
+            std::lock_guard<std::mutex> l(tnM_);
+            const int e = tnL_.scroll + (index - kTnRow0);
+            out = e >= 0 && e < (int)scales_.size() ? scales_[(size_t)e].name : std::string();
+            return true;
+        }
         if (index == kListQ)   // first shown row / files
         {
             int count;
@@ -1106,7 +1134,7 @@ public:
         // gestures (playing ones; per voice: u16 count, u8 flags (1 = speed, 2 = time), then count x (u16 pan,
         // u16 level [, u16 speed] [, u16 time])). Version 3 = the same with flags 0 / 1 only.
         loadedAt_.store(nowMs());   // a save: the display stays still for a moment (the host may restore this state next)
-        out.push_back(7);
+        out.push_back(8);
         {
             std::lock_guard<std::mutex> l(browseM_);
             for (int v = 0; v < kVoices; ++v)
@@ -1132,19 +1160,28 @@ public:
         uint8_t on = 0;
         for (int v = 0; v < kVoices; ++v) if (playing_[v].load()) on |= (uint8_t)(1u << v);
         out.push_back(on);
-        std::lock_guard<std::mutex> lo(browseM_);
-        for (int v = 0; v < kVoices; ++v)
         {
-            const std::string& o = origPath_[v];
-            const size_t len = std::min<size_t>(65535, o.size());
-            out.push_back((uint8_t)(len & 0xFF)); out.push_back((uint8_t)(len >> 8));
-            out.insert(out.end(), o.begin(), o.begin() + (long)len);
+            std::lock_guard<std::mutex> lo(browseM_);
+            for (int v = 0; v < kVoices; ++v)
+            {
+                const std::string& o = origPath_[v];
+                const size_t len = std::min<size_t>(65535, o.size());
+                out.push_back((uint8_t)(len & 0xFF)); out.push_back((uint8_t)(len >> 8));
+                out.insert(out.end(), o.begin(), o.begin() + (long)len);
+            }
         }
+        // version 8: the tuning in use: u16 name length + name, u32 text length + Scala text
+        std::lock_guard<std::mutex> lt(tnM_);
+        const size_t nl = std::min<size_t>(65535, tnName_.size()), tl = tnText_.size();
+        out.push_back((uint8_t)(nl & 0xFF)); out.push_back((uint8_t)(nl >> 8));
+        out.insert(out.end(), tnName_.begin(), tnName_.begin() + (long)nl);
+        for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(tl >> (8 * b)));
+        out.insert(out.end(), tnText_.begin(), tnText_.end());
     }
 
     void loadExtraState(const uint8_t* d, size_t n) override
     {
-        if (n < 1 || d[0] < 1 || d[0] > 7) return;
+        if (n < 1 || d[0] < 1 || d[0] > 8) return;
         restoredAt_.store(nowMs()); loadedAt_.store(nowMs());   // hold the worker from the start of the load (not after the parse)
         setNormalised(kRecClr, 0.0f); setNormalised(cm(cRec), 0.0f); setNormalised(kReload, 0.0f);
         setNormalised(kQClr0, 0.0f); setNormalised(kQClr0 + 1, 0.0f);   // taps, not settings (REC never starts from a project)
@@ -1198,6 +1235,22 @@ public:
                 const size_t len = d[q] | (d[q + 1] << 8); q += 2;
                 if (q + len > n) break;
                 orig[v].assign((const char*)d + q, len); q += len;
+            }
+            if (d[0] >= 8 && q + 2 <= n)   // version 8: the tuning (name, text); the worker applies it
+            {
+                const size_t nl = d[q] | (d[q + 1] << 8); q += 2;
+                if (q + nl + 4 <= n)
+                {
+                    std::string name((const char*)d + q, nl); q += nl;
+                    size_t tl = 0;
+                    for (int b = 0; b < 4; ++b) tl |= (size_t)d[q + b] << (8 * b);
+                    q += 4;
+                    if (q + tl <= n)
+                    {
+                        { std::lock_guard<std::mutex> lt(tnStageM_); tnStagedName_ = name; tnStagedText_.assign((const char*)d + q, tl); }
+                        tnStaged_.store(true);
+                    }
+                }
             }
             std::lock_guard<std::mutex> l(browseM_);
             for (int v = 0; v < kVoices; ++v) origPath_[v] = orig[v];
@@ -2495,12 +2548,32 @@ private:
     }
 
     // ---- tuning (snap table) ----
-    void loadScale(int idx)
+    // list entry e (0 = the built-in 12-EDO): read its file (worker / constructor: file I/O) and use it
+    // (a file that cannot be read: the built-in 12-EDO, no row lit)
+    void loadTuning(int e)
     {
         std::string text;
+        if (e > 0 && e < (int)scales_.size() && mpc::readTextFile(scales_[(size_t)e].path, text))
+        {
+            useTuning(scales_[(size_t)e].name, text);
+            tnLit_ = e;
+            return;
+        }
+        useTuning(scales::builtin12Name(), kBuiltin12);
+        tnLit_ = e == 0 ? 0 : -1;
+    }
+    // a tuning by its name and Scala text (also from a project): the snap table; a text that does not parse is 12-EDO
+    void useTuning(const std::string& name, const std::string& text)
+    {
         scala::Scale sc;
-        bool ok = idx >= 0 && idx < (int)scales_.size() && mpc::readTextFile(scales_[(size_t)idx].path, text) && scala::parseScl(text, sc);
+        const bool ok = scala::parseScl(text, sc);
         if (!ok) scala::parseScl(kBuiltin12, sc);
+        {
+            std::lock_guard<std::mutex> l(tnM_);
+            tnName_ = ok ? name : std::string(scales::builtin12Name());
+            tnText_ = ok ? text : std::string(kBuiltin12);
+        }
+        bump(kTnName);   // new text: bump the value (the Tuning knob's own value changes with every pick)
         auto t = std::make_unique<SnapTable>();
         const double period = sc.cents.back();
         for (int k = -64; k <= 64; ++k)
@@ -3616,14 +3689,81 @@ private:
     }
     static float listPadH() { return kListRows * kListPitch + 16; }   // the pad runs 16 px below the last row
 
+    // ---- the TUNING list and knob (worker, 0.4.0) ----
+    // The knob is the list entry 1-64 (fixed steps in the skin); past the last entry it goes back to the last one.
+    // A touch on a row picks that entry. A project's tuning (name + text) wins over the knob value it was saved with.
+    void tuningPass()
+    {
+        if (tnStaged_.exchange(false))
+        {
+            std::string name, text;
+            { std::lock_guard<std::mutex> l(tnStageM_); name = tnStagedName_; text = tnStagedText_; }
+            useTuning(name, text);
+            tnLit_ = scales::find(scales_, name);
+            if (tnLit_ >= 0) show(kTuning, (float)(tnLit_ + 1));
+            lastScale_ = tnLit_ >= 0 ? tnLit_ + 1 : getInt(kTuning);
+            std::lock_guard<std::mutex> l(tnM_);
+            tnL_.show(std::max(0, tnLit_));
+            tnDirty_ = true;
+        }
+        bool scrolled = false;
+        int pick;
+        {
+            std::lock_guard<std::mutex> l(tnM_);
+            pick = tnL_.touch(getNormalised(kTnTX), getNormalised(kTnTY), &scrolled);
+        }
+        if (scrolled) tnDirty_ = true;
+        if (pick >= 0) show(kTuning, (float)(pick + 1));
+        const int st = getInt(kTuning);
+        if (st != lastScale_)
+        {
+            const int e = scales::entryOfStep(st, (int)scales_.size());
+            if (e + 1 != st) show(kTuning, (float)(e + 1));
+            lastScale_ = e + 1;
+            loadTuning(e);
+            std::lock_guard<std::mutex> l(tnM_);
+            tnL_.show(e);
+            tnDirty_ = true;
+        }
+        // a touch outside the list can move a bar piece (XYPad); a value moved from outside is put back
+        for (int k = 0; k < 2 * flist::kBarPieces && !tnDirty_; ++k) tnDirty_ = getNormalised(kTnBar0 + k) != tnBarC_[k];
+        for (int r = 0; r < kTnRows && !tnDirty_; ++r) tnDirty_ = getNormalised(kTnSel0 + r) != tnSelC_[r];
+        if (!tnDirty_) return;
+        tnDirty_ = false;
+        int scroll;
+        float bx[flist::kBarPieces], by[flist::kBarPieces];
+        {
+            std::lock_guard<std::mutex> l(tnM_);
+            tnL_.clampScroll();
+            scroll = tnL_.scroll;
+            tnL_.bar(bx, by);
+        }
+        if (scroll != tnShownScroll_)
+        {
+            tnShownScroll_ = scroll;
+            for (int r = 0; r < kTnRows; ++r) bump(kTnRow0 + r);   // new texts: bump the values
+        }
+        for (int r = 0; r < kTnRows; ++r)
+        {
+            tnSelC_[r] = scroll + r == tnLit_ ? 1.0f : 0.0f;
+            if (getNormalised(kTnSel0 + r) != tnSelC_[r]) { seen_[kTnSel0 + r] = -1.0f; showN(kTnSel0 + r, tnSelC_[r]); }
+        }
+        for (int k = 0; k < flist::kBarPieces; ++k)
+        {
+            tnBarC_[2 * k] = bx[k]; tnBarC_[2 * k + 1] = by[k];
+            for (int j = 0; j < 2; ++j)
+                if (getNormalised(kTnBar0 + 2 * k + j) != tnBarC_[2 * k + j]) { seen_[kTnBar0 + 2 * k + j] = -1.0f; showN(kTnBar0 + 2 * k + j, tnBarC_[2 * k + j]); }
+        }
+    }
+    int tnShownScroll_ = -1;
+    float tnBarC_[2 * flist::kBarPieces] = {}, tnSelC_[kTnRows] = {};   // worker: the values last computed
+
     // ---- display ----
     int lastScale_ = -1;
     int lastListScroll_ = -1;
 
     void displayPass()
     {
-        const int sc = getInt(kTuning);
-        if (sc != lastScale_) { lastScale_ = sc; loadScale(sc); }
         for (int v = 0; v < kVoices; ++v) show(kOn0 + v, playing_[v].load() ? 1.0f : 0.0f);
         const int f = focus();
         show(kFocusOn, playing_[f].load() ? 1.0f : 0.0f);
@@ -3954,6 +4094,7 @@ private:
             stagedPass();
             freeRetired();
             touchPass();
+            tuningPass();   // 0.4.0: the TUNING list (touches every 5 ms, as the other lists)
             gesturePass();
             glidePass();
             clearPass();
@@ -4682,7 +4823,15 @@ private:
     }
 
     // ---- members ----
-    std::vector<FileEntry> scales_;
+    std::vector<scales::Entry> scales_;   // the tuning list (constructor; then read only)
+    std::mutex tnM_;                       // tnName_, tnText_, tnL_ (worker writes, host reads, state save reads)
+    std::string tnName_, tnText_;          // the tuning in use (saved in the project, 0.4.0)
+    flist::List tnL_;
+    int tnLit_ = 0;                        // the list entry in use (amber row), -1: a saved tuning that is not in the list
+    bool tnDirty_ = true;                  // worker: rows / bar need a refresh
+    std::mutex tnStageM_;
+    std::string tnStagedName_, tnStagedText_;
+    std::atomic<bool> tnStaged_{false};    // a state load brought a tuning: the worker applies it
     std::atomic<const SnapTable*> snap_{nullptr};
     std::vector<std::unique_ptr<SnapTable>> snapKeep_;
     std::mutex snapMutex_;

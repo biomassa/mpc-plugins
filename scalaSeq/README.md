@@ -219,7 +219,8 @@ MIDI notes 60-91 on the scalaSeq track select the sequences: note 60 is sequence
 - Number parameters are faders. Period, FADE, Nudge and Root Tune fill from the centre.
 - Note, Move and Length (NOTE page) are step controls: touch < or > to step one value (the Q-Link also turns them). They stop at the first and last value. Move skips places where the note does not fit.
 - Short lists (Snap, Direction, PTN Count, Curve) are pads: the lit (amber) pad is the current choice.
-- Long lists (Op, PTN, Rate, Entry Len, Scale) are fields that show the current choice. Touch the field: a list of buttons opens (the current choice lit amber). Touch a choice to pick it; the list closes. X closes the list without a change. The Q-Link of the field also steps through the choices.
+- Long lists (Op, PTN, Rate, Entry Len) are fields that show the current choice. Touch the field: a list of buttons opens (the current choice lit amber). Touch a choice to pick it; the list closes. X closes the list without a change. The Q-Link of the field also steps through the choices.
+- Scale is a field too: touch it and the SCALE list opens (8 rows; drag to scroll; touch a row to pick it; X closes).
 
 ## The port settings on the MPC
 
@@ -315,7 +316,24 @@ Each lane has an operation (Op), a probability (Prob), a pattern (PTN) and an am
 
 ## Scales
 
-scalaSeq reads `.scl` files from `Content/Scales/` in the plugin folder: 12-edo (the default), 22edo, 31-edo and ji_7. The project stores the scale, so a project keeps its tuning if you rename or delete the file.
+All Scala plugins of blackdingus read the scales from one shared folder on the MPC: `/storage/Scales`. Put .scl
+and .kbm files there. scalaSeq reads the list when it loads.
+
+- The first entry of the Scale list is the built-in 12-EDO. A file named 12-edo.scl in the folder is not shown a
+  second time.
+- A list shows at most 64 entries (the built-in entry included).
+- The Scale knob selects one entry for each step. A value after the last entry selects the last entry.
+- The project stores the scale. A project keeps its tuning if you rename or delete the file.
+  If the file is not in the folder, the cell shows the stored name and no row of the list is lit.
+- The package has example files in the folder `Scales`. Copy them to `/storage/Scales` (see INSTALL.txt):
+
+| File | Description |
+|---|---|
+| 12-edo.scl | 12 equal divisions of the octave. |
+| 22edo.scl | 22 equal divisions of the octave. |
+| 31-edo.scl | 31 equal divisions of the octave. |
+| ji_7.scl | 7-limit just intonation interpretation of 7-tET (Manuel Op de Coul). |
+| 31edo.kbm | Scale degree 0 on MIDI note 60, 261.63 Hz. |
 
 ## CPU
 

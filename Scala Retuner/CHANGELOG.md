@@ -7,6 +7,30 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-07
+
+### Changed
+
+- The scales and mappings come from the shared folder `/storage/Scales` on the MPC, as in scalaMPE and gestureSeq.
+  The plugin has no scale files of its own now.
+- The Scale list starts with the built-in 12-EDO, the Mapping list with Linear. A file named 12-edo.scl in the folder
+  is not shown a second time.
+- The Scale and Mapping knobs select one list entry for each step (1-64). A value after the last entry selects the
+  last entry.
+- RETUNE page: the SCALE list (7 rows) and the MAPPING list (2 rows) are in column 4. Touch a row to select it. Drag
+  to scroll. The text "Scala Retuner" is removed from the page.
+- The Scale and Mapping cells show the name of the file in use. A double tap on these cells does nothing.
+
+### Added
+
+- New parameters at the end: Scale Name, Mapping Name, Scale Row 1-7, Scale Sel 1-7, Scale Touch X, Scale Touch Y,
+  Scale Bar X0-X9 / Y0-Y9, Mapping Row 1-2, Mapping Sel 1-2, Mapping Touch X, Mapping Touch Y, Mapping Bar X0-X9 / Y0-Y9.
+
+### Removed
+
+- `Content/Scales` (12-edo.scl, 22edo.scl, 31-edo.scl, ji_7.scl, 31edo.kbm). The package has these files in the
+  folder `Scales`.
+
 ## [1.2.4] - 2026-12-06
 
 ### Changed

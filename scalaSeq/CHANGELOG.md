@@ -7,6 +7,27 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-07
+
+### Changed
+
+- The scales come from the shared folder `/storage/Scales` on the MPC, as in scalaMPE and gestureSeq. The plugin has
+  no scale files of its own now.
+- The Scale list starts with the built-in 12-EDO. A file named 12-edo.scl in the folder is not shown a second time.
+- The Scale knob selects one list entry for each step (1-64). A value after the last entry selects the last entry.
+- OUTPUT page: the SCALE list opens from the Scale field as before, now as a list of 8 rows. Touch a row to select it
+  (the list closes). Drag to scroll. X closes the list.
+- The project also stores the scroll position of the SCALE list.
+
+### Added
+
+- New parameters at the end: Scale Name, Scale Row 1-8, Scale Sel 1-8, Scale Touch X, Scale Touch Y,
+  Scale Bar X0-X9 / Y0-Y9 (2,007 parameters).
+
+### Removed
+
+- `Content/Scales` (12-edo, 22edo, 31-edo, ji_7). The package has these files in the folder `Scales`.
+
 ## [3.1.0] - 2026-12-06
 
 ### Added
