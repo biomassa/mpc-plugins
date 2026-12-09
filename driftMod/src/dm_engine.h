@@ -1,0 +1,261 @@
+// dm_engine.h - driftMod's modulators: 8 gated LFOs, 8 drawn envelopes, and the mix of their slots per target.
+//
+// SPDX-License-Identifier: MIT
+//
+// No threads, no host calls, no allocation. DriftMod.cpp runs Bank::tick() once per audio block (2.9 ms at 128 frames)
+// on the audio thread and hands the 16 outputs to its control thread, which mixes them per target (mix()) and sends
+// the values through paramBridge every 10 ms (only on change).
+//
+// Behaviour (user decisions 2026-12-09, notes/mpc-plugins/driftmod-decisions.md):
+// - LFO GATE: PAD (held pad/note opens with ONSET, release closes with RELEASE), LATCH (a hit opens, the next closes),
+//   ALWAYS (always open). The depth follows the gate level through an S-curve. RESTART On: the LFO starts again at PHASE when the gate opens. RESET On: it starts again
+//   when the MPC starts playing and when the MPC's loop wraps; with SYNC On it then follows the bar position.
+// - ENV MODE: ONE-SHOT (a hit plays the shape once), SUSTAIN (runs to SUS POINT, holds while held, rest on release),
+//   LOOP (repeats while held). A new hit restarts from the first point. At rest it adds: before the first hit its
+//   first point, after a ONE-SHOT its last point, after a released LOOP its first point (as driftLoop).
+// - VEL On: depth x velocity / 127, taken at the hit (envelopes) or when the gate opens (LFOs).
+// - Stop (all notes off): held gates close, SUSTAIN and LOOP act as released; LATCH / ALWAYS / ONE-SHOT go on.
+// - Output of a modulator: -1..1 (BIPOLAR) or 0..1 (UNIPOLAR). AMOUNT 100 % = the full 0..1 range of the target
+//   (user 2026-12-10; was half the range).
+
+#ifndef DRIFTMOD_ENGINE_H
+#define DRIFTMOD_ENGINE_H
+
+#include <cmath>
+#include <cstdint>
+
+#include "../../common/mod_shapes.h"
+
+namespace dme {
+
+constexpr int kN = 8;          // LFOs, envelopes
+constexpr int kSlots = 2;      // destination slots per modulator
+constexpr int kMaxPts = 16;    // envelope points
+enum Gate { kGatePad = 0, kGateLatch, kGateAlways };
+enum Mode { kOneShot = 0, kSustain, kLoop };
+
+struct LfoSet
+{
+    float rateHz = 1.0f;
+    int div = mshape::kDivDefault;
+    bool sync = false;
+    int shape = mshape::kSine;
+    float sp = 0.5f;          // SHAPE PARAM of the current shape, 0..1
+    float phase = 0.0f;       // turns 0..1
+    bool bipolar = true;
+    int gate = kGatePad;
+    bool restart = false, reset = false, vel = false;
+    float onset = 0.10f, release = 0.50f;   // seconds
+};
+
+struct EnvSet
+{
+    int n = 3;
+    float x[kMaxPts] = {0.0f, 0.5f, 1.0f};
+    float y[kMaxPts] = {0.0f, 1.0f, 0.0f};    // user 2026-12-09: a new envelope rises and falls
+    int mode = kOneShot;
+    float timeSec = 2.0f;
+    int div = mshape::kDivDefault;
+    bool sync = false;
+    int sus = 1;               // SUS POINT: point index 1..n-2
+    bool bipolar = false, vel = false;
+};
+
+// the drawn shape at phase 0..1 (points sorted by x)
+inline float envAt(int n, const float* x, const float* y, float ph)
+{
+    if (n < 2) return n == 1 ? y[0] : 0.0f;
+    if (ph <= x[0]) return y[0];
+    for (int k = 1; k < n; ++k)
+        if (ph <= x[k])
+        {
+            const float dx = x[k] - x[k - 1];
+            return dx > 1e-6f ? y[k - 1] + (y[k] - y[k - 1]) * (ph - x[k - 1]) / dx : y[k];
+        }
+    return y[n - 1];
+}
+
+struct Lfo
+{
+    mshape::Core core;
+    float level = 0.0f;       // the gate level 0..1 (ONSET / RELEASE ramps)
+    bool open = false;        // PAD: held; LATCH: toggled
+    float velF = 1.0f;
+    float out = 0.0f;         // the last output (-1..1 or 0..1, x level x velF)
+
+    void noteOn(int velocity, const LfoSet& s)
+    {
+        bool opens = false;
+        if (s.gate == kGatePad) { opens = !open; open = true; }
+        else if (s.gate == kGateLatch) { open = !open; opens = open; }
+        else return;   // ALWAYS: pads do nothing
+        if (opens)
+        {
+            velF = s.vel ? (float)velocity / 127.0f : 1.0f;
+            if (s.restart) core.restart();
+        }
+    }
+    void noteOff(const LfoSet& s) { if (s.gate == kGatePad) open = false; }
+    void allNotesOff(const LfoSet& s) { if (s.gate == kGatePad) open = false; }
+    bool gateOpen(const LfoSet& s) const { return s.gate == kGateAlways || open; }
+
+    // dt seconds; cps cycles per second
+    void tick(double dt, double cps, const LfoSet& s)
+    {
+        const float target = gateOpen(s) ? 1.0f : 0.0f;
+        if (s.gate == kGateAlways) velF = 1.0f;
+        const float t = target > level ? s.onset : s.release;
+        if (t <= 0.0f) level = target;
+        else
+        {
+            const float step = (float)dt / t;
+            level = target > level ? std::fmin(target, level + step) : std::fmax(target, level - step);
+        }
+        core.advance(dt * cps, s.shape, s.sp);
+        const float v = core.value(s.shape, s.phase, s.sp);
+        const float g = level * level * (3.0f - 2.0f * level);   // ONSET / RELEASE: smooth S-curve (user 2026-12-09)
+        out = (s.bipolar ? v : 0.5f + 0.5f * v) * g * velF;
+    }
+};
+
+struct Env
+{
+    enum St { kIdle = 0, kRun, kHold, kEnded, kReleased };
+    double ph = 0.0;
+    int st = kIdle;
+    bool held = false;
+    float velF = 1.0f;
+    float out = 0.0f;
+
+    void noteOn(int velocity, const EnvSet& s)
+    {
+        ph = 0.0; st = kRun; held = true;
+        velF = s.vel ? (float)velocity / 127.0f : 1.0f;
+    }
+    void noteOff(const EnvSet& s)
+    {
+        held = false;
+        if (s.mode == kLoop && st == kRun) st = kReleased;
+        else if (st == kHold) st = kRun;   // SUSTAIN: the rest of the shape
+    }
+    void allNotesOff(const EnvSet& s) { noteOff(s); }
+    bool running() const { return st == kRun || st == kHold; }
+
+    // dt seconds; pps passes per second
+    void tick(double dt, double pps, const EnvSet& s)
+    {
+        const int n = s.n < 2 ? 2 : (s.n > kMaxPts ? kMaxPts : s.n);
+        const int sus = s.sus < 1 ? 1 : (s.sus > n - 2 ? n - 2 : s.sus);
+        if (st == kRun)
+        {
+            const double before = ph;
+            ph += dt * pps;
+            if (s.mode == kSustain && held && n > 2 && before <= s.x[sus] && ph >= s.x[sus]) { ph = s.x[sus]; st = kHold; }
+            else if (ph >= 1.0)
+            {
+                if (s.mode == kLoop && held) ph -= std::floor(ph);
+                else { ph = 1.0; st = kEnded; }
+            }
+        }
+        else if (st == kHold && !(s.mode == kSustain && held)) st = kRun;   // mode changed or released
+        float y;
+        switch (st)
+        {
+            case kRun: case kHold: y = envAt(n, s.x, s.y, (float)ph); break;
+            case kEnded: y = s.y[n - 1]; break;
+            default: y = s.y[0]; break;   // never hit, or a released LOOP
+        }
+        out = (s.bipolar ? 2.0f * y - 1.0f : y) * velF;
+    }
+};
+
+// cycles per second of an LFO; passes per second of an envelope
+inline double lfoCps(const LfoSet& s, double bpm, double barBeats)
+{
+    if (!s.sync) return s.rateHz;
+    const double beats = mshape::divBeats(s.div, barBeats);
+    return beats > 0.0 ? bpm / 60.0 / beats : 1.0;
+}
+inline double envPps(const EnvSet& s, double bpm, double barBeats)
+{
+    if (!s.sync) return s.timeSec > 0.0f ? 1.0 / s.timeSec : 100.0;
+    const double beats = mshape::divBeats(s.div, barBeats);
+    return beats > 0.0 ? bpm / 60.0 / beats : 1.0;
+}
+
+struct TransportIn { bool playing = false, ppqValid = false; double bpm = 120.0, ppq = 0.0, barBeats = 4.0; };
+
+struct Bank
+{
+    Lfo lfo[kN];
+    Env env[kN];
+    bool wasPlaying = false;
+    double lastPpq = 0.0;
+
+    // note: env i = notes[i], lfo i = notes[8 + i]
+    void note(int noteNum, int velocity, bool on, const int* notes, const LfoSet* ls, const EnvSet* es)
+    {
+        for (int i = 0; i < kN; ++i)
+        {
+            if (notes[i] == noteNum) { if (on) env[i].noteOn(velocity, es[i]); else env[i].noteOff(es[i]); }
+            if (notes[kN + i] == noteNum) { if (on) lfo[i].noteOn(velocity, ls[i]); else lfo[i].noteOff(ls[i]); }
+        }
+    }
+    void allNotesOff(const LfoSet* ls, const EnvSet* es)
+    {
+        for (int i = 0; i < kN; ++i) { lfo[i].allNotesOff(ls[i]); env[i].allNotesOff(es[i]); }
+    }
+    void tick(double dt, const TransportIn& t, const LfoSet* ls, const EnvSet* es)
+    {
+        const double bpm = t.bpm > 1.0 ? t.bpm : 120.0;
+        const bool start = t.playing && !wasPlaying;
+        const bool wrap = t.playing && wasPlaying && t.ppqValid && t.ppq < lastPpq - 1e-6;   // the MPC's loop went back
+        for (int i = 0; i < kN; ++i)
+        {
+            const LfoSet& s = ls[i];
+            if (s.reset && (start || wrap)) lfo[i].core.restart();
+            lfo[i].tick(dt, lfoCps(s, bpm, t.barBeats), s);
+            // SYNC + RESET while playing: periodic shapes follow the bar position
+            if (s.sync && s.reset && t.playing && t.ppqValid && (s.shape <= mshape::kSmoothRnd || s.shape >= mshape::kExpRamp))
+            {
+                const double beats = mshape::divBeats(s.div, t.barBeats);
+                if (beats > 0.0) { const double p = t.ppq / beats; lfo[i].core.ph = p - std::floor(p); }
+            }
+            env[i].tick(dt, envPps(es[i], bpm, t.barBeats), es[i]);
+        }
+        wasPlaying = t.playing;
+        lastPpq = t.ppq;
+    }
+};
+
+// ---- the mix per target ------------------------------------------------------------------------------------------
+struct Target
+{
+    int track = 0, inst = 0, id = 0;   // track 0 = no target
+    bool on() const { return track > 0; }
+    bool same(const Target& o) const { return track == o.track && inst == o.inst && id == o.id; }
+};
+
+// slots[m * kSlots + k]: modulator m = env 0..7 then lfo 0..7; out[m]; amt[m * kSlots + k] in -1..1 (100 % = 1);
+// centre[m * kSlots + k] 0..1 (the slots of one target keep the same centre). Writes one value per distinct target
+// into vals (first slot of the target = its index, the other slots -1). Returns nothing; vals[j] < 0: not a lead slot.
+constexpr int kAllSlots = 2 * kN * kSlots;
+inline void mix(const Target* slots, const float* out, const float* amt, const float* centre, float* vals)
+{
+    for (int j = 0; j < kAllSlots; ++j) vals[j] = -1.0f;
+    for (int j = 0; j < kAllSlots; ++j)
+    {
+        if (!slots[j].on()) continue;
+        bool lead = true;
+        for (int k = 0; k < j; ++k) if (slots[k].on() && slots[k].same(slots[j])) { lead = false; break; }
+        if (!lead) continue;
+        float v = centre[j];
+        for (int k = j; k < kAllSlots; ++k)
+            if (slots[k].on() && slots[k].same(slots[j])) v += amt[k] * out[k / kSlots];
+        vals[j] = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+    }
+}
+
+} // namespace dme
+
+#endif

@@ -1,0 +1,17 @@
+{
+  "name": "driftMod",
+  "manufacturer": "blackdingus",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "BxMb",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Modulation",
+  "file32": "VST/driftmod-arm32.so",
+  "file64": "VST/driftmod-arm64.so",
+  "description": "8 LFOs and 8 drawn envelopes, triggered by pads or notes, that move MPC parameters through paramBridge.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}

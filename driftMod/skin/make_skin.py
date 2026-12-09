@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Make the hand-written skin of driftMod in skins/.
+
+The knobs and faders come from ui.json through the SDK generator (tools/gen_ui.py); this script adds the rest:
+selectors, header buttons, the SHAPE list, the pad switches, the SLOT fields, the LFO picture, the envelope canvas,
+OVERVIEW, the SETUP header and the ASSIGN panel. Layouts as approved by the user (notes/mpc-plugins/mockups/driftmod).
+Parameter indices come from build/params.json. Geometry must match src/dm_control.inc and src/dm_params.h.
+
+Run from the SDK root after a build, then build again:
+
+    python3 tools/build.py plugins/driftMod
+    python3 plugins/driftMod/skin/make_skin.py
+    python3 tools/build.py plugins/driftMod
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "common"))
+import skin_ui   # noqa: E402
+from skin_ui import _entry, _label, _button, xypad, slot_xy, text_png   # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJECT = os.path.dirname(HERE)
+SDK = os.path.dirname(os.path.dirname(PROJECT))
+OUT = os.path.join(PROJECT, "skins")
+
+# ---- geometry (src/dm_control.inc, src/dm_params.h) ----
+QX, QY, QW, QH = 40, 48, 1200, 252          # envelope canvas (kEnvW / kEnvH)
+ECOLS, ECOLW, ELEVELS, PTS, HANDLE, PADM = 150, 8, 80, 16, 28, 16
+LPX, LPY, LCOLS, LCOLW, LPH, LLEVELS = 678, 350, 62, 9, 100, 41   # LFO picture (row 3, the two right slots)
+AMBER, CYAN, GREYB, DARK, LIGHT = (0xd9, 0xa6, 0x4d), (0x4d, 0xc8, 0xd9), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0xe4, 0xe4, 0xe6)
+GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
+         "displayString '' name '' value 0")
+FIXED_Y = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0.5 "
+           "displayString '' name '' value 0.5")
+P = {}
+PICS = {}   # file -> (w, h, text, bg, fg, size)
+
+
+def prm(name):
+    return f"Parameter {P[name]}"
+
+
+def pic(name, w, h, text, bg, fg, size=24):
+    PICS[name] = (w, h, text, bg, fg, size)
+    return name
+
+
+def image(nm, colour, rect, vis=None, img=""):
+    return _entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": img}, rect, vis)
+
+
+def strip(nm, img, frames, handle, rect, vis=None):
+    return _entry(nm, "Image", {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": img, "numFrames": frames,
+                                "handleName": handle}, rect, vis)
+
+
+def name_label(nm, text, any_param, rect, px=34, colour="ff6a6a6c", vis=None):
+    """A fixed text (Text labels do not draw on the G2: a Name label with WithName)."""
+    return _label(nm, f"WithName[{text}]/{prm(any_param)}", "Name", rect, px, colour, "left verticallyCentred", vis)
+
+
+def value_label(nm, param, rect, px=34, colour="ffffffff", just="left verticallyCentred", vis=None, handle=None):
+    return _label(nm, handle or prm(param), "Value", rect, px, colour, just, vis)
+
+
+def toggle(nm, param, text_on, text_off, rect, lit=AMBER, size=22):
+    x, y, w, h = (int(v) for v in rect.split())
+    on = pic(f"dm_{nm}_on.png", w, h, text_on, lit, DARK, size)
+    off = pic(f"dm_{nm}_off.png", w, h, text_off, GREYB, (0x8a, 0x88, 0x85), size)
+    return _button(nm, prm(param), on, off, 1, 1, rect)
+
+
+def selector(tag, param, colour, x0):
+    out = []
+    for i in range(8):
+        on = pic(f"dm_sel{tag}{i}_on.png", 64, 32, str(i + 1), colour, DARK, 24)
+        off = pic(f"dm_sel{tag}{i}_off.png", 64, 32, str(i + 1), GREYB, LIGHT, 24)
+        out.append(_button(f"sel{tag}{i}", prm(param), on, off, i, 8, f"{x0 + i * 70} 0 64 32"))
+    return out
+
+
+def slot_field(tag, k, title, t0, assign):
+    """SLOT k field (row 4): name, ASSIGN button, a box with the target on two lines (user 2026-12-09)."""
+    x, y = slot_xy(k)
+    box = pic("dm_field.png", 248, 52, "", (0x30, 0x30, 0x34), (0, 0, 0))
+    btn_on = pic("dm_assign_on.png", 116, 38, "ASSIGN", AMBER, DARK, 22)
+    return [name_label(f"{tag}n", title, t0, f"{x + 15} {y + 4} 130 40"),
+            _button(f"{tag}a", prm(assign), btn_on, btn_on, 1, 1, f"{x + 147} {y + 4} 116 38"),
+            image(f"{tag}b", "0", f"{x + 15} {y + 50} 248 52", img=box),
+            value_label(f"{tag}l1", None, f"{x + 23} {y + 50} 236 26", 24, handle=f"Parameter {P[t0]}"),
+            value_label(f"{tag}l2", None, f"{x + 23} {y + 76} 236 26", 24, colour="ffb4b2a9", handle=f"Parameter {P[t0] + 1}")]
+
+
+def block(head, key):
+    """A localComponentDefinition of the generated TUI.json text (no duplicate keys inside) as an object."""
+    i = head.index(f'"key": "{key}"')
+    start = head.rindex("{", 0, i)
+    depth, j = 0, start
+    while True:
+        ch = head[j]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        elif ch == '"':
+            j += 1
+            while head[j] != '"':
+                j += 2 if head[j] == "\\" else 1
+        j += 1
+    return json.loads(head[start:j + 1])["value"]
+
+
+DEFS = {}
+
+
+def entry_of(tab, param):
+    for e in tab["componentDefinition"]["componentsData"]:
+        for m in e.get("handle remapping", {}).get("map", []):
+            if m["value"] == prm(param):
+                return e
+    raise KeyError(param)
+
+
+def rename(tab, param, text):
+    """A generated control's name shown as text (the value is unchanged; ui-reference 7.2 WithName)."""
+    e = entry_of(tab, param)
+    for m in e["handle remapping"]["map"]:
+        if m["value"] == prm(param):
+            m["value"] = f"WithName[{text}]/{prm(param)}"
+
+
+def dynamic_name(head, tab, param, text_param, comp="knobUni"):
+    """A knob whose name line is another parameter's value text (SHAPE PARAM: PW, CHAOS ...)."""
+    if comp + "NoName" not in DEFS:
+        d = block(head, comp)
+        d["componentsData"] = [e for e in d["componentsData"] if e["componentData"]["name"] != "name"]
+        DEFS[comp + "NoName"] = d
+    e = entry_of(tab, param)
+    e["componentData"]["type"] = comp + "NoName"
+    sx, sy = (float(v) for v in e["bounds"]["bounds"].split()[:2])
+    return [value_label(f"dn{P[param]}", text_param, f"{sx + 110:g} {sy + 12:g} 156 36", 26, "ff6a6a6c")]
+
+
+def knob_entry(nm, param, k, comp="knobUni", title=None, vis=None):
+    x, y = slot_xy(k)
+    v = f"WithName[{title}]/{prm(param)}" if title else prm(param)
+    e = _entry(nm, comp, {"version": 1, "handleName": "Data"}, f"{x} {y} {skin_ui.SLOT_W} {skin_ui.SLOT_H}", vis)
+    e["handle remapping"]["map"] = [{"key": "Data", "value": v}]
+    e["bounds"]["acceptsHWFocus"] = "Yes"
+    return e
+
+
+def lfo_picture():
+    bip = f"IndexedEnabling/1/2/{prm('Bipolar')}"
+    c = [image("lpbg", "ff141414", f"{LPX} {LPY} {LCOLS * LCOLW} {LPH}"),
+         image("lpmid", "ff3a3a3c", f"{LPX} {LPY + LPH // 2} {LCOLS * LCOLW} 1", vis=[bip])]
+    for j in range(LCOLS):
+        c.append(strip(f"lpc{j}", "dm_lfocol.png", 2 * LLEVELS, prm(f"LP {j}"), f"{LPX + j * LCOLW} {LPY} {LCOLW} {LPH}"))
+    return c
+
+
+def env_canvas():
+    c = [image("ebg", "ff141414", f"{QX} {QY} {QW} {QH}")]
+    for g in (1, 2, 3):
+        c.append(image(f"egrid{g}", "ff2a2a2c", f"{QX} {QY + QH * g // 4} {QW} 1"))
+    c.append(image("emid", "ff3a3a3c", f"{QX} {QY + QH // 2} {QW} 1", vis=[f"IndexedEnabling/1/2/{prm('E Bipolar')}"]))
+    for j in range(ECOLS):
+        c.append(strip(f"ec{j}", "dm_envcol.png", 2 * ELEVELS, prm(f"EC {j}"), f"{QX + j * ECOLW} {QY} {ECOLW} {QH}"))
+    cnt = prm("Points")
+    for q in range(PTS):
+        vis = [] if q < 2 else [f"RangedEnabling/{q - 1}/14/15/{cnt}"]
+        c.append(xypad(f"ept{q}", prm(f"X{q}"), prm(f"Y{q}"), "dm_handle.png",
+                       f"{QX - HANDLE // 2} {QY - HANDLE // 2} {QW + HANDLE} {QH + HANDLE}", vis or None))
+    # the sustain point (SUSTAIN mode): white and larger (user 2026-12-09)
+    for q in range(1, PTS - 1):
+        vis = [f"IndexedEnabling/{q - 1}/14/{prm('Sus Point')}", f"IndexedEnabling/1/3/{prm('Mode')}"]
+        c.append(xypad(f"esus{q}", prm(f"X{q}"), prm(f"Y{q}"), "dm_handle_sus.png",
+                       f"{QX - 20} {QY - 20} {QW + 40} {QH + 40}", vis))
+    c.append(xypad("ehead", prm("Head"), FIXED_Y, "dm_head.png", f"{QX - 5} {QY + QH + 2} {QW + 10} 10"))
+    c.append(xypad("eguard", GUARD, GUARD, "dm_none.png", f"0 {QY - 12} 1280 {QH + 24}"))
+    c.append(xypad("etouch", f"ResetOnGestureEnd/{prm('Touch X')}", f"ResetOnGestureEnd/{prm('Touch Y')}", "dm_none.png",
+                   f"{QX - PADM} {QY - PADM} {QW + 2 * PADM} {QH + 2 * PADM}"))
+    return c
+
+
+def panel(tag, head, lists):
+    """The ASSIGN panel over the LFO / ENV page (approved E_assign.png), while Assign Open = On."""
+    op = f"IndexedEnabling/1/2/{prm('Assign Open')}"
+    bg = pic("dm_panel_bg.png", 1280, 628, "", (0x26, 0x26, 0x28), (0, 0, 0))
+    xim = pic("dm_close.png", 44, 44, "X", GREYB, LIGHT, 24)
+    lrn_on = pic("dm_plearn_on.png", 248, 56, "LEARN", AMBER, DARK, 28)
+    lrn_off = pic("dm_plearn_off.png", 248, 56, "LEARN", GREYB, LIGHT, 28)
+    pop = pic("dm_ppop.png", 248, 56, "POPULATE", GREYB, LIGHT, 28)
+    none, bars = skin_ui.bar_pictures(OUT, "dm")
+    kids = [_button(f"{tag}pbg", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
+            value_label(f"{tag}ptitle", "Assign Title", "38 0 900 44", 34, "ffb4b2a9")]
+    x0, y0 = slot_xy(0)
+    kids.append(knob_entry(f"{tag}ptgt", "Target", 0, title="TARGET", vis=[f"IndexedEnabling/1/2/{prm('Target On')}"]))
+    kids.append(_button(f"{tag}plrn", prm("As Learn"), lrn_on, lrn_off, 1, 1, f"{x0 + 15} {slot_xy(4)[1] + 30} 248 56"))
+    kids.append(_button(f"{tag}ppop", prm("Populate"), pop, pop, 1, 1, f"{x0 + 15} {slot_xy(8)[1] + 30} 248 56"))
+    kids.append(knob_entry(f"{tag}pctr", "Centre", 12, title="CENTRE", vis=[f"IndexedEnabling/1/2/{prm('Centre On')}"]))
+    tx, _ = slot_xy(1)
+    px, _ = slot_xy(2)
+    tl, tu = skin_ui.finger_list(f"{tag}tr", "TRACK", P["Track Row 1"], P["Track Sel 1"], P["Track X"], P["TBar X0"],
+                                 tx + 15, y0 + 4, y0 + 50, 240, 9, none, bars, [op], head_px=28)
+    pl, pu = skin_ui.finger_list(f"{tag}pr", "PARAM", P["Param Row 1"], P["Param Sel 1"], P["Param X"], P["PBar X0"],
+                                 px + 15, y0 + 4, y0 + 50, 545, 9, none, bars, [op], head_px=28)
+    for e in kids:
+        b = e["bounds"]
+        b.setdefault("additionalInvalidatingHandles", [])
+        b["version"] = 2
+        b["additionalInvalidatingHandles"] = [op] + [h for h in b["additionalInvalidatingHandles"] if h != op]
+    parts = kids + tu + pu + [xypad(f"{tag}pguard", GUARD, GUARD, "dm_none.png", "0 0 1280 628", [op])] + tl + pl + \
+        [_button(f"{tag}px", prm("Assign Open"), xim, xim, 0, 2, "1226 0 44 44", [op])]
+    # one full-page layer that hides the page's Q-Link frame while it is shown (as percSeq's panel)
+    return lists._container(f"dm_panel_{tag}", parts, "0 0 1280 628", [op], hide_qlink=True)
+
+
+def seen():
+    return [value_label("seen", "Seen", "1200 616 30 12", 12, "00000000")]
+
+
+def pictures():
+    for n, a in PICS.items():
+        text_png(os.path.join(OUT, n), *a)
+    Image.new("RGBA", (2, 2), (0, 0, 0, 0)).save(os.path.join(OUT, "dm_none.png"))
+    im = Image.new("RGBA", (HANDLE, HANDLE), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse([2, 2, HANDLE - 3, HANDLE - 3], fill=DARK + (255,), outline=AMBER + (255,), width=4)
+    im.save(os.path.join(OUT, "dm_handle.png"))
+    im = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse([2, 2, 37, 37], outline=(255, 255, 255, 255), width=4)
+    im.save(os.path.join(OUT, "dm_handle_sus.png"))
+    Image.new("RGBA", (10, 10), (255, 255, 255, 255)).save(os.path.join(OUT, "dm_head.png"))
+    # envelope columns: frames 0..79 Unipolar (filled from the bottom), 80..159 Bipolar (from the centre line); amber
+    st = Image.new("RGBA", (ECOLW, QH * ELEVELS * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(st)
+    for bi in range(2):
+        for k in range(ELEVELS):
+            top = (bi * ELEVELS + k) * QH
+            yv = top + QH - 2 - round(k / (ELEVELS - 1) * (QH - 3))
+            base = top + (QH // 2 if bi else QH - 1)
+            lo, hi = sorted((yv + 1, base))
+            if hi > lo:
+                d.rectangle([0, lo, ECOLW - 1, hi], fill=AMBER + (0x59,))
+            d.rectangle([0, yv - 1, ECOLW - 1, yv + 1], fill=AMBER + (0xff,))
+    st.save(os.path.join(OUT, "dm_envcol.png"))
+    # LFO columns: frames 0..40 Bipolar (a bar from the centre line), 41..81 Unipolar (from the bottom); cyan
+    st = Image.new("RGBA", (LCOLW, LPH * LLEVELS * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(st)
+    for uni in range(2):
+        base = LPH - 2 if uni else LPH // 2
+        for lv in range(LLEVELS):
+            top = (uni * LLEVELS + lv) * LPH
+            yv = round((1.0 - lv / (LLEVELS - 1)) * (LPH - 4)) + 2
+            y0, y1 = min(yv, base), max(yv, base)
+            d.rectangle([1, top + y0, LCOLW - 3, top + y1], fill=CYAN + (255,))
+    st.save(os.path.join(OUT, "dm_lfocol.png"))
+
+
+def main():
+    params = os.path.join(PROJECT, "build", "params.json")
+    if not os.path.exists(params):
+        sys.exit("build/params.json is missing: build the plugin first")
+    choices = {}
+    for p in json.load(open(params))["params"]:
+        P[p["name"]] = p["index"]
+        choices[p["name"]] = p.get("choices") or []
+    tmp = tempfile.mkdtemp()
+    try:
+        subprocess.run([sys.executable, os.path.join(SDK, "tools", "gen_ui.py"), "--params", params,
+                        "--ui", os.path.join(PROJECT, "ui.json"), "--out", tmp,
+                        "--kit-cache", os.path.join(PROJECT, "build"), "--quiet"], check=True)
+        if os.path.isdir(OUT):
+            shutil.rmtree(OUT)
+        os.makedirs(OUT)
+        tui = open(os.path.join(tmp, "TUI.json")).read()
+        head, tabs, tail = skin_ui.split_tabs(tui)
+        lists = skin_ui.Lists(OUT, "dm", P["List Open"], 2)
+        ql = json.load(open(os.path.join(tmp, "Q-Links.json")))
+        qmap = {m["Tab"]: m["Q-Links"] for m in ql["Screen Mode Q-Links"]["map"]}
+
+        def q(tab_no, k, name):
+            qmap[tab_no][f"Q-Link {skin_ui.qlink_of_slot(k)}"] = P[name]
+
+        env, lfo, ov, setup = tabs
+        offon = ["OFF", "ON"]
+        # ---- ENV (function key 1) ----
+        rename(env, "E Amount 1", "AMOUNT 1")
+        rename(env, "E Amount 2", "AMOUNT 2")
+        rename(env, "Sus Point", "SUS POINT")
+        rename(env, "Time", "TIME")
+        x = []
+        x += [value_label("ehdr", None, "20 0 110 32", 28, "ff8a8885", handle=f"WithPrefix[ENV ]/{prm('ENV Sel')}")]
+        x += selector("e", "ENV Sel", AMBER, 140)
+        x += [toggle("ebip", "E Bipolar", "BIPOLAR", "UNIPOLAR", "730 0 150 32"),
+              toggle("eclr", "Clear", "CLEAR", "CLEAR", "890 0 110 32"),
+              toggle("evel", "E Vel", "VEL", "VEL", "1010 0 110 32")]
+        x += env_canvas()
+        x += lists.pad_list("emode", P["Mode"], ["1-SHOT", "SUS", "LOOP"], 8, title="MODE")
+        x += lists.pad_list("esync", P["E Sync"], offon, 10, title="SYNC")
+        x += slot_field("es1", 12, "SLOT 1", "E Slot Text 1", "E Assign 1") + slot_field("es2", 14, "SLOT 2", "E Slot Text 3", "E Assign 2")
+        x += panel("e", head, lists) + seen()
+        skin_ui.add_to_tab(env, x)
+        q(1, 8, "Mode"); q(1, 10, "E Sync"); q(1, 12, "Target"); q(1, 14, "Param")
+        # ---- LFO (function key 2) ----
+        for nm, t in (("Rate", "RATE"), ("Phase", "PHASE"), ("Onset", "ONSET"), ("Release", "RELEASE"), ("Amount 1", "AMOUNT 1"),
+                      ("Amount 2", "AMOUNT 2")):
+            rename(lfo, nm, t)
+        x = [value_label("lhdr", None, "20 0 110 32", 28, "ff8a8885", handle=f"WithPrefix[LFO ]/{prm('LFO Sel')}")]
+        x += selector("l", "LFO Sel", CYAN, 140)
+        x += [toggle("lrst", "Reset", "RESET", "RESET", "950 0 140 32", lit=CYAN),
+              toggle("lbip", "Bipolar", "BIPOLAR", "UNIPOLAR", "1110 0 150 32", lit=CYAN)]
+        x += lists.popup_field("lshape", P["Shape"], 1, 1, title="SHAPE")
+        x += dynamic_name(head, lfo, "Shape Param", "SP Name")
+        x += lists.pad_list("lsync", P["Sync"], offon, 4, title="SYNC")
+        x += lists.pad_list("lgate", P["Gate"], ["PAD", "LATCH", "ALWAYS"], 5, title="GATE")
+        x += lists.pad_list("lrestart", P["Restart"], offon, 6, title="RESTART")
+        x += lists.pad_list("lvel", P["Vel"], offon, 7, title="VEL")
+        x += lfo_picture()
+        x += slot_field("ls1", 12, "SLOT 1", "L Slot Text 1", "L Assign 1") + slot_field("ls2", 14, "SLOT 2", "L Slot Text 3", "L Assign 2")
+        x += lists.popup_panel("lshapep", P["Shape"], choices["Shape"], 1, "SHAPE")
+        x += panel("l", head, lists) + seen()
+        skin_ui.add_to_tab(lfo, x)
+        q(2, 1, "Shape"); q(2, 4, "Sync"); q(2, 5, "Gate"); q(2, 6, "Restart"); q(2, 7, "Vel"); q(2, 12, "Target"); q(2, 14, "Param")
+        # ---- OVERVIEW (function key 3): E1-E8 left, L1-L8 right; lit while running / gate open; a tap selects ----
+        x = []
+        for col, kind in enumerate("EL"):
+            bx = 20 + col * 630
+            colour = AMBER if kind == "E" else CYAN
+            lit = pic(f"dm_ov{kind}_lit.png", 90, 62, "", colour, DARK)
+            dim = pic("dm_ov_dim.png", 90, 62, "", GREYB, DARK)
+            clear = pic("dm_ov_clear.png", 90, 62, "", None, DARK)
+            for i in range(8):
+                m = i if kind == "E" else 8 + i
+                y = 8 + i * 76
+                litp = prm(f"Ov {kind}{i + 1}")
+                x += [image(f"ovd{m}", "0", f"{bx} {y} 90 62", img=dim),
+                      image(f"ovl{m}", "0", f"{bx} {y} 90 62", vis=[f"IndexedEnabling/1/2/{litp}"], img=lit),
+                      _label(f"ovn{m}", f"WithName[{kind}{i + 1}]/{litp}", "Name", f"{bx} {y} 90 62", 30, "ffe4e4e6",
+                             "horizontallyCentred verticallyCentred"),
+                      _button(f"ovb{m}", prm("Ov Pick"), clear, clear, m + 1, 17, f"{bx} {y} 90 62"),
+                      image(f"ovf{m}", "ff2e2d33", f"{bx + 100} {y} 500 62"),
+                      value_label(f"ovt{m}a", None, f"{bx + 112} {y + 2} 480 28", 22, handle=f"Parameter {P['Ov Text 1'] + 2 * m}"),
+                      value_label(f"ovt{m}b", None, f"{bx + 112} {y + 32} 480 28", 22, handle=f"Parameter {P['Ov Text 1'] + 2 * m + 1}")]
+        x += seen()
+        skin_ui.add_to_tab(ov, x)
+        # ---- SETUP (function key 4): LEARN and the paramBridge status in the header ----
+        x0, _ = slot_xy(0)
+        skin_ui.add_to_tab(setup, [toggle("learn", "Learn", "LEARN", "LEARN", f"{x0 - 3} 0 130 32", size=24),
+                                   value_label("status", "Status", f"{x0 + 140} 0 600 32", 26, "ff8a8885")] + seen())
+        # Q-Link frames: one full-width rectangle per bank row (the injected pads and SLOT fields are in the banks too)
+        row = [f"13 {y - 10} 1258 127" for y in skin_ui.SLOT_Y]
+        y2, y3 = skin_ui.SLOT_Y[2] - 10, skin_ui.SLOT_Y[3] - 10
+        pic_r = f"13 {y2} {LPX + LCOLS * LCOLW + 10 - 13} 127"      # row 3 ends with the LFO picture
+        slot_r = f"28 {y3} {1271 - 28} 127"                          # row 4 starts with the SLOT 1 field (x 38)
+        lfo["qlinkBoundsData"] = row[:2] + [pic_r, slot_r]
+        env["qlinkBoundsData"] = [row[2], slot_r]
+        for n, t in enumerate(tabs):
+            t["fnKeyIndex"], t["fnKeySubIndex"] = n, 0
+        # replacement strings: discrete steps on the knobs / wheel
+        rs = [{"key": prm("ENV Sel"), "value": [str(i) for i in range(1, 9)]},
+              {"key": prm("LFO Sel"), "value": [str(i) for i in range(1, 9)]},
+              {"key": prm("Shape"), "value": choices["Shape"]},
+              {"key": prm("Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
+              {"key": prm("Mode"), "value": ["1-SHOT", "SUS", "LOOP"]}]
+        rs += [{"key": prm(n), "value": ["Off", "On"]} for n in ("Sync", "E Sync", "Restart", "Vel", "Reset", "Bipolar", "E Bipolar",
+                                                                "E Vel", "Clear", "Learn", "As Learn", "Populate", "Assign Open")]
+        key3 = '"replacementStrings": ['
+        body = ",\n".join(json.dumps(r) for r in rs)
+        if '"replacementStrings": []' in head:
+            head = head.replace('"replacementStrings": []', '"replacementStrings": [\n' + body + "]", 1)
+        elif key3 in head:
+            head = head.replace(key3, key3 + "\n" + body + ",", 1)
+        else:
+            key = '"info": {'
+            head = head.replace(key, '"replacementStrings": [' + ",\n".join(json.dumps(r) for r in rs) + "],\n" + key, 1)
+        head = skin_ui.add_definitions(head, lists)
+        key2 = '"localComponentDefinitions": ['
+        head = head.replace(key2, key2 + "\n" + ",\n".join(json.dumps({"key": n, "value": d}) for n, d in DEFS.items()) + ",", 1)
+        with open(os.path.join(OUT, "TUI.json"), "w") as f:
+            f.write(head + "[\n" + ",\n".join(json.dumps(t, indent=1) for t in tabs) + "\n]" + tail)
+        # ENV: the knob rows 3-4 are banks 1-2 (user 2026-12-10): row 3 -> Q-Links 13-16, row 4 -> 9-12
+        e = qmap[1]
+        qmap[1] = {f"Q-Link {n}": -1 for n in range(1, 17)}
+        for c in range(4):
+            qmap[1][f"Q-Link {13 + c}"] = e[f"Q-Link {5 + c}"]
+            qmap[1][f"Q-Link {9 + c}"] = e[f"Q-Link {1 + c}"]
+        for m in ql["Screen Mode Q-Links"]["map"]:
+            m["Q-Links"] = qmap[m["Tab"]]
+        with open(os.path.join(OUT, "Q-Links.json"), "w") as f:
+            json.dump(ql, f, indent=4)
+        for n in os.listdir(tmp):
+            if n.lower().endswith(".png"):
+                shutil.copy(os.path.join(tmp, n), OUT)
+        lists.write_images()
+        pictures()
+        print(f"skin written to {OUT}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

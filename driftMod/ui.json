@@ -1,0 +1,179 @@
+{
+  "kit": "amber",
+  "qlinkGroups": "rows",
+  "pages": [
+    {
+      "name": "ENV",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Time",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "Sus Point",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "E Amount 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        "empty",
+        {
+          "param": "E Amount 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
+      "name": "LFO",
+      "controls": [
+        {
+          "param": "Rate",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "Shape Param",
+          "widget": "knob",
+          "polarity": "unipolar"
+        },
+        {
+          "param": "Phase",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Onset",
+          "widget": "fader"
+        },
+        {
+          "param": "Release",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Amount 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        "empty",
+        {
+          "param": "Amount 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
+      "name": "OVERVIEW",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
+      ]
+    },
+    {
+      "name": "SETUP",
+      "controls": [
+        {
+          "param": "E1 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "E2 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "E3 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "E4 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "E5 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "E6 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "E7 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "E8 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "L1 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "L2 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "L3 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "L4 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "L5 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "L6 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "L7 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "L8 Note",
+          "widget": "knob"
+        }
+      ]
+    }
+  ],
+  "style": {
+    "background": "ff1e1d1e"
+  }
+}

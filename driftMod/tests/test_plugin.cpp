@@ -1,0 +1,295 @@
+// Plugin tests with a fake paramBridge: mirrors, the ASSIGN panel, centres, sends, LEARN, the canvas, note LEARN, state.
+#include <cstdio>
+#include <initializer_list>
+#include <map>
+#include <tuple>
+#include <vector>
+#include <algorithm>
+
+#define private public
+#include "../src/DriftMod.cpp"
+#undef private
+
+static int fails = 0, checks = 0;
+#define CHECK(c, msg) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, msg); } } while (0)
+static bool near(double a, double b, double e = 1e-3) { return std::fabs(a - b) <= e; }
+
+// ---- fake paramBridge: tracks 1 plugin percSeq (3 params), 2 drum, 3 keygroup, 4 plugin driftMod ----
+struct Set { int track, inst, id; float v; };
+static std::vector<Set> g_sets;
+static std::map<std::tuple<int, int, int>, float> g_vals;
+static int g_watchArmed = 0, g_pollReady = 0;
+static int g_wTr, g_wIn, g_wId;
+static int f_set(int t, int i, int id, float v) { g_sets.push_back({t, i, id, v}); g_vals[{t, i, id}] = v; return 1; }
+static int f_get(int t, int i, int id, float* v) { auto it = g_vals.find({t, i, id}); *v = it == g_vals.end() ? 0.25f : it->second; return 0; }
+static int f_count() { return 4; }
+static int f_info(int t, char* ty, int tl, char* pl, int pll)
+{
+    const char* T[4] = {"plugin", "drum", "keygroup", "plugin"};
+    const char* P[4] = {"percSeq", "", "", "driftMod"};
+    if (t < 1 || t > 4) return -1;
+    std::snprintf(ty, (size_t)tl, "%s", T[t - 1]); std::snprintf(pl, (size_t)pll, "%s", P[t - 1]);
+    return 0;
+}
+static int f_pcount(int t) { return t == 1 ? 3 : (t == 4 ? 724 : -1); }
+static int f_pname(int t, int k, char* o, int ol) { const char* n[3] = {"Swing", "Max Steps", "Restart"}; std::snprintf(o, (size_t)ol, "%s", t == 1 && k < 3 ? n[k] : "x"); return 0; }
+static int f_tcount() { return 3; }
+static int f_tentry(int i, int* id, const char** nm, int* lo, int* hi)
+{
+    static const int ids[3] = {513, 518, 1100};
+    static const char* n[3] = {"Tuning", "Level", "Filter Cutoff"};
+    *id = ids[i]; if (nm) *nm = n[i]; if (lo) *lo = 0; if (hi) *hi = 1; return 0;
+}
+static int f_display(int, int, int, float v, char* o, int ol) { std::snprintf(o, (size_t)ol, "D%.2f", v); return 0; }
+static int f_wbegin() { g_watchArmed = 1; return 10; }
+static int f_wpoll(int* t, int* i, int* id, float* v) { if (!g_pollReady) return 0; g_pollReady = 0; *t = g_wTr; *i = g_wIn; *id = g_wId; *v = 0.7f; return 1; }
+static void f_wend() { g_watchArmed = 0; }
+static int f_pname3(int id, char* o, int ol, int*, int*)
+{
+    if (id >= 2000 && id < 2008) { std::snprintf(o, (size_t)ol, "Layer %d Level", id - 1999); return 0; }
+    if (id == 1100) { std::snprintf(o, (size_t)ol, "Filter Cutoff"); return 0; }
+    return -1;
+}
+static PbApi g_api = {3, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_pname3};
+
+static void ticks(DriftMod& p, int n) { static int t = 0; for (int k = 0; k < n; ++k) p.ctlTick(++t); }
+static void block(DriftMod& p, std::vector<mpc::MidiEvent> ev = {})
+{
+    float l[128] = {}, r[128] = {};
+    float* o[2] = {l, r};
+    mpc::ProcessContext c;
+    c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.midi = ev.data(); c.numMidiEvents = (int)ev.size(); c.sampleRate = 44100;
+    p.process(c);
+}
+static void touchSeq(DriftMod& p, int fx, int fy, std::initializer_list<std::pair<float, float>> pts)
+{
+    for (auto& q : pts) { p.setNormalised(up(fx), q.first); p.setNormalised(up(fy), q.second); ticks(p, 1); }
+}
+
+int main()
+{
+    DriftMod p;
+    p.testSetBridge(&g_api);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    CHECK(p.statusText_ == "PARAMBRIDGE OK", "status OK");
+
+    // ---- mirrors: the LFO page edits the selected LFO ----
+    p.set(up(uLSel), 2); ticks(p, 1);
+    p.setNormalised(up(uMLAmt1), 0.75f); ticks(p, 1);
+    CHECK(near(p.get(lp(2, lAmt1)), 50.0), "mirror AMOUNT 1 -> L3 Amt 1");
+    CHECK(near(p.get(lp(0, lAmt1)), 0.0), "L1 untouched");
+    p.set(up(uMShape), mshape::kLorenz); ticks(p, 1);
+    CHECK(p.getInt(lp(2, lShape)) == mshape::kLorenz, "mirror SHAPE -> L3 Shape");
+    CHECK(near(p.getNormalised(up(uMSP)), 0.53, 1e-3), "SHAPE PARAM mirror shows Lorenz's value (53 %)");
+    p.setNormalised(up(uMSP), 0.9f); ticks(p, 1);
+    CHECK(near(p.getNormalised(lp(2, lSP0 + spSlot(mshape::kLorenz))), 0.9), "SHAPE PARAM -> L3 Lorenz");
+    p.set(up(uMShape), mshape::kSquare); ticks(p, 1);
+    CHECK(near(p.getNormalised(up(uMSP)), (50 - 5) / 90.0, 1e-3), "back to Square: its own PW value");
+    p.set(up(uMShape), mshape::kLorenz); ticks(p, 1);
+    CHECK(near(p.getNormalised(up(uMSP)), 0.9), "Lorenz remembers 90 %");
+    // SYNC: the RATE knob is the division
+    p.set(up(uMSync), 1); ticks(p, 1);
+    p.setNormalised(up(uMRate), 13.0f / 29.0f); ticks(p, 1);
+    CHECK(p.getInt(lp(2, lDiv)) == 13 && p.getBool(lp(2, lSync)), "SYNC On: RATE -> Div 1/4");
+    std::string txt;
+    p.formatValue(up(uMRate), p.get(up(uMRate)), txt);
+    CHECK(txt == "1/4", "RATE text shows the division");
+    // two controls in the same 10 ms: both arrive (SHAPE and SYNC)
+    p.set(up(uMShape), mshape::kPerlin); p.set(up(uMSync), 0); ticks(p, 1);
+    CHECK(p.getInt(lp(2, lShape)) == mshape::kPerlin && !p.getBool(lp(2, lSync)), "SHAPE and SYNC in one tick: both kept");
+    p.set(up(uMMode), 2); p.set(up(uMESync), 1); ticks(p, 1);
+    CHECK(p.getInt(ep(0, eMode)) == 2 && p.getBool(ep(0, eSync)), "MODE and SYNC in one tick: both kept (ENV)");
+    p.set(up(uMESync), 0); p.set(up(uMMode), 0); ticks(p, 1);
+    p.set(up(uMSync), 1); ticks(p, 1);
+    p.set(up(uMShape), mshape::kLorenz); ticks(p, 1);
+    // automation of the real parameter moves the mirror
+    p.set(lp(2, lAmt2), -40); ticks(p, 1);
+    CHECK(near(p.get(up(uMLAmt2)), -40.0), "real L3 Amt 2 -> mirror");
+    // selection change shows the other LFO
+    p.set(up(uLSel), 0); ticks(p, 1);
+    CHECK(near(p.get(up(uMLAmt1)), 0.0), "LFO 1 shown");
+
+    // ---- ASSIGN: POPULATE, browse, pick a plugin parameter ----
+    p.set(up(uLSel), 2); ticks(p, 1);
+    p.set(up(uLAssign1), 1); ticks(p, 1);
+    CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "ASSIGN L3 SLOT 1", "panel opens with title");
+    CHECK(p.trRowText_[0] == "touch POPULATE", "TRACK list asks for POPULATE");
+    CHECK(!p.getBool(up(uCentreOn)), "no target: CENTRE hidden (user 2026-12-10)");
+    p.set(up(uAsPopulate), 1); ticks(p, 2);
+    CHECK(p.trRowText_[0] == "1 percSeq" && p.trRowText_[1] == "2 drum", "TRACK rows after POPULATE");
+    if (p.trRowText_[0] != "1 percSeq") std::printf("  rows: '%s' '%s' count %d pop %d open %d\n", p.trRowText_[0].c_str(), p.trRowText_[1].c_str(), p.trackCount_, (int)p.populated_, (int)p.getBool(up(uAsOpen)));
+    CHECK(p.prRowText_[0] == "[none]" && p.prRowText_[2] == "Max Steps", "PARAM rows of track 1");
+    // tap PARAM row 2 (Max Steps): y from the top of the pad
+    const float H = flist::padHeight(kPrRows);
+    auto rowY = [&](int r) { return 1.0f - (r * flist::kPitch + 20) / H; };
+    g_vals[{1, 256, 4097}] = 0.3f;
+    touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
+    DriftMod::Slot s = p.slotOf(dmp::kN * 0 + (kN + 2) * 2 + 0);
+    CHECK(s.t.track == 1 && s.t.inst == 256 && s.t.id == 4097, "slot L3/1 -> 1 plug 4097");
+    CHECK(near(s.centre, 0.3), "centre captured from the target");
+    CHECK(s.line1 == "1 percSeq" && s.line2 == "Max Steps", "slot text lines");
+    CHECK(p.lSlotText_[0] == "1 percSeq" && p.lSlotText_[1] == "Max Steps", "LFO page slot texts");
+    CHECK(p.getBool(up(uCentreOn)), "a target: CENTRE shown");
+    // ---- sends: the LFO moves the target around the centre ----
+    p.set(lp(2, lGate), 2);   // ALWAYS
+    p.set(lp(2, lOnset), 0);
+    p.set(lp(2, lShape), mshape::kSquare);
+    g_sets.clear();
+    for (int k = 0; k < 4; ++k) block(p);
+    ticks(p, 1);
+    CHECK(!g_sets.empty() && near(g_sets.back().v, 0.3 + 0.5 * 1.0, 0.02), "square +1 at 50 % -> centre + 0.5 (100 % = full range)");
+    const size_t n0 = g_sets.size();
+    ticks(p, 3);
+    CHECK(g_sets.size() == n0, "no send while the value stays the same");
+    // ---- a second slot on the same target shares the centre ----
+    p.set(up(uAsOpen), 0); ticks(p, 1);
+    p.set(up(uESel), 0); ticks(p, 1);
+    p.set(up(uEAssign1), 1); ticks(p, 1);
+    touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
+    CHECK(near(p.slotOf(0).centre, 0.3), "shared target takes the existing centre");
+    p.setNormalised(up(uAsCentre), 0.6f); ticks(p, 1);
+    CHECK(near(p.slotOf(0).centre, 0.6) && near(p.slotOf((kN + 2) * 2).centre, 0.6), "CENTRE changes all slots of the target");
+    CHECK(p.centreText_ == "D0.60", "CENTRE shows the target's own value text");
+    // [none] clears; when the last slot leaves, the centre is sent once
+    touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});
+    CHECK(!p.slotOf(0).t.on(), "[none] clears the slot");
+    p.set(up(uAsOpen), 0); ticks(p, 1);
+    p.set(up(uLAssign1), 1); ticks(p, 1);
+    g_sets.clear();
+    touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});
+    ticks(p, 1);
+    bool restored = false;
+    for (auto& q : g_sets) if (q.track == 1 && q.id == 4097 && near(q.v, 0.6)) restored = true;
+    CHECK(restored, "the target gets its centre back when its last slot is cleared");
+
+    // ---- panel open: row-4 AMOUNT knobs turn TRACK and CENTRE; the amounts keep their values ----
+    {
+        const float a1 = p.getNormalised(lp(2, lAmt1)), c0 = p.getNormalised(up(uAsCentre));
+        const int s0 = p.trL_.scroll;
+        CHECK(near(p.getNormalised(up(uMLAmt1)), 0.5) && near(p.getNormalised(up(uMLAmt2)), 0.5), "panel open: the row-4 knobs rest in the middle");
+        p.setNormalised(up(uMLAmt1), 0.51f); p.setNormalised(up(uMLAmt2), 0.6f);
+        p.set(up(uMPhase), 90); ticks(p, 1);
+        CHECK(near(p.getNormalised(lp(2, lAmt1)), a1), "AMOUNT 1 unchanged while the panel is open");
+        CHECK(p.trL_.scroll == s0 + 1 || p.trL_.maxScroll() == 0, "AMOUNT 1 knob scrolls TRACK");
+        CHECK(p.getNormalised(up(uAsCentre)) > c0, "AMOUNT 2 knob moves CENTRE");
+        CHECK(near(p.get(lp(2, lPhase)), 90), "a page knob in the same tick still works");
+    }
+    // ---- drum: TARGET = pad, PARAM = pad parameters ----
+    touchSeq(p, uTrTX, uTrTY, {{0.5f, 1.0f - (1 * flist::kPitch + 20) / flist::padHeight(kTrRows)}, {0.0f, 0.0f}});
+    CHECK(p.brTrack_ == 2 && p.getBool(up(uTargetOn)), "drum track browsed, TARGET shown");
+    p.set(up(uAsTarget), 0); ticks(p, 1);
+    CHECK(p.targetKnobText_ == "A01" && p.prRowText_[1] == "Tuning", "pad A01: pad parameters");
+    p.set(up(uAsTarget), 128); ticks(p, 1);
+    CHECK(p.targetKnobText_ == "Prog" && p.prRowText_[1] == "Filter Cutoff", "Prog: program parameters");
+
+    // ---- LEARN: keygroup layer parameter, then All Layers ----
+    p.set(up(uAsLearn), 1); ticks(p, 10);
+    g_wTr = 3; g_wIn = 0; g_wId = 2002; g_pollReady = 1;   // noise in the first 0.3 s: ignored
+    ticks(p, 10);
+    CHECK(!p.slotOf((kN + 2) * 2).t.on(), "LEARN ignores a change in the first 0.3 s");
+    std::this_thread::sleep_for(std::chrono::milliseconds(320));
+    g_pollReady = 1;
+    ticks(p, 10);
+    CHECK(!p.slotOf((kN + 2) * 2).t.on(), "the same parameter stays ignored");
+    g_wTr = 3; g_wIn = 0; g_wId = 1100; g_pollReady = 1;
+    ticks(p, 10);
+    // 1100 is not a layer parameter: a Keygroup target
+    CHECK(p.slotOf((kN + 2) * 2).t.id == 1100 && p.slotOf((kN + 2) * 2).t.track == 3, "LEARN assigns keygroup KG 1 Filter Cutoff");
+    p.set(up(uAsLearn), 1); ticks(p, 10);
+    std::this_thread::sleep_for(std::chrono::milliseconds(320));
+    g_wTr = 3; g_wIn = 0; g_wId = 2003; g_pollReady = 1;
+    ticks(p, 10);
+    CHECK(p.slotOf((kN + 2) * 2).t.id == 2003, "LEARN a layer parameter (Layer 4 Level)");
+    CHECK(p.getInt(up(uAsTarget)) == 5 && p.targetKnobText_ == "Layer 4", "TARGET shows Layer 4");
+    g_sets.clear();
+    p.set(up(uAsTarget), 10); ticks(p, 1);
+    CHECK((p.slotOf((kN + 2) * 2).t.id & DriftMod::kAllLayers) != 0, "TARGET All Layers");
+    CHECK(p.slotOf((kN + 2) * 2).line2 == "All Layers Level", "All Layers name");
+    for (int k = 0; k < 4; ++k) block(p);
+    ticks(p, 1);
+    int layers = 0;
+    for (auto& q : g_sets) if (q.track == 3 && q.id >= 2000 && q.id < 2008) ++layers;
+    CHECK(layers == 8, "All Layers sends 8 parameters (the old Layer 4 target is covered: no restore)");
+    CHECK(near(g_vals[{3, 0, 2003}], g_vals[{3, 0, 2000}]), "layer 4 keeps the All Layers value");
+    if (layers != 8) for (auto& q : g_sets) std::printf("  set %d %d %d %.3f\n", q.track, q.inst, q.id, q.v);
+    p.set(up(uAsTarget), 3); ticks(p, 1);
+    CHECK(p.slotOf((kN + 2) * 2).t.id == 2001, "TARGET Layer 2");
+
+    // ---- envelope canvas: tap adds, drag moves, double tap removes ----
+    p.set(up(uAsOpen), 0); ticks(p, 1);
+    p.set(up(uESel), 4); ticks(p, 1);
+    const float W = 1200 + 32, Hh = 252 + 32;
+    auto cx = [&](float x) { return (x * 1200 + 16) / W; };
+    auto cy = [&](float y) { return (y * 252 + 16) / Hh; };
+    CHECK(p.getInt(up(uMCount)) == 3, "default: 3 points (rise and fall)");
+    touchSeq(p, uETouchX, uETouchY, {{cx(0.25f), cy(0.2f)}, {0.0f, 0.0f}});
+    CHECK(p.getInt(up(uMCount)) == 4 && near(p.envStore_[4].x[1], 0.25, 0.01), "tap adds a point");
+    touchSeq(p, uETouchX, uETouchY, {{cx(0.25f), cy(0.2f)}, {cx(0.3f), cy(0.8f)}, {0.0f, 0.0f}});
+    CHECK(near(p.envStore_[4].y[1], 0.8, 0.01) && near(p.envStore_[4].x[1], 0.3, 0.01), "drag moves it");
+    touchSeq(p, uETouchX, uETouchY, {{cx(0.3f), cy(0.8f)}, {0.0f, 0.0f}, {cx(0.3f), cy(0.8f)}, {0.0f, 0.0f}});
+    CHECK(p.envStore_[4].n == 3, "double tap removes it");
+    p.set(up(uMClear), 1); ticks(p, 1);
+    CHECK(p.envStore_[4].n == 2 && near(p.envStore_[4].y[0], 1.0), "CLEAR: flat 100 % (Unipolar)");
+
+    // ---- SETUP LEARN: 16 notes in order ----
+    p.set(up(uLearn), 1); ticks(p, 1);
+    std::vector<mpc::MidiEvent> ev;
+    for (int k = 0; k < 16; ++k) ev.push_back(mpc::MidiEvent::noteOn(0, 40 + k, 100, k));
+    block(p, ev);
+    ticks(p, 1);
+    CHECK(p.getInt(ep(0, eNote)) == 40 && p.getInt(ep(7, eNote)) == 47 && p.getInt(lp(0, lNote)) == 48 && p.getInt(lp(7, lNote)) == 55, "LEARN: E1-E8 then L1-L8");
+    CHECK(!p.getBool(up(uLearn)), "LEARN turns off after 16 notes");
+
+    // ---- state: slots and points survive save / load ----
+    std::vector<uint8_t> st;
+    p.saveExtraState(st);
+    DriftMod q;
+    q.testSetBridge(&g_api);
+    q.loadExtraState(st.data(), st.size());
+    q.ctlTick(1);
+    CHECK(q.slotOf((kN + 2) * 2).t.id == 2001 && q.slotOf((kN + 2) * 2).line2 == "Layer 2 Level", "state: slot restored");
+    CHECK(q.envStore_[4].n == 2, "state: envelope points restored");
+
+    // ---- keygroup layers without POPULATE (a loaded project): All Layers sends 8 different ids ----
+    {
+        DriftMod r;
+        r.testSetBridge(&g_api);
+        r.loadExtraState(st.data(), st.size());
+        r.ctlTick(1);
+        { std::lock_guard<std::mutex> l(r.slotM_); r.slots_[(kN + 2) * 2].t.id = 2001 | DriftMod::kAllLayers; }
+        g_sets.clear();
+        r.ctlTick(2);
+        std::vector<int> ids;
+        for (auto& q2 : g_sets) if (q2.track == 3) ids.push_back(q2.id);
+        std::sort(ids.begin(), ids.end());
+        CHECK(ids.size() == 8 && std::unique(ids.begin(), ids.end()) == ids.end(), "All Layers after a project load: 8 different layers");
+    }
+    // ---- row 4 at the end of the AMOUNT range still turns TRACK / CENTRE ----
+    {
+        p.set(up(uLSel), 2); ticks(p, 1);
+        p.set(up(uMLAmt1), 100); p.set(up(uMLAmt2), 100); ticks(p, 1);
+        p.set(up(uLAssign2), 1); ticks(p, 1);
+        const float c0 = p.getNormalised(up(uAsCentre));
+        p.trL_.scroll = 0;
+        p.setNormalised(up(uMLAmt1), p.getNormalised(up(uMLAmt1)) + 0.01f);
+        p.setNormalised(up(uMLAmt2), p.getNormalised(up(uMLAmt2)) + 0.05f);
+        ticks(p, 1);
+        CHECK(p.getNormalised(up(uAsCentre)) > c0 + 0.04f, "AMOUNT 2 at +100 %: CENTRE still goes up (full turn = full range)");
+        const float c1 = p.getNormalised(up(uAsCentre));
+        p.setNormalised(up(uMLAmt2), p.getNormalised(up(uMLAmt2)) + 0.05f); ticks(p, 1);
+        CHECK(p.getNormalised(up(uAsCentre)) > c1 + 0.04f, "a second turn up moves CENTRE again (the knob rests in the middle)");
+        CHECK(near(p.get(lp(2, lAmt1)), 100) && near(p.get(lp(2, lAmt2)), 100), "the amounts keep +100 %");
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        CHECK(near(p.get(up(uMLAmt1)), 100) && near(p.get(up(uMLAmt2)), 100), "closed: the AMOUNT knobs show the amounts again");
+    }
+    // ---- note handling: E1 note plays envelope 1 ----
+    p.set(ep(0, eNote), 72);
+    block(p, {mpc::MidiEvent::noteOn(0, 72, 100)});
+    for (int k = 0; k < 30; ++k) block(p);
+    CHECK(p.envRun_[0].load(), "pad note runs envelope 1");
+
+    std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
+    return fails ? 1 : 0;
+}

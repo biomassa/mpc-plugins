@@ -19,6 +19,7 @@ Plugins for Akai MPC standalone hardware, made with the official [MPC Plugin SDK
 | [seqSwitch](seqSwitch/) | Instrument (silent) | Switches all scalaSeq, percSeq and gestureSeq instances to the same sequence (1-32) from one place, at once or at the next bar line. |
 | [driftLoop](driftLoop/) | Instrument | A free-running looper with 4 voices that do not follow the tempo, for live performance. Loops of WAV files from any drive or recorded live (LOOP with overdub, or a ROLLING buffer), start and length on the waveform, voices moved in a pan / level field, envelopes for level and pan, a gesture recorder on the pads, time-stretch (Bungee), MOD (2 LFOs and 2 drawn envelopes per voice), pad colours, and effects per voice: a resonator from Mutable Instruments Rings, filter, drive, crush, SRR, AM, Beads granular (Mutable Instruments) and a tape delay. |
 | [driftLoop In](driftLoopIn/) | Effect | Live input for driftLoop. Put it on an audio track that carries the live sound; driftLoop records from it on its REC page. |
+| [driftMod](driftMod/) | Instrument (silent) | 8 LFOs and 8 drawn envelopes, triggered by pads or notes, that move MPC parameters (drum, keygroup, plugin, CV outputs). Needs paramBridge. |
 
 The user guides (features and basic use) are in the root of this repository: [docs-percSeq.md](docs-percSeq.md), [docs-scalaSeq.md](docs-scalaSeq.md), [docs-Scala Retuner.md](docs-Scala%20Retuner.md) and [docs-driftLoop.md](docs-driftLoop.md).
 
@@ -35,7 +36,7 @@ Code that more than one plugin uses is in `common/`.
 
 paramBridge is an add-in for the MPC app. It lets a plugin set and read MPC parameters directly. It works on pad parameters of drum tracks, program parameters, keygroup parameters and the parameters of plugins (VST plugins and the MPC's own plugins). You do not need MIDI Learn.
 
-These plugins use paramBridge: percSeq, scalaSeq, scalaMPE, gestureSeq and scalaCV. Each plugin README tells what paramBridge adds and what does not work without it.
+These plugins use paramBridge: percSeq, scalaSeq, scalaMPE, gestureSeq, scalaCV and driftMod. Each plugin README tells what paramBridge adds and what does not work without it.
 
 Save your project before you install, update or remove paramBridge: the MPC app restarts.
 
