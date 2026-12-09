@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include "../../common/mod_shapes.h"
+
 namespace dmod {
 
 constexpr int kSources = 4;   // LFO 1, LFO 2, ENV 1, ENV 2
@@ -34,66 +36,28 @@ inline const char* divName(int i)
     return n[i];
 }
 
-// ---- LFO ----
-enum Shape { kSine = 0, kTri, kSaw, kInvSaw, kSquare, kStepRnd, kSmoothRnd, kShapes };
-struct Lfo
+// ---- LFO: mshape::Core from common/mod_shapes.h (0.5.0; the 19 shapes of driftMod, shapes 0-6 as before) ----
+// SHAPE PARAM slot of a shape: Square uses the PW parameter (-2 here), Fractal .. Stepped (8-18) slots 0-10, others none
+constexpr int kSPs = 11;
+inline int spSlot(int shape) { return shape == mshape::kSquare ? -2 : (shape >= mshape::kFractal && shape < mshape::kShapes ? shape - mshape::kFractal : -1); }
+// periodic shapes (drawn static in the LFO picture); the others are drawn as they run
+inline bool periodic(int shape) { return shape <= mshape::kSquare || shape >= mshape::kExpRamp; }
+// A random start for one LFO, once when the plugin instance starts (user 2026-12-10: every random / chaotic LFO its own
+// random seed, nothing repeats): the random numbers (Step / Smooth Rnd, Drift, Turing), the Perlin / Fractal seed and the
+// chaos start point (Lorenz / Roessler x 1.0-1.8, Logistic 0.40-0.56, Henon x
+// 0-0.08, Turing register rotated 0-7). r[0..3]: random 32-bit numbers (std::random_device in the constructor).
+inline void randomStart(mshape::Core& c, const uint32_t* r)
 {
-    double ph = 0.0;              // 0..1, phase of the running cycle (without the Phase offset)
-    double cycles = 0.0;          // cycles run since the start (display: the position in the LFO picture)
-    float r0 = 0.0f, r1 = 0.0f;   // random values: the held one (Step) / from -> to (Smooth)
-    uint32_t rng = 0x12345u;
-    float rnd()   // -1..1
-    {
-        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-        return (float)(rng & 0xFFFFFF) / 8388608.0f - 1.0f;
-    }
-    // advance by dt cycles (a new random value at each cycle start)
-    void advance(double dt)
-    {
-        cycles += dt;
-        ph += dt;
-        if (ph >= 1.0)
-        {
-            const double w = std::floor(ph);
-            ph -= w;
-            const int steps = w > 2.0 ? 2 : (int)w;   // only the last two values matter
-            for (int k = 0; k < steps; ++k) { r0 = r1; r1 = rnd(); }
-        }
-    }
-    void reset() { ph = 0.0; }
-    // value -1..1; phaseOff in turns (0..1), pw 0.05..0.95 (Square)
-    float value(int shape, float phaseOff, float pw) const
-    {
-        double p = ph + phaseOff;
-        p -= std::floor(p);
-        const float x = (float)p;
-        switch (shape)
-        {
-            case kSine: return std::sin(6.2831853f * x);
-            case kTri: return x < 0.25f ? 4.0f * x : x < 0.75f ? 2.0f - 4.0f * x : 4.0f * x - 4.0f;
-            case kSaw: return 2.0f * x - 1.0f;
-            case kInvSaw: return 1.0f - 2.0f * x;
-            case kSquare: return x < pw ? 1.0f : -1.0f;
-            case kStepRnd: return r1;
-            case kSmoothRnd: { const float t = 0.5f - 0.5f * std::cos(3.14159265f * (float)ph); return r0 + (r1 - r0) * t; }
-            default: return 0.0f;
-        }
-    }
-};
-
-// value -1..1 of the shapes without randomness (Sine .. Square) at x in turns
-inline float shapeValue(int shape, float x, float pw)
-{
-    x -= std::floor(x);
-    switch (shape)
-    {
-        case kSine: return std::sin(6.2831853f * x);
-        case kTri: return x < 0.25f ? 4.0f * x : x < 0.75f ? 2.0f - 4.0f * x : 4.0f * x - 4.0f;
-        case kSaw: return 2.0f * x - 1.0f;
-        case kInvSaw: return 1.0f - 2.0f * x;
-        case kSquare: return x < pw ? 1.0f : -1.0f;
-        default: return 0.0f;
-    }
+    c.rng = r[0] | 1u;   // xorshift32 needs a non-zero state
+    c.seed = r[1];
+    c.restart();
+    auto u = [&](int i) { return (float)((r[2 + i / 2] >> (16 * (i % 2))) & 0xFFFF) / 65535.0f; };   // 0..1
+    c.lx = 1.0 + 0.8 * u(0);
+    c.rx = 1.0 + 0.8 * u(1);
+    c.logi = 0.40f + 0.16f * u(2);
+    c.hx = 0.08f * u(3);
+    const unsigned rot = r[0] >> 29;   // 0..7
+    c.reg = (uint8_t)((c.reg << rot) | (c.reg >> ((8u - rot) & 7u)));
 }
 
 // ---- drawn envelope (points x ascending 0..1, y 0..1) ----
@@ -144,7 +108,7 @@ inline const Dest& dest(int i)
         {"Beads Mix", gBeads}, {"Reverb", gBeads},
         {"Dly Time", gDelay}, {"Dly Feedback", gDelay}, {"Dly Tone", gDelay}, {"Dly Mix", gDelay}, {"Wow", gDelay},
         {"Flutter", gDelay}, {"Saturation", gDelay}, {"Dly Width", gDelay},
-        {"L1 Rate", gMod}, {"L2 Rate", gMod}, {"L1 PW", gMod}, {"L2 PW", gMod}, {"ME1 Time", gMod}, {"ME2 Time", gMod},
+        {"L1 Rate", gMod}, {"L2 Rate", gMod}, {"L1 Shape Prm", gMod}, {"L2 Shape Prm", gMod}, {"ME1 Time", gMod}, {"ME2 Time", gMod},
         {"L1 Amt 1", gMod}, {"L1 Amt 2", gMod}, {"L1 Amt 3", gMod}, {"L1 Amt 4", gMod},
         {"L2 Amt 1", gMod}, {"L2 Amt 2", gMod}, {"L2 Amt 3", gMod}, {"L2 Amt 4", gMod},
         {"ME1 Amt 1", gMod}, {"ME1 Amt 2", gMod}, {"ME1 Amt 3", gMod}, {"ME1 Amt 4", gMod},

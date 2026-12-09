@@ -706,11 +706,12 @@ def bigger_labels(head):
     return head
 
 
-MOD_WORDS = {"Rate": "RATE", "Sync": "SYNC", "Shape": "SHAPE", "Reset": "RESET", "PW": "PW", "Phase": "PHASE",
+MOD_WORDS = {"Rate": "RATE", "Sync": "SYNC", "Shape": "SHAPE", "Reset": "RESET", "PW": "SHAPE PRM", "Phase": "PHASE",
              "Time": "TIME", "Mode": "MODE", "Pad Trig": "PAD TRIG"}
 for _j in range(1, 5):
     MOD_WORDS[f"Amt {_j}"] = f"AMOUNT {_j}"
 PNAME = {}   # parameter index -> name
+SHAPES = []  # the LFO SHAPE choices (from build/params.json)
 
 
 def mod_labels(tab):
@@ -740,6 +741,41 @@ def dest_fields(k):
 
 QX, QY, QW, QH = 40, 48, 1200, 256          # MOD ENV canvas (kEnvW / kQEnvH)
 LPX, LPY, LPH, LCOLS, LLEVELS = 358, 358, 232, 62, 41   # LFO picture (column 2, rows 3-4): 62 columns of 4 px
+
+
+def sp_name(head, tab, k):
+    """LFO k page, the PW fader (0.5.0): its name line is the text of 'L{k} SP Name' (PW, ROUGH, CHAOS ... or '-'), in the
+    style of the fader's own name line; the knob overlay keeps the fixed title SHAPE PRM (mod_labels)."""
+    cd = tab["componentDefinition"]["componentsData"]
+    pw = prm(f"L{k} PW")
+    slot = next(e for e in cd if e["componentData"]["type"] in ("faderUni", "faderBi")
+                and any(m["key"] == "Data" and m["value"].endswith("/" + pw) for m in e["handle remapping"]["map"]))
+    comp = slot["componentData"]["type"]
+    base = component_def(head, comp)
+    name = next(e for e in base["componentsData"] if e["componentData"]["name"] == "name")
+    if comp + "NoName" not in DEFS:
+        d = json.loads(json.dumps(base))
+        d["componentsData"] = [e for e in d["componentsData"] if e["componentData"]["name"] != "name"]
+        DEFS[comp + "NoName"] = d
+    slot["componentData"]["type"] = comp + "NoName"
+    sx, sy = (float(v) for v in slot["bounds"]["bounds"].split()[:2])
+    nx, ny, nw, nh = (float(v) for v in name["bounds"]["bounds"].split())
+    lab = json.loads(json.dumps(name))
+    lab["componentData"]["name"] = f"spname{k}"
+    lab["componentData"]["data"]["type"] = "Value"
+    lab["componentData"]["data"]["handleName"] = prm(f"L{k} SP Name")
+    lab["bounds"] = bounds(f"{sx + nx:g} {sy + ny:g} {nw:g} {nh:g}")
+    cd.append(lab)
+
+
+def shape_field(tab, k, lists):
+    """LFO k page, column 1 row 2 (0.5.0): the SHAPE field (as driftMod: a box with the shape; a tap opens the pop-up of
+    the 19 shapes). The generated knob there goes; its Q-Link stays in Q-Links.json."""
+    cd = tab["componentDefinition"]["componentsData"]
+    sh = prm(f"L{k} Shape")
+    knob = next(e for e in cd if any(m["key"] == "Data" and m["value"].endswith("/" + sh) for m in e["handle remapping"]["map"]))
+    cd.remove(knob)
+    return lists.popup_field(f"lshape{k}", P[f"L{k} Shape"], 1, 4, title="SHAPE")
 
 
 def lfo_picture(k):
@@ -876,6 +912,8 @@ def main():
     for p in json.load(open(params))["params"]:
         P[p["name"]] = p["index"]
         PNAME[p["index"]] = p["name"]
+        if p["name"] == "L1 Shape":
+            SHAPES[:] = p["choices"]   # the 19 LFO shapes (0.5.0), as the plugin names them
     tmp = tempfile.mkdtemp()
     try:
         subprocess.run([sys.executable, os.path.join(SDK, "tools", "gen_ui.py"), "--params", params,
@@ -889,6 +927,7 @@ def main():
         os.makedirs(OUT)
         head, gtabs, tail = skin_ui.split_tabs(tui)
         head = bigger_labels(head)
+        lists = skin_ui.Lists(OUT, "dls", P["Shape List"], 2)   # own prefix: "dl" made dl_clear.png clash with the ENV CLEAR picture   # the SHAPE pop-up of the LFO pages (0.5.0)
         tn_none, tn_bars = skin_ui.bar_pictures(OUT, "tn")
         # function keys (max 6 top-level): PLAY 0, VOICE 1, ENV 2 (AMP ENV / PAN ENV), MOD 3 (LFO 1, LFO 2, ENV 1, ENV 2),
         # EFFECTS 4 (FX 1-4), SETUP 5 (SETUP / LEARN)
@@ -910,7 +949,10 @@ def main():
                 mod_labels(t)
                 extra = fx_buttons(t["tabName"]) + voice_buttons(t["tabName"][0].lower() + str(k), 1, 700)
                 if t["tabName"].startswith("LFO"):
+                    sp_name(head, t, k)
+                    extra += shape_field(t, k, lists)
                     extra += lfo_picture(k) + dest_fields(k) + list_panel(f"l{k}")
+                    extra += lists.popup_panel(f"lshapep{k}", P[f"L{k} Shape"], SHAPES, 1, "SHAPE")
                     t["qlinkBoundsData"] = sorted(set(t["qlinkBoundsData"]) | {"653 35 298 579"}, key=lambda r: int(r.split()[0]))   # DEST column
                 else:
                     env_amount_names(head, t, k)
@@ -959,6 +1001,7 @@ def main():
         key2 = '"localComponentDefinitions": ['
         assert head.count(key2) == 1
         head = head.replace(key2, key2 + "\n" + ",\n".join(json.dumps({"key": n, "value": d}) for n, d in DEFS.items()) + ",", 1)
+        head = skin_ui.add_definitions(head, lists)
         # page probes: an invisible Value label per page; the MPC asks for its text when it shows the page (measured on the
         # G2), so the plugin knows the page shown (probe n = tab n in function key order)
         # (REC, added later, has probe 15: the plugin's page numbers of the other tabs stay)
@@ -1016,6 +1059,7 @@ def main():
         for n in os.listdir(tmp):
             if n.lower().endswith(".png"):
                 shutil.copy(os.path.join(tmp, n), OUT)
+        lists.write_images()
         pictures()
         print(f"skin written to {OUT}")
     finally:

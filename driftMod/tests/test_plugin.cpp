@@ -118,6 +118,7 @@ int main()
     CHECK(p.trRowText_[0] == "touch POPULATE", "TRACK list asks for POPULATE");
     CHECK(!p.getBool(up(uCentreOn)), "no target: CENTRE hidden (user 2026-12-10)");
     p.set(up(uAsPopulate), 1); ticks(p, 2);
+    CHECK(!p.getBool(up(uAsPopulate)), "POPULATE goes off after the fetch");
     CHECK(p.trRowText_[0] == "1 percSeq" && p.trRowText_[1] == "2 drum", "TRACK rows after POPULATE");
     if (p.trRowText_[0] != "1 percSeq") std::printf("  rows: '%s' '%s' count %d pop %d open %d\n", p.trRowText_[0].c_str(), p.trRowText_[1].c_str(), p.trackCount_, (int)p.populated_, (int)p.getBool(up(uAsOpen)));
     CHECK(p.prRowText_[0] == "[none]" && p.prRowText_[2] == "Max Steps", "PARAM rows of track 1");

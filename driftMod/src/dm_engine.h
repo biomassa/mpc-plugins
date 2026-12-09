@@ -8,8 +8,8 @@
 //
 // Behaviour (user decisions 2026-12-09, notes/mpc-plugins/driftmod-decisions.md):
 // - LFO GATE: PAD (held pad/note opens with ONSET, release closes with RELEASE), LATCH (a hit opens, the next closes),
-//   ALWAYS (always open). The depth follows the gate level through an S-curve. RESTART On: the LFO starts again at PHASE when the gate opens. RESET On: it starts again
-//   when the MPC starts playing and when the MPC's loop wraps; with SYNC On it then follows the bar position.
+//   ALWAYS (always open). The depth follows the gate level through an S-curve. RESTART On: the LFO starts again at PHASE when the gate opens (noise and chaos flow on). RESET On: it starts again
+//   when the MPC starts playing and when the MPC's loop wraps (the phase only); with SYNC On it then follows the bar position.
 // - ENV MODE: ONE-SHOT (a hit plays the shape once), SUSTAIN (runs to SUS POINT, holds while held, rest on release),
 //   LOOP (repeats while held). A new hit restarts from the first point. At rest it adds: before the first hit its
 //   first point, after a ONE-SHOT its last point, after a released LOOP its first point (as driftLoop).
@@ -22,6 +22,8 @@
 #define DRIFTMOD_ENGINE_H
 
 #include <cmath>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 
 #include "../../common/mod_shapes.h"
@@ -83,17 +85,15 @@ struct Lfo
     float velF = 1.0f;
     float out = 0.0f;         // the last output (-1..1 or 0..1, x level x velF)
 
-    void noteOn(int velocity, const LfoSet& s)
+    // returns true when the gate opens (Bank then draws a new seed for RESTART)
+    bool noteOn(int velocity, const LfoSet& s)
     {
         bool opens = false;
         if (s.gate == kGatePad) { opens = !open; open = true; }
         else if (s.gate == kGateLatch) { open = !open; opens = open; }
-        else return;   // ALWAYS: pads do nothing
-        if (opens)
-        {
-            velF = s.vel ? (float)velocity / 127.0f : 1.0f;
-            if (s.restart) core.restart();
-        }
+        else return false;   // ALWAYS: pads do nothing
+        if (opens) velF = s.vel ? (float)velocity / 127.0f : 1.0f;
+        return opens;
     }
     void noteOff(const LfoSet& s) { if (s.gate == kGatePad) open = false; }
     void allNotesOff(const LfoSet& s) { if (s.gate == kGatePad) open = false; }
@@ -189,6 +189,18 @@ struct Bank
 {
     Lfo lfo[kN];
     Env env[kN];
+    // Random seeds (user 2026-12-10): new for each LFO at every load (constructor, reseed()). RESTART and RESET set the
+    // phase only: the noise and chaos flow on and never repeat. rs: the bank's own xorshift (real-time safe).
+    uint32_t rs = 0x9E3779B9u;
+    explicit Bank(uint32_t entropy = 0) { rs ^= entropy ? entropy : clockEntropy(); if (!rs) rs = 1; reseed(); }
+    static uint32_t clockEntropy()
+    {
+        static std::atomic<uint32_t> n{0};
+        const uint64_t t = (uint64_t)std::chrono::steady_clock::now().time_since_epoch().count();
+        return (uint32_t)(t ^ (t >> 32)) * 2654435761u + n.fetch_add(0x632BE5ABu);
+    }
+    uint32_t nextSeed() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
+    void reseed() { for (int i = 0; i < kN; ++i) lfo[i].core.setSeed(nextSeed()); }
     bool wasPlaying = false;
     double lastPpq = 0.0;
 
@@ -198,7 +210,11 @@ struct Bank
         for (int i = 0; i < kN; ++i)
         {
             if (notes[i] == noteNum) { if (on) env[i].noteOn(velocity, es[i]); else env[i].noteOff(es[i]); }
-            if (notes[kN + i] == noteNum) { if (on) lfo[i].noteOn(velocity, ls[i]); else lfo[i].noteOff(ls[i]); }
+            if (notes[kN + i] == noteNum)
+            {
+                if (!on) lfo[i].noteOff(ls[i]);
+                else if (lfo[i].noteOn(velocity, ls[i]) && ls[i].restart) lfo[i].core.resetPhase();   // RESTART: the phase only (user 2026-12-10)
+            }
         }
     }
     void allNotesOff(const LfoSet* ls, const EnvSet* es)
@@ -213,7 +229,7 @@ struct Bank
         for (int i = 0; i < kN; ++i)
         {
             const LfoSet& s = ls[i];
-            if (s.reset && (start || wrap)) lfo[i].core.restart();
+            if (s.reset && (start || wrap)) lfo[i].core.resetPhase();   // RESET: the phase only; noise / chaos flow on
             lfo[i].tick(dt, lfoCps(s, bpm, t.barBeats), s);
             // SYNC + RESET while playing: periodic shapes follow the bar position
             if (s.sync && s.reset && t.playing && t.ppqValid && (s.shape <= mshape::kSmoothRnd || s.shape >= mshape::kExpRamp))

@@ -1809,6 +1809,108 @@ int main()
 #endif
     }
     {
+        // ---- 0.5.0: the 19 LFO shapes of common/mod_shapes.h, one SHAPE PARAM per shape (parameters looked up by name) ----
+        DriftLoop p; p.prepare(44100, 512); p.reset(); waitWorker();
+        auto idx = [&](const char* nm) { for (int i = 0; i < p.numParams(); ++i) if (p.param(i).name == nm) return i; return -1; };
+        auto txt = [&](int i, float x) { std::string t; if (i >= 0) p.formatValue(i, x, t); return t; };
+        auto pget = [&](int i) { return i >= 0 ? p.get(i) : -99.0f; };   // a missing parameter (before 0.5.0) fails, not crashes
+        CHECK(p.numParams() == 3903, "0.5.0: 3903 parameters (%d)", p.numParams());
+        static const char* shapes[19] = {"Sine", "Triangle", "Saw", "Inv Saw", "Square", "Step Rnd", "Smooth Rnd", "Perlin", "Fractal", "Drift",
+                                         "Lorenz", "Roessler", "Logistic", "Turing", "Henon", "Exp Ramp", "Shark", "Bounce", "Stepped"};
+        { bool ok = true;
+          for (int sh = 0; sh < 19; ++sh) { p.set(lv(0, 0, lShape), (float)sh); ok = ok && p.getInt(lv(0, 0, lShape)) == sh && p.param(lv(0, 0, lShape)).display((float)sh) == shapes[sh] && p.param(lm(0, lShape)).display((float)sh) == shapes[sh]; }
+          CHECK(ok, "SHAPE: 19 shapes in driftMod's order"); }
+        p.set(lv(0, 0, lShape), 0);
+        // the 11 new SHAPE PARAMs per LFO: names, defaults (0..1 stored), value texts
+        static const char* spn[11] = {"Rough", "Pull", "Lorenz", "Roessler", "Logistic", "Change", "Henon", "Exp Curve", "Shark", "Decay", "Steps"};
+        static const float spd[11] = {0.50f, 0.30f, 0.53f, 0.70f, 0.80f, 0.10f, 1.00f, 0.75f, 0.50f, 0.50f, 6.0f / 14.0f};
+        { bool ok = true;
+          for (int v = 0; v < kVoices; ++v)
+              for (int k = 0; k < 2; ++k)
+                  for (int s = 0; s < 11; ++s)
+                  {
+                      const std::string nm = "V" + std::to_string(v + 1) + " L" + std::to_string(k + 1) + " " + spn[s];
+                      const int i = idx(nm.c_str());
+                      ok = ok && i >= 0 && std::fabs(p.get(i) - spd[s]) < 1e-4f && p.param(i).automatable;
+                  }
+          CHECK(ok, "88 SHAPE PARAMs 'V1 L1 Rough' .. 'V4 L2 Steps', automatable, driftMod's defaults"); }
+        CHECK(txt(idx("V1 L1 Lorenz"), 0.53f) == "53%" && txt(idx("V1 L1 Exp Curve"), 0.75f) == "+50%" && txt(idx("V1 L1 Exp Curve"), 0.25f) == "-50%"
+              && txt(idx("V1 L1 Steps"), 6.0f / 14.0f) == "8" && txt(idx("V1 L1 PW"), 50) == "50%",
+              "SHAPE PARAM texts (%s %s %s)", txt(idx("V1 L1 Lorenz"), 0.53f).c_str(), txt(idx("V1 L1 Exp Curve"), 0.75f).c_str(), txt(idx("V1 L1 Steps"), 6.0f / 14.0f).c_str());
+        CHECK(idx("L1 SP Name") >= 0 && idx("L2 SP Name") >= 0 && idx("Shape List") >= 0 && !p.param(std::max(0, idx("Shape List"))).automatable, "hidden: L1 / L2 SP Name, Shape List");
+        CHECK(txt(lv(0, 0, lDest0), 51) == "L1 Shape Prm" && txt(lv(0, 0, lDest0), 52) == "L2 Shape Prm", "destinations 51 / 52: 'L1 Shape Prm' (%s)", txt(lv(0, 0, lDest0), 51).c_str());
+        // the PW fader (mirror) follows the shape: name line and value; a turn sets that shape's value; '-' does nothing
+        p.set(lv(0, 0, lShape), 10); waitWorker(); waitWorker();
+        CHECK(txt(lm(0, lPW), p.get(lm(0, lPW))) == "53%" && txt(idx("L1 SP Name"), 0) == "CHAOS", "Lorenz: the fader shows CHAOS 53%% (%s %s)",
+              txt(idx("L1 SP Name"), 0).c_str(), txt(lm(0, lPW), p.get(lm(0, lPW))).c_str());
+        p.setNormalised(lm(0, lPW), 0.2f); waitWorker(); waitWorker();
+        CHECK(std::fabs(pget(idx("V1 L1 Lorenz")) - 0.2f) < 1e-3f && std::fabs(p.get(lv(0, 0, lPW)) - 50.0f) < 1e-3f, "a turn sets Lorenz's value only (%.3f)", pget(idx("V1 L1 Lorenz")));
+        p.set(lv(0, 0, lShape), 0); waitWorker(); waitWorker();
+        CHECK(txt(lm(0, lPW), p.get(lm(0, lPW))) == "-" && txt(idx("L1 SP Name"), 0) == "-", "Sine: the fader shows '-'");
+        p.setNormalised(lm(0, lPW), 0.8f); waitWorker(); waitWorker();
+        CHECK(std::fabs(p.get(lv(0, 0, lPW)) - 50.0f) < 1e-3f && std::fabs(pget(idx("V1 L1 Lorenz")) - 0.2f) < 1e-3f && p.getNormalised(lm(0, lPW)) == 0.0f,
+              "Sine: turning the fader changes nothing (back to 0)");
+        // the SHAPE pop-up closes on a pick
+        if (idx("Shape List") >= 0) p.set(idx("Shape List"), 1); p.set(lm(0, lShape), 16); waitWorker(); waitWorker();
+        CHECK(idx("Shape List") >= 0 && p.getInt(idx("Shape List")) == 0 && p.getInt(lv(0, 0, lShape)) == 16, "a pick in the SHAPE pop-up closes it");
+        // every shape stays within -1..+1 (LFO 1 -> Level, 100 %)
+        p.set(vp(0, fLevel), 0.5f); p.set(lv(0, 0, lOn), 1); p.set(lv(0, 0, lDest0), 7); p.set(lv(0, 0, lAmt0), 100);
+        { bool ok = true;
+          for (int sh = 0; sh < 19; ++sh) { p.set(lv(0, 0, lShape), (float)sh); ok = ok && p.getInt(lv(0, 0, lShape)) == sh;
+              for (int r = 0; r < 3; ++r) { p.set(lv(0, 0, lRate), r == 0 ? 0.05f : r == 1 ? 3.0f : 50.0f);
+                  for (int b = 0; b < 150; ++b) { block(p); const float o = p.modOff_[0][7] / 0.5f; ok = ok && o >= -1.0001f && o <= 1.0001f && std::isfinite(o); } } }
+          CHECK(ok, "all 19 shapes stay within -1..+1 at 0.05 / 3 / 50 Hz"); }
+        // Exp Ramp CURVE +50 %: slow start (mean below 0); L2 -> 'L1 Shape Prm' -100 % bends it the other way (mean above 0)
+        p.set(lv(0, 0, lShape), 15); p.set(lv(0, 0, lRate), 5.0f);
+        auto mean = [&](int nb) { double s = 0; for (int b = 0; b < nb; ++b) { block(p); s += p.modOff_[0][7]; } return s / nb; };
+        const double m1 = mean(690);
+        p.set(lv(0, 1, lOn), 1); p.set(lv(0, 1, lShape), 4); p.set(lv(0, 1, lPW), 95); p.set(lv(0, 1, lRate), 0.01f);   // high for 95 s
+        p.set(lv(0, 1, lDest0), 51); p.set(lv(0, 1, lAmt0), -100);
+        blocks(p, 2);
+        const double m2 = mean(690);
+        CHECK(p.getInt(lv(0, 0, lShape)) == 15 && m1 < -0.1 && m2 > 0.1, "'L1 Shape Prm' moves Exp Ramp's CURVE (mean %.3f -> %.3f)", m1, m2);
+        p.set(lv(0, 1, lOn), 0);
+        // each LFO its own chaos: V1 L1 and V2 L1 on Lorenz with the same settings differ
+        p.set(lv(1, 0, lOn), 1); p.set(vp(1, fLevel), 0.5f); p.set(lv(1, 0, lDest0), 7); p.set(lv(1, 0, lAmt0), 100);
+        for (int v = 0; v < 2; ++v) { p.set(lv(v, 0, lShape), 10); p.set(lv(v, 0, lRate), 2.0f); p.set(lv(v, 0, lReset), 1); }
+        auto run = [&](std::vector<float>* a, std::vector<float>* b) {
+            static float l[128], r[128]; float* o[2] = {l, r};
+            mpc::ProcessContext c; c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.sampleRate = 44100;
+            c.transport.valid = true; c.transport.ppqValid = true; c.transport.ppqPos = 0;
+            c.transport.playing = false; p.process(c);
+            c.transport.playing = true;   // play start: RESET On restarts both
+            for (int n = 0; n < 300; ++n) { p.process(c); c.transport.ppqPos += 128 / 44100.0 * 2; a->push_back(p.modOff_[0][7]); b->push_back(p.modOff_[1][7]); }
+            c.transport.playing = false; p.process(c);
+        };
+        std::vector<float> a1, b1, a2, b2;
+        run(&a1, &b1);
+        blocks(p, 100);
+        run(&a2, &b2);
+        float dab = 0, drep = 0;
+        for (size_t i = 0; i < a1.size(); ++i) { dab = std::max(dab, std::fabs(a1[i] - b1[i])); drep = std::max(drep, std::fabs(a1[i] - a2[i])); }
+        CHECK(p.getInt(lv(0, 0, lShape)) == 10 && dab > 0.1f, "Lorenz: V1 L1 and V2 L1 differ (max %.3f)", dab);
+        CHECK(p.getInt(lv(0, 0, lShape)) == 10 && drep > 0.1f, "Lorenz + RESET: the phase only, the curve does not repeat (max diff %.3f)", drep);
+        // random seeds: every LFO its own, and a new instance gets new ones (nothing repeats between loads)
+        { DriftLoop q2; bool own = true;
+          for (int v = 0; v < kVoices; ++v)
+              for (int k = 0; k < 2; ++k)
+              {
+                  own = own && q2.mod_[v].lfo[k].seed != p.mod_[v].lfo[k].seed && q2.mod_[v].lfo[k].rng != p.mod_[v].lfo[k].rng;
+                  for (int w = 0; w < kVoices; ++w) for (int j = 0; j < 2; ++j) if (w * 2 + j != v * 2 + k) own = own && p.mod_[w].lfo[j].seed != p.mod_[v].lfo[k].seed;
+              }
+          CHECK(own, "random seeds: own per LFO, new per instance"); }
+        p.set(lv(1, 0, lOn), 0);
+    }
+    {
+        // the LFO picture: Shark (periodic) is drawn static: 2 cycles in 2 s -> column 1/4 = column 3/4
+        DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
+        q.set(lv(0, 0, lShape), 16); q.set(lv(0, 0, lRate), 1.0f); blocks(q, 5); std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        int lo = 99, hi = -1; for (int c = 0; c < kLfoCols; ++c) { const int l = q.getInt(kLfoCol0 + c) % kLfoLevels; lo = std::min(lo, l); hi = std::max(hi, l); }
+        CHECK(q.getInt(lv(0, 0, lShape)) == 16 && lo <= 1 && hi >= kLfoLevels - 2
+              && std::abs(q.getInt(kLfoCol0 + kLfoCols / 4) % kLfoLevels - q.getInt(kLfoCol0 + 3 * kLfoCols / 4) % kLfoLevels) <= 1,
+              "LFO picture: Shark static, full height, 2 cycles in 2 s (%d..%d)", lo, hi);
+    }
+    {
         // ---- MOD (LFO 1-2, ENV 1-2 per voice) ----
         DriftLoop p; p.prepare(44100, 512); p.reset(); waitWorker();
         auto near = [&](int i, float x) { return std::fabs(p.get(i) - x) < 1e-3f; };

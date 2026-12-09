@@ -42,6 +42,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -203,7 +204,12 @@ enum ParamIndex
     kTnSel0 = kTnRow0 + kTnRows,
     kTnTX = kTnSel0 + kTnRows, kTnTY,
     kTnBar0,
-    kNumParams = kTnBar0 + 2 * flist::kBarPieces
+    // 0.5.0: the SHAPE PARAMs of the new LFO shapes (Fractal .. Stepped; Square keeps PW), voice v LFO k slot s at
+    // kSP0 + (v * 2 + k) * dmod::kSPs + s; the name lines of the PW fader on LFO 1 / LFO 2 (text); the SHAPE pop-up open
+    kSP0 = kTnBar0 + 2 * flist::kBarPieces,
+    kSPName0 = kSP0 + kVoices * 2 * dmod::kSPs,
+    kShapeList = kSPName0 + 2,
+    kNumParams
 };
 // REC fields: the mirror block and each voice block (the voice block's cRec is unused: REC is not saved)
 enum RecField { cRec = 0, cMode, cSync, cFb, cIn, cBuf, cFade, kCF };
@@ -258,6 +264,18 @@ inline int qcCol(int k, int c) { return qcHead(k) + 3 + c; }
 // source s (0-1 LFO 1-2, 2-3 ENV 1-2) of voice v
 inline int srcOn(int v, int s) { return s < 2 ? lv(v, s, lOn) : qv(v, s - 2, qOn); }
 inline int srcDest(int v, int s, int j) { return s < 2 ? lv(v, s, lDest0 + j) : qv(v, s - 2, qDest0 + j); }
+// SHAPE PARAM of voice v LFO k: slot s (0.5.0), and the parameter the shape uses (PW for Square; -1 = none)
+inline int spv(int v, int k, int s) { return kSP0 + (v * 2 + k) * dmod::kSPs + s; }
+inline int spParamOf(int v, int k, int shape) { const int s = dmod::spSlot(shape); return s == -2 ? lv(v, k, lPW) : s >= 0 ? spv(v, k, s) : -1; }
+// the value text of a SHAPE PARAM (stored 0..1): '53%', '+50%', '8'; '-' for a shape without one
+inline std::string spText(int shape, float v)
+{
+    const mshape::ParamSpec ps = mshape::paramSpec(shape);
+    if (ps.kind == 0) return "-";
+    const int n = mshape::paramShown(shape, v);
+    if (ps.kind == 3) return std::to_string(n);
+    return (ps.kind == 2 && n > 0 ? "+" : "") + std::to_string(n) + "%";
+}
 inline int srcAmt(int v, int s, int j) { return s < 2 ? lv(v, s, lAmt0 + j) : qv(v, s - 2, qAmt0 + j); }
 // generic: envelope e (0 = amp, 1 = pan, 2-3 = MOD ENV 1-2: points only) of voice v
 constexpr int kPEnvBlock = kEnvBlock + 2;
@@ -582,12 +600,34 @@ public:
             addDisp(mpc::floatParam(("tnbarx" + std::to_string(k)).c_str(), ("Tuning Bar X" + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
             addDisp(mpc::floatParam(("tnbary" + std::to_string(k)).c_str(), ("Tuning Bar Y" + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
         }
+        // 0.5.0: the SHAPE PARAMs of the new LFO shapes, one per shape (stored 0..1, defaults as driftMod), automatable
+        {
+            static const char* ids[dmod::kSPs] = {"rough", "pull", "lorenz", "roessler", "logistic", "change", "henon", "expcurve", "shark", "decay", "steps"};
+            static const char* nms[dmod::kSPs] = {"Rough", "Pull", "Lorenz", "Roessler", "Logistic", "Change", "Henon", "Exp Curve", "Shark", "Decay", "Steps"};
+            for (int v = 0; v < kVoices; ++v)
+                for (int k = 0; k < 2; ++k)
+                    for (int sl = 0; sl < dmod::kSPs; ++sl)
+                        addParam(mpc::floatParam(("v" + std::to_string(v + 1) + "ml" + std::to_string(k + 1) + ids[sl]).c_str(),
+                                                 ("V" + std::to_string(v + 1) + " L" + std::to_string(k + 1) + " " + nms[sl]).c_str(), 0, 1,
+                                                 mshape::paramSpec(mshape::kFractal + sl).def, "", 3));
+        }
+        for (int k = 0; k < 2; ++k) addDisp(mpc::intParam(("l" + std::to_string(k + 1) + "spname").c_str(), ("L" + std::to_string(k + 1) + " SP Name").c_str(), 0, 100000, 0));
+        addDisp(mpc::choiceParam("shapelist", "Shape List", {"Off", "On"}, 0));
 #ifdef DL_MEASURE
         mCt_[1] = nowMs();   // parameters added
 #endif
         buildDests();
-        for (int v = 0; v < kVoices; ++v)   // each LFO its own random sequence (Step / Smooth Rnd)
-            for (int k = 0; k < 2; ++k) mod_[v].lfo[k].rng = 0x9E3779B9u * (uint32_t)(v * 2 + k + 1) | 1u;
+        {   // each LFO its own random numbers, Perlin seed and chaos start: new random ones for each instance (never repeats)
+            std::random_device rd;
+            const uint32_t t = (uint32_t)std::chrono::steady_clock::now().time_since_epoch().count();
+            for (int v = 0; v < kVoices; ++v)
+                for (int k = 0; k < 2; ++k)
+                {
+                    uint32_t r[4];
+                    for (int i = 0; i < 4; ++i) r[i] = rd() ^ (t * 0x9E3779B9u + (uint32_t)(v * 8 + k * 4 + i) * 0x85EBCA6Bu);
+                    dmod::randomStart(mod_[v].lfo[k], r);
+                }
+        }
         if (numParams() != kNumParams) std::abort();
 
         for (int i = 0; i < kNumParams; ++i) seen_[i] = getNormalised(i);
@@ -896,6 +936,13 @@ public:
         {
             std::snprintf(b, sizeof b, "%+.1fc x%.3f", plain, std::pow(2.0, plain / 1200.0)); out = b; return true;
         }
+        if (index >= kSP0 && index < kSPName0) { out = spText(mshape::kFractal + (index - kSP0) % dmod::kSPs, plain); return true; }   // SHAPE PARAMs
+        if (index >= kSPName0 && index < kSPName0 + 2)   // the PW fader's name line: PW, ROUGH, CHAOS ... ('-': none)
+        {
+            const char* nm = mshape::paramSpec(getInt(lv(focus(), index - kSPName0, lShape))).name;
+            out = nm;
+            return true;
+        }
         if ((index >= kModM0 && index < kModC0) || (index >= kModV0 && index < kModMark0))   // MOD
         {
             const bool mirror = index < kModC0;
@@ -913,6 +960,7 @@ public:
                     if (mirror && getInt(lv(v, k, lSync)) == 1) return divText();
                     std::snprintf(b2, sizeof b2, plain < 10.0f ? "%.2f Hz" : "%.1f Hz", plain); out = b2; return true;
                 }
+                if (fld == lPW && mirror) { out = spText(getInt(lv(v, k, lShape)), param(index).toNormalised(plain)); return true; }   // the shape's control
                 if (fld == lPW) { std::snprintf(b2, sizeof b2, "%d%%", (int)std::lround(plain)); out = b2; return true; }
                 if (fld == lPhase) { std::snprintf(b2, sizeof b2, "%d\xC2\xB0", (int)std::lround(plain)); out = b2; return true; }
                 if (fld >= lDest0 && fld < lDest0 + 4) { out = dmod::dest((int)std::lround(plain)).name; return true; }
@@ -1271,7 +1319,7 @@ private:
         info.name = "driftLoop";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'D', 'l');
-        info.version = 310;   // 0.3.1
+        info.version = 500;   // 0.5.0
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -1376,7 +1424,8 @@ private:
             onoff(p + "on", P + "On", 0);
             add(mpc::logParam((p + "rate").c_str(), (P + "Rate").c_str(), 0.01f, 50.0f, 1.0f, "Hz", 2));
             add(mpc::choiceParam((p + "div").c_str(), (P + "Div").c_str(), divs, dmod::kDivDefault));
-            add(mpc::choiceParam((p + "shape").c_str(), (P + "Shape").c_str(), {"Sine", "Triangle", "Saw", "Inv Saw", "Square", "Step Rnd", "Smooth Rnd"}, 0));
+            { std::vector<std::string> shp; for (int sh = 0; sh < mshape::kShapes; ++sh) shp.push_back(mshape::shapeName(sh));   // 0.5.0: 19 (append only)
+              add(mpc::choiceParam((p + "shape").c_str(), (P + "Shape").c_str(), shp, 0)); }
             add(mpc::floatParam((p + "pw").c_str(), (P + "PW").c_str(), 5, 95, 50, "%", 0));
             add(mpc::floatParam((p + "phase").c_str(), (P + "Phase").c_str(), 0, 360, 0, "", 0));
             onoff(p + "sync", P + "Sync", 0);
@@ -1418,7 +1467,11 @@ private:
                 else if (d <= 40) a = bv(v, bd[d - 29]);
                 else if (d <= 48) a = xv(v, dl[d - 41]);
                 else if (d <= 50) { a = lv(v, d - 49, lRate); b = lv(v, d - 49, lDiv); }
-                else if (d <= 52) a = lv(v, d - 51, lPW);
+                else if (d <= 52)   // 'L1 Shape Prm': the shape's own control (PW and the 11 SHAPE PARAMs; only the shape's one is read)
+                {
+                    a = lv(v, d - 51, lPW);
+                    for (int sl = 0; sl < dmod::kSPs; ++sl) destOf_[spv(v, d - 51, sl)] = (int16_t)(v * dmod::kDests + d);
+                }
                 else if (d <= 54) { a = qv(v, d - 53, qTime); b = qv(v, d - 53, qDiv); }
                 else { const int s2 = (d - dmod::kDestAmt0) / 4, j = (d - dmod::kDestAmt0) % 4; a = srcAmt(v, s2, j); }
                 if (a >= 0) destOf_[a] = (int16_t)(v * dmod::kDests + d);
@@ -2851,13 +2904,28 @@ private:
         for (int k = 0; k < kRF; ++k) { pm[np] = rm(k); pv[np++] = (k == rWidth && rout == 1) ? rv(f, rBal) : rv(f, k); }
         for (int k = 0; k < kBF; ++k) { pm[np] = bm(k); pv[np++] = bv(f, k); }   // Beads
         // MOD: the Rate (LFO) / Time (ENV) knob drives the rate / time, or the division with Sync On (as Width / Bal)
-        int syncPair[4];
-        bool syncChanged[4];
+        int syncPair[6];
+        bool syncChanged[6];
         for (int k = 0; k < 2; ++k)
         {
             const int sy = getInt(lv(f, k, lSync));
             syncChanged[k] = sy != mirSync_[k]; mirSync_[k] = sy; syncPair[k] = np + lRate;
-            for (int q = 0; q < kLF; ++q) { pm[np] = lm(k, q); pv[np++] = (q == lRate && sy == 1) ? lv(f, k, lDiv) : lv(f, k, q); }
+            // 0.5.0: the PW fader drives the shape's own value (PW, CHAOS ...); a shape without one: paired with itself
+            // (the fader stays at 0 and does nothing). A new shape: the fader is put on the new value, the name line
+            // is re-read, and a pick closes the SHAPE pop-up.
+            const int sh = getInt(lv(f, k, lShape)), spi = spParamOf(f, k, sh);
+            syncChanged[4 + k] = sh != mirShape_[k] || f != mirFocus_; syncPair[4 + k] = np + lPW;
+            if (sh != mirShape_[k])
+            {
+                if (mirShape_[k] >= 0 && f == mirFocus_ && getInt(kShapeList) == 1) show(kShapeList, 0.0f);
+                mirShape_[k] = sh;
+            }
+            if (syncChanged[4 + k]) bump(kSPName0 + k);
+            for (int q = 0; q < kLF; ++q)
+            {
+                pm[np] = lm(k, q);
+                pv[np++] = (q == lRate && sy == 1) ? lv(f, k, lDiv) : q == lPW ? (spi >= 0 ? spi : lm(k, lPW)) : lv(f, k, q);
+            }
         }
         for (int k = 0; k < 2; ++k)   // the drawn points are shown by the display pass, not paired
         {
@@ -2869,11 +2937,12 @@ private:
         for (int k = cMode; k < kCF; ++k) { pm[np] = cm(k); pv[np++] = cv(f, k); }   // REC page
         for (int k = 0; k < 2; ++k) { pm[np] = kMonM0 + k; pv[np++] = kMonV0 + f * 2 + k; }   // MONITOR
         for (int k = 0; k < 2; ++k) { pm[np] = kQPolM0 + k; pv[np++] = kQPolV0 + f * 2 + k; }   // MOD ENV polarity
-        auto syncForced = [&](int k) { for (int q = 0; q < 4; ++q) if (k == syncPair[q] && syncChanged[q]) return true; return false; };
+        auto syncForced = [&](int k) { for (int q = 0; q < 6; ++q) if (k == syncPair[q] && syncChanged[q]) return true; return false; };
         for (int k = 0; k < np; ++k)
         {
             const int m = pm[k];
             const int vpi = pv[k];
+            if (vpi == m) { if (getNormalised(m) != 0.0f) showN(m, 0.0f); seen_[m] = getNormalised(m); continue; }   // no partner: rests at 0
             const float mn = getNormalised(m), vn = getNormalised(vpi);
             // the knobs show the value with the modulation; a turn sets the centre (the voice's own value)
             if (f != mirFocus_ || (k == fSpeed && modeChanged) || (k == kWidthPair && routChanged) || syncForced(k)) { showN(m, mirN(m, vpi, gdN(vpi))); seen_[vpi] = vn; continue; }
@@ -2902,6 +2971,7 @@ private:
     }
     int mirMode_ = -1;
     int mirSync_[4] = {-1, -1, -1, -1};
+    int mirShape_[2] = {-1, -1};   // the shape of the focused voice's LFO 1 / 2 the PW fader was paired for
     int pm_[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2] = {}, pv_[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2] = {}, np_ = 0;
     int lfoDrawn_[2] = {-1, -1};          // LFO picture: the drawn voice x shape (-1 = redraw)
     float lfoDrawC_[2] = {0, 0}, lfoDrawPw_[2] = {0, 0}, lfoDrawPh_[2] = {0, 0};
@@ -2942,7 +3012,7 @@ private:
             }
             show(kRgShow, rg ? 1.0f : 0.0f);
         }
-        // LFO pictures: the shape over 2 s (Sync: 1 bar); random shapes are drawn as they run (a sweep). Unipolar: from the
+        // LFO pictures: the periodic shapes over 2 s (Sync: 1 bar); noise and chaotic shapes are drawn as they run (a sweep). Unipolar: from the
         // bottom line (frames kVoices * kLfoLevels and up)
         for (int k = 0; k < 2; ++k)
         {
@@ -2952,19 +3022,25 @@ private:
             const bool uni = getInt(kLfoPolV0 + f * 2 + k) == 1;
             const double win = getInt(lv(f, k, lSync)) == 1 ? barBeats_.load() * 60.0 / std::max(1.0, bpm_.load()) : 2.0;
             const float hz = on ? lfoHz_[f][k].load() : (float)get(lv(f, k, lRate));
-            const float pw = on ? lfoPw_[f][k].load() : get(lv(f, k, lPW)) * 0.01f;
+            const int spi = spParamOf(f, k, sh);
+            const float pw = on ? lfoPw_[f][k].load() : spi >= 0 ? getNormalised(spi) : 0.0f;   // SHAPE PARAM 0..1
             const float phOff = get(lv(f, k, lPhase)) / 360.0f;
             const float C = (float)(hz * win);
             const int base = (uni ? kVoices : 0) * kLfoLevels + f * kLfoLevels;
             auto lvl = [&](float x) { x = std::max(-1.0f, std::min(1.0f, x)); return (int)std::lround((x + 1.0f) * 0.5f * (kLfoLevels - 1)); };
-            if (sh <= dmod::kSquare)
+            if (dmod::periodic(sh))
             {
-                const int id = (uni ? 64 : 0) + f * 8 + sh;
+                const int id = (uni ? 1000 : 0) + f * 32 + sh;
                 if (id != lfoDrawn_[k] || std::fabs(C - lfoDrawC_[k]) > 0.02f * std::max(0.05f, lfoDrawC_[k]) || pw != lfoDrawPw_[k] || phOff != lfoDrawPh_[k])
                 {
                     lfoDrawn_[k] = id; lfoDrawC_[k] = C; lfoDrawPw_[k] = pw; lfoDrawPh_[k] = phOff;
                     for (int c = 0; c < kLfoCols; ++c)
-                        show(kLfoCol0 + k * kLfoCols + c, (float)(base + lvl(dmod::shapeValue(sh, (c + 0.5f) / kLfoCols * C + phOff, pw))));
+                    {
+                        mshape::Core at;   // the periodic shapes depend on the phase only
+                        const double x = (c + 0.5) / kLfoCols * C;
+                        at.ph = x - std::floor(x);
+                        show(kLfoCol0 + k * kLfoCols + c, (float)(base + lvl(at.value(sh, phOff, pw))));
+                    }
                 }
             }
             else
@@ -2984,7 +3060,7 @@ private:
     }
 
     // ---- MOD (audio thread; computed once per audio block for each voice with a source On) ----
-    struct ModRt { dmod::Lfo lfo[2]; dmod::Env env[2]; bool trig[2] = {}; float mute[3] = {1.0f, 1.0f, 1.0f}; bool any = false; };
+    struct ModRt { mshape::Core lfo[2]; dmod::Env env[2]; bool trig[2] = {}; float mute[3] = {1.0f, 1.0f, 1.0f}; bool any = false; };
     ModRt mod_[kVoices];
     float modOff_[kVoices][dmod::kDests] = {};   // normalised offset of each destination for this block
     int16_t destOf_[kNumParams];                 // parameter -> voice x kDests + destination, or -1 (constructor)
@@ -3040,10 +3116,11 @@ private:
                 hz = bpm / 60.0 / dmod::divBeats(di, barBeats);
             }
             else hz = param(lv(v, k, lRate)).toPlain(modN(lv(v, k, lRate), dmod::kDestRate0 + k));
-            if (resetEvt && getInt(lv(v, k, lReset)) == 1) m.lfo[k].reset();
-            m.lfo[k].advance(hz * dt);
-            const float pw = param(lv(v, k, lPW)).toPlain(modN(lv(v, k, lPW), dmod::kDestPW0 + k)) * 0.01f;
-            val[k] = m.lfo[k].value(getInt(lv(v, k, lShape)), get(lv(v, k, lPhase)) / 360.0f, pw);
+            if (resetEvt && getInt(lv(v, k, lReset)) == 1) m.lfo[k].ph = 0.0;   // the phase only: noise and chaos go on (never repeat)
+            const int sh = getInt(lv(v, k, lShape)), spi = spParamOf(v, k, sh);
+            const float pw = spi >= 0 ? modN(spi, dmod::kDestPW0 + k) : 0.0f;   // SHAPE PARAM 0..1 (Square: PW 5-95 %)
+            m.lfo[k].advance(hz * dt, sh, pw);
+            val[k] = m.lfo[k].value(sh, get(lv(v, k, lPhase)) / 360.0f, pw);
             if (getInt(kLfoPolV0 + v * 2 + k) == 1) val[k] = (val[k] + 1.0f) * 0.5f;   // Unipolar: 0..+1
             lfoCyc_[v][k].store(m.lfo[k].cycles, std::memory_order_relaxed); lfoHz_[v][k].store((float)hz, std::memory_order_relaxed);
             lfoPw_[v][k].store(pw, std::memory_order_relaxed); lfoVal_[v][k].store(val[k], std::memory_order_relaxed);

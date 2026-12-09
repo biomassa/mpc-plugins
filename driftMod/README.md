@@ -47,13 +47,13 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
   - Lorenz, Roessler, Henon and Fractal are scaled so that they move about -1 to +1 at each value of their control.
 - PHASE: 0-360°.
 - BIPOLAR / UNIPOLAR (top right): BIPOLAR moves the target up and down around its centre. UNIPOLAR moves it in one direction only. A negative AMOUNT moves it the other way.
-- RESET (top right): ON starts the LFO again at PHASE when the MPC starts to play and when the loop of the MPC goes back to its start. With SYNC ON, the repeating shapes then follow the bar position while the MPC plays.
+- RESET (top right): ON starts the LFO again at PHASE when the MPC starts to play and when the loop of the MPC goes back to its start. With SYNC ON, the repeating shapes then follow the bar position while the MPC plays. The noise and chaos shapes continue without a jump.
 - GATE:
   - PAD: the LFO works while you hold its pad. ONSET is the time from no effect to full effect. RELEASE is the time from full effect back to no effect.
   - LATCH: a hit opens the gate, the next hit closes it.
   - ALWAYS: the gate is always open. The pads do nothing.
 - ONSET and RELEASE: 0-10 s (default 0.10 s and 0.50 s). The change follows a smooth S-curve.
-- RESTART ON: the LFO starts again at PHASE when its gate opens. The chaotic and noise shapes then start again from the same point, so they repeat their movement.
+- RESTART ON: the LFO starts again at PHASE when its gate opens. The noise and chaos shapes do not start again: they continue without a jump. Each LFO has its own random seed, new at every project load, so nothing repeats.
 - VEL ON: the hit velocity sets the depth (velocity / 127), when the gate opens.
 - The shapes without a period (Step Rnd, Smooth Rnd, the noise, chaos and pattern shapes) do not repeat. With SYNC ON the division sets their speed.
 - The picture (row 3) shows the shape over 2 s (with SYNC ON: 1 bar). The shapes without a period are drawn while they run, from left to right.

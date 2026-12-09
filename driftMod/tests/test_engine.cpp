@@ -61,6 +61,55 @@ static void testRescaled()
         }
 }
 
+static void testSeeds()
+{
+    // user 2026-12-10: random seeds per LFO: new at every load (each Bank / reseed()), new at each RESTART / RESET
+    LfoSet ls[kN];
+    EnvSet es[kN];
+    for (int sh : {(int)mshape::kPerlin, (int)mshape::kDrift, (int)mshape::kLorenz, (int)mshape::kStepRnd, (int)mshape::kTuring})
+    {
+        Bank c, d;
+        for (int i = 0; i < kN; ++i) { ls[i] = LfoSet(); ls[i].shape = sh; ls[i].gate = kGateAlways; ls[i].onset = 0; ls[i].rateHz = 3.0f; ls[i].sp = 0.6f; }
+        // compare the whole 2 s movement (a stepped shape can match at one moment by chance)
+        int diff12 = 0, diffLoad = 0;
+        const double dt = 128.0 / 44100.0;
+        for (double t = 0; t < 2.0; t += dt)
+        {
+            c.tick(dt, TransportIn{}, ls, es);
+            d.tick(dt, TransportIn{}, ls, es);
+            if (std::fabs(c.lfo[0].out - c.lfo[1].out) > 1e-4f) ++diff12;
+            if (std::fabs(c.lfo[3].out - d.lfo[3].out) > 1e-4f) ++diffLoad;
+        }
+        char m[96];
+        std::snprintf(m, sizeof m, "%s: LFO 1 and LFO 2 differ (%d blocks)", mshape::shapeName(sh), diff12);
+        CHECK(diff12 > 100, m);
+        std::snprintf(m, sizeof m, "%s: another load (new Bank) moves differently (%d blocks)", mshape::shapeName(sh), diffLoad);
+        CHECK(diffLoad > 100, m);
+        const uint32_t s0 = c.lfo[2].core.seed;
+        c.reseed();
+        std::snprintf(m, sizeof m, "%s: reseed() (a project load) draws new seeds", mshape::shapeName(sh));
+        CHECK(c.lfo[2].core.seed != s0, m);
+    }
+    // user 2026-12-10: RESET / RESTART set the phase only: the noise / chaos state and the seed do not change
+    Bank r;
+    int notes[16];
+    for (int i = 0; i < 16; ++i) notes[i] = 72 + i;
+    for (int i = 0; i < kN; ++i) { ls[i] = LfoSet(); ls[i].shape = mshape::kLorenz; ls[i].restart = true; ls[i].onset = 0; ls[i].gate = kGatePad; }
+    ls[1].shape = mshape::kSaw; ls[1].reset = true; ls[1].gate = kGateAlways; ls[1].rateHz = 1.0f;
+    ls[2].reset = true; ls[2].gate = kGateAlways;
+    run(r, 0.4, ls, es);
+    const uint32_t a1 = r.lfo[0].core.seed;
+    const double lx0 = r.lfo[0].core.lx;
+    r.note(80, 100, true, notes, ls, es);
+    CHECK(r.lfo[0].core.seed == a1 && r.lfo[0].core.lx == lx0, "RESTART: the chaos state and the seed stay (no jump)");
+    const uint32_t b2 = r.lfo[2].core.seed;
+    const double lx2 = r.lfo[2].core.lx;
+    TransportIn t; t.playing = true;
+    r.tick(0.0001, t, ls, es);
+    CHECK(r.lfo[2].core.seed == b2 && std::fabs(r.lfo[2].core.lx - lx2) < 0.05, "RESET: the chaos flows on (no jump)");
+    CHECK(r.lfo[1].core.ph < 0.01, "RESET: a repeating shape (Saw) goes back to PHASE");
+}
+
 static void testShapeValues()
 {
     mshape::Core c;
@@ -311,6 +360,7 @@ int main()
 {
     testShapesRange();
     testShapeValues();
+    testSeeds();
     testRescaled();
     testLfoGate();
     testLfoSync();

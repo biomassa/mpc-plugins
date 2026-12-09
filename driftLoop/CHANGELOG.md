@@ -7,6 +7,28 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- 12 new LFO shapes, after Smooth Rnd: Perlin, Fractal, Drift, Lorenz, Roessler, Logistic, Turing, Henon, Exp Ramp,
+  Shark, Bounce, Stepped. They are the shapes of driftMod (shared code). Projects keep their shapes.
+- One control value for each shape and each LFO: ROUGH (Fractal), PULL (Drift), CHAOS (Lorenz, Roessler, Logistic,
+  Henon), CHANGE (Turing), CURVE (Exp Ramp, Shark), DECAY (Bounce), STEPS (Stepped). Square keeps PW.
+- New parameters at the end: V1 L1 Rough to V4 L2 Steps (88, automatable), L1 SP Name, L2 SP Name, Shape List.
+
+### Changed
+
+- LFO pages: SHAPE is a field. Touch it to open a panel with the 19 shapes. Touch a shape to select it; the panel
+  closes. The Q-Link steps through the shapes.
+- LFO pages: the PW fader shows the control of the shape. Its name line shows PW, ROUGH, PULL, CHAOS, CHANGE, CURVE,
+  DECAY or STEPS. For a shape without a control it shows '-' and does nothing. A double tap opens the editor with the
+  title SHAPE PRM.
+- The MOD destinations L1 PW and L2 PW are now L1 Shape Prm and L2 Shape Prm. They move the control of the LFO's
+  shape (PW for Square). For a shape without a control they do nothing.
+- Each LFO has its own random noise and chaotic start point, new each time the plugin loads. Two voices with the same LFO settings
+  move differently.
+
 ## [0.4.0] - 2026-12-07
 
 ### Changed

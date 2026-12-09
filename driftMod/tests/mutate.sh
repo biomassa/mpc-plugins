@@ -33,12 +33,10 @@ mutant src/dm_engine.h "{ ph = s.x[sus]; st = kHold; }" "{ }" "SUSTAIN does not 
 mutant src/dm_engine.h "if (s.mode == kLoop && st == kRun) st = kReleased;" "if (s.mode == kLoop && st == kRun) st = kEnded;" "LOOP release goes to last point"
 mutant src/dm_engine.h "case kEnded: y = s.y[n - 1]; break;" "case kEnded: y = s.y[0]; break;" "ONE-SHOT end goes to first point"
 mutant src/dm_engine.h "v += amt[k] * out[k / kSlots];" "v += 0.5f * amt[k] * out[k / kSlots];" "AMOUNT 100 % = half range"
-mutant src/dm_engine.h "velF = s.vel ? (float)velocity / 127.0f : 1.0f;
-            if (s.restart)" "velF = 1.0f;
-            if (s.restart)" "LFO VEL ignored"
+mutant src/dm_engine.h "if (opens) velF = s.vel ? (float)velocity / 127.0f : 1.0f;" "if (opens) velF = 1.0f;" "LFO VEL ignored"
 mutant src/dm_engine.h "const bool start = t.playing && !wasPlaying;" "const bool start = false;" "RESET on play start missing"
 mutant src/dm_engine.h "void allNotesOff(const LfoSet& s) { if (s.gate == kGatePad) open = false; }" "void allNotesOff(const LfoSet& s) { open = false; (void)s; }" "Stop closes LATCH"
-mutant src/dm_engine.h "if (s.restart) core.restart();" "" "RESTART ignored"
+mutant src/dm_engine.h "else if (lfo[i].noteOn(velocity, ls[i]) && ls[i].restart) lfo[i].core.resetPhase();" "else lfo[i].noteOn(velocity, ls[i]);" "RESTART does not reset the phase"
 mutant src/dm_engine.h "const float t = target > level ? s.onset : s.release;" "const float t = s.onset;" "RELEASE time ignored"
 mutant common/mod_shapes.h "if (0.5f + 0.5f * rnd() < p) bit ^= 1;" "if (0.5f + 0.5f * rnd() < 0.5f) bit ^= 1;" "Turing CHANGE ignored"
 mutant common/mod_shapes.h "const double s = 10.0, r = 20.0 + 15.0 * p, b = 8.0 / 3.0;" "const double s = 10.0, r = 28.0, b = 8.0 / 3.0;" "Lorenz CHAOS ignored"
@@ -54,5 +52,7 @@ mutant src/dm_control.inc "if (++learnStep_ >= 2 * kN) { learnStep_ = 0; echo(up
 mutant src/dm_control.inc "for (int j = 0; j < kSlotsAll; ++j) if (t[j].on() && covers(t[j], r.first)) used = true;" "for (int j = 0; j < kSlotsAll; ++j) if (t[j].on() && t[j].same(r.first)) used = true;" "restore overwrites a layer covered by All Layers"
 mutant src/dm_control.inc "            buildLayers();   // the keygroup layer families" "            // buildLayers();   // the keygroup layer families" "layers only after POPULATE"
 mutant src/dm_control.inc "            echoNorm(a2, 0.5f);" "            echoNorm(a2, getNormalised(real1 + 1));" "row-4 knob not parked (stuck at +100 %)"
+mutant src/dm_engine.h "void reseed() { for (int i = 0; i < kN; ++i) lfo[i].core.setSeed(nextSeed()); }" "void reseed() { for (int i = 0; i < kN; ++i) lfo[i].core.setSeed(1); }" "all LFOs share one fixed seed"
+mutant src/dm_engine.h "if (s.reset && (start || wrap)) lfo[i].core.resetPhase();" "if (s.reset && (start || wrap)) lfo[i].core.setSeed(nextSeed());" "RESET throws the chaos to a new start"
 rm -rf "$T"
 [ $survived -eq 0 ] && echo "MUTATION CHECK PASS" || echo "MUTATION CHECK: see above"

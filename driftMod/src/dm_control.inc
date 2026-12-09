@@ -481,7 +481,7 @@ private:
             armedAt_ = nowMs();
             learnIgnore_.clear();
         }
-        if (changed(up(uAsPopulate)) && getBool(up(uAsPopulate))) { echo(up(uAsPopulate), 0); populateReq_ = true; }
+        if (changed(up(uAsPopulate)) && getBool(up(uAsPopulate))) { if (pb_) populateReq_ = true; else echo(up(uAsPopulate), 0); }   // lit until the fetch is done (as percSeq)
         if (changed(up(uAsCentre)))   // CENTRE: one centre per target (all slots on it)
         {
             const float c = getNormalised(up(uAsCentre));
@@ -609,6 +609,7 @@ private:
         }
         trackCount_ = n;
         populated_ = true;
+        echo(up(uAsPopulate), 0);
         buildLayers();
         if (brTrack_ > n) brTrack_ = 1;
         targetFromSlot();

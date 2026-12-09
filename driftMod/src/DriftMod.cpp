@@ -207,6 +207,7 @@ public:
     void reset() override
     {
         for (int i = 0; i < kN; ++i) { bank_.lfo[i].open = false; bank_.env[i].held = false; }
+        bank_.reseed();   // new random seeds at every load (user 2026-12-10)
     }
     void readSets(dme::LfoSet* ls, dme::EnvSet* es, int* notes) const
     {

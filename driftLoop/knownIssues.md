@@ -79,13 +79,21 @@
 ## MOD (not tested on the MPC)
 
 - The modulation is computed once per audio block (2.9 ms at 128 frames). Fast LFOs (above about 20 Hz) on Level, Pan, Speed or Cutoff move in steps and can sound grainy.
-- Modulation of a source's Rate, PW, Time or of a slot's Amount uses the value of the previous block.
+- Modulation of a source's Rate, Shape Prm, Time or of a slot's Amount uses the value of the previous block.
 - The larger labels (34 px names) were not checked on the MPC: long names may be cut.
 - CPU of MOD was not measured on the MPC.
 - A voice change redraws the MOD ENV and LFO pictures in the new colour, also while they are not shown (the plugin cannot see which page is shown). Their columns go to the MPC in portions (at most 6 display changes each 10 ms, for all of driftLoop).
 - Every modulated value on screen is one display update 15 times per second (the MPC's UI thread spends about 1.65 ms per update, measured): many modulated destinations on the focused voice make the MPC's UI busier.
 - LFO picture: above about 15 Hz (more than 31 cycles in 2 s) the 62 columns cannot show every cycle; the shape looks irregular. Step Rnd / Smooth Rnd draw about 31 columns per second.
 - The waveform drag picks the start / end line at its knob position, not at its modulated position.
+- Not tested on the MPC: the 12 new LFO shapes, the SHAPE panel and the name line of the PW fader.
+- CPU of the new shapes was not measured on the MPC. Lorenz and Roessler do the most work (up to 64 calculation steps
+  for each block and LFO at high rates).
+- The PW fader fills from its centre for every shape (as for PW before), also for controls that go from 0 % to 100 %.
+- The editor that opens on a double tap on the PW fader has the fixed title SHAPE PRM (the MPC cannot change it with
+  the shape).
+- LFO picture: the noise and chaotic shapes draw about 31 columns per second (as Step Rnd and Smooth Rnd).
+- MPC automation of an LFO's SHAPE recorded before 0.5.0 selects other shapes now (the list has 19 shapes). Record it again.
 
 ## Behaviour to know
 

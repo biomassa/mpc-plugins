@@ -199,6 +199,7 @@ def panel(tag, head, lists):
     xim = pic("dm_close.png", 44, 44, "X", GREYB, LIGHT, 24)
     lrn_on = pic("dm_plearn_on.png", 248, 56, "LEARN", AMBER, DARK, 28)
     lrn_off = pic("dm_plearn_off.png", 248, 56, "LEARN", GREYB, LIGHT, 28)
+    pop_on = pic("dm_ppop_on.png", 248, 56, "POPULATE", AMBER, DARK, 28)
     pop = pic("dm_ppop.png", 248, 56, "POPULATE", GREYB, LIGHT, 28)
     none, bars = skin_ui.bar_pictures(OUT, "dm")
     kids = [_button(f"{tag}pbg", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
@@ -206,7 +207,7 @@ def panel(tag, head, lists):
     x0, y0 = slot_xy(0)
     kids.append(knob_entry(f"{tag}ptgt", "Target", 0, title="TARGET", vis=[f"IndexedEnabling/1/2/{prm('Target On')}"]))
     kids.append(_button(f"{tag}plrn", prm("As Learn"), lrn_on, lrn_off, 1, 1, f"{x0 + 15} {slot_xy(4)[1] + 30} 248 56"))
-    kids.append(_button(f"{tag}ppop", prm("Populate"), pop, pop, 1, 1, f"{x0 + 15} {slot_xy(8)[1] + 30} 248 56"))
+    kids.append(_button(f"{tag}ppop", prm("Populate"), pop_on, pop, 1, 1, f"{x0 + 15} {slot_xy(8)[1] + 30} 248 56"))
     kids.append(knob_entry(f"{tag}pctr", "Centre", 12, title="CENTRE", vis=[f"IndexedEnabling/1/2/{prm('Centre On')}"]))
     tx, _ = slot_xy(1)
     px, _ = slot_xy(2)
@@ -219,8 +220,10 @@ def panel(tag, head, lists):
         b.setdefault("additionalInvalidatingHandles", [])
         b["version"] = 2
         b["additionalInvalidatingHandles"] = [op] + [h for h in b["additionalInvalidatingHandles"] if h != op]
-    parts = kids + tu + pu + [xypad(f"{tag}pguard", GUARD, GUARD, "dm_none.png", "0 0 1280 628", [op])] + tl + pl + \
-        [_button(f"{tag}px", prm("Assign Open"), xim, xim, 0, 2, "1226 0 44 44", [op])]
+    # the touch guard covers the page under the panel; the panel's controls go ABOVE it, else the guard takes their
+    # touches (user report 2026-12-10: LEARN / POPULATE did not light; percSeq's panel, measured 2026-11-26)
+    parts = kids[:2] + tu + pu + [xypad(f"{tag}pguard", GUARD, GUARD, "dm_none.png", "0 0 1280 628", [op])] + tl + pl + \
+        kids[2:] + [_button(f"{tag}px", prm("Assign Open"), xim, xim, 0, 2, "1226 0 44 44", [op])]
     # one full-page layer that hides the page's Q-Link frame while it is shown (as percSeq's panel)
     return lists._container(f"dm_panel_{tag}", parts, "0 0 1280 628", [op], hide_qlink=True)
 

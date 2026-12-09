@@ -147,6 +147,21 @@ struct Core
     float logi = 0.4f, hx = 0.0f, hy = 0.0f;       // Logistic, Henon
     uint8_t reg = 0x5Au;                           // Turing
     float held = 0.0f;                             // the stepped value of the map shapes (Logistic, Henon, Turing)
+    float startOff = 0.0f;                         // setSeed(): shifts the chaotic start point (0 = the default point)
+    uint32_t rng0 = 0x12345u;                      // the random state that restart() goes back to
+
+    // Give this LFO its own fixed seed (driftMod: one per LFO, user 2026-12-10). Without a call the defaults stay.
+    // The same seed always gives the same movement; restart() goes back to this seed's start.
+    void setSeed(uint32_t s)
+    {
+        uint32_t h = s * 0x9E3779B9u + 0x7F4A7C15u;
+        h ^= h >> 16; h *= 0x85EBCA6Bu; h ^= h >> 13;
+        seed = h | 1u;
+        rng0 = (h * 2654435761u) | 1u;
+        startOff = (float)((h >> 8) & 0xFFFF) / 65535.0f;   // 0..1
+        rng = rng0;
+        restart();
+    }
 
     float rnd()   // -1..1 (xorshift32)
     {
@@ -155,14 +170,18 @@ struct Core
     }
     float gauss() { return (rnd() + rnd() + rnd()) * 0.577f; }   // about unit variance (sum of 3 uniforms)
 
-    // Start again from a fixed point (RESTART / RESET): repeatable for the chaotic shapes.
+    // Only the phase back to 0: the noise and chaos keep flowing (driftMod RESET / RESTART, user 2026-12-10).
+    void resetPhase() { ph = 0.0; }
+
+    // Start again from a fixed point: repeatable for the chaotic shapes.
     void restart()
     {
         ph = 0.0; cycles = 0.0;
         drift = 0.0f;
-        lx = 1.0; ly = 1.0; lz = 20.0;
-        rx = 1.0; ry = 0.0; rz = 0.0;
-        logi = 0.4f; hx = 0.0f; hy = 0.0f; reg = 0x5Au; held = 0.0f;
+        lx = 1.0 + 2.0 * startOff; ly = 1.0 - startOff; lz = 20.0;
+        rx = 1.0 + startOff; ry = startOff; rz = 0.0;
+        logi = 0.4f + 0.2f * startOff; hx = 0.1f * startOff; hy = 0.0f; reg = (uint8_t)(0x5Au ^ (uint8_t)(startOff * 255.0f)); held = 0.0f;
+        if (startOff != 0.0f) rng = rng0;   // a seeded LFO repeats its own random values too
     }
 
     // One step of a map shape (at each cycle start).
