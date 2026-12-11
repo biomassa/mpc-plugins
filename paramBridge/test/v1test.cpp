@@ -13,6 +13,8 @@
 
 #include <dirent.h>
 #include <dlfcn.h>
+#include <pthread.h>
+#include <sys/syscall.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -58,6 +60,109 @@ struct MasterOutputProgram : Big, AutomationParameterSettable {};
 struct Fm6Synth { virtual ~Fm6Synth() {} char pad[0x148 - 8]; const char* vendor = "AIR Music Technology"; const char* name = "OPx-4"; };
 static_assert(offsetof(Fm6Synth, name) == 0x150, "display name at +0x150");
 struct Track { virtual ~Track() {} char pad[0xc00]; void* program = nullptr; };
+
+// 0.4.0 tempo: the MPC's CommandFactory -> ThreadQueues (+0x30 LockingQueueEnqueuer, slot 2 = post) and SequencerTime
+// (+0x208 BPM), with the same class names and offsets as 3.10.1.12. The fake queue copies a posted job the way the MPC
+// does (manage op 0 into its own storage) and runs it on its own thread, like the MPC's queue.
+// "direct": Project+0x1c8 -> Sequence; Sequence+0x138 = tempo property (value at +0x50 = +0x188), +0x190 = clamp
+// std::function (storage {lo, hi}, manager +0x10, invoker +0x18).
+static void* g_prop_obj;
+static float g_prop_value;
+static int g_prop_calls;
+static long g_prop_tid;
+static float g_clamp_in;
+static int g_clamp_calls;
+static float fake_clamp(const void* storage, const float* v)
+{
+    const float* r = (const float*)storage;
+    g_clamp_in = *v;
+    g_clamp_calls++;
+    return *v < r[0] ? r[0] : (*v > r[1] ? r[1] : *v);
+}
+static void fake_prop_set(void* prop, float v)
+{
+    g_prop_obj = prop;
+    g_prop_value = v;
+    g_prop_tid = (long)syscall(SYS_gettid);
+    *(float*)((char*)prop + 0x50) = v;
+    g_prop_calls++;
+}
+struct Sequence {
+    virtual ~Sequence() {}
+    char pad[0x130];
+    unsigned char prop[0x50];   // +0x138
+    float value = 90.f;         // +0x188
+    float pad2 = 0;
+    float lo = 20.f, hi = 999.f;   // +0x190
+    char pad3[8];
+    void* manager = nullptr;    // +0x1a0
+    void* invoker = (void*)&fake_clamp;   // +0x1a8
+};
+static_assert(offsetof(Sequence, value) == 0x188 && offsetof(Sequence, lo) == 0x190 && offsetof(Sequence, invoker) == 0x1a8, "sequence layout");
+struct Project { virtual ~Project() {} char pad[0x1c0]; Sequence* sequence = nullptr; };
+static_assert(offsetof(Project, sequence) == 0x1c8, "current sequence at +0x1c8");
+struct SequencerTime { virtual ~SequencerTime() {} char pad[0x200]; double bpm = 90.0; };
+static_assert(offsetof(SequencerTime, bpm) == 0x208, "BPM at +0x208");
+struct Posted { void (*invoke)(void*); int (*manage)(int, void*, void*); alignas(16) unsigned char storage[0xa0]; uintptr_t tag; };
+static pthread_mutex_t g_qm = PTHREAD_MUTEX_INITIALIZER;
+static std::vector<Posted> g_queue;
+static int g_posts;
+static uintptr_t g_last_tag;
+struct LockingQueueEnqueuer {
+    virtual ~LockingQueueEnqueuer() {}
+    virtual int post(void* job, uintptr_t tag)   // slot 2
+    {
+        struct Job { void (*invoke)(void*); int (*manage)(int, void*, void*); unsigned char data[0xa0]; };
+        Job* j = (Job*)job;
+        Posted p = {};
+        p.invoke = j->invoke;
+        p.manage = j->manage;
+        p.tag = tag;
+        j->manage(0, j->data, p.storage);
+        pthread_mutex_lock(&g_qm);
+        g_queue.push_back(p);
+        g_posts++;
+        g_last_tag = tag;
+        pthread_mutex_unlock(&g_qm);
+        return 1;
+    }
+};
+struct ThreadQueues { virtual ~ThreadQueues() {} char pad[0x28]; LockingQueueEnqueuer q; };
+static_assert(offsetof(ThreadQueues, q) == 0x30, "enqueuer at +0x30");
+struct CommandFactory {
+    virtual ~CommandFactory() {}
+    ThreadQueues* queues = nullptr;   // +0x08
+    char pad[0x18];
+    Project* project = nullptr;       // +0x28
+    char pad2[0x28];
+    SequencerTime* seqTime = nullptr; // +0x58
+};
+static_assert(offsetof(CommandFactory, project) == 0x28 && offsetof(CommandFactory, seqTime) == 0x58, "factory layout");
+static void* g_set_factory;
+static float g_set_bpm;
+static int g_set_calls;
+static long g_set_tid, g_runner_tid;
+static void fake_set_tempo(void* factory, float bpm)
+{
+    g_set_factory = factory;
+    g_set_bpm = bpm;
+    g_set_tid = (long)syscall(SYS_gettid);
+    static_cast<CommandFactory*>(factory)->seqTime->bpm = bpm;
+    g_set_calls++;
+}
+static void* queue_runner(void*)
+{
+    g_runner_tid = (long)syscall(SYS_gettid);
+    for (;;) {
+        pthread_mutex_lock(&g_qm);
+        std::vector<Posted> q;
+        q.swap(g_queue);
+        pthread_mutex_unlock(&g_qm);
+        for (auto& p : q) { p.invoke(p.storage); p.manage(1, p.storage, nullptr); }
+        usleep(1000);
+    }
+    return nullptr;
+}
 
 
 // CPU ticks (utime + stime) of this process's "paramBridge" thread.
@@ -165,6 +270,24 @@ int main(int argc, char** argv)
     (*tracks)[3]->program = new SubmixProgram();   // a master track: not listed by TRACKS
     (*tracks)[4]->program = new MasterOutputProgram();   // every MPC track list has it (measured); paramBridge needs it
     std::printf("tracks array %p\n", (void*)tracks->data());
+    // 0.4.0 tempo objects: a decoy factory with wrong fields first, then the real one
+    auto* decoy = new CommandFactory();
+    auto* factory = new CommandFactory();
+    factory->queues = new ThreadQueues();
+    factory->project = new Project();
+    factory->project->sequence = new Sequence();
+    factory->seqTime = new SequencerTime();
+    std::printf("decoy factory %p, factory %p\n", (void*)decoy, (void*)factory);
+    {
+        char fa[32];
+        std::snprintf(fa, sizeof fa, "%lx", (unsigned long)(uintptr_t)&fake_set_tempo);
+        setenv("PARAMBRIDGE_TEMPO_FN", fa, 1);
+        std::snprintf(fa, sizeof fa, "%lx", (unsigned long)(uintptr_t)&fake_prop_set);
+        setenv("PARAMBRIDGE_PROPSET_FN", fa, 1);
+        pthread_t rt;
+        pthread_create(&rt, nullptr, queue_runner, nullptr);
+        pthread_detach(rt);
+    }
     void* lib = dlopen(argv[4], RTLD_NOW | RTLD_NODELETE);
     check(lib != nullptr, "dlopen param_bridge.so");
     auto getapi = lib ? (PbGetApiFn)dlsym(lib, "paramBridge_api") : nullptr;
@@ -175,7 +298,7 @@ int main(int argc, char** argv)
     for (int i = 0; i < 50 && cmd("HELLO") == "NOCONNECT"; ++i) sleep_ms(50);
 
     std::string r = cmd("HELLO");
-    check(has(r, "OK version=0.3.7") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
+    check(has(r, "OK version=0.4.0") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
 
     r = cmd("TRACKS");
     check(has(r, "TRACK n=1 type=drum") && has(r, "TRACK n=2 type=plugin plugin=\"percSeq\"")
@@ -444,6 +567,44 @@ int main(int argc, char** argv)
         auto ms1 = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
         check(has(r, "ready=1 tracks=5") && ms1 < 200, "the list stays valid: no new search on the next command",
               r + " " + std::to_string(ms1) + " ms");
+    }
+    // 0.4.0: TEMPO reads SequencerTime+0x208 and posts a job that runs the MPC's setter on the queue's own thread
+    {
+        r = cmd("TEMPO");
+        check(has(r, "OK bpm=90.000"), "TEMPO reads the BPM of the factory's SequencerTime", r);
+        r = cmd("TEMPO 100.37");
+        check(has(r, "OK queued bpm=100.370"), "TEMPO 100.37 is queued", r);
+        for (int i = 0; i < 200 && g_set_calls < 1; ++i) sleep_ms(5);
+        check(g_posts == 1 && g_set_calls == 1, "one job posted to ThreadQueues+0x30 and run once",
+              std::to_string(g_posts) + " posts, " + std::to_string(g_set_calls) + " calls");
+        check(g_set_factory == factory, "the setter gets the real factory, not the decoy");
+        check(std::fabs(g_set_bpm - 100.37f) < 1e-4f, "the setter gets 100.37 (no rounding)", std::to_string(g_set_bpm));
+        check(g_set_tid == g_runner_tid && g_set_tid != 0, "the setter runs on the queue's thread, not paramBridge's",
+              std::to_string(g_set_tid) + " vs " + std::to_string(g_runner_tid));
+        check(g_last_tag != 0 && (g_last_tag & 3) == 0, "the job has a tag with the low two bits clear");
+        r = cmd("TEMPO");
+        check(has(r, "OK bpm=100.370"), "TEMPO reads the new BPM", r);
+        r = cmd("TEMPO fast");
+        check(has(r, "ERR bad tempo") && g_posts == 1, "TEMPO with a word is refused, nothing posted", r);
+        r = cmd("TEMPO 20");
+        for (int i = 0; i < 200 && g_set_calls < 2; ++i) sleep_ms(5);
+        check(has(r, "OK queued bpm=20.000") && g_set_calls == 2 && g_set_bpm == 20.f, "TEMPO 20 runs the setter with 20", r);
+        // direct: clamp + property setter on the current sequence, no command
+        Sequence* sq = factory->project->sequence;
+        r = cmd("TEMPO 100.37 direct");
+        for (int i = 0; i < 200 && g_prop_calls < 1; ++i) sleep_ms(5);
+        check(has(r, "OK queued bpm=100.370 direct"), "TEMPO 100.37 direct is queued", r);
+        check(g_prop_calls == 1 && g_set_calls == 2, "direct calls the property setter once and not the command setter",
+              std::to_string(g_prop_calls) + " prop, " + std::to_string(g_set_calls) + " cmd");
+        check(g_prop_obj == (void*)sq->prop, "direct sets the property at Sequence+0x138");
+        check(g_clamp_calls == 1 && std::fabs(g_clamp_in - 100.37f) < 1e-4f && std::fabs(sq->value - 100.37f) < 1e-4f,
+              "direct runs the sequence's clamp, 100.37 stays 100.37", std::to_string(sq->value));
+        check(g_prop_tid == g_runner_tid, "direct runs on the queue's thread");
+        r = cmd("TEMPO 1500 direct");
+        for (int i = 0; i < 200 && g_prop_calls < 2; ++i) sleep_ms(5);
+        check(g_prop_calls == 2 && g_prop_value == 999.f, "direct 1500 is clamped to 999 by the sequence's range", std::to_string(g_prop_value));
+        r = cmd("TEMPO 100 fast");
+        check(has(r, "ERR usage: tempo [<bpm> [direct]]") && g_prop_calls == 2 && g_set_calls == 2, "a wrong third word is refused", r);
     }
     e->dispatcher(e, effClose, 0, 0, nullptr, 0);
     std::printf("%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);

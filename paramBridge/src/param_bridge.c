@@ -1,10 +1,10 @@
-// paramBridge 0.3.7: control MPC parameters directly, without MIDI Learn.
+// paramBridge 0.4.0: control MPC parameters directly, without MIDI Learn.
 //
 // MIT licence, see LICENSE in the repository root.
 //
 // A library for the MPC app (MPC OS 3.10.1.12, Gen 2 / aarch64 only). Our plugins load it with dlopen (see
 // param_bridge_api.h); LD_PRELOAD also works. It gives plugins an in-process API and serves a text protocol on the
-// Unix socket /run/paramBridge.sock (commands HELLO, TRACKS, PARAMS, GET, SET, RAMP, STOP, WATCH, LATENCY; see README.md).
+// Unix socket /run/paramBridge.sock (commands HELLO, TRACKS, PARAMS, GET, SET, RAMP, STOP, WATCH, LATENCY, TEMPO; see README.md).
 //
 // How it reaches a parameter:
 //   1. Tracks: one pass over the app's writable memory finds every complete object of class Track (RTTI name
@@ -53,7 +53,7 @@
 
 typedef struct AEffect AEffect;
 
-#define PB_VERSION      "0.3.7"
+#define PB_VERSION      "0.4.0"
 #define PB_MPC_VERSION  "3.10.1.12"
 #define PB_DEFAULT_SOCK "/run/paramBridge.sock"
 #define PB_DISABLE_FILE "/data/mpc-addins/paramBridge/disabled"
@@ -1051,6 +1051,211 @@ static void cmd_watch(Out* o, char** tok, int nt)
     }
 }
 
+// =====================================================================================================
+// Part 7a: tempo (0.4.0)
+// =====================================================================================================
+//
+// Measured / read on MPC 3.10.1.12 (notes/mpc-plugins/tempo-automation-research.md):
+// - One object of class CommandFactory: +0x08 ThreadQueues*, +0x28 Project*, +0x58 SequencerTime*.
+// - SequencerTime+0x208: the running tempo (double, BPM).
+// - The MPC's tempo setter (the one the tempo field on the screen uses): void setTempo(CommandFactory*, float bpm) at
+//   load base + 0x1fddbe0. It sets the master tempo when master tempo is on, else the sequence tempo, through an
+//   undoable command. It is not virtual, so paramBridge calls it by address (valid for this build only).
+// - The Q-Link tempo knob does not call it directly: it posts a job to the LockingQueueEnqueuer at ThreadQueues+0x30
+//   (vtable slot 2 = post(job, tag)). paramBridge posts the same kind of job, so the setter runs on the same thread.
+// - A job = { invoke(storage), manage(op, src, dst), inline storage }. manage op 0 = copy src to dst, op 1 = destroy,
+//   op 2 answers 1 (as the MPC's own jobs).
+
+#define OFF_CF_QUEUES   0x08
+#define OFF_CF_PROJECT  0x28
+#define OFF_CF_SEQTIME  0x58
+#define OFF_ST_BPM      0x208
+#define OFF_TQ_ENQUEUER 0x30
+#define RVA_SET_TEMPO   0x1fddbe0
+#define SLOT_POST       2
+// "direct" (no undo step): Project+0x1c8 = the current Sequence. Sequence+0x138 = its tempo property (a float property:
+// value at +0x50 = Sequence+0x188); Sequence+0x190 = a std::function that clamps the tempo (invoker at +0x1a8, range
+// 20..999 in its storage). The MPC's SetSequenceTempoCommand does clamp + property set (rva 0x14f70e0); "direct" does
+// the same without the command, so the MPC adds no undo step.
+#define OFF_PJ_SEQUENCE 0x1c8
+#define OFF_SQ_TEMPO    0x138
+#define OFF_SQ_CLAMP    0x190
+#define OFF_FN_INVOKER  0x18
+#define RVA_PROP_SET    0x14f70e0
+
+typedef void (*SetTempoFn)(void* factory, float bpm);
+typedef int (*PostFn)(void* enqueuer, void* job, uintptr_t tag);
+
+typedef void (*PropSetFn)(void* property, float value);
+typedef float (*ClampFn)(const void* storage, const float* value);
+typedef struct { uintptr_t factory; float bpm; int direct; } TempoJobData;
+typedef struct { void (*invoke)(void*); int (*manage)(int, void*, void*); TempoJobData data; } TempoJob;
+
+static uintptr_t exe_base;          // load base of the MPC app (set at start-up)
+static uintptr_t cf_obj, cf_vptr;   // the CommandFactory found by the last search
+static SetTempoFn set_tempo_fn;
+static PropSetFn prop_set_fn;
+static _Atomic long tempo_ran;      // jobs run (for the log and the test)
+static uint64_t tempo_tag_anchor;   // our jobs' tag: a static address, never freed
+
+static int is_class(uintptr_t o, const char* want);
+
+static void tempo_job_invoke(void* storage)
+{
+    const TempoJobData* d = (const TempoJobData*)storage;
+    char tn[32] = "";
+    pthread_getname_np(pthread_self(), tn, sizeof tn);
+    if (!d->direct) {
+        set_tempo_fn((void*)d->factory, d->bpm);
+        atomic_fetch_add(&tempo_ran, 1);
+        logf_("tempo %.3f set on thread %ld \"%s\"", (double)d->bpm, (long)syscall(SYS_gettid), tn);
+        return;
+    }
+    // Read the current sequence again here (on the MPC's thread): the user may have changed it after the post.
+    uintptr_t seq = rd_ptr(rd_ptr(d->factory + OFF_CF_PROJECT) + OFF_PJ_SEQUENCE);
+    uintptr_t inv = seq ? rd_ptr(seq + OFF_SQ_CLAMP + OFF_FN_INVOKER) : 0;
+    Map* mi = inv ? map_of(inv) : NULL;
+    if (!is_class(seq, "8Sequence") || !mi || !mi->x) { logf_("tempo %.3f direct: no current sequence", (double)d->bpm); return; }
+    float v = ((ClampFn)inv)((const void*)(seq + OFF_SQ_CLAMP), &d->bpm);
+    prop_set_fn((void*)(seq + OFF_SQ_TEMPO), v);
+    atomic_fetch_add(&tempo_ran, 1);
+    logf_("tempo %.3f (clamped %.3f) set direct on thread %ld \"%s\"", (double)d->bpm, (double)v, (long)syscall(SYS_gettid), tn);
+}
+
+static int tempo_job_manage(int op, void* src, void* dst)
+{
+    if (op == 0) { memcpy(dst, src, sizeof(TempoJobData)); return 0; }
+    return op == 2;
+}
+
+static int is_class(uintptr_t o, const char* want)
+{
+    char nm[128];
+    return o && class_of_obj(o, nm, sizeof nm) && strcmp(nm, want) == 0;
+}
+
+static int factory_ok(uintptr_t o)
+{
+    return o && rd_ptr(o) == cf_vptr && is_class(rd_ptr(o + OFF_CF_QUEUES), "12ThreadQueues")
+           && is_class(rd_ptr(o + OFF_CF_PROJECT), "7Project") && is_class(rd_ptr(o + OFF_CF_SEQTIME), "13SequencerTime");
+}
+
+// One pass over the writable memory for the CommandFactory (about as long as the track search, once per app run).
+static uintptr_t find_factory(void)
+{
+    if (cf_obj && factory_ok(cf_obj)) return cf_obj;
+    cf_obj = 0;
+    load_maps();
+    uint8_t* buf = mmap(NULL, PB_CHUNK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (buf == MAP_FAILED) return 0;
+    int here;
+    uintptr_t probe = (uintptr_t)&here;
+    uintptr_t last_bad = 0;
+    for (int mi = 0; mi < nmaps && !cf_obj; ++mi) {
+        Map* m = &maps[mi];
+        if (skip_map(m, (uintptr_t)buf, probe)) continue;
+        for (uintptr_t a = m->lo; a < m->hi && !cf_obj; a += PB_CHUNK) {
+            size_t n = m->hi - a < PB_CHUNK ? m->hi - a : PB_CHUNK;
+            if (!safe_read(a, buf, n)) continue;
+            const uintptr_t* w = (const uintptr_t*)buf;
+            for (size_t i = 0; i < n / 8; ++i) {
+                uintptr_t v = w[i];
+                if (!v || (v & 7) || v == last_bad) continue;
+                if (!cf_vptr) {
+                    Map* mv = map_of(v);
+                    if (!mv || !mv->file || !mv->r || mv->x || mv->w) continue;
+                    char nm[128];
+                    intptr_t top = 1;
+                    if (!(class_of_vptr(v, nm, sizeof nm) && strcmp(nm, "14CommandFactory") == 0 && safe_read(v - 16, &top, 8)
+                          && top == 0)) { last_bad = v; continue; }
+                    cf_vptr = v;
+                } else if (v != cf_vptr) continue;
+                if (factory_ok(a + i * 8)) { cf_obj = a + i * 8; break; }
+            }
+        }
+    }
+    munmap(buf, PB_CHUNK);
+    return cf_obj;
+}
+
+// The setter's first instructions on 3.10.1.12 (bti c; ldr x1, [x0, #0x28]; ldrb w1, [x1, #0xa48]): a second check
+// besides the build ID before paramBridge calls a fixed address.
+static const uint32_t set_tempo_code[3] = { 0xd503245f, 0xf9401401, 0x39692021 };
+
+// The property setter's first instructions on 3.10.1.12 (paciasp; sub sp, sp, #0x70; adrp x1, ...).
+static const uint32_t prop_set_code[3] = { 0xd503233f, 0xd101c3ff, 0x900352e1 };
+
+static const char* tempo_prop_setter(void)
+{
+    if (prop_set_fn) return NULL;
+    const char* t = getenv("PARAMBRIDGE_PROPSET_FN");   // tests only: the address of a fake property setter
+    uintptr_t f = t && *t ? (uintptr_t)strtoull(t, NULL, 16) : (exe_base ? exe_base + RVA_PROP_SET : 0);
+    if (!f) return "tempo property setter not found";
+    if (!(t && *t)) {
+        uint32_t code[3];
+        Map* m = map_of(f);
+        if (!m || !m->x || !safe_read(f, code, sizeof code) || memcmp(code, prop_set_code, sizeof code) != 0)
+            return "tempo property setter not recognised";
+    }
+    prop_set_fn = (PropSetFn)f;
+    return NULL;
+}
+
+static const char* tempo_setter(void)
+{
+    if (set_tempo_fn) return NULL;
+    const char* t = getenv("PARAMBRIDGE_TEMPO_FN");   // tests only: the address of a fake setter
+    uintptr_t f = t && *t ? (uintptr_t)strtoull(t, NULL, 16) : (exe_base ? exe_base + RVA_SET_TEMPO : 0);
+    if (!f) return "tempo setter not found";
+    if (!(t && *t)) {
+        uint32_t code[3];
+        Map* m = map_of(f);
+        if (!m || !m->x || !safe_read(f, code, sizeof code) || memcmp(code, set_tempo_code, sizeof code) != 0)
+            return "tempo setter not recognised";
+    }
+    set_tempo_fn = (SetTempoFn)f;
+    return NULL;
+}
+
+static void cmd_tempo(Out* o, char** tok, int nt)
+{
+    uintptr_t cf = find_factory();
+    if (!cf) { out_add(o, "ERR no command factory found\n"); return; }
+    if (nt < 2) {
+        double bpm = 0;
+        uintptr_t st = rd_ptr(cf + OFF_CF_SEQTIME);
+        if (!st || !safe_read(st + OFF_ST_BPM, &bpm, sizeof bpm)) { out_add(o, "ERR tempo not readable\n"); return; }
+        out_add(o, "OK bpm=%.3f\n", bpm);
+        return;
+    }
+    char* end = NULL;
+    double v = strtod(tok[1], &end);
+    if (!end || *end || !isfinite(v)) { out_add(o, "ERR bad tempo\n"); return; }
+    int direct = 0;
+    if (nt >= 3) {
+        if (strcasecmp(tok[2], "direct") != 0 || nt > 3) { out_add(o, "ERR usage: tempo [<bpm> [direct]]\n"); return; }
+        direct = 1;
+    }
+    const char* err = direct ? tempo_prop_setter() : tempo_setter();
+    if (err) { out_add(o, "ERR %s\n", err); return; }
+    uintptr_t tq = rd_ptr(cf + OFF_CF_QUEUES);
+    uintptr_t enq = tq + OFF_TQ_ENQUEUER;
+    uintptr_t vt = rd_ptr(enq);
+    char nm[128];
+    if (!tq || !class_of_vptr(vt, nm, sizeof nm) || strcmp(nm, "20LockingQueueEnqueuer") != 0) {
+        out_add(o, "ERR tempo queue not recognised\n");
+        return;
+    }
+    PostFn post = (PostFn)rd_ptr(vt + 8 * SLOT_POST);
+    Map* mp = map_of((uintptr_t)post);
+    if (!mp || !mp->x) { out_add(o, "ERR tempo queue not recognised\n"); return; }
+    TempoJob job = { tempo_job_invoke, tempo_job_manage, { cf, (float)v, direct } };
+    int ok = post((void*)enq, &job, (uintptr_t)&tempo_tag_anchor & ~(uintptr_t)3) & 0xff;
+    tempo_job_manage(1, &job.data, NULL);
+    if (!ok) { out_add(o, "ERR tempo queue full\n"); return; }
+    out_add(o, "OK queued bpm=%.3f%s\n", (double)(float)v, direct ? " direct" : "");
+}
+
 static void handle_line(char* line, Out* o)
 {
     char* tok[MAXTOK];
@@ -1066,6 +1271,7 @@ static void handle_line(char* line, Out* o)
     else if (strcasecmp(c, "STOP") == 0) cmd_stop(o, tok, nt);
     else if (strcasecmp(c, "LATENCY") == 0) cmd_latency(o, tok, nt);
     else if (strcasecmp(c, "WATCH") == 0) cmd_watch(o, tok, nt);
+    else if (strcasecmp(c, "TEMPO") == 0) cmd_tempo(o, tok, nt);
     else out_add(o, "ERR unknown command\n");
 }
 
@@ -1542,6 +1748,7 @@ static int exe_build_id_matches(void)
     uintptr_t base = 0;
     for (int i = 0; i < nmaps; ++i) if (strcmp(maps[i].path, exe) == 0) { base = maps[i].lo; break; }
     if (!base) return 0;
+    exe_base = base;
     unsigned char eh[64];
     if (!safe_read(base, eh, sizeof eh) || memcmp(eh, "\x7f" "ELF", 4) != 0) return 0;
     uint64_t phoff;
