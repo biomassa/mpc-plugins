@@ -7,6 +7,23 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- While the assign panel is open, knob 1 and knob 2 of each Q-Link bank on EXPR and FADERS scroll the PARAM list: knob 1 one row, knob 2 one page (9 rows) per step. While the panel is open, these knobs rest in the middle, and the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) uses Min 500 and Max 500. When the panel closes, the real Min and Max come back. A project saved while the panel is open keeps the real values.
+
+### Changed
+
+- The PARAM list of a plugin track shows only the parameters that the plugin reports as automatable. Display and setup parameters are not in the list (for example the waveform columns W1-W240 of driftLoop). This needs paramBridge 0.4.1 or later. With an older paramBridge, the list shows all parameters, as before.
+- LEARN finds only automatable plugin parameters (paramBridge 0.4.1 or later).
+- If a plugin has no automatable parameters, the PARAM list shows "no targets" below [none].
+- A slot that already has a parameter that is not automatable keeps it. The slot continues to work and shows the name of the parameter.
+- Fewer parameters can be automated: 77 (was 1910). Only the controls that change the sound or the playback are in the
+  MPC's automation list. The screen parameters (markers, touch areas, buttons, lists and texts), the navigation
+  knobs and the knobs that edit the selected note are no longer in the list. All parameters are still saved with the project.
+  The list is in the README (Parameters and automation).
+
 ## [0.3.0] - 2026-12-07
 
 ### Changed

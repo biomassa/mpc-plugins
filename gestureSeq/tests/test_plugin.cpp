@@ -381,6 +381,8 @@ int main()
         int tick = 0;
         p.testSetBridge(&g_fake);
         for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
+        p.setNormalised(GestureSeq::kTestMin0, 0.3f);   // X1 Min, set before the panel parks it (user 2026-12-12)
+        p.ctlTick(++tick);
         p.setNormalised(GestureSeq::kTestAsBtn0 + 0, 1.0f);   // X1
         p.ctlTick(++tick);
         p.setNormalised(GestureSeq::kTestLearn, 1.0f);
@@ -389,11 +391,12 @@ int main()
         CHECK(p.getInt(GestureSeq::kTestAsOn0) == 1 && p.testText(GestureSeq::kTestAsName0) == "P4", "LEARN took track 3's P4: '%s'",
               p.testText(GestureSeq::kTestAsName0).c_str());
         CHECK(p.getInt(GestureSeq::kTestLearn) == 0, "LEARN off after a move");
-        // UNLINK clears the target, keeps Min / Max
-        p.setNormalised(GestureSeq::kTestMin0, 0.3f);
+        // UNLINK clears the target, keeps Min / Max (Min is checked after the panel closes: it is parked while open)
         p.setNormalised(GestureSeq::kTestUnlink, 1.0f);
         p.ctlTick(++tick);
         CHECK(p.getInt(GestureSeq::kTestAsOn0) == 0 && p.testText(GestureSeq::kTestAsName0) == "-", "UNLINK clears X1");
+        p.setNormalised(GestureSeq::kTestAsOpen, 0.0f);
+        p.ctlTick(++tick);
         CHECK(p.getInt(GestureSeq::kTestUnlink) == 0 && std::fabs(p.getNormalised(GestureSeq::kTestMin0) - 0.3f) < 1e-6, "UNLINK back to 0, Min kept");
         CHECK(g_moves.empty(), "both moves seen");
     }
