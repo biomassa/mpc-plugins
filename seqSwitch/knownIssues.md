@@ -6,6 +6,8 @@
 - Not measured: the order in which the MPC processes the plugins in one audio block. With AT ONCE, a seq that the MPC processes before seqSwitch can switch one audio block later than the others (about 2.9 ms at 128 frames).
 - Not measured: the switch timing of the seqs at the bar line on the MPC.
 - CPU on the MPC is not measured.
+- Not known: what the MPC does with automation recorded before 0.2.0 on a parameter that can no longer be
+  automated. Not tested on the MPC.
 
 ## Bar line
 

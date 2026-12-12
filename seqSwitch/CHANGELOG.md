@@ -7,6 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+### Changed
+
+- Fewer parameters can be automated: 2 (was 5). Only the controls that change the sound or the playback are in the
+  MPC's automation list. The screen parameters (markers, touch areas, buttons, lists and texts) are no longer in the
+  list. All parameters are still saved with the project.
+  The list is in the README (Parameters and automation).
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

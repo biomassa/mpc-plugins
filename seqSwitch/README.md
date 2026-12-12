@@ -77,6 +77,11 @@ Run `skin/make_skin.py` after each change to the parameters or to `ui.json`. The
 
 The shared memory code is in `common/seq_bus.h`. The seqs use the same file.
 
+## Parameters and automation
+
+These parameters can be automated (2): Sequence, Timing.
+All other parameters are saved with the project, but are not in the MPC's automation list.
+
 ## CPU
 
 Not measured on the MPC. seqSwitch reads and writes a few values once per audio block.

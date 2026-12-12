@@ -27,6 +27,7 @@
 
 #include "mpc_plugin.h"
 #include "ssw_logic.h"
+#include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 
 #include <chrono>
 #include <cmath>
@@ -51,6 +52,8 @@ public:
         addParam(mpc::choiceParam("timing", "Timing", {"AT ONCE", "NEXT BAR"}, 1));
         addParam(mpc::intParam("playing", "Playing", 1, seqbus::kSeqs, 1));
         addParam(mpc::boolParam("waiting", "Waiting", false));
+        // automation targets (user 2026-12-12): Following, Playing and Waiting are screen parameters
+        keepauto::apply(params_, {"Sequence", "Timing"});
         logic_.id = (uint32_t)(((uintptr_t)this >> 4) ^ (uintptr_t)seqbus::nowNs()) | 1u;
         worker_ = std::thread([this] { run(); });
     }
