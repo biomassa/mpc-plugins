@@ -1,0 +1,17 @@
+{
+  "name": "gestureTwister",
+  "manufacturer": "blackdingus",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "BxGt",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Modulation",
+  "file32": "VST/gesturetwister-arm32.so",
+  "file64": "VST/gesturetwister-arm64.so",
+  "description": "Gesture looper for the Midi Fighter Twister: hold a knob to record its turns, release to loop them. Moves MPC parameters through paramBridge.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}
