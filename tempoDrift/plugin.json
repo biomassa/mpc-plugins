@@ -1,0 +1,17 @@
+{
+  "name": "tempoDrift",
+  "manufacturer": "blackdingus",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "BxTd",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Modulation",
+  "file32": "VST/tempodrift-arm32.so",
+  "file64": "VST/tempodrift-arm64.so",
+  "description": "Changes the MPC tempo over a looping timeline of marks or a drawn curve, with drift / LFO shapes or a macro knob, through paramBridge.",
+  "author": "blackdingus",
+  "url": "",
+  "license": "MIT"
+}

@@ -1,0 +1,161 @@
+{
+  "kit": "amber",
+  "qlinkGroups": "rows",
+  "pages": [
+    {
+      "name": "MARKS",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Mark BPM",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "Position",
+          "widget": "knob"
+        },
+        "empty"
+      ]
+    },
+    {
+      "name": "CURVE",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Fill M",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "Smooth",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "DRIFT",
+      "controls": [
+        {
+          "param": "Centre M",
+          "widget": "knob"
+        },
+        {
+          "param": "Depth M",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "Rate",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "Phase",
+          "widget": "knob"
+        },
+        {
+          "param": "Shape Param",
+          "widget": "knob",
+          "polarity": "unipolar"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
+      ]
+    },
+    {
+      "name": "MACRO",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Low M",
+          "widget": "knob"
+        },
+        {
+          "param": "High M",
+          "widget": "knob"
+        },
+        {
+          "param": "Glide",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
+      ]
+    },
+    {
+      "name": "SETUP",
+      "controls": [
+        {
+          "param": "Length",
+          "widget": "knob"
+        },
+        {
+          "param": "Snap",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "View Low M",
+          "widget": "knob"
+        },
+        {
+          "param": "View High M",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
+      ]
+    }
+  ]
+}
