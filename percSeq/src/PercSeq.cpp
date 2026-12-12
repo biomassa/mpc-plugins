@@ -28,6 +28,7 @@
 #include "perc_engine.h"
 #include "../../common/alsa_out.h"
 #include "../../common/rt_util.h"
+#include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 #include "../../common/param_bridge_api.h"
 #include "../../common/seq_bus.h"
 
@@ -153,7 +154,8 @@ enum ParamIndex
     // (2 corners x horizontal arm x, y and vertical arm x, y)
     kTool, kSelAll, kSelDel, kSelUndo, kSelDup, kSelText,
     kMarkX0, kBoxX0 = kMarkX0 + kShown,
-    kNumParams = kBoxX0 + 8
+    kPrPage = kBoxX0 + 8,   // user 2026-12-12: PARAM list scroll by a page
+    kNumParams
 };
 constexpr int kFirstEdit = kGroup, kLastEdit = kCCRest;
 // direct-params: parameter index of lock k (0-3 kept from 1.3, 4-7 appended)
@@ -468,6 +470,16 @@ public:
         for (int j = 0; j < kShown; ++j) disp(num("markx", j), num("Mark X ", j), 0);
         for (int k = 0; k < 2; ++k)
             for (const char* a : {"hx", "hy", "vx", "vy"}) disp("box" + std::to_string(k + 1) + a, "Box " + std::to_string(k + 1) + " " + a, 0);
+        addParam(mpc::floatParam ("prpage",   "Param Page", 0, 1, 0.5f, "", 4));   // user 2026-12-12: one page per step
+        // automation targets: the Q-Link controls without navigation and note/hit editing (user 2026-12-12);
+        // screen markers, touch pads, buttons and texts are not automatable
+        keepauto::apply(params_, {
+            "Group", "Pad # Note", "Out Ch", "PTN Count", "Reset", "MIDI Note", "Velocity", "Rate", "Steps",
+            "Range Start", "Range End", "Direction", "Swing", "CC Rest", "Sequence",
+            "Op #", "Prob #", "PTN #", "Amount #", "Row #", "Rate Mode", "Ratio", "Fine", "Lock #",
+            "Lane Steps", "Lane Rate", "Lane Mode", "Lane Ratio", "Lane Fine", "Lane Dir", "Rest",
+            "Max Steps", "Restart", "Restart Rate", "Drum Track",
+        });
 
         if (numParams() != kNumParams) std::abort();   // the index layout and the parameter list must match
         for (auto& f : notify_) f.store(false);
@@ -553,7 +565,7 @@ public:
             // selection phase: a project saved with a selection or a box restores their marks; nothing is
             // selected after a load, so these are written as computed
             for (int i = kMarkX0; i < kNumParams; ++i)   // the x values only: a parked x hides the picture
-                if ((i < kBoxX0 || (i - kBoxX0) % 2 == 0) && getNormalised(i) != computed_[i]) { setNormalised(i, computed_[i]); lastSeen_[i] = computed_[i]; textNotify(i); }
+                if (i != kPrPage && (i < kBoxX0 || (i - kBoxX0) % 2 == 0) && getNormalised(i) != computed_[i]) { setNormalised(i, computed_[i]); lastSeen_[i] = computed_[i]; textNotify(i); }
             for (int i : {(int)kSelAll, (int)kSelText})
                 if (getNormalised(i) != computed_[i]) { setNormalised(i, computed_[i]); lastSeen_[i] = computed_[i]; textNotify(i); }
         }
@@ -849,8 +861,8 @@ public:
                 return true;
             }
             case kAsHint:   // user 2026-11-28: the MPC's numbering (page x 4 + knob; LOCK 15 seen by the user)
-                if (choiceAt(kAsOpen) == 0) out = "Q-Link 5: TRACK, Q-Link 9: PARAM";
-                else out = choiceAt(kAsSlot) < 4 ? "Q-Link 14: scroll, Q-Link 3: Target" : "Q-Link 15: scroll, Q-Link 11: Target";   // 2026-11-29 (user)
+                if (choiceAt(kAsOpen) == 0) out = "Q-Link 5: TRACK, Q-Link 9: PARAM, Q-Link 10: PAGE";   // page: user 2026-12-12
+                else out = choiceAt(kAsSlot) < 4 ? "Q-Link 14: scroll, Q-Link 13: page, Q-Link 3: Target" : "Q-Link 15: scroll, Q-Link 14: page, Q-Link 11: Target";
                 return true;
             case kLaneName:
             {
@@ -859,9 +871,9 @@ public:
                 out = ls > 0 ? targetName(slotMirror_[ls - 1]) : std::string();
                 return true;
             }
-            case kTrQS: case kPrQS:   // user 2026-11-28: the first shown row / the entries
+            case kTrQS: case kPrQS: case kPrPage:   // user 2026-11-28: the first shown row / the entries
             {
-                const bool pr = index == kPrQS;
+                const bool pr = index != kTrQS;
                 const int n = (pr ? prCount_ : trCount_).load();
                 out = std::to_string(std::min(n, (pr ? prScroll_ : trScroll_).load() + 1)) + " / " + std::to_string(n);
                 return true;
@@ -2147,6 +2159,13 @@ private:
         const std::string& ty = trackType_[std::max(1, std::min(64, asTrackKnob_)) - 1];
         return ty.empty() || ty == "drum" || ty == "plugin" ? std::string() : ty;
     }
+    // user 2026-12-11: a plugin with parameters, none of them automatable: '[none]' + a 'no targets' row (under asMutex_)
+    bool noTargets(const std::vector<int>& e) const
+    {
+        if (!e.empty() || instOfKnob(asTargetKnob_) != 256) return false;
+        const int ti = std::max(1, std::min(64, asTrackKnob_)) - 1;
+        return ti < (int)plugAutoAll_.size() && !plugAutoAll_[ti].empty();
+    }
     void paramEntries(std::vector<int>& out) const
     {
         out.clear();
@@ -2156,7 +2175,9 @@ private:
         {
             const int ti = std::max(1, std::min(64, asTrackKnob_)) - 1;
             const int n = ti < (int)plugNamesAll_.size() && !plugNamesAll_[ti].empty() ? (int)plugNamesAll_[ti].size() : 256;
-            for (int i = 0; i < n; ++i) out.push_back(i);
+            const std::vector<uint8_t>* fl = ti < (int)plugAutoAll_.size() ? &plugAutoAll_[ti] : nullptr;
+            for (int i = 0; i < n; ++i)
+                if (!fl || i >= (int)fl->size() || (*fl)[i]) out.push_back(i);   // only automatable parameters (user 2026-12-11)
             return;
         }
         if (!pb_) return;
@@ -2194,12 +2215,13 @@ private:
         paramEntries(e);
         const int k = prScroll_.load() + r;   // shown entry: 0 = [none], k = e[k - 1]
         if (k == 0) return "[none]";
+        if (k == 1 && noTargets(e)) return "no targets";
         if (k - 1 >= (int)e.size()) return "";
         return paramText(e[k - 1]);
     }
     void listsNotify()
     {
-        notify_[kTrQS].store(true); notify_[kPrQS].store(true);
+        notify_[kTrQS].store(true); notify_[kPrQS].store(true); notify_[kPrPage].store(true);
         for (int r = 0; r < kTrRows; ++r) notify_[trRowIdx(r)].store(true);
         for (int r = 0; r < kPrRows; ++r) notify_[prRowIdx(r)].store(true);
         notifyPending_ = true;
@@ -2387,6 +2409,18 @@ private:
             for (int k = 0; k < 4; ++k) setDisp(kLaneMark0 + k, slotTarget(w, k).on() ? 1.0f : 0.0f);
             for (int k = 0; k < 2; ++k) setDisp(kOpMark0 + k, slotTarget(w, 12 + k).on() ? 1.0f : 0.0f);
             if (ls != lastLaneSel_) { lastLaneSel_ = ls; textNotify(kLaneName); }
+        }
+        if (getNormalised(kPrPage) != lastSeen_[kPrPage])   // user 2026-12-12: Param Page, one page (the shown rows) per Q-Link step
+        {
+            const float v = getNormalised(kPrPage);
+            lastSeen_[kPrPage] = v;
+            if (v != 0.5f)
+            {
+                const int count = prCount_.load();
+                prScroll_.store(std::max(0, std::min(std::max(0, count - kPrRows), prScroll_.load() + (v > 0.5f ? 1 : -1) * kPrRows)));
+                echo(kPrPage, 0.5f);
+                listsNotify();
+            }
         }
         for (int i = kTrQS; i < kLockName0; ++i)
         {
@@ -4100,8 +4134,9 @@ private:
         lwTgt_ = tgt; lwTrk_ = trk; lwPop_ = pop; lwGen_ = gen; lwSig_ = sg;
         std::vector<int> e;
         bool special;
-        { std::lock_guard<std::mutex> l(asMutex_); paramEntries(e); special = !unmeasuredType().empty(); }
-        const int count = special ? 1 : (int)e.size() + 1;   // + [none]
+        bool noTg;
+        { std::lock_guard<std::mutex> l(asMutex_); paramEntries(e); special = !unmeasuredType().empty(); noTg = noTargets(e); }
+        const int count = special ? 1 : (int)e.size() + 1 + (noTg ? 1 : 0);   // + [none] (+ the 'no targets' row)
         int hi = special ? -1 : 0;
         if (special && sigOn_.load() && sigMode_.load() == 1 && sigTrack_.load() == trk)   // user 2026-11-29: the LEARN-only row amber
         {
@@ -4129,7 +4164,7 @@ private:
         trScroll_.store(clampS(ts, kTrRows, pop));
         for (int r = 0; r < kTrRows; ++r) notify_[trRowIdx(r)].store(true);
         for (int r = 0; r < kPrRows; ++r) notify_[prRowIdx(r)].store(true);
-        notify_[kTrQS].store(true); notify_[kPrQS].store(true);
+        notify_[kTrQS].store(true); notify_[kPrQS].store(true); notify_[kPrPage].store(true);
     }
     // direct-params (worker thread): LEARN polling and the name caches of the ASSIGN page
     void assignWork()
@@ -4171,6 +4206,7 @@ private:
         const int n = pb_->track_count();
         std::array<std::string, 64> tt, ty64;
         std::vector<std::vector<std::string>> names(64);
+        std::vector<std::vector<uint8_t>> autoFl(64);   // API 4: 1 = automatable; empty = unknown (show all)
         int plugTracks = 0;
         for (int i = 0; i < 64; ++i)
         {
@@ -4182,10 +4218,12 @@ private:
             const int np = pb_->plug_param_count(i + 1);
             if (np > 0) ++plugTracks;
             for (int k = 0; k < np && k < 4096; ++k) { char nm[64] = {0}; pb_->plug_param_name(i + 1, k, nm, sizeof nm); names[i].emplace_back(nm); }
+            if (pb_->version >= 4)   // only automatable parameters are targets (user 2026-12-11); -1 (unknown) counts as yes
+                for (int k = 0; k < np && k < 4096; ++k) autoFl[i].push_back(pb_->plug_param_automatable(i + 1, k) != 0 ? 1 : 0);
         }
         char st[64];
         std::snprintf(st, sizeof st, "populated: %d tracks, %d plugins", n, plugTracks);
-        { std::lock_guard<std::mutex> l(asMutex_); trackText_ = tt; trackType_ = ty64; plugNamesAll_.swap(names); asStatus_ = st; populatedTracks_ = std::min(64, n); ++populateGen_; }
+        { std::lock_guard<std::mutex> l(asMutex_); trackText_ = tt; trackType_ = ty64; plugNamesAll_.swap(names); plugAutoAll_.swap(autoFl); asStatus_ = st; populatedTracks_ = std::min(64, n); ++populateGen_; }
         popGenA_.fetch_add(1);   // user 2026-11-29: the audio thread re-checks Target (track types are known now)
         for (int r = 0; r < kTrRows; ++r) notify_[trRowIdx(r)].store(true);
         for (int r = 0; r < kPrRows; ++r) notify_[prRowIdx(r)].store(true);
@@ -4396,6 +4434,7 @@ private:
     std::array<std::string, 64> trackType_;   // POPULATE: drum, plugin, keygroup, midi, cv, audio
     int lastDrumTgt_[16] = {};   // per slot: the last pad / Prog target before a plugin track was picked
     std::vector<std::vector<std::string>> plugNamesAll_;   // plugin parameter names per track (POPULATE)
+    std::vector<std::vector<uint8_t>> plugAutoAll_;         // per track: 1 = automatable (POPULATE, API 4); empty = show all
     std::atomic<bool> populateReq_{false};
     std::string asStatus_;
     int asTargetKnob_ = 0, asTrackKnob_ = 1, asParamKnob_ = 0, populatedTracks_ = 0;

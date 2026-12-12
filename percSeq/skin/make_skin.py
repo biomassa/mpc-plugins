@@ -820,6 +820,18 @@ def main():
     # 1.3: the host simulator lists choices that look like numbers as a float; the ratio list (src/perc_model.h)
     for nm in ("Ratio", "Lane Ratio"):
         choices[nm] = choices[nm] or RATIOS
+    # Op 1-4 and PTN 1-4 show "-" while no hit is selected (12d), so the host simulator's dump finds no choices for
+    # them: rebuild the lists as the plugin's constructor does (src/perc_model.h: opInfo in kOpOrder, ptnOf)
+    model = open(os.path.join(PROJECT, "src", "perc_model.h")).read()
+    enum = re.search(r"enum Op : int\s*\{(.*?)kNumOps", model, re.S).group(1)
+    op_ids = [t.strip().split("=")[0].strip() for t in enum.split(",") if t.strip()]
+    op_name = dict(zip(op_ids, re.findall(r'\{"([^"]*)", -?\d+, -?\d+, -?\d+, U_', model)))
+    order = re.search(r"kOpOrder\[kNumOps\] = \{(.*?)\};", model, re.S).group(1)
+    op_names = [op_name[t.strip()] for t in order.split(",") if t.strip()]
+    ptn_names = ["always"] + [f"{a}:{b}" for b in range(2, 9) for a in range(1, b + 1)]
+    for n in range(1, 5):
+        choices[f"Op {n}"] = choices[f"Op {n}"] or op_names
+        choices[f"PTN {n}"] = choices[f"PTN {n}"] or ptn_names
     ui = json.load(open(os.path.join(PROJECT, "ui.json")))
     global TGT_ON
     TGT_ON = f"IndexedEnabling/1/2/{prm('Target On')}"
@@ -885,6 +897,7 @@ def main():
                 for i in range(4):   # a thin amber line under each assigned lane pad
                     fields.append(vise(image(f"lanemark{i + 1}", "ffd9a64d", f"{LX + 74 * (i + 1)} 56 70 3"), [f"IndexedEnabling/1/2/{prm(f'Lane Mark {i + 1}')}"]))
                 set_q(name, 7, P["Param Scroll"])
+                set_q(name, 3, P["Param Page"])   # user 2026-12-12: MPC Q-Link 13 pages the panel's PARAM
                 set_q(name, 8, P["Target"])   # 2026-11-29 (user): MPC Q-Link 3 drives the panel's Target
             if name == "LOCK":   # 2026-11-28 (user): ASSIGN right of each short Lock fader; Q-Link 8 scrolls the panel's PARAM
                 lock_short(t)
@@ -898,6 +911,7 @@ def main():
                     fields.append(vise(button(f"lockasa{k + 1}", prm(f"Lock Assign {k + 1}"), "psq_asgn_on.png", "psq_asgn_on.png", 1, 1, r), [on]))
                     fields.append(value_label(f"lockname{k + 1}", prm(f"Lock Name {k + 1}"), f"{x + 15} {y + 97} 248 34", 28))
                 set_q(name, 11, P["Param Scroll"])
+                set_q(name, 7, P["Param Page"])   # user 2026-12-12: MPC Q-Link 14 pages the panel's PARAM
                 set_q(name, 10, P["Target"])   # 2026-11-29 (user): MPC Q-Link 11 drives the panel's Target
             if name == "ROW":
                 fields += row_pads()
@@ -917,6 +931,7 @@ def main():
                 fields += lists.text_button(f"t{P['All Rows']}", P["All Rows"], "ALL ROWS", 7)
                 set_q(name, 1, P["Track Scroll"])   # 2026-11-28 (user): Q-Links scroll, only a touch selects
                 set_q(name, 2, P["Param Scroll"])
+                set_q(name, 6, P["Param Page"])   # user 2026-12-12: MPC Q-Link 10 pages PARAM
                 slots |= {1, 2, 5, 6, 9, 10, 13, 14}
             if name == "SETUP":   # COPY, PASTE, CLEAR of the edited sequence (PASTE, CLEAR: touch twice)
                 for k, pname, label in ((4, "Copy", "COPY"), (8, "Paste", "PASTE"), (12, "Clear Seq", "CLEAR")):

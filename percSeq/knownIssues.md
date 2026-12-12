@@ -37,6 +37,8 @@
 - Q-Links that seem stuck (on every page, mostly just after a page change, a turn changes nothing for a while, then the knob works): cause unknown. A trace on the MPC (after the plugin was removed and added again) showed every turn arriving at percSeq at once, on every page tested (HIT, SEQ, CHANCE, LANE, LOCK; 21 parameters, about 1,700 writes), and the user saw no dead knobs in that test. Not proven: that the old Q-Link assignments in the project caused it. If it comes back: note the page and knob and whether the plugin was added again after the update. A desktop sweep set each of the 88 Q-Link parameters one step up and down, stopped and playing: all held, except intended limits: Row does not move a hit to a row where it does not fit; Amount stays 0 for an operation without an amount; Clear Ops is a button. Not yet known which page and knob, and whether the project still has the Q-Link assignments from before the Q-Link redesign of 1.4.0 (remove the plugin and add it again).
 - Not known: the default pad notes of a new drum track, and if the "Chromatic C1" pad note map starts at note 36.
 - CPU on the MPC is not measured. Host simulator (desktop): about 0.5 % of a block with hits in all 16 rows.
+- Not known: what the MPC does with automation recorded before 2.2.0 on a parameter that can no longer be
+  automated. Not tested on the MPC.
 
 ## SMP REV and CC
 

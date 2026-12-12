@@ -284,11 +284,11 @@ How to assign (the panel and the sub-page work the same):
 1. Touch POPULATE once (again after you add a track or a plugin). It loads the track and parameter names.
 2. Touch a track in the TRACK list. This only shows its parameters in the PARAM list; it does not change the assignment. A plugin track sets Target to Plug. A drum track sets Target back to the last pad or Prog target of the slot.
 3. For a drum track, set Target: a pad (A01-H16) or Prog.
-4. Touch a parameter in the PARAM list. This assigns it (Mode Off becomes Fixed). Touch [none] at the top of the list to remove the assignment.
+4. Touch a parameter in the PARAM list. This assigns it (Mode Off becomes Fixed). Touch [none] at the top of the list to remove the assignment. On a plugin track, the PARAM list shows only the parameters that the plugin reports as automatable. "no targets": the plugin has no automatable parameters.
 5. Or touch LEARN, then move the parameter on the MPC (a Q-Link, or a control on the screen). The plugin takes the first parameter that changes.
 6. X closes the panel.
 
-The lists: tap a row to pick it; drag a list up or down with the finger to move it row by row; the grey bar at the right shows which part of the list you see. The picked track and the assigned parameter have an amber background. Q-Links scroll the lists one row per step and select nothing: on the ASSIGN sub-page, Q-Link column 2 (top) scrolls TRACK and column 3 (top) scrolls PARAM; in the panel, Q-Link 12 (LANE) or Q-Link 8 (LOCK) scrolls PARAM.
+The lists: tap a row to pick it; drag a list up or down with the finger to move it row by row; the grey bar at the right shows which part of the list you see. The picked track and the assigned parameter have an amber background. Q-Links scroll the lists one row per step and select nothing: on the ASSIGN sub-page, Q-Link column 2 (top) scrolls TRACK and column 3 (top) scrolls PARAM; in the panel, Q-Link 12 (LANE) or Q-Link 8 (LOCK) scrolls PARAM. A second Q-Link moves PARAM by a page (10 rows) per step: MPC Q-Link 13 (LANE panel), MPC Q-Link 14 (LOCK panel), MPC Q-Link 10 (ASSIGN sub-page).
 
 Mode: Off removes the assignment. Fixed and Row Pad change an assigned slot; an empty slot waits for a PARAM touch. Row Pad: the target follows the pad of each row on the Drum Track (SETUP). All Rows copies the slot's target to every row.
 
@@ -359,6 +359,11 @@ Each lane has an operation (Op), a probability (Prob), a pattern (PTN) and an am
 - SND NEXT looks at the next hit start of each row forward in its play range. It does not look at Direction, jumps or chance operations.
 
 Assign the targets of SMP REV and CC on CHANCE > ASSIGN (see MPC parameters with paramBridge).
+
+## Parameters and automation
+
+These parameters can be automated (69): Group, Pad 1-16 Note, Out Ch, PTN Count, Reset, MIDI Note, Velocity, Rate, Steps, Range Start, Range End, Direction, Swing, CC Rest, Sequence, Op 1-4, Prob 1-4, PTN 1-4, Amount 1-4, Row 1-16, Rate Mode, Ratio, Fine, Lock 1-8, Lane Steps, Lane Rate, Lane Mode, Lane Ratio, Lane Fine, Lane Dir, Rest, Max Steps, Restart, Restart Rate, Drum Track.
+All other parameters are saved with the project, but are not in the MPC's automation list.
 
 ## CPU
 

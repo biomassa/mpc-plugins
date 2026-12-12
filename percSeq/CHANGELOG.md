@@ -7,6 +7,23 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-11
+
+### Added
+
+- A second Q-Link moves the PARAM list by a page (10 rows) per step: MPC Q-Link 13 in the LANE panel, MPC Q-Link 14 in the LOCK panel, MPC Q-Link 10 on the ASSIGN sub-page. The hints show it. New parameter at the end: Param Page.
+
+### Changed
+
+- The PARAM list of a plugin track shows only the parameters that the plugin reports as automatable. Display and setup parameters are not in the list (for example the waveform columns W1-W240 of driftLoop). This needs paramBridge 0.4.1 or later. With an older paramBridge, the list shows all parameters, as before.
+- LEARN finds only automatable plugin parameters (paramBridge 0.4.1 or later).
+- If a plugin has no automatable parameters, the PARAM list shows "no targets" below [none].
+- A slot that already has a parameter that is not automatable keeps it. The slot continues to work and shows the name of the parameter.
+- Fewer parameters can be automated: 69 (was 1862). Only the controls that change the sound or the playback are in the
+  MPC's automation list. The screen parameters (markers, touch areas, buttons, lists and texts), the navigation
+  knobs and the knobs that edit the selected hit are no longer in the list. All parameters are still saved with the project.
+  The list is in the README (Parameters and automation).
+
 ## [2.1.0] - 2026-12-06
 
 ### Added
