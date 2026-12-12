@@ -42,6 +42,7 @@
 #include "../../common/alsa_out.h"
 #include "../../common/alsa_in.h"
 #include "../../common/rt_util.h"
+#include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 #include "../../common/finger_list.h"
 #include "../../common/scale_files.h"   // 0.3.0: the lists (built-in 12-EDO / Linear first)
 #include "../../common/param_bridge_api.h"
@@ -244,6 +245,14 @@ public:
         slotParams(kOldSlots, kSlots);                                            // R1, R2 (0.2.0)
         disp("scname", "Scale Name");                                             // 0.3.0
         disp("mpname", "Mapping Name");
+        // automation targets: the Q-Link controls (user 2026-12-12); the assign panel, the lists, the touch
+        // pads and the texts are not automatable
+        keepauto::apply(params_, {
+            "Velocity", "Root", "Root Tune", "Bend Up", "Bend Down", "Curve", "Voices", "First Track", "Scale",
+            "Mapping", "X# Min", "Y# Min", "Z# Min", "F#.# Min", "X# Max", "Y# Max", "Z# Max", "F#.# Max",
+            "R# Min", "R# Max", "F# CC", "Smooth", "Pattern", "Primes", "Harm", "Subharm", "Bottom-Left",
+            "Row Offset", "Input",
+        });
 
         for (auto& n : notify_) n.store(false);
         for (auto& r : replyVal_) r.store(-1);
@@ -499,10 +508,28 @@ public:
         for (const std::string* s : {&scaleName_, &scaleText_, &mapName_, &mapText_}) putStr(out, *s);
         out.push_back((uint8_t)kSlots);
         for (const Slot& s : slots_) { put32(out, (uint32_t)s.inst); put32(out, (uint32_t)s.id); putStr(out, s.name); }
+        if (parked_.load())   // user 2026-12-12: saved while the assign panel is open: the real Min / Max of the parked knobs
+        {
+            for (int j = 0; j < kParkSlots; ++j) { put32(out, (uint32_t)parkMin_[j].load()); put32(out, (uint32_t)parkMax_[j].load()); }
+            out.insert(out.end(), {'P', 'R', 'K', '1'});
+        }
     }
 
     void loadExtraState(const uint8_t* data, size_t size) override
     {
+        // user 2026-12-12: a state saved while the assign panel was open ends with the real Min / Max of the parked knobs
+        {
+            const size_t n = 8 * (size_t)kParkSlots + 4;
+            const bool has = size >= n && std::memcmp(data + size - 4, "PRK1", 4) == 0;
+            for (int j = 0; has && j < kParkSlots; ++j)
+            {
+                size_t p = size - n + (size_t)(8 * j);
+                uint32_t a = 0, b = 0;
+                get32(data, size, p, a); get32(data, size, p, b);
+                loadMin_[j].store(std::min((int)a, kValMax)); loadMax_[j].store(std::min((int)b, kValMax));
+            }
+            parkLoad_.store(has ? 1 : 2);
+        }
         if (size < 4 || std::memcmp(data, "SMP1", 4) != 0) return;
         size_t pos = 4;
         std::string parts[4];
@@ -904,6 +931,41 @@ private:
             statusAssign();
         }
         for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
+        // user 2026-12-12: while the assign panel is open, knob 1 (Min) and knob 2 (Max) of the first slot of each row
+        // (X1, Y1, Z1, R1, F1.1-F8.1) rest in the middle and scroll the PARAM list: knob 1 one row, knob 2 one page per
+        // step. The real Min / Max come back when the panel closes.
+        if (const int pl = parkLoad_.exchange(0); pl == 1)   // a state saved while parked: its real values
+        {
+            for (int j = 0; j < kParkSlots; ++j) { parkMin_[j].store(loadMin_[j].load()); parkMax_[j].store(loadMax_[j].load()); }
+            parked_.store(true);
+        }
+        else if (pl == 2) parked_.store(false);   // any other state: its values are the real ones
+        const bool open = getInt(kAsOpen) == 1;
+        if (open != parked_.load())
+        {
+            for (int j = 0; j < kParkSlots; ++j)
+            {
+                const int s = 2 * j;
+                if (open) { parkMin_[j].store(getInt(minIdx(s))); parkMax_[j].store(getInt(maxIdx(s))); }
+                echo(minIdx(s), (float)(open ? kParkMid : parkMin_[j].load()));
+                echo(maxIdx(s), (float)(open ? kParkMid : parkMax_[j].load()));
+                slotDirty_[s] = textsDirty_ = true;
+            }
+            parked_.store(open);
+        }
+        if (open)
+            for (int s = 0; s < kSlots; s += 2)
+                for (int k = 0; k < 2; ++k)
+                {
+                    const int i = k == 0 ? minIdx(s) : maxIdx(s);
+                    const int v = getInt(i);
+                    if (v == kParkMid) continue;
+                    echo(i, (float)kParkMid);
+                    std::lock_guard<std::mutex> l(textMutex_);
+                    pr_.scroll += (v > kParkMid ? 1 : -1) * (k == 0 ? 1 : kPrRows);
+                    pr_.clampScroll();
+                    listsDirty_ = true;
+                }
         for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) slotDirty_[s] = textsDirty_ = true; }
         if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
     }
@@ -999,12 +1061,17 @@ private:
             if (plug && std::strcmp(pn, "(empty)") == 0) e.push_back({-1, -1, "empty"});
             else if (plug && np < 0) e.push_back({-1, -1, "built-in: use LEARN"});   // MPC built-in synth: no names (user 2026-12-01)
             else if (np > 0)
+            {
                 for (int k = 0; k < np && k < 4096; ++k)
                 {
+                    // only automatable parameters are targets (user 2026-12-11); API 3 or -1 (unknown): shown
+                    if (pb_->version >= 4 && pb_->plug_param_automatable(first, k) == 0) continue;
                     char nm[64] = {0};
                     pb_->plug_param_name(first, k, nm, sizeof nm);
                     e.push_back({PB_INST_PLUG, PB_PLUG_ID_BASE + k, nm});
                 }
+                if (e.empty()) e.push_back({-1, -1, "no targets"});   // user 2026-12-11: no automatable parameter
+            }
             else if (std::strcmp(ty, "drum") == 0)
                 for (int i = 0; i < pb_->param_table_count(); ++i)
                 {
@@ -1467,6 +1534,12 @@ private:
     // file lists (constant after construction)
     std::vector<scales::Entry> scales_, maps_;   // 0.3.0: entry 0 = the built-in 12-EDO / Linear
     bool haveFolder_ = false;
+    // user 2026-12-12: the parked knobs (knob 1 / 2 of each row while the assign panel is open): their real Min / Max,
+    // also written into a state saved meanwhile. parkLoad_: 1 = a loaded state was parked (loadMin_ / loadMax_), 2 = not
+    static constexpr int kParkSlots = kSlots / 2, kParkMid = kValMax / 2;
+    std::atomic<bool> parked_{false};
+    std::atomic<int> parkLoad_{0};
+    std::atomic<int> parkMin_[kParkSlots], parkMax_[kParkSlots], loadMin_[kParkSlots], loadMax_[kParkSlots];
     std::atomic<bool> stateLoaded_{false};   // 0.3.0: a state load: the restored knob values do not pick
 
     // tables: written by the control thread, read by the audio thread

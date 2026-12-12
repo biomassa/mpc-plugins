@@ -102,7 +102,7 @@ Press FADERS a third time for **CC OUT**: F1 CC .. F8 CC, the CC number that eac
 ### Assign panel
 
 - **PARAM** list: the parameters of the track of voice 1. Touch a row to assign it. "[none]" removes the target.
-  - Plugin tracks: the parameters of the plugin.
+  - Plugin tracks: the parameters that the plugin reports as automatable. "no targets": the plugin has none.
   - Drum tracks: the program parameters.
   - Built-in MPC synths: "built-in: use LEARN".
   - Other tracks (keygroup, CV ...): use LEARN.
@@ -111,7 +111,7 @@ Press FADERS a third time for **CC OUT**: F1 CC .. F8 CC, the CC number that eac
 - **UNLINK**: removes the target of the slot (as "[none]"). Min and Max stay.
 - **POPULATE**: reads the track and parameter names again (for example after you change a plugin).
 - The status text shows the target, "no target", or "LEARN: move a parameter".
-- **X** closes the panel. Drag the PARAM list to scroll it.
+- **X** closes the panel. Drag the PARAM list to scroll it, or turn knob 1 (one row) or knob 2 (one page, 9 rows) of a Q-Link bank. While the panel is open, the first slot of each row uses Min 500 and Max 500; the real values come back when the panel closes.
 
 ## Voices
 
@@ -154,6 +154,11 @@ Without paramBridge:
 
 - scalaMPE writes a target at most one time each 10 ms (100 times per second), and only when the value changes. With Smooth, a new value is reached in steps over the Smooth time.
 - A slot writes nothing until its source sends a value (a note for X, Y, Z; a note-off for R; a fader move for the faders). Thus loading a project does not change the target parameters.
+
+## Parameters and automation
+
+These parameters can be automated (74): Velocity, Root, Root Tune, Bend Up, Bend Down, Curve, Voices, First Track, Scale, Mapping, X/Y/Z/R 1-2 Min and Max, F1.1-F8.2 Min and Max, F1-F8 CC, Smooth, Pattern, Primes, Harm, Subharm, Bottom-Left, Row Offset, Input.
+All other parameters are saved with the project, but are not in the MPC's automation list.
 
 ## CPU
 
