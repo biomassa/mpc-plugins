@@ -61,3 +61,5 @@
   after the change.
 - The output port is not part of the official SDK host contract.
   A future MPC OS can change this behavior.
+- Not known: what the MPC does with automation recorded before 1.4.0 on a parameter that can no longer be
+  automated. Not tested on the MPC.

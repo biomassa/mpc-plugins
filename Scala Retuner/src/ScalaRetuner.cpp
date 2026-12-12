@@ -49,6 +49,7 @@
 #include "../../common/alsa_out.h"
 #include "../../common/scale_files.h"   // the shared tuning folder /storage/Scales (1.3.0)
 #include "../../common/finger_list.h"   // the SCALE / MAPPING lists (1.3.0)
+#include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 
 #include <algorithm>
 #include <cctype>
@@ -238,6 +239,12 @@ public:
         addParam(mpc::floatParam("mpname", "Mapping Name", 0.0f, 1.0f, 0.0f, "", 2));
         listParams("sc", "Scale", kScRows);
         listParams("mp", "Mapping", kMpRows);
+        // automation targets: the tuning and output controls (user 2026-12-12); the pitch grid, the lists,
+        // the touch pads and the texts are not automatable
+        keepauto::apply(params_, {
+            "Velocity", "Scale", "Mapping", "Root", "Root Tune", "Bend Up", "Bend Down", "Curve", "First Ch",
+            "Voices", "In Bend",
+        });
 
         addProgram("Keygroups ch1-4",  {100, 1, 1, 60, 0, 24, 24, 0, 1, 4, 2});
         addProgram("OPx-4 ch1-4",      {100, 1, 1, 60, 0, 24, 24, 1, 1, 4, 2});

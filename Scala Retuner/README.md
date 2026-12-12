@@ -109,6 +109,11 @@ and .kbm files there. Scala Retuner reads the list when it loads.
 | ji_7.scl | 7-limit just intonation interpretation of 7-tET (Manuel Op de Coul). |
 | 31edo.kbm | Scale degree 0 on MIDI note 60, 261.63 Hz. |
 
+## Parameters and automation
+
+These parameters can be automated (11): Velocity, Scale, Mapping, Root, Root Tune, Bend Up, Bend Down, Curve, First Ch, Voices, In Bend.
+All other parameters are saved with the project, but are not in the MPC's automation list.
+
 ## CPU
 
 - The plugin does no work for each audio sample.
