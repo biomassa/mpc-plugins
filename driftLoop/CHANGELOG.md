@@ -7,6 +7,21 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-12
+
+### Fixed
+
+- With SYNC ON, an LFO that is OFF now shows the SYNC division in its picture, not the free RATE. The picture no longer
+  changes with the tempo.
+
+## [0.6.0] - 2026-12-11
+
+### Changed
+
+- Fewer parameters can be automated: 510 (was 997). The setup, the pad notes, the sample choice, Pad, Re-entry, the
+  MOD destinations, the points of the MOD envelopes and some switches are no longer in the MPC's automation list. They
+  are still saved with the project. The list is in the README (Parameters and automation).
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

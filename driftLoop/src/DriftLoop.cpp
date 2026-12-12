@@ -613,6 +613,7 @@ public:
         }
         for (int k = 0; k < 2; ++k) addDisp(mpc::intParam(("l" + std::to_string(k + 1) + "spname").c_str(), ("L" + std::to_string(k + 1) + " SP Name").c_str(), 0, 100000, 0));
         addDisp(mpc::choiceParam("shapelist", "Shape List", {"Off", "On"}, 0));
+        limitAutomation();
 #ifdef DL_MEASURE
         mCt_[1] = nowMs();   // parameters added
 #endif
@@ -1319,7 +1320,7 @@ private:
         info.name = "driftLoop";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'D', 'l');
-        info.version = 500;   // 0.5.0
+        info.version = 601;   // 0.6.1
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -1350,6 +1351,47 @@ private:
             for (int k = numParams() - kVF; k < numParams(); ++k) params_[(size_t)k].automatable = false;
     }
     void addDisp(mpc::Param p) { p.automatable = false; addParam(p); }
+    // 0.6.0: only the sound and playback controls are automation targets on the MPC (the host asks each parameter
+    // once at load). Setup, pad notes, sample choice, MOD routing and the drawn MOD ENV points stay saved and
+    // reachable on the pages, but are not automatable. The key is the parameter name without its voice prefix
+    // ("V2 ") and with digits as '#' ("L# Amt #"). Indices and ids do not change.
+    void limitAutomation()
+    {
+        static const char* keep[] = {
+            "Master", "Crossfade",
+            "Start", "Length", "Speed", "Pitch", "Time", "Level", "Pan", "Rand Pos", "Direction", "Snap", "Stretch",
+            "Pad Att", "Pad Rel", "E# Rate", "E# Sync", "E# Time", "P# Rate", "P# Sync", "P# Time",
+            "Filter On", "Morph", "Cutoff", "Resonance", "Filt Drive",
+            "Drive On", "Drive", "Drive Type", "Drive Tone", "Dirt Mix",
+            "Crush On", "Crush", "SRR On", "SRR", "SRR Jitter",
+            "AM On", "AM Depth", "AM Rate", "AM Shape",
+            "Delay On", "Dly Time", "Dly Feedback", "Dly Tone", "Dly Mix", "Wow", "Flutter", "Saturation", "Dly Width",
+            "Reso On", "Reso Model", "Reso Pitch", "Structure", "Brightness", "Damping", "Position", "Reso Width",
+            "Reso Mix", "Reso Bal",
+            "Beads On", "Grain Time", "Time Rnd", "Grain Size", "Size Rnd", "Grain Shape", "Shape Rnd", "Grain Pitch",
+            "Pitch Rnd", "Density", "Feedback", "Beads Mix", "Reverb", "Freeze",
+            "Rec Feedback", "Mon Level",
+            "L# Rate", "L# Div", "L# Shape", "L# Sync", "L# PW", "L# Amt #",
+            "L# Rough", "L# Pull", "L# Lorenz", "L# Roessler", "L# Logistic", "L# Change", "L# Henon",
+            "L# Exp Curve", "L# Shark", "L# Decay", "L# Steps",
+            "ME# Time", "ME# Div", "ME# Sync", "ME# Amt #",
+        };
+        for (mpc::Param& p : params_)
+        {
+            if (!p.automatable) continue;
+            std::string n = p.name;
+            if (n.size() > 3 && n[0] == 'V' && n[1] >= '1' && n[1] <= '4' && n[2] == ' ') n.erase(0, 3);
+            std::string k;
+            for (size_t c = 0; c < n.size(); ++c)
+            {
+                if (n[c] >= '0' && n[c] <= '9') { k += '#'; while (c + 1 < n.size() && n[c + 1] >= '0' && n[c + 1] <= '9') ++c; }
+                else k += n[c];
+            }
+            bool ok = false;
+            for (const char* s : keep) if (k == s) { ok = true; break; }
+            p.automatable = ok;
+        }
+    }
     // REC parameters of voice v (v < 0: the mirrors, plain names). MODE LOOP / ROLLING, SYNC (bar), FEEDBACK (how much of
     // the old audio stays where the write head passes), INPUT (In 1 = left of the driftLoop In track, In 2 = right),
     // BUF LEN (the voice's buffer size), FADE (the dip where a play head crosses the write head lasts 2 x FADE)
@@ -3020,8 +3062,11 @@ private:
             const bool on = getInt(lv(f, k, lOn)) == 1;
             const int sh = getInt(lv(f, k, lShape));
             const bool uni = getInt(kLfoPolV0 + f * 2 + k) == 1;
-            const double win = getInt(lv(f, k, lSync)) == 1 ? barBeats_.load() * 60.0 / std::max(1.0, bpm_.load()) : 2.0;
-            const float hz = on ? lfoHz_[f][k].load() : (float)get(lv(f, k, lRate));
+            const bool sync = getInt(lv(f, k, lSync)) == 1;
+            const double bpmV = std::max(1.0, bpm_.load()), win = sync ? barBeats_.load() * 60.0 / bpmV : 2.0;
+            // Off: the rate it would run at (Sync: the division, as computeMod; it was the free RATE, so the picture moved with the tempo)
+            const float hz = on ? lfoHz_[f][k].load()
+                                : sync ? (float)(bpmV / 60.0 / dmod::divBeats((int)std::lround(getNormalised(lv(f, k, lDiv)) * (dmod::kDivs - 1)), barBeats_.load())) : (float)get(lv(f, k, lRate));
             const int spi = spParamOf(f, k, sh);
             const float pw = on ? lfoPw_[f][k].load() : spi >= 0 ? getNormalised(spi) : 0.0f;   // SHAPE PARAM 0..1
             const float phOff = get(lv(f, k, lPhase)) / 360.0f;

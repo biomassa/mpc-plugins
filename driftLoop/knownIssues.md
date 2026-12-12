@@ -97,6 +97,8 @@
 
 ## Behaviour to know
 
+- Not known: what the MPC does with automation recorded before 0.6.0 on a parameter that can no longer be automated
+  (for example V1 L1 Dest 1). Not tested on the MPC.
 - Stop (all notes off) does nothing while Stop Kills is Off (the default).
 - Each instance loads its own copy of a file (copies are shared only between the voices of one instance).
 - Loading a long file takes a moment; touches on the page wait until it is loaded.

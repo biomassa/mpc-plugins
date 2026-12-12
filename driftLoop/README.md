@@ -219,7 +219,21 @@ and .kbm files there. driftLoop reads the list when it loads.
 
 ## Parameters and automation
 
-Each voice has its own parameters (V1 Start ... V4 Re-entry, V1 Filter On ... V4 Ping-pong). They are saved with the project and can be automated. The parameters without a voice number (Start, Speed ...) show the focused voice on the pages and the Q-Links. They cannot be automated.
+Each voice has its own parameters (V1 Start ... V4 Re-entry, V1 Filter On ... V4 Ping-pong). They are saved with the
+project. The parameters without a voice number (Start, Speed ...) show the focused voice on the pages and the Q-Links.
+They cannot be automated.
+
+Only the sound and playback parameters can be automated (510 parameters):
+- Master, Crossfade.
+- Per voice: Start, Length, Speed, Pitch, Time, Level, Pan, Rand Pos, Direction, Snap, Stretch, Pad Att, Pad Rel,
+  AMP ENV and PAN ENV Rate, Sync and Time.
+- Per voice, the effects: every On switch and every amount, Drive Type, AM Shape, Reso Model, Freeze.
+- Per voice, REC: Rec Feedback, Mon Level.
+- Per voice, MOD: LFO Rate, Div, Shape, Sync, PW, the shape controls (Rough ... Steps) and Amt 1-4; ENV Time, Div,
+  Sync and Amt 1-4.
+
+All other parameters are saved with the project, but are not in the MPC's automation list: for example the pad notes,
+MIDI Ch, Tuning, Sample, Pad, Re-entry, the MOD destinations (Dest 1-4) and the points of the MOD envelopes.
 
 ## CPU
 

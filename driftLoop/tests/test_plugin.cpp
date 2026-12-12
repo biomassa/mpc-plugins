@@ -512,7 +512,12 @@ int main()
         p.set(kStopKills, 1);
         block(p, {mpc::MidiEvent::cc(0, 123, 0)});
         CHECK(!p.voices_[3].gate, "Stop Kills On: all notes off stops voice 4");
-        for (int k = 0; k < kVF; ++k) CHECK(!p.param(mp(k)).automatable && p.param(vp(0, k)).automatable, "mirror %d not automatable, voice param automatable", k);
+        // 0.6.0: Sample, Pad and Re-entry (fields 8-10) are not automation targets; the other voice fields are
+        for (int k = 0; k < kVF; ++k)
+        {
+            const bool want = !(k >= 8 && k <= 10);
+            CHECK(!p.param(mp(k)).automatable && p.param(vp(0, k)).automatable == want, "mirror %d not automatable, voice param automatable %d", k, (int)want);
+        }
     }
     {
         // mirrors <-> focused voice
