@@ -48,6 +48,7 @@ struct LfoSet
     int gate = kGatePad;
     bool restart = false, reset = false, vel = false;
     float onset = 0.10f, release = 0.50f;   // seconds
+    bool runPlay = false;     // RUN PLAY (user 2026-12-12): runs only while the MPC plays; stopped: the value at PHASE
 };
 
 struct EnvSet
@@ -61,6 +62,10 @@ struct EnvSet
     bool sync = false;
     int sus = 1;               // SUS POINT: point index 1..n-2
     bool bipolar = false, vel = false;
+    // LOOP mode only (user 2026-12-12): GATE PAD / LATCH / ALWAYS (as the LFO's) and RUN PLAY (loops only while the MPC
+    // plays; stopped: the first point)
+    int gate = kGatePad;
+    bool runPlay = false;
 };
 
 // the drawn shape at phase 0..1 (points sorted by x)
@@ -99,8 +104,10 @@ struct Lfo
     void allNotesOff(const LfoSet& s) { if (s.gate == kGatePad) open = false; }
     bool gateOpen(const LfoSet& s) const { return s.gate == kGateAlways || open; }
 
-    // dt seconds; cps cycles per second
-    void tick(double dt, double cps, const LfoSet& s)
+    // periodic shapes have a PHASE (the others: random, noise, chaos)
+    static bool periodic(int shape) { return shape <= mshape::kSquare || shape >= mshape::kExpRamp; }
+    // dt seconds; cps cycles per second; playing: the MPC plays (RUN PLAY)
+    void tick(double dt, double cps, const LfoSet& s, bool playing = true)
     {
         const float target = gateOpen(s) ? 1.0f : 0.0f;
         if (s.gate == kGateAlways) velF = 1.0f;
@@ -111,9 +118,19 @@ struct Lfo
             const float step = (float)dt / t;
             level = target > level ? std::fmin(target, level + step) : std::fmax(target, level - step);
         }
+        const float g = level * level * (3.0f - 2.0f * level);   // ONSET / RELEASE: smooth S-curve (user 2026-12-09)
+        if (s.runPlay && !playing)
+        {
+            // RUN PLAY, the MPC stopped (user 2026-12-12): no advance. Periodic shapes wait at PHASE (they start there
+            // on Play) and give its value; random, noise and chaos give 0 (the centre) and continue on Play.
+            if (!periodic(s.shape)) { out = 0.0f; return; }
+            core.resetPhase();
+            const float v = core.value(s.shape, s.phase, s.sp);
+            out = (s.bipolar ? v : 0.5f + 0.5f * v) * g * velF;
+            return;
+        }
         core.advance(dt * cps, s.shape, s.sp);
         const float v = core.value(s.shape, s.phase, s.sp);
-        const float g = level * level * (3.0f - 2.0f * level);   // ONSET / RELEASE: smooth S-curve (user 2026-12-09)
         out = (s.bipolar ? v : 0.5f + 0.5f * v) * g * velF;
     }
 };
@@ -129,11 +146,14 @@ struct Env
 
     void noteOn(int velocity, const EnvSet& s)
     {
+        if (s.mode == kLoop && s.gate == kGateAlways) return;   // ALWAYS: pads do nothing
+        if (s.mode == kLoop && s.gate == kGateLatch && held && st == kRun) { held = false; st = kReleased; return; }   // LATCH: 2nd hit
         ph = 0.0; st = kRun; held = true;
         velF = s.vel ? (float)velocity / 127.0f : 1.0f;
     }
     void noteOff(const EnvSet& s)
     {
+        if (s.mode == kLoop && s.gate != kGatePad) return;   // LATCH / ALWAYS: the pad's release does nothing
         held = false;
         if (s.mode == kLoop && st == kRun) st = kReleased;
         else if (st == kHold) st = kRun;   // SUSTAIN: the rest of the shape
@@ -141,11 +161,19 @@ struct Env
     void allNotesOff(const EnvSet& s) { noteOff(s); }
     bool running() const { return st == kRun || st == kHold; }
 
-    // dt seconds; pps passes per second
-    void tick(double dt, double pps, const EnvSet& s)
+    // dt seconds; pps passes per second; playing: the MPC plays (RUN PLAY)
+    void tick(double dt, double pps, const EnvSet& s, bool playing = true)
     {
         const int n = s.n < 2 ? 2 : (s.n > kMaxPts ? kMaxPts : s.n);
         const int sus = s.sus < 1 ? 1 : (s.sus > n - 2 ? n - 2 : s.sus);
+        if (s.mode == kLoop && s.gate == kGateAlways && !(st == kRun && held)) { ph = 0.0; st = kRun; held = true; velF = 1.0f; }
+        if (s.mode == kLoop && s.runPlay && !playing)
+        {
+            // RUN PLAY, the MPC stopped (user 2026-12-12): wait at the loop start, give the first point
+            ph = 0.0;
+            out = (s.bipolar ? 2.0f * s.y[0] - 1.0f : s.y[0]) * velF;
+            return;
+        }
         if (st == kRun)
         {
             const double before = ph;
@@ -230,14 +258,14 @@ struct Bank
         {
             const LfoSet& s = ls[i];
             if (s.reset && (start || wrap)) lfo[i].core.resetPhase();   // RESET: the phase only; noise / chaos flow on
-            lfo[i].tick(dt, lfoCps(s, bpm, t.barBeats), s);
+            lfo[i].tick(dt, lfoCps(s, bpm, t.barBeats), s, t.playing);
             // SYNC + RESET while playing: periodic shapes follow the bar position
             if (s.sync && s.reset && t.playing && t.ppqValid && (s.shape <= mshape::kSmoothRnd || s.shape >= mshape::kExpRamp))
             {
                 const double beats = mshape::divBeats(s.div, t.barBeats);
                 if (beats > 0.0) { const double p = t.ppq / beats; lfo[i].core.ph = p - std::floor(p); }
             }
-            env[i].tick(dt, envPps(es[i], bpm, t.barBeats), es[i]);
+            env[i].tick(dt, envPps(es[i], bpm, t.barBeats), es[i], t.playing);
         }
         wasPlaying = t.playing;
         lastPpq = t.ppq;

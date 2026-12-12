@@ -83,6 +83,27 @@
       ]
     },
     {
+      "name": "SESSION",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
+      ]
+    },
+    {
       "name": "OVERVIEW",
       "controls": [
         "empty",

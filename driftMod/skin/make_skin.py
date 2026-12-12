@@ -86,16 +86,32 @@ def selector(tag, param, colour, x0):
     return out
 
 
-def slot_field(tag, k, title, t0, assign):
-    """SLOT k field (row 4): name, ASSIGN button, a box with the target on two lines (user 2026-12-09)."""
+BANDW = 160        # CENTRE fader bar width (src/dm_params.h kBandW)
+MARKW, MARKH = 4, 26
+
+
+def slot_field(tag, k, title, t0, assign, pg, n):
+    """SLOT k field (row 4): name, ASSIGN button, a box with the target on one line ("1 driftLoop V4 Level") and the
+    CENTRE fader of slot n (1 / 2) under it (user 2026-12-12): the reach band of the slot's AMOUNT in the dim page colour,
+    the centre as a bright page-colour marker, the target's value text right of the bar. A touch jumps the centre to the
+    finger. Hidden while the slot has no target."""
     x, y = slot_xy(k)
+    P_ = pg.upper()
     box = pic("dm_field.png", 248, 52, "", (0x30, 0x30, 0x34), (0, 0, 0))
     btn_on = pic("dm_assign_on.png", 116, 38, "ASSIGN", AMBER, DARK, 22)
+    on = [f"IndexedEnabling/1/2/{prm(f'{P_} Ctr On {n}')}"]
+    bx, by = x + 23, y + 80
+    lo, hi = prm(f"{P_} Band {n} Lo"), prm(f"{P_} Band {n} Hi")
     return [name_label(f"{tag}n", title, t0, f"{x + 15} {y + 4} 130 40"),
             _button(f"{tag}a", prm(assign), btn_on, btn_on, 1, 1, f"{x + 147} {y + 4} 116 38"),
             image(f"{tag}b", "0", f"{x + 15} {y + 50} 248 52", img=box),
-            value_label(f"{tag}l1", None, f"{x + 23} {y + 50} 236 26", 24, handle=f"Parameter {P[t0]}"),
-            value_label(f"{tag}l2", None, f"{x + 23} {y + 76} 236 26", 24, colour="ffb4b2a9", handle=f"Parameter {P[t0] + 1}")]
+            value_label(f"{tag}l1", None, f"{x + 23} {y + 51} 236 24", 18, handle=f"Parameter {P[t0]}"),
+            image(f"{tag}ct", "ff141414", f"{bx} {by} {BANDW} 14", vis=on),
+            strip(f"{tag}ch", f"dm_band_{pg}.png", BANDW + 1, hi, f"{bx} {by} {BANDW} 14", vis=on),
+            strip(f"{tag}cl", "dm_bandmask.png", BANDW + 1, lo, f"{bx} {by} {BANDW} 14", vis=on),
+            xypad(f"{tag}cm", prm(f"{P_} Centre {n}"), FIXED_Y, f"dm_ctr_{pg}.png",
+                  f"{bx - MARKW // 2} {by - (MARKH - 14) // 2} {BANDW + MARKW} {MARKH}", on),
+            value_label(f"{tag}cv", f"{P_} Centre {n}", f"{bx + BANDW + 6} {y + 75} {248 - BANDW - 14} 24", 18, vis=on)]
 
 
 def block(head, key):
@@ -208,7 +224,6 @@ def panel(tag, head, lists):
     kids.append(knob_entry(f"{tag}ptgt", "Target", 0, title="TARGET", vis=[f"IndexedEnabling/1/2/{prm('Target On')}"]))
     kids.append(_button(f"{tag}plrn", prm("As Learn"), lrn_on, lrn_off, 1, 1, f"{x0 + 15} {slot_xy(4)[1] + 30} 248 56"))
     kids.append(_button(f"{tag}ppop", prm("Populate"), pop_on, pop, 1, 1, f"{x0 + 15} {slot_xy(8)[1] + 30} 248 56"))
-    kids.append(knob_entry(f"{tag}pctr", "Centre", 12, title="CENTRE", vis=[f"IndexedEnabling/1/2/{prm('Centre On')}"]))
     tx, _ = slot_xy(1)
     px, _ = slot_xy(2)
     tl, tu = skin_ui.finger_list(f"{tag}tr", "TRACK", P["Track Row 1"], P["Track Sel 1"], P["Track X"], P["TBar X0"],
@@ -267,6 +282,20 @@ def pictures():
             y0, y1 = min(yv, base), max(yv, base)
             d.rectangle([1, top + y0, LCOLW - 3, top + y1], fill=CYAN + (255,))
     st.save(os.path.join(OUT, "dm_lfocol.png"))
+    # CENTRE fader (user 2026-12-12): band strips (frame k = the first k pixels in the dim page colour), the mask strip
+    # (frame k = the first k pixels in the bar colour, drawn over the band up to its low end) and the page-colour markers
+    for pg, col in (("l", CYAN), ("e", AMBER)):
+        st = Image.new("RGBA", (BANDW, 14 * (BANDW + 1)), (0, 0, 0, 0))
+        d = ImageDraw.Draw(st)
+        for k in range(1, BANDW + 1):
+            d.rectangle([0, k * 14 + 2, k - 1, k * 14 + 11], fill=col + (0x66,))
+        st.save(os.path.join(OUT, f"dm_band_{pg}.png"))
+        Image.new("RGBA", (MARKW, MARKH), col + (255,)).save(os.path.join(OUT, f"dm_ctr_{pg}.png"))
+    st = Image.new("RGBA", (BANDW, 14 * (BANDW + 1)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(st)
+    for k in range(1, BANDW + 1):
+        d.rectangle([0, k * 14, k - 1, k * 14 + 13], fill=(0x14, 0x14, 0x14, 255))
+    st.save(os.path.join(OUT, "dm_bandmask.png"))
 
 
 def main():
@@ -294,9 +323,15 @@ def main():
         def q(tab_no, k, name):
             qmap[tab_no][f"Q-Link {skin_ui.qlink_of_slot(k)}"] = P[name]
 
-        env, lfo, ov, setup = tabs
+        env, lfo, ses, ov, setup = tabs
         offon = ["OFF", "ON"]
         # ---- ENV (function key 1) ----
+        loop = f"IndexedEnabling/2/3/{prm('Mode')}"
+        sus_only = f"IndexedEnabling/1/3/{prm('Mode')}"
+        # SUS POINT only in SUS mode; its cell shows GATE in LOOP mode (user 2026-12-12)
+        sb = entry_of(env, "Sus Point")["bounds"]
+        sb["version"] = 2
+        sb["additionalInvalidatingHandles"] = [sus_only]
         rename(env, "E Amount 1", "AMOUNT 1")
         rename(env, "E Amount 2", "AMOUNT 2")
         rename(env, "Sus Point", "SUS POINT")
@@ -306,11 +341,16 @@ def main():
         x += selector("e", "ENV Sel", AMBER, 140)
         x += [toggle("ebip", "E Bipolar", "BIPOLAR", "UNIPOLAR", "730 0 150 32"),
               toggle("eclr", "Clear", "CLEAR", "CLEAR", "890 0 110 32"),
-              toggle("evel", "E Vel", "VEL", "VEL", "1010 0 110 32")]
+              toggle("evel", "E Vel", "VEL", "VEL", "1010 0 110 32"),
+              # RUN FREE / PLAY, LOOP mode only (user 2026-12-12)
+              _button("erun", prm("E Run"), pic("dm_erun_on.png", 140, 32, "RUN PLAY", AMBER, DARK, 22),
+                      pic("dm_erun_off.png", 140, 32, "RUN FREE", GREYB, (0x8a, 0x88, 0x85), 22), 1, 1, "1130 0 140 32", [loop])]
         x += env_canvas()
         x += lists.pad_list("emode", P["Mode"], ["1-SHOT", "SUS", "LOOP"], 8, title="MODE")
         x += lists.pad_list("esync", P["E Sync"], offon, 10, title="SYNC")
-        x += slot_field("es1", 12, "SLOT 1", "E Slot Text 1", "E Assign 1") + slot_field("es2", 14, "SLOT 2", "E Slot Text 3", "E Assign 2")
+        x += lists.pad_list("egate", P["E Gate"], ["PAD", "LATCH", "ALWAYS"], 11, title="GATE", visible_when=[loop])
+        x += slot_field("es1", 12, "SLOT 1", "E Slot Text 1", "E Assign 1", "e", 1) + \
+            slot_field("es2", 14, "SLOT 2", "E Slot Text 3", "E Assign 2", "e", 2)
         x += panel("e", head, lists) + seen()
         skin_ui.add_to_tab(env, x)
         q(1, 8, "Mode"); q(1, 10, "E Sync"); q(1, 12, "Target"); q(1, 14, "Param")
@@ -320,7 +360,8 @@ def main():
             rename(lfo, nm, t)
         x = [value_label("lhdr", None, "20 0 110 32", 28, "ff8a8885", handle=f"WithPrefix[LFO ]/{prm('LFO Sel')}")]
         x += selector("l", "LFO Sel", CYAN, 140)
-        x += [toggle("lrst", "Reset", "RESET", "RESET", "950 0 140 32", lit=CYAN),
+        x += [toggle("lrun", "Run", "RUN PLAY", "RUN FREE", "800 0 140 32", lit=CYAN),   # user 2026-12-12
+              toggle("lrst", "Reset", "RESET", "RESET", "950 0 140 32", lit=CYAN),
               toggle("lbip", "Bipolar", "BIPOLAR", "UNIPOLAR", "1110 0 150 32", lit=CYAN)]
         x += lists.popup_field("lshape", P["Shape"], 1, 1, title="SHAPE")
         x += dynamic_name(head, lfo, "Shape Param", "SP Name")
@@ -329,12 +370,36 @@ def main():
         x += lists.pad_list("lrestart", P["Restart"], offon, 6, title="RESTART")
         x += lists.pad_list("lvel", P["Vel"], offon, 7, title="VEL")
         x += lfo_picture()
-        x += slot_field("ls1", 12, "SLOT 1", "L Slot Text 1", "L Assign 1") + slot_field("ls2", 14, "SLOT 2", "L Slot Text 3", "L Assign 2")
+        x += slot_field("ls1", 12, "SLOT 1", "L Slot Text 1", "L Assign 1", "l", 1) + \
+            slot_field("ls2", 14, "SLOT 2", "L Slot Text 3", "L Assign 2", "l", 2)
         x += lists.popup_panel("lshapep", P["Shape"], choices["Shape"], 1, "SHAPE")
         x += panel("l", head, lists) + seen()
         skin_ui.add_to_tab(lfo, x)
         q(2, 1, "Shape"); q(2, 4, "Sync"); q(2, 5, "Gate"); q(2, 6, "Restart"); q(2, 7, "Vel"); q(2, 12, "Target"); q(2, 14, "Param")
-        # ---- OVERVIEW (function key 3): E1-E8 left, L1-L8 right; lit while running / gate open; a tap selects ----
+        # ---- SESSION (function key 3, user 2026-12-12): 32 buttons (4 x 8) as seqSwitch: the playing session amber, a
+        # session waiting for the bar line blue, the others grey; header: SESSION n, COPY, PASTE, CLEAR (PASTE / CLEAR lit
+        # while armed: a second touch within 3 s); the SESSION knob on Q-Link 13 ----
+        BLUE = (0x4D, 0xB6, 0xD9)
+        x = [value_label("seshdr", None, "20 0 400 44", 34, "ffe4e4e6", handle=f"WithPrefix[SESSION ]/{prm('Session')}"),
+             toggle("sescopy", "Ses Copy", "COPY", "COPY", "880 4 120 40", size=24),
+             toggle("sespaste", "Ses Paste", "PASTE", "PASTE", "1010 4 120 40", size=24),
+             toggle("sesclear", "Ses Clear", "CLEAR", "CLEAR", "1140 4 120 40", size=24)]
+        sclear = pic("dm_ses_clear.png", 145, 125, "", None, DARK)
+        for k in range(32):
+            r, c = divmod(k, 8)
+            rect = f"{20 + c * 155} {60 + r * 140} 145 125"
+            x += [image(f"sesd{k}", "0", rect, img=pic(f"dm_ses{k + 1}.png", 145, 125, str(k + 1), GREYB, LIGHT, 40)),
+                  image(f"sesw{k}", "0", rect, vis=[f"IndexedEnabling/{k + 1}/33/{prm('Ses Wait')}"],
+                        img=pic(f"dm_ses{k + 1}_w.png", 145, 125, str(k + 1), BLUE, DARK, 40)),
+                  image(f"sesc{k}", "0", rect, vis=[f"IndexedEnabling/{k}/32/{prm('Ses Cur')}"],
+                        img=pic(f"dm_ses{k + 1}_c.png", 145, 125, str(k + 1), AMBER, DARK, 40)),
+                  _button(f"sesb{k}", prm("Ses Pick"), sclear, sclear, k + 1, 33, rect)]
+        x += seen()
+        skin_ui.add_to_tab(ses, x)
+        qmap[3] = {f"Q-Link {n}": -1 for n in range(1, 17)}
+        qmap[3]["Q-Link 13"] = P["Session"]
+        ses["qlinkBoundsData"] = []
+        # ---- OVERVIEW (function key 4): E1-E8 left, L1-L8 right; lit while running / gate open; a tap selects ----
         x = []
         for col, kind in enumerate("EL"):
             bx = 20 + col * 630
@@ -356,7 +421,7 @@ def main():
                       value_label(f"ovt{m}b", None, f"{bx + 112} {y + 32} 480 28", 22, handle=f"Parameter {P['Ov Text 1'] + 2 * m + 1}")]
         x += seen()
         skin_ui.add_to_tab(ov, x)
-        # ---- SETUP (function key 4): LEARN and the paramBridge status in the header ----
+        # ---- SETUP (function key 5): LEARN and the paramBridge status in the header ----
         x0, _ = slot_xy(0)
         skin_ui.add_to_tab(setup, [toggle("learn", "Learn", "LEARN", "LEARN", f"{x0 - 3} 0 130 32", size=24),
                                    value_label("status", "Status", f"{x0 + 140} 0 600 32", 26, "ff8a8885")] + seen())
@@ -374,9 +439,14 @@ def main():
               {"key": prm("LFO Sel"), "value": [str(i) for i in range(1, 9)]},
               {"key": prm("Shape"), "value": choices["Shape"]},
               {"key": prm("Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
-              {"key": prm("Mode"), "value": ["1-SHOT", "SUS", "LOOP"]}]
+              {"key": prm("Mode"), "value": ["1-SHOT", "SUS", "LOOP"]},
+              {"key": prm("E Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
+              {"key": prm("Session"), "value": [str(i) for i in range(1, 33)]},
+              {"key": prm("Run"), "value": ["FREE", "PLAY"]},
+              {"key": prm("E Run"), "value": ["FREE", "PLAY"]}]
         rs += [{"key": prm(n), "value": ["Off", "On"]} for n in ("Sync", "E Sync", "Restart", "Vel", "Reset", "Bipolar", "E Bipolar",
-                                                                "E Vel", "Clear", "Learn", "As Learn", "Populate", "Assign Open")]
+                                                                "E Vel", "Clear", "Learn", "As Learn", "Populate", "Assign Open",
+                                                                "Ses Copy", "Ses Paste", "Ses Clear")]
         key3 = '"replacementStrings": ['
         body = ",\n".join(json.dumps(r) for r in rs)
         if '"replacementStrings": []' in head:

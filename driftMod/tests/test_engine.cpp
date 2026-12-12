@@ -356,6 +356,69 @@ static void testMix()
     CHECK(near(v2[0], 0.5), "half way of the envelope = half the range");
 }
 
+// user 2026-12-12: RUN FREE / PLAY (LFO, LOOP envelope) and the envelope GATE (LOOP mode)
+static void testRunGate()
+{
+    LfoSet ls[kN];
+    EnvSet es[kN];
+    TransportIn stop, play;
+    play.playing = true;
+    // (1) LFO: a periodic shape waits at PHASE while stopped, starts there on Play; a noise shape gives 0 and continues
+    {
+        Bank b;
+        for (int i = 0; i < kN; ++i) { ls[i] = LfoSet(); ls[i].gate = kGateAlways; ls[i].onset = 0; ls[i].rateHz = 1.0f; }
+        ls[0].shape = mshape::kSine; ls[0].phase = 0.25f; ls[0].runPlay = true;
+        ls[1].shape = mshape::kPerlin; ls[1].runPlay = true;
+        ls[2].shape = mshape::kSine; ls[2].phase = 0.25f;   // FREE
+        run(b, 0.3, ls, es, stop);
+        CHECK(near(b.lfo[0].out, 1.0) && b.lfo[0].core.ph < 1e-9, "RUN PLAY stopped: sine waits at PHASE 1/4 and gives its value 1");
+        CHECK(b.lfo[1].out == 0.0f, "RUN PLAY stopped: a noise shape gives 0 (the centre)");
+        const double c1 = b.lfo[1].core.cycles;
+        CHECK(b.lfo[2].core.ph > 0.25, "RUN FREE: the LFO runs while stopped");
+        run(b, 0.1, ls, es, play);
+        CHECK(b.lfo[0].core.ph > 0.05 && b.lfo[0].core.ph < 0.15, "RUN PLAY on Play: the sine starts at PHASE");
+        CHECK(b.lfo[1].core.cycles > c1, "RUN PLAY on Play: the noise continues");
+    }
+    // (2) LOOP envelope, RUN PLAY: the first point while stopped, loops again on Play
+    {
+        Bank b;
+        for (int i = 0; i < kN; ++i) es[i] = EnvSet();
+        es[0].mode = kLoop; es[0].gate = kGateAlways; es[0].runPlay = true; es[0].timeSec = 1.0f;
+        es[0].y[0] = 0.2f;
+        run(b, 0.3, ls, es, stop);
+        CHECK(near(b.env[0].out, 0.2) && b.env[0].ph == 0.0, "LOOP RUN PLAY stopped: the first point, at the loop start");
+        run(b, 0.25, ls, es, play);
+        CHECK(b.env[0].ph > 0.2 && b.env[0].running(), "LOOP RUN PLAY on Play: the envelope loops");
+        run(b, 1.0, ls, es, play);
+        CHECK(b.env[0].running(), "LOOP RUN PLAY: still looping after a full pass");
+    }
+    // (3) GATE: LATCH starts / stops on hits, ALWAYS loops without a pad, PAD as before, other modes ignore GATE
+    {
+        Bank b;
+        int notes[16];
+        for (int i = 0; i < 16; ++i) notes[i] = 72 + i;
+        for (int i = 0; i < kN; ++i) { es[i] = EnvSet(); es[i].mode = kLoop; es[i].timeSec = 1.0f; }
+        es[0].gate = kGateLatch;
+        es[1].gate = kGateAlways;
+        es[2].gate = kGatePad;
+        es[3].gate = kGateLatch; es[3].mode = kOneShot;
+        b.note(72, 100, true, notes, ls, es); b.note(72, 0, false, notes, ls, es);
+        b.note(74, 100, true, notes, ls, es); b.note(74, 0, false, notes, ls, es);
+        b.note(75, 100, true, notes, ls, es); b.note(75, 0, false, notes, ls, es);
+        run(b, 1.5, ls, es, play);
+        CHECK(b.env[0].running(), "LATCH: a hit starts the loop, the release does not stop it");
+        CHECK(b.env[1].running(), "ALWAYS: loops without a pad");
+        CHECK(!b.env[2].running(), "PAD: the release stops the loop (as before)");
+        CHECK(!b.env[3].running(), "1-SHOT ignores GATE: one pass, then it ends");
+        b.note(72, 100, true, notes, ls, es); b.note(72, 0, false, notes, ls, es);
+        run(b, 0.1, ls, es, play);
+        CHECK(!b.env[0].running(), "LATCH: the next hit stops the loop");
+        b.note(73, 100, true, notes, ls, es);
+        run(b, 0.1, ls, es, play);
+        CHECK(b.env[1].running(), "ALWAYS: a hit changes nothing");
+    }
+}
+
 int main()
 {
     testShapesRange();
@@ -366,6 +429,7 @@ int main()
     testLfoSync();
     testEnv();
     testMix();
+    testRunGate();
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;
 }

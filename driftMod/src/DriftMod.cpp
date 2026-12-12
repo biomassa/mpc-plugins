@@ -32,6 +32,8 @@
 #include "../../common/finger_list.h"
 #include "../../common/param_bridge_api.h"
 #include "../../common/rt_util.h"
+#include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
+#include "../../common/seq_bus.h"           // seqSwitch: the sessions follow its commands (user 2026-12-12)
 #include "dm_engine.h"
 #include "dm_params.h"
 
@@ -65,6 +67,7 @@ public:
         for (float& v : lastVal_) v = -1.0f;
         for (int i = 0; i < kN; ++i) { envStore_[i] = dme::EnvSet(); }
         publishEnvs();
+        for (auto& ses : sessions_) ses = defaultSession();   // sessions 2-32 start at the default settings
         // no paramBridge call here: the control thread loads it (an audio thread must not)
         ctl_ = std::thread([this] { ctlLoop(); });
     }
@@ -72,6 +75,7 @@ public:
     {
         quit_.store(true);
         if (ctl_.joinable()) ctl_.join();
+        seqBus_.close();
     }
 
     // ===== parameters ==============================================================================================
@@ -199,6 +203,42 @@ public:
         addDisp(mpc::intParam("listopen", "List Open", 0, 1, 0));
         addDisp(mpc::boolParam("targeton", "Target On", true));
         addDisp(mpc::boolParam("centreon", "Centre On", false));
+        // CENTRE faders on the LFO / ENV pages (user 2026-12-12; appended, ids stable)
+        for (const char* pg : {"l", "e"})
+            for (int k = 1; k <= 2; ++k)
+                addDisp(mpc::floatParam((std::string(pg) + "ctr" + std::to_string(k)).c_str(),
+                                        (std::string(pg[0] == 'l' ? "L" : "E") + " Centre " + std::to_string(k)).c_str(), 0, 1, 0.5f, "", 3));
+        for (const char* pg : {"l", "e"})
+            for (int k = 1; k <= 2; ++k)
+                for (const char* end : {"lo", "hi"})
+                    addDisp(mpc::intParam((std::string(pg) + "band" + std::to_string(k) + end).c_str(),
+                                          (std::string(pg[0] == 'l' ? "L" : "E") + " Band " + std::to_string(k) + (end[0] == 'l' ? " Lo" : " Hi")).c_str(),
+                                          0, kBandW, 0));
+        for (const char* pg : {"l", "e"})
+            for (int k = 1; k <= 2; ++k)
+                addDisp(mpc::boolParam((std::string(pg) + "ctron" + std::to_string(k)).c_str(),
+                                       (std::string(pg[0] == 'l' ? "L" : "E") + " Ctr On " + std::to_string(k)).c_str(), false));
+        // RUN / GATE (user 2026-12-12): the page mirrors, then the stored settings (automatable)
+        addDisp(mpc::choiceParam("mrun", "Run", {"FREE", "PLAY"}, 0));
+        addDisp(mpc::choiceParam("merun", "E Run", {"FREE", "PLAY"}, 0));
+        addDisp(mpc::choiceParam("megate", "E Gate", {"PAD", "LATCH", "ALWAYS"}, 0));
+        for (int i = 0; i < kN; ++i) addParam(mpc::choiceParam(id("l", i, "run").c_str(), ("L" + std::to_string(i + 1) + " Run").c_str(), {"FREE", "PLAY"}, 0));
+        for (int i = 0; i < kN; ++i) addParam(mpc::choiceParam(id("e", i, "run").c_str(), ("E" + std::to_string(i + 1) + " Run").c_str(), {"FREE", "PLAY"}, 0));
+        for (int i = 0; i < kN; ++i) addParam(mpc::choiceParam(id("e", i, "gate").c_str(), ("E" + std::to_string(i + 1) + " Gate").c_str(), {"PAD", "LATCH", "ALWAYS"}, 0));
+        // SESSIONS (user 2026-12-12): the session (automatable), then the SESSION page's display parameters
+        addParam(mpc::intParam("session", "Session", 1, kSessions, 1));
+        addDisp(mpc::intParam("sescur", "Ses Cur", 0, kSessions - 1, 0));
+        addDisp(mpc::intParam("seswait", "Ses Wait", 0, kSessions, 0));
+        addDisp(mpc::intParam("sespick", "Ses Pick", 0, kSessions, 0));
+        addDisp(mpc::boolParam("sescopy", "Ses Copy", false));
+        addDisp(mpc::boolParam("sespaste", "Ses Paste", false));
+        addDisp(mpc::boolParam("sesclear", "Ses Clear", false));
+        // the pad-note settings of the LFOs and envelopes are setup, not automation targets (user 2026-12-12)
+        for (mpc::Param& p : params_)
+        {
+            const std::string k = keepauto::pattern(p.name);
+            if (k == "L# Note" || k == "E# Note") p.automatable = false;
+        }
         if (numParams() != kNumParams) mpc::log("driftMod: parameter count %d != %d", numParams(), kNumParams);
     }
 
@@ -228,6 +268,7 @@ public:
             s.vel = getBool(lp(i, lVel));
             s.onset = get(lp(i, lOnset));
             s.release = get(lp(i, lRelease));
+            s.runPlay = getInt(lRunP(i)) == 1;
             notes[kN + i] = getInt(lp(i, lNote));
         }
         const int pub = envPub_.load(std::memory_order_acquire);
@@ -243,6 +284,8 @@ public:
             s.sus = getInt(ep(i, eSus)) - 1;
             s.bipolar = getBool(ep(i, eBipolar));
             s.vel = getBool(ep(i, eVel));
+            s.gate = getInt(eGateP(i));
+            s.runPlay = getInt(eRunP(i)) == 1;
             notes[i] = getInt(ep(i, eNote));
         }
     }
@@ -274,6 +317,30 @@ public:
         t.ppq = ctx.transport.ppqPos;
         t.barBeats = ctx.transport.timeSigDenominator > 0 ? 4.0 * ctx.transport.timeSigNumerator / ctx.transport.timeSigDenominator : 4.0;
         tempoGuess_.store((float)t.bpm, std::memory_order_relaxed);
+        // SESSIONS: a seqSwitch command at its time; the knob / buttons at the next bar line (at once while stopped)
+        {
+            const double qps = t.bpm / 60.0 / (sr_ > 0 ? sr_ : 44100.0);
+            int q = -1;
+            if (seqBus_.block(t.playing, t.ppq, qps, ctx.numFrames, q) >= 0 && q >= 0 && q < kSessions)
+            {
+                applySes_.store(q, std::memory_order_release);
+                reqSes_.store(-1, std::memory_order_release);
+            }
+            busWait_.store(seqBus_.follow.waiting ? seqBus_.follow.seq + 1 : 0, std::memory_order_release);
+            int r = reqSes_.load(std::memory_order_acquire);
+            if (r >= 0)
+            {
+                bool now = !t.playing || !t.ppqValid;
+                if (!now)
+                {
+                    const double bq = t.barBeats > 0.0 ? t.barBeats : 4.0;
+                    const double line = std::ceil(t.ppq / bq - 1e-9) * bq;   // the next bar line (or this one)
+                    now = line < t.ppq + qps * ctx.numFrames;
+                }
+                const int want = r;
+                if (now && reqSes_.compare_exchange_strong(r, -1)) applySes_.store(want, std::memory_order_release);
+            }
+        }
         bank_.tick(ctx.numFrames / (sr_ > 0 ? sr_ : 44100.0), t, ls, es);
         for (int i = 0; i < kN; ++i)
         {
@@ -338,7 +405,7 @@ public:
         switch (u)
         {
             case uMLAmt1: case uMEAmt1: if (getBool(up(uAsOpen))) { out = trQsText_; return true; } return false;   // row 4 = TRACK
-            case uMLAmt2: case uMEAmt2: if (getBool(up(uAsOpen))) { out = centreText_; return true; } return false;   // row 4 = CENTRE
+            case uMLAmt2: case uMEAmt2: if (getBool(up(uAsOpen))) { out = "-"; return true; } return false;   // row 4 knob 4 rests (CENTRE is on the page; user 2026-12-12)
             case uMRate: out = rateText(getInt(up(uMSync)) == 1, plain); return true;
             case uMTime: out = timeText(getInt(up(uMESync)) == 1, plain); return true;
             case uMSP: out = spText(getInt(up(uMShape)), plain); return true;
@@ -350,6 +417,7 @@ public:
             case uAsCentre: out = centreText_; return true;
             default: break;
         }
+        if (u >= uLCtr0 && u < uLCtr0 + 4) { out = ctrText_[u - uLCtr0]; return true; }   // CENTRE faders: the target's own text
         if (u >= uLSlotT0 && u < uLSlotT0 + 4) { out = lSlotText_[u - uLSlotT0]; return true; }
         if (u >= uESlotT0 && u < uESlotT0 + 4) { out = eSlotText_[u - uESlotT0]; return true; }
         if (u >= uOvText0 && u < uOvText0 + kOvSlots) { out = ovText_[u - uOvText0]; return true; }
@@ -387,10 +455,20 @@ public:
 
     // ===== state ===================================================================================================
     // Extra state (version 1): 32 slots (track, inst, id, centre, name lines), 8 envelopes' points.
+    // Version 2 (user 2026-12-12) adds the sessions: count of values per session, the playing session, then for each of
+    // the 32 sessions its values and its 8 envelopes' points (the playing session as the parameters are now).
     void saveExtraState(std::vector<uint8_t>& out) override
     {
+        std::array<Session, kSessions> ses;
+        int cur;
+        {
+            std::lock_guard<std::mutex> ls(sesM_);
+            ses = sessions_;
+            cur = cur_;
+        }
+        ses[(size_t)cur] = capture();
         std::lock_guard<std::mutex> l(slotM_);
-        out.push_back(1);
+        out.push_back(2);
         auto put32 = [&](int32_t v) { for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(v >> (8 * b))); };
         auto putF = [&](float f) { int32_t v; std::memcpy(&v, &f, 4); put32(v); };
         auto putS = [&](const std::string& s) { put32((int32_t)s.size()); out.insert(out.end(), s.begin(), s.end()); };
@@ -405,10 +483,21 @@ public:
             put32(e.n);
             for (int k = 0; k < kPts; ++k) { putF(e.x[k]); putF(e.y[k]); }
         }
+        put32((int32_t)sesIdx().size());
+        put32(cur);
+        for (const Session& x : ses)
+        {
+            for (size_t k = 0; k < sesIdx().size(); ++k) putF(k < x.v.size() ? x.v[k] : 0.0f);
+            for (int i = 0; i < kN; ++i)
+            {
+                put32(x.env[i].n);
+                for (int k = 0; k < kPts; ++k) { putF(x.env[i].x[k]); putF(x.env[i].y[k]); }
+            }
+        }
     }
     void loadExtraState(const uint8_t* d, size_t n) override
     {
-        if (n < 1 || d[0] != 1) return;   // unknown version: keep what we have
+        if (n < 1 || (d[0] != 1 && d[0] != 2)) return;   // unknown version: keep what we have
         size_t p = 1;
         bool ok = true;
         auto get32 = [&]() -> int32_t { if (p + 4 > n) { ok = false; return 0; } int32_t v = 0; for (int b = 0; b < 4; ++b) v |= (int32_t)d[p + b] << (8 * b); p += 4; return v; };
@@ -431,6 +520,36 @@ public:
             for (int k = 1; k < e.n; ++k) e.x[k] = std::max(e.x[k - 1], e.x[k]);
         }
         if (!ok) return;
+        // version 2: the sessions (a version 1 project: session 1 = its settings, 2-32 default; user 2026-12-12)
+        std::array<Session, kSessions> ses;
+        int cur = 0;
+        bool hasSes = false;
+        if (d[0] == 2)
+        {
+            const int nv = get32();
+            cur = get32();
+            const size_t mine = sesIdx().size();
+            for (int q = 0; q < kSessions && ok; ++q)
+            {
+                Session& x = ses[(size_t)q];
+                x = defaultSession();
+                for (int k = 0; k < nv && ok; ++k) { const float f = std::max(0.0f, std::min(1.0f, getF())); if ((size_t)k < mine) x.v[(size_t)k] = f; }
+                for (int i = 0; i < kN && ok; ++i)
+                {
+                    Pts& e = x.env[i];
+                    e.n = std::max(2, std::min(kPts, (int)get32()));
+                    for (int k = 0; k < kPts; ++k) { e.x[k] = std::max(0.0f, std::min(1.0f, getF())); e.y[k] = std::max(0.0f, std::min(1.0f, getF())); }
+                    e.x[0] = 0.0f; e.x[e.n - 1] = 1.0f;
+                    for (int k = 1; k < e.n; ++k) e.x[k] = std::max(e.x[k - 1], e.x[k]);
+                }
+            }
+            if (!ok) return;
+            hasSes = cur >= 0 && cur < kSessions;
+        }
+        {
+            std::lock_guard<std::mutex> l2(sesM_);
+            stagedSes_ = ses; stagedCur_ = cur; stagedHasSes_ = hasSes;
+        }
         std::lock_guard<std::mutex> l(slotM_);
         stagedSlots_ = sl; stagedEnvs_ = es;
         staged_.store(true, std::memory_order_release);   // the control thread applies it
@@ -439,6 +558,7 @@ public:
 private:
 #include "dm_control.inc"
 
+    seqbus::Client seqBus_;   // seqSwitch (common/seq_bus.h)
     // ---- audio-thread state and the hand-over to the control thread ----
     dme::Bank bank_;
     double sr_ = 44100.0;

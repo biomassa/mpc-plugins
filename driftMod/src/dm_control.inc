@@ -45,6 +45,7 @@ private:
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(kTickMs));
             if (testMode_.load()) continue;
+            seqBus_.tick();   // seqSwitch: the bus and this instance's time stamp
             ctlTick(++tick);
         }
         if (pb_ && watching_) pb_->watch_end();
@@ -85,6 +86,9 @@ private:
     }
 
     // ---- slots and state ----
+    // a session (see SESSIONS below): the values of the session parameters and the envelope points
+    struct Pts { int n = 3; float x[kPts] = {0.0f, 0.5f, 1.0f}, y[kPts] = {0.0f, 1.0f, 0.0f}; };
+    struct Session { std::vector<float> v; Pts env[kN]; };
     std::mutex slotM_;                       // slots_, staged state, envStore_ (state save)
     std::array<Slot, kSlotsAll> slots_;
     std::array<Slot, kSlotsAll> stagedSlots_;
@@ -100,14 +104,27 @@ private:
         }
         publishEnvs();
         for (float& v : lastVal_) v = -1.0f;
+        // SESSIONS: the project's sessions, or (an older project) session 1 = its settings, 2-32 default
+        {
+            std::lock_guard<std::mutex> l(sesM_);
+            if (stagedHasSes_) { sessions_ = stagedSes_; cur_ = stagedCur_; }
+            else { for (auto& x : sessions_) x = defaultSession(); cur_ = 0; }
+            sessions_[(size_t)cur_] = capture();
+            echo(kSesP, (float)(cur_ + 1));
+        }
+        reqSes_.store(-1);
         allDirty();
     }
+    std::array<Session, kSessions> stagedSes_;
+    int stagedCur_ = 0;
+    bool stagedHasSes_ = false;
 
     // ---- texts (under textM_; formatValue reads them) ----
     mutable std::mutex textM_;
     std::string statusText_ = "NO PARAMBRIDGE", titleText_, targetKnobText_ = "Prog", centreText_;
     std::string lSlotText_[4], eSlotText_[4], ovText_[kOvSlots], trRowText_[kTrRows], prRowText_[kPrRows];
     std::string trQsText_, prQsText_;
+    std::string ctrText_[4];   // CENTRE faders: L slot 1, L slot 2, E slot 1, E slot 2 (the target's own value text)
     bool statusDirty_ = true;
     void setText(std::string& s, const std::string& v, int idx)
     {
@@ -182,6 +199,9 @@ private:
         if (ei != shownE_) { shownE_ = ei; mirrorsFromEnv(ei); canvasDirty_ = slotTextDirty_ = true; lastSeen_[up(uESel)] = getNormalised(up(uESel)); }
         lfoMirrorPass(li);
         envMirrorPass(ei);
+        centrePass(li, ei);
+        runGatePass(li, ei);
+        sessionPass();
         // ASSIGN buttons
         const int btn[4] = {uLAssign1, uLAssign2, uEAssign1, uEAssign2};
         for (int b = 0; b < 4; ++b)
@@ -202,6 +222,195 @@ private:
         if (changed(up(uLearn))) { learnStep_ = 0; uint8_t m[3]; while (learnRing_.pop(m)) {} }
         if (statusDirty_) { statusDirty_ = false; setText(statusText_, pb_ ? "PARAMBRIDGE OK" : "NO PARAMBRIDGE", up(uStatus)); }
         canvasTouch(ei);
+    }
+    // ===== SESSIONS (user 2026-12-12) ===============================================================================
+    // 32 sessions. A session holds all LFO and envelope settings (inSession: not the pad notes) and the envelope points;
+    // the targets and centres are the same in all sessions. The parameters are the playing session; the others are
+    // stored here. A switch keeps the LFOs and envelopes running (only the settings change). seqSwitch commands switch
+    // at their time; the SESSION knob, its automation and the buttons switch at the next bar line (at once while the MPC
+    // is stopped). The audio thread decides the moment (reqSes_ -> applySes_); this thread applies it (<= 10 ms later).
+    std::mutex sesM_;                           // sessions_, cur_ (state save on the UI thread)
+    std::array<Session, kSessions> sessions_;
+    int cur_ = 0;
+    std::atomic<int> reqSes_{-1}, applySes_{-1}, busWait_{0};
+    bool pasteArmed_ = false, clearArmed_ = false;
+    double pasteT_ = 0, clearT_ = 0;
+    static const std::vector<int>& sesIdx()
+    {
+        static const std::vector<int> v = [] { std::vector<int> r; for (int i = 0; i < kNumParams; ++i) if (inSession(i)) r.push_back(i); return r; }();
+        return v;
+    }
+    Session defaultSession() const
+    {
+        Session ses;
+        for (int i : sesIdx()) ses.v.push_back(param(i).toNormalised(param(i).def));
+        return ses;
+    }
+    Session capture()   // the playing session: the parameters and the envelope points
+    {
+        Session ses;
+        for (int i : sesIdx()) ses.v.push_back(getNormalised(i));
+        std::lock_guard<std::mutex> l(slotM_);
+        for (int i = 0; i < kN; ++i)
+        {
+            const dme::EnvSet& e = envStore_[i];
+            ses.env[i].n = e.n;
+            for (int k = 0; k < kPts; ++k) { ses.env[i].x[k] = e.x[k]; ses.env[i].y[k] = e.y[k]; }
+        }
+        return ses;
+    }
+    void restore(const Session& ses)   // make a session the playing one (the parameters are reported to the host)
+    {
+        const std::vector<int>& ix = sesIdx();
+        for (size_t k = 0; k < ix.size() && k < ses.v.size(); ++k) echoNorm(ix[k], ses.v[k]);
+        {
+            std::lock_guard<std::mutex> l(slotM_);
+            for (int i = 0; i < kN; ++i)
+            {
+                dme::EnvSet& e = envStore_[i];
+                e.n = ses.env[i].n;
+                for (int k = 0; k < kPts; ++k) { e.x[k] = ses.env[i].x[k]; e.y[k] = ses.env[i].y[k]; }
+            }
+        }
+        publishEnvs();
+        mirrorsFromLfo(lsel());
+        mirrorsFromEnv(esel());
+        allDirty();
+    }
+    void switchTo(int a)
+    {
+        std::lock_guard<std::mutex> l(sesM_);
+        if (a == cur_) return;
+        sessions_[(size_t)cur_] = capture();
+        restore(sessions_[(size_t)a]);
+        cur_ = a;
+    }
+    void sessionPass()
+    {
+        if (changed(kSesPick) && getInt(kSesPick) > 0)   // a session button
+        {
+            const int k = getInt(kSesPick) - 1;
+            echo(kSesPick, 0);
+            echo(kSesP, (float)(k + 1));
+            reqSes_.store(k, std::memory_order_release);
+        }
+        if (changed(kSesP)) reqSes_.store(getInt(kSesP) - 1, std::memory_order_release);   // the knob or automation
+        const int a = applySes_.exchange(-1, std::memory_order_acq_rel);
+        if (a >= 0 && a < kSessions)
+        {
+            switchTo(a);
+            echo(kSesP, (float)(a + 1));
+        }
+        int curNow;
+        { std::lock_guard<std::mutex> l(sesM_); curNow = cur_; }
+        setDisp(kSesCur, (float)curNow);
+        const int r = reqSes_.load(std::memory_order_acquire), bw = busWait_.load(std::memory_order_acquire);
+        setDisp(kSesWait, r >= 0 && r != curNow ? (float)(r + 1) : (float)bw);
+        // COPY (one touch), PASTE and CLEAR (a second touch within 3 s) on the playing session
+        const double now = nowMs();
+        if (changed(kSesCopy) && getBool(kSesCopy))
+        {
+            echo(kSesCopy, 0);
+            Session c = capture();
+            std::lock_guard<std::mutex> l(sesCopyM());
+            sesCopy() = c; sesCopyValid() = true;
+        }
+        auto twice = [&](int prm, bool& armed, double& t0, auto action)
+        {
+            if (changed(prm))
+            {
+                if (getBool(prm)) { armed = true; t0 = now; }
+                else if (armed && now - t0 <= 3000.0) { armed = false; action(); }
+                else armed = false;
+            }
+            if (armed && now - t0 > 3000.0) { armed = false; echo(prm, 0); }
+        };
+        twice(kSesPaste, pasteArmed_, pasteT_, [&] {
+            Session c; bool ok;
+            { std::lock_guard<std::mutex> l(sesCopyM()); ok = sesCopyValid(); if (ok) c = sesCopy(); }
+            if (ok) { std::lock_guard<std::mutex> l(sesM_); restore(c); sessions_[(size_t)cur_] = c; }
+        });
+        twice(kSesClear, clearArmed_, clearT_, [&] {
+            const Session d = defaultSession();
+            std::lock_guard<std::mutex> l(sesM_);
+            restore(d); sessions_[(size_t)cur_] = d;
+        });
+    }
+    // the copied session, shared by all driftMod instances (lost when the MPC app restarts)
+    static std::mutex& sesCopyM() { static std::mutex m; return m; }
+    static Session& sesCopy() { static Session s; return s; }
+    static bool& sesCopyValid() { static bool v = false; return v; }
+
+    // ---- RUN (LFO, LOOP envelope) and GATE (LOOP envelope) on the pages (user 2026-12-12) ----
+    // A touch on a mirror writes the shown modulator's setting; otherwise the mirror follows the setting (automation,
+    // project load, another modulator selected).
+    bool runGateInit_ = false;
+    void runGatePass(int li, int ei)
+    {
+        const int pairs[3][2] = {{up(uMRun), lRunP(li)}, {up(uMERun), eRunP(ei)}, {up(uMEGate), eGateP(ei)}};
+        for (const auto& pr : pairs)
+        {
+            if (!runGateInit_) { echoNorm(pr[0], getNormalised(pr[1])); continue; }   // first pass: no touch yet
+            if (changed(pr[0])) writeReal(pr[1], getNormalised(pr[0]));
+            else if (getNormalised(pr[0]) != getNormalised(pr[1])) echoNorm(pr[0], getNormalised(pr[1]));
+        }
+        runGateInit_ = true;
+    }
+    // ---- CENTRE faders in the SLOT fields (user 2026-12-12) ----
+    // f 0..3 = L slot 1, L slot 2, E slot 1, E slot 2. A touch sets the centre of the slot's target (all slots on that
+    // target share it). The fader follows a centre that changes elsewhere (assign, LEARN, project load, another slot).
+    // The band shows how far this slot's AMOUNT reaches from the centre: BIPOLAR centre +- |AMOUNT|, UNIPOLAR from the
+    // centre towards the sign of AMOUNT (dm_engine.h mix: value = centre + amount * output), clipped to 0..1.
+    struct CtrShown { int track = -1, inst = -1, id = -1; float centre = -1.0f; };
+    CtrShown ctrShown_[4];
+    void centrePass(int li, int ei)
+    {
+        // first the touches of all four faders, then what they show (a touch on one fader shows on the others at once)
+        for (int f = 0; f < 4; ++f)
+        {
+            const int k = f % 2, j = (f < 2 ? kN + li : ei) * dme::kSlots + k, pc = up(uLCtr0 + f);
+            const Slot s = slotOf(j);
+            const CtrShown& was = ctrShown_[f];
+            if (!s.t.on() || was.track != s.t.track || was.inst != s.t.inst || was.id != s.t.id) continue;
+            if (changed(pc))
+            {
+                const float c = getNormalised(pc);
+                std::lock_guard<std::mutex> l(slotM_);
+                for (Slot& o : slots_) if (o.t.same(s.t)) o.centre = c;
+            }
+        }
+        for (int f = 0; f < 4; ++f)
+        {
+            const bool lfo = f < 2;
+            const int k = f % 2, m = lfo ? kN + li : ei, j = m * dme::kSlots + k;
+            const int pc = up(uLCtr0 + f), pon = up((lfo ? uLCtrOn0 : uECtrOn0) + k), pband = up((lfo ? uLBand0 : uEBand0) + 2 * k);
+            Slot s = slotOf(j);
+            setDisp(pon, s.t.on() ? 1.0f : 0.0f);
+            if (!s.t.on()) { ctrShown_[f] = CtrShown(); continue; }
+            // a newly shown target or a centre changed elsewhere: the fader takes the centre (its old value is no touch)
+            if (getNormalised(pc) != s.centre) echoNorm(pc, s.centre);
+            else lastSeen_[pc] = getNormalised(pc);
+            // the band
+            const float a = (lfo ? get(lp(li, k ? lAmt2 : lAmt1)) : get(ep(ei, k ? eAmt2 : eAmt1))) / 100.0f;
+            const bool bip = lfo ? getBool(lp(li, lBipolar)) : getBool(ep(ei, eBipolar));
+            float lo = bip ? s.centre - std::fabs(a) : std::min(s.centre, s.centre + a);
+            float hi = bip ? s.centre + std::fabs(a) : std::max(s.centre, s.centre + a);
+            lo = std::max(0.0f, std::min(1.0f, lo)); hi = std::max(0.0f, std::min(1.0f, hi));
+            setDisp(pband, (float)std::lround(lo * kBandW));
+            setDisp(pband + 1, (float)std::lround(hi * kBandW));
+            // the text: the target's own display of the centre, read only when the target or the centre changed
+            CtrShown& sh = ctrShown_[f];
+            if (sh.track != s.t.track || sh.inst != s.t.inst || sh.id != s.t.id || sh.centre != s.centre)
+            {
+                sh.track = s.t.track; sh.inst = s.t.inst; sh.id = s.t.id; sh.centre = s.centre;
+                char b[48] = {0};
+                const int id = s.t.id & kAllLayers ? layerId(s.t.id, 1) : s.t.id;
+                std::string t;
+                if (pb_ && id > 0 && pb_->display(s.t.track, s.t.inst, id, s.centre, b, sizeof b) == 0 && b[0]) t = b;
+                else { std::snprintf(b, sizeof b, "%.2f", s.centre); t = b; }
+                setText(ctrText_[f], t, pc);
+            }
+        }
     }
     void lfoMirrorPass(int i)
     {
@@ -230,8 +439,8 @@ private:
             if (sl >= 0) writeReal(lp(i, lSP0 + sl), getNormalised(up(uMSP))); else echoNorm(up(uMSP), 0.0f);
             picDirty_ = true;
         }
-        // user 2026-12-10: while the ASSIGN panel is open, the row-4 knobs AMOUNT 1 / 2 turn TRACK (one row per step)
-        // and CENTRE; the amounts keep their values
+        // user 2026-12-10: while the ASSIGN panel is open, the row-4 knobs AMOUNT 1 / 2 turn PARAM by a page (user 2026-12-12;
+        // was TRACK) and CENTRE; the amounts keep their values
         if (getBool(up(uAsOpen))) routeRow4(up(uMLAmt1), up(uMLAmt2), lp(i, lAmt1));
         static const int pairs[][2] = {{uMPhase, lPhase}, {uMGate, lGate}, {uMRestart, lRestart}, {uMReset, lReset}, {uMVel, lVel},
                                        {uMOnset, lOnset}, {uMRelease, lRelease}, {uMLAmt1, lAmt1}, {uMLAmt2, lAmt2}, {uMLBipolar, lBipolar}};
@@ -252,8 +461,8 @@ private:
             if (getBool(ep(i, eSync))) writeRealPlain(ep(i, eDiv), (float)divOf(v)); else writeReal(ep(i, eTime), v);
             textNotify(up(uMTime));
         }
-        // user 2026-12-10: while the ASSIGN panel is open, the row-4 knobs AMOUNT 1 / 2 turn TRACK (one row per step)
-        // and CENTRE; the amounts keep their values
+        // user 2026-12-10: while the ASSIGN panel is open, the row-4 knobs AMOUNT 1 / 2 turn PARAM by a page (user 2026-12-12;
+        // was TRACK) and CENTRE; the amounts keep their values
         if (getBool(up(uAsOpen))) routeRow4(up(uMEAmt1), up(uMEAmt2), ep(i, eAmt1));
         static const int pairs[][2] = {{uMMode, eMode}, {uMSus, eSus}, {uMEBipolar, eBipolar}, {uMEVel, eVel}, {uMEAmt1, eAmt1}, {uMEAmt2, eAmt2}};
         for (auto& p : pairs)
@@ -271,7 +480,7 @@ private:
         if (moved) mirrorsFromEnv(i);
     }
 
-    // the panel is open: a turn of AMOUNT 1 scrolls TRACK one row, a turn of AMOUNT 2 moves CENTRE; both amounts are
+    // the panel is open: a turn of AMOUNT 1 scrolls PARAM one page (the shown rows; user 2026-12-12), a turn of AMOUNT 2 moves CENTRE; both amounts are
     // put back. Returns true when it handled a turn. a1: AMOUNT 1 mirror, a2: AMOUNT 2 mirror, real1: Amt 1 (Amt 2 = +1)
     // The two knobs rest in the middle while the panel is open (so they can turn both ways at any amount); closing the
     // panel shows the amounts again (uiPass).
@@ -283,14 +492,14 @@ private:
         {
             const float d = getNormalised(a1) - lastSeen_[a1];
             echoNorm(a1, 0.5f);
-            if (d != 0.0f) { trL_.scroll += d > 0 ? 1 : -1; trL_.clampScroll(); listsDirty_ = true; }
+            if (d != 0.0f) { prL_.scroll += (d > 0 ? 1 : -1) * kPrRows; prL_.clampScroll(); listsDirty_ = true; }
             done = true;
         }
         if (getNormalised(a2) != lastSeen_[a2])
         {
             const float d = getNormalised(a2) - lastSeen_[a2];
-            echoNorm(a2, 0.5f);
-            if (d != 0.0f) echoNorm(up(uAsCentre), std::max(0.0f, std::min(1.0f, getNormalised(up(uAsCentre)) + d)));   // a full turn = the 0..1 range
+            (void)d;
+            echoNorm(a2, 0.5f);   // knob 4 rests: CENTRE is a fader on the page now (user 2026-12-12)
             done = true;
         }
         return done;
@@ -410,6 +619,7 @@ private:
     bool populated_ = false, populateReq_ = false;
     std::string trackType_[64], trackName_[64];
     std::vector<std::string> plugNames_[64];   // VST parameter names per plugin track
+    std::vector<uint8_t> plugAuto_[64];        // per name: 1 = automatable (API 4; user 2026-12-11: only these are listed)
     bool plugNoNames_[64] = {};                // built-in plugin: no names
     flist::List trL_, prL_;
     struct PrEntry { int inst = -1, id = -1; std::string name; };
@@ -594,6 +804,7 @@ private:
             trackType_[t - 1] = ty;
             trackName_[t - 1] = pn[0] ? pn : ty;
             plugNames_[t - 1].clear();
+            plugAuto_[t - 1].clear();
             plugNoNames_[t - 1] = false;
             if (std::strcmp(ty, "plugin") == 0 && std::strcmp(pn, "(empty)") != 0)
             {
@@ -604,6 +815,8 @@ private:
                     char nm[64] = {0};
                     pb_->plug_param_name(t, k, nm, sizeof nm);
                     plugNames_[t - 1].push_back(nm);
+                    // only automatable parameters are targets (user 2026-12-11); API 3 or -1 (unknown): shown
+                    plugAuto_[t - 1].push_back(pb_->version >= 4 && pb_->plug_param_automatable(t, k) == 0 ? 0 : 1);
                 }
             }
         }
@@ -626,7 +839,9 @@ private:
         {
             if (trackName_[ti] == "(empty)") { e.push_back({-1, -1, "empty"}); return; }
             if (plugNoNames_[ti]) { e.push_back({-1, -1, "built-in: use LEARN"}); return; }
-            for (int k = 0; k < (int)plugNames_[ti].size(); ++k) e.push_back({PB_INST_PLUG, PB_PLUG_ID_BASE + k, plugNames_[ti][k]});
+            for (int k = 0; k < (int)plugNames_[ti].size(); ++k)
+                if (k >= (int)plugAuto_[ti].size() || plugAuto_[ti][k]) e.push_back({PB_INST_PLUG, PB_PLUG_ID_BASE + k, plugNames_[ti][k]});
+            if (e.empty() && !plugNames_[ti].empty()) e.push_back({-1, -1, "no targets"});   // user 2026-12-11: none automatable
             return;
         }
         if (ty == "drum" && pb_)
@@ -932,12 +1147,13 @@ private:
         const int lm = kN + lsel(), em = esel();
         for (int k = 0; k < 2; ++k)
         {
+            // one line in the SLOT field: "1 driftLoop V4 Level" (user 2026-12-12; the second line is not shown)
             const Slot& a = sl[(size_t)(lm * 2 + k)];
-            setText(lSlotText_[k * 2], a.line1, up(uLSlotT0 + k * 2));
-            setText(lSlotText_[k * 2 + 1], a.line2, up(uLSlotT0 + k * 2 + 1));
+            setText(lSlotText_[k * 2], a.t.on() ? a.line1 + " " + a.line2 : "-", up(uLSlotT0 + k * 2));
+            setText(lSlotText_[k * 2 + 1], "", up(uLSlotT0 + k * 2 + 1));
             const Slot& b = sl[(size_t)(em * 2 + k)];
-            setText(eSlotText_[k * 2], b.line1, up(uESlotT0 + k * 2));
-            setText(eSlotText_[k * 2 + 1], b.line2, up(uESlotT0 + k * 2 + 1));
+            setText(eSlotText_[k * 2], b.t.on() ? b.line1 + " " + b.line2 : "-", up(uESlotT0 + k * 2));
+            setText(eSlotText_[k * 2 + 1], "", up(uESlotT0 + k * 2 + 1));
         }
         for (int j = 0; j < kOvSlots; ++j)
         {

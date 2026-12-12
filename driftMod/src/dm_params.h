@@ -42,6 +42,7 @@ inline int spShape(int slot)   // the shape of SHAPE PARAM slot 0..11
 
 // ---- UI block ----
 constexpr int kU0 = kE0 + kN * kES;
+constexpr int kBandW = 160;   // CENTRE fader: bar width in pixels (skin/make_skin.py BANDW)
 constexpr int kLCols = 62, kLLevels = 41;     // LFO picture: columns, levels per column
 constexpr int kECols = 150, kELevels = 80;    // envelope canvas: columns, levels
 constexpr int kPts = 16;
@@ -73,10 +74,37 @@ enum UiField {
     uListOpen = uPrBar0 + 2 * kBar,                      // the SHAPE pop-up list (common/skin_ui.py)
     uTargetOn,                      // the TARGET knob is shown (not on plugin / CV tracks)
     uCentreOn,                      // the CENTRE knob is shown (the slot has a target; user 2026-12-10)
+    // CENTRE faders in the SLOT fields of the LFO and ENV pages (user 2026-12-12): the centre of slot 1 / 2, the reach
+    // band of the slot's AMOUNT (low / high end in bar pixels, 0..kBandW) and "the slot has a target" (fader shown)
+    uLCtr0, uECtr0 = uLCtr0 + 2,
+    uLBand0 = uECtr0 + 2,           // slot 1 low, slot 1 high, slot 2 low, slot 2 high
+    uEBand0 = uLBand0 + 4,
+    uLCtrOn0 = uEBand0 + 4, uECtrOn0 = uLCtrOn0 + 2,
+    // RUN / GATE (user 2026-12-12): the mirrors of the shown LFO's RUN, the shown envelope's RUN and GATE
+    uMRun = uECtrOn0 + 2, uMERun, uMEGate,
     kUiFields
 };
 constexpr int up(int f) { return kU0 + f; }
-constexpr int kNumParams = kU0 + kUiFields;
+// after the UI (appended 2026-12-12, automatable): L1-L8 RUN, E1-E8 RUN, E1-E8 GATE
+constexpr int kX0 = kU0 + kUiFields;
+constexpr int lRunP(int i) { return kX0 + i; }
+constexpr int eRunP(int i) { return kX0 + kN + i; }
+constexpr int eGateP(int i) { return kX0 + 2 * kN + i; }
+// SESSIONS (user 2026-12-12): Session 1-32 (automatable; seqSwitch, the knob and the buttons switch), then the SESSION
+// page's display parameters: the playing session 0..31, the waiting one (0 none, 1..32), a button touch (0 none,
+// 1..32), COPY, PASTE, CLEAR (PASTE / CLEAR armed by the first touch, done by a second within 3 s)
+constexpr int kSessions = 32;
+constexpr int kSesP = kX0 + 3 * kN;
+constexpr int kSesCur = kSesP + 1, kSesWait = kSesP + 2, kSesPick = kSesP + 3, kSesCopy = kSesP + 4, kSesPaste = kSesP + 5,
+              kSesClear = kSesP + 6;
+constexpr int kNumParams = kSesClear + 1;
+// the parameters a session holds: all LFO and envelope settings except the pad notes, and RUN / GATE
+inline bool inSession(int i)
+{
+    if (i >= kL0 && i < kE0) return (i - kL0) % kLS != lNote;
+    if (i >= kE0 && i < kU0) return (i - kE0) % kES != eNote;
+    return i >= kX0 && i < kX0 + 3 * kN;
+}
 
 } // namespace dmp
 

@@ -11,7 +11,12 @@
 
 ## Limits
 
-- While the ASSIGN panel is open, the knob pop-up of the MPC shows AMOUNT 1 and AMOUNT 2 for the knobs that move TRACK and CENTRE. The value text shows the track position and the centre.
+- A switch changes about 300 parameters. The sound changes at once; driftMod reports the new values to the MPC within about 0.5 s.
+- A switch can come up to 10 ms after the bar line.
+- Not known: does the MPC record a session switch as automation while it records automation? Not tested on the MPC.
+- The copy is lost when the MPC app restarts.
+- While the ASSIGN panel is open, the knob pop-up of the MPC shows AMOUNT 1 for the knob that moves PARAM by a page, and AMOUNT 2 for knob 4, which does nothing.
+- Not known: does the CENTRE fader follow the finger without delay on the MPC? Each change reads the target's value text through paramBridge.
 - driftMod sends a value to a target at most once in 10 ms. Fast LFOs (above about 10 Hz) move a target in steps.
 - A target that is on the screen costs the MPC's screen about 0.17 ms for each change (measured). Many visible targets that move all the time make the screen slower.
 - The value that driftMod sends replaces the value of the target. When you turn the target's own knob, driftMod sets it back at its next change. Use CENTRE to move the centre.
@@ -20,3 +25,5 @@
 - Keygroup, CV, MIDI and audio tracks: only LEARN, no list of parameters.
 - A target on a track that you delete or move: the slot keeps the old track number.
 - A pad hit flashes on the MPC; while a pad is held, and 0.4 s after you release it, driftMod paints all 16 pads every 30 ms.
+- Not known: what the MPC does with automation recorded before 0.2.0 on a parameter that can no longer be
+  automated. Not tested on the MPC.

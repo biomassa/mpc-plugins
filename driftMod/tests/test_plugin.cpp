@@ -66,6 +66,77 @@ static void touchSeq(DriftMod& p, int fx, int fy, std::initializer_list<std::pai
     for (auto& q : pts) { p.setNormalised(up(fx), q.first); p.setNormalised(up(fy), q.second); ticks(p, 1); }
 }
 
+static void blockT(DriftMod& p, bool playing, double ppq)
+{
+    float l[128] = {}, r[128] = {};
+    float* o[2] = {l, r};
+    mpc::ProcessContext c;
+    c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.sampleRate = 44100;
+    c.transport.valid = true; c.transport.playing = playing; c.transport.ppqValid = true; c.transport.tempoValid = true;
+    c.transport.bpm = 120.0; c.transport.ppqPos = ppq; c.transport.timeSigNumerator = 4; c.transport.timeSigDenominator = 4;
+    p.process(c);
+}
+// user 2026-12-12: SESSIONS
+static void testSessions()
+{
+    DriftMod s;
+    s.testSetBridge(&g_api);
+    ticks(s, 1);
+    { std::lock_guard<std::mutex> l(s.slotM_); s.slots_[0].t.track = 1; s.slots_[0].t.inst = 256; s.slots_[0].t.id = 4097; s.slots_[0].centre = 0.3f; }
+    s.set(lp(0, lRate), 3.0f); s.set(lp(0, lNote), 60);
+    { const float x[2] = {0.0f, 1.0f}, y[2] = {0.4f, 0.4f}; s.envWrite(0, 2, x, y); }
+    ticks(s, 1);
+    // (1) a switch stores the playing session and loads the new one; targets, centres and pad notes stay
+    s.set(kSesP, 2); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
+    CHECK(s.cur_ == 1 && near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def) && s.envStore_[0].n == 3, "switch to session 2: its default settings");
+    CHECK(s.getInt(lp(0, lNote)) == 60 && s.slotOf(0).t.id == 4097 && near(s.slotOf(0).centre, 0.3), "switch: pad notes, targets and centres stay");
+    s.set(kSesP, 1); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
+    CHECK(s.cur_ == 0 && near(s.get(lp(0, lRate)), 3.0) && s.envStore_[0].n == 2 && near(s.envStore_[0].y[0], 0.4), "back to session 1: its settings and points");
+    // (2) the knob waits for the bar line while playing; at once while stopped
+    s.set(kSesP, 3); ticks(s, 1);
+    blockT(s, true, 1.0); ticks(s, 1);
+    CHECK(s.cur_ == 0 && s.getInt(kSesWait) == 3, "playing: session 3 waits (blue) for the bar line");
+    blockT(s, true, 3.999); ticks(s, 1);
+    CHECK(s.cur_ == 2 && s.getInt(kSesCur) == 2 && s.getInt(kSesWait) == 0, "the bar line: session 3 plays");
+    // (3) COPY / PASTE / CLEAR (the second touch within 3 s)
+    s.set(kSesP, 1); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
+    s.set(kSesCopy, 1); ticks(s, 1);
+    s.set(kSesP, 4); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
+    CHECK(s.cur_ == 3 && near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def), "session 4 starts at the default settings");
+    s.set(kSesPaste, 1); ticks(s, 1);
+    CHECK(!near(s.get(lp(0, lRate)), 3.0), "PASTE: one touch only arms it");
+    s.set(kSesPaste, 0); ticks(s, 1);
+    CHECK(near(s.get(lp(0, lRate)), 3.0) && s.envStore_[0].n == 2, "PASTE: a second touch puts the copy into the playing session");
+    s.set(kSesClear, 1); ticks(s, 1);
+    s.clearT_ -= 4000.0;   // the second touch comes too late
+    s.set(kSesClear, 0); ticks(s, 1);
+    CHECK(near(s.get(lp(0, lRate)), 3.0), "CLEAR: a second touch after 3 s does nothing");
+    s.set(kSesClear, 1); ticks(s, 1); s.set(kSesClear, 0); ticks(s, 1);
+    CHECK(near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def) && s.envStore_[0].n == 3, "CLEAR: default settings in the playing session");
+    // (4) the saved state keeps all 32 sessions; an older project loads into session 1, 2-32 default
+    s.set(kSesP, 1); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
+    std::vector<uint8_t> st;
+    s.saveExtraState(st);
+    const std::vector<int>& ix = DriftMod::sesIdx();
+    size_t kr = 0;
+    while (kr < ix.size() && ix[kr] != lp(0, lRate)) ++kr;
+    DriftMod q;
+    q.testSetBridge(&g_api);
+    q.loadExtraState(st.data(), st.size());
+    q.ctlTick(1);
+    CHECK(q.cur_ == 0 && near(q.sessions_[1].v[kr], s.param(lp(0, lRate)).toNormalised(s.param(lp(0, lRate)).def)) && q.sessions_[3].env[0].n == 3,
+          "state: the stored sessions come back (session 2 default, session 4 cleared)");
+    const size_t sesBytes = 8 + (size_t)kSessions * (ix.size() * 4 + (size_t)kN * (4 + kPts * 8));
+    std::vector<uint8_t> v1(st.begin(), st.end() - (long)sesBytes);
+    v1[0] = 1;
+    DriftMod o;
+    o.testSetBridge(&g_api);
+    o.loadExtraState(v1.data(), v1.size());
+    o.ctlTick(1);
+    CHECK(o.cur_ == 0 && o.slotOf(0).t.id == 4097 && near(o.sessions_[5].v[kr], o.param(lp(0, lRate)).toNormalised(o.param(lp(0, lRate)).def)),
+          "an older project: its settings in session 1, sessions 2-32 default");
+}
+
 int main()
 {
     DriftMod p;
@@ -131,7 +202,7 @@ int main()
     CHECK(s.t.track == 1 && s.t.inst == 256 && s.t.id == 4097, "slot L3/1 -> 1 plug 4097");
     CHECK(near(s.centre, 0.3), "centre captured from the target");
     CHECK(s.line1 == "1 percSeq" && s.line2 == "Max Steps", "slot text lines");
-    CHECK(p.lSlotText_[0] == "1 percSeq" && p.lSlotText_[1] == "Max Steps", "LFO page slot texts");
+    CHECK(p.lSlotText_[0] == "1 percSeq Max Steps" && p.lSlotText_[1] == "", "LFO page slot text: one line (user 2026-12-12)");
     CHECK(p.getBool(up(uCentreOn)), "a target: CENTRE shown");
     // ---- sends: the LFO moves the target around the centre ----
     p.set(lp(2, lGate), 2);   // ALWAYS
@@ -153,6 +224,24 @@ int main()
     p.setNormalised(up(uAsCentre), 0.6f); ticks(p, 1);
     CHECK(near(p.slotOf(0).centre, 0.6) && near(p.slotOf((kN + 2) * 2).centre, 0.6), "CENTRE changes all slots of the target");
     CHECK(p.centreText_ == "D0.60", "CENTRE shows the target's own value text");
+    // ---- CENTRE faders in the SLOT fields (user 2026-12-12) ----
+    ticks(p, 1);
+    CHECK(near(p.slotOf(0).centre, 0.6), "a newly shown target keeps its centre (the fader's old value is no touch)");
+    CHECK(p.getBool(up(uECtrOn0)) && near(p.getNormalised(up(uECtr0)), 0.6), "the E slot 1 fader follows a centre changed elsewhere");
+    CHECK(!p.getBool(up(uECtrOn0 + 1)), "the E slot 2 fader is hidden without a target");
+    p.setNormalised(up(uECtr0), 0.25f); ticks(p, 1);
+    CHECK(near(p.slotOf(0).centre, 0.25) && near(p.slotOf((kN + 2) * 2).centre, 0.25), "a touch on the fader sets the centre of every slot on the target");
+    CHECK(near(p.getNormalised(up(uLCtr0)), 0.25), "the LFO page fader of the same target follows");
+    auto band = [&](int lo, int hi) { return p.getInt(up(uEBand0)) == lo && p.getInt(up(uEBand0 + 1)) == hi; };
+    p.set(ep(0, eBipolar), 0); p.set(ep(0, eAmt1), 40); ticks(p, 1);
+    CHECK(band(40, 104), "band UNIPOLAR +40 %: centre 0.25 to 0.65");
+    p.set(ep(0, eAmt1), -40); ticks(p, 1);
+    CHECK(band(0, 40), "band UNIPOLAR -40 %: clipped at 0, up to the centre");
+    p.set(ep(0, eBipolar), 1); p.set(ep(0, eAmt1), 10); ticks(p, 1);
+    CHECK(band(24, 56), "band BIPOLAR 10 %: centre +- 0.1");
+    p.setNormalised(up(uECtr0), 0.9f); p.set(ep(0, eAmt1), 40); ticks(p, 1);
+    CHECK(band(80, 160), "band BIPOLAR 40 % at centre 0.9: clipped at 1");
+    p.set(ep(0, eAmt1), 0); p.setNormalised(up(uECtr0), 0.6f); ticks(p, 1);
     // [none] clears; when the last slot leaves, the centre is sent once
     touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});
     CHECK(!p.slotOf(0).t.on(), "[none] clears the slot");
@@ -165,7 +254,7 @@ int main()
     for (auto& q : g_sets) if (q.track == 1 && q.id == 4097 && near(q.v, 0.6)) restored = true;
     CHECK(restored, "the target gets its centre back when its last slot is cleared");
 
-    // ---- panel open: row-4 AMOUNT knobs turn TRACK and CENTRE; the amounts keep their values ----
+    // ---- panel open: row-4 AMOUNT 1 turns TRACK, AMOUNT 2 rests; the amounts keep their values ----
     {
         const float a1 = p.getNormalised(lp(2, lAmt1)), c0 = p.getNormalised(up(uAsCentre));
         const int s0 = p.trL_.scroll;
@@ -174,7 +263,7 @@ int main()
         p.set(up(uMPhase), 90); ticks(p, 1);
         CHECK(near(p.getNormalised(lp(2, lAmt1)), a1), "AMOUNT 1 unchanged while the panel is open");
         CHECK(p.trL_.scroll == s0 + 1 || p.trL_.maxScroll() == 0, "AMOUNT 1 knob scrolls TRACK");
-        CHECK(p.getNormalised(up(uAsCentre)) > c0, "AMOUNT 2 knob moves CENTRE");
+        CHECK(near(p.getNormalised(up(uAsCentre)), c0), "AMOUNT 2 knob rests: CENTRE is a fader on the page (user 2026-12-12)");
         CHECK(near(p.get(lp(2, lPhase)), 90), "a page knob in the same tick still works");
     }
     // ---- drum: TARGET = pad, PARAM = pad parameters ----
@@ -267,7 +356,7 @@ int main()
         std::sort(ids.begin(), ids.end());
         CHECK(ids.size() == 8 && std::unique(ids.begin(), ids.end()) == ids.end(), "All Layers after a project load: 8 different layers");
     }
-    // ---- row 4 at the end of the AMOUNT range still turns TRACK / CENTRE ----
+    // ---- row 4 at the end of the AMOUNT range still turns TRACK; AMOUNT 2 rests ----
     {
         p.set(up(uLSel), 2); ticks(p, 1);
         p.set(up(uMLAmt1), 100); p.set(up(uMLAmt2), 100); ticks(p, 1);
@@ -277,13 +366,25 @@ int main()
         p.setNormalised(up(uMLAmt1), p.getNormalised(up(uMLAmt1)) + 0.01f);
         p.setNormalised(up(uMLAmt2), p.getNormalised(up(uMLAmt2)) + 0.05f);
         ticks(p, 1);
-        CHECK(p.getNormalised(up(uAsCentre)) > c0 + 0.04f, "AMOUNT 2 at +100 %: CENTRE still goes up (full turn = full range)");
+        CHECK(near(p.getNormalised(up(uAsCentre)), c0), "AMOUNT 2 at +100 %: the knob rests, CENTRE unchanged");
         const float c1 = p.getNormalised(up(uAsCentre));
         p.setNormalised(up(uMLAmt2), p.getNormalised(up(uMLAmt2)) + 0.05f); ticks(p, 1);
-        CHECK(p.getNormalised(up(uAsCentre)) > c1 + 0.04f, "a second turn up moves CENTRE again (the knob rests in the middle)");
+        CHECK(near(p.getNormalised(up(uAsCentre)), c1), "a second turn up: CENTRE still unchanged");
         CHECK(near(p.get(lp(2, lAmt1)), 100) && near(p.get(lp(2, lAmt2)), 100), "the amounts keep +100 %");
         p.set(up(uAsOpen), 0); ticks(p, 1);
         CHECK(near(p.get(up(uMLAmt1)), 100) && near(p.get(up(uMLAmt2)), 100), "closed: the AMOUNT knobs show the amounts again");
+    }
+    // ---- RUN / GATE mirrors (user 2026-12-12): follow the selected LFO / envelope and write its setting ----
+    {
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        p.set(up(uLSel), 1); p.set(up(uESel), 1); ticks(p, 1);
+        p.set(lRunP(1), 1); p.set(eRunP(1), 1); p.set(eGateP(1), 2); ticks(p, 1);
+        CHECK(p.getInt(up(uMRun)) == 1 && p.getInt(up(uMERun)) == 1 && p.getInt(up(uMEGate)) == 2, "mirrors follow L2 / E2 RUN and GATE");
+        p.set(up(uLSel), 0); p.set(up(uESel), 0); ticks(p, 1);
+        CHECK(p.getInt(up(uMRun)) == 0 && p.getInt(up(uMERun)) == 0 && p.getInt(up(uMEGate)) == 0, "another LFO / envelope: mirrors show its settings");
+        p.set(up(uMRun), 1); p.set(up(uMEGate), 1); ticks(p, 1);
+        CHECK(p.getInt(lRunP(0)) == 1 && p.getInt(eGateP(0)) == 1 && p.getInt(lRunP(1)) == 1, "a touch writes the shown LFO / envelope only");
+        p.set(lRunP(0), 0); p.set(eGateP(0), 0); p.set(lRunP(1), 0); p.set(eRunP(1), 0); p.set(eGateP(1), 0); ticks(p, 1);
     }
     // ---- note handling: E1 note plays envelope 1 ----
     p.set(ep(0, eNote), 72);
@@ -291,6 +392,15 @@ int main()
     for (int k = 0; k < 30; ++k) block(p);
     CHECK(p.envRun_[0].load(), "pad note runs envelope 1");
 
+    testSessions();
+    // regression 2026-12-12: the RUN / GATE mirrors' defaults do not overwrite stored settings on the first pass
+    {
+        DriftMod r;
+        r.testSetBridge(&g_api);
+        r.set(lRunP(0), 1); r.set(eRunP(0), 1); r.set(eGateP(0), 2);
+        r.ctlTick(1);
+        CHECK(r.getInt(lRunP(0)) == 1 && r.getInt(eRunP(0)) == 1 && r.getInt(eGateP(0)) == 2, "first pass: a stored RUN PLAY / GATE ALWAYS stays");
+    }
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;
 }
