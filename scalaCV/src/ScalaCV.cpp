@@ -39,6 +39,7 @@
 #include "cv_logic.h"
 #include "cv_wake.h"
 #include "../../common/param_bridge_api.h"
+#include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 
 #include <chrono>
 #include <cstdlib>
@@ -109,6 +110,8 @@ public:
         addParam(mpc::choiceParam("cvtrack", "CV Track", tracks, 0));
         addParam(mpc::intParam("status", "Status", 0, 3, 0));
         addParam(mpc::intParam("listopen", "List Open", 0, kNumLists, 0));
+        // automation targets (user 2026-12-12): Found, Status and List Open are screen parameters
+        keepauto::apply(params_, {"CV #", "Voices", "Base Note", "Bend Range", "Gate -> Vel", "CV Track"});
         sender_ = std::thread([this] { run(); });
     }
 

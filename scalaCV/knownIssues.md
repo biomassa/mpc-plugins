@@ -14,3 +14,5 @@
 - The CV outputs change once for each audio block (2.9 ms at 128 frames). A retrigger and the shortest gate are one block long.
 - Found and Status show changes after up to 1 second.
 - After an app restart paramBridge can need up to about 6 seconds to find the tracks. Until then Status shows NO CV TRACK.
+- Not known: what the MPC does with automation recorded before 1.1.0 on a parameter that can no longer be
+  automated. Not tested on the MPC.

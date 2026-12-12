@@ -102,6 +102,11 @@ Touch a CV field or the CV Track field to open its list, then touch a value.
 - scalaCV sends a value only when it changes by 1 mV or more. The gate is sent at each change.
 - scalaCV checks the CV track once per second. Found and Status show the result.
 
+## Parameters and automation
+
+These parameters can be automated (13): CV 1-8, Voices, Base Note, Bend Range, Gate -> Vel, CV Track.
+All other parameters are saved with the project, but are not in the MPC's automation list.
+
 ## Build and test
 
 From the SDK root:
