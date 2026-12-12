@@ -858,6 +858,7 @@ def main():
                 for i in range(4):   # a thin amber line under each assigned lane pad
                     fields.append(vise(image(f"lanemark{i + 1}", "ffd9a64d", f"{LX + 74 * (i + 1)} 56 70 3"), [f"IndexedEnabling/1/2/{prm(f'Lane Mark {i + 1}')}"]))
                 set_q(name, 7, P["Param Scroll"])
+                set_q(name, 3, P["Param Page"])   # user 2026-12-12: MPC Q-Link 13 pages the panel's PARAM
                 set_q(name, 8, P["Target"])   # 2026-11-29 (user, parity): MPC Q-Link 3 drives the panel's Target
             if name == "ASSIGN":   # direct-params (user 2026-11-29): Track and Param as scrollable lists
                 lf, under = assign_lists()
@@ -873,6 +874,7 @@ def main():
                 fields += lists.text_button(f"t{P['Populate']}", P["Populate"], "POPULATE", 3)
                 set_q(name, 1, P["Track Scroll"])   # 2026-11-28 (user): Q-Links scroll, only a touch selects
                 set_q(name, 2, P["Param Scroll"])
+                set_q(name, 6, P["Param Page"])   # user 2026-12-12: MPC Q-Link 10 pages PARAM
                 slots |= {1, 2, 5, 6, 9, 10, 13, 14}
             if name == "LOCK":   # 2026-11-28 (user): ASSIGN right of each short Lock fader; Q-Link 8 scrolls the panel's PARAM
                 lock_short(t)
@@ -886,6 +888,7 @@ def main():
                     fields.append(vise(button(f"lockasa{k + 1}", prm(f"Lock Assign {k + 1}"), "ssq_asgn_on.png", "ssq_asgn_on.png", 1, 1, r), [on]))
                     fields.append(value_label(f"lockname{k + 1}", prm(f"Lock Name {k + 1}"), f"{x + 15} {y + 97} 248 34", 28))
                 set_q(name, 11, P["Param Scroll"])
+                set_q(name, 7, P["Param Page"])   # user 2026-12-12: MPC Q-Link 14 pages the panel's PARAM
                 set_q(name, 10, P["Target"])   # 2026-11-29 (user, parity): MPC Q-Link 11 drives the panel's Target
             if name == "SETUP":   # COPY, PASTE, CLEAR of the edited sequence (PASTE, CLEAR: touch twice)
                 for k, pname, label in ((4, "Copy", "COPY"), (8, "Paste", "PASTE"), (12, "Clear Seq", "CLEAR")):

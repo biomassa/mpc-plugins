@@ -115,7 +115,8 @@ static int f_wpoll(int* t, int* in, int* id, float* v)
     return 0;
 }
 static void f_wend() {}
-static const PbApi api = {PB_API_VERSION, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_name};
+static int f_pauto(int, int) { return -1; }   // API 4: unknown (the list shows every parameter, as before)
+static const PbApi api = {PB_API_VERSION, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_name, f_pauto};
 }
 
 static Target fixedT(int track, int inst, int id) { Target t; t.mode = 1; t.track = (int8_t)track; t.inst = (int16_t)inst; t.id = (int16_t)id; return t; }
@@ -1009,17 +1010,17 @@ int main()
         u.formatValue(kAsTitle, 0, txt);
         CHECK((int)std::lround(u.get(kAsSlot)) == 8 && u.get(kAsOpen) == 1 && txt == "ASSIGN LOCK 5", "LOCK ASSIGN 5 opens the panel for Lock 5 (%s)", txt.c_str());
         u.formatValue(kAsHint, 0, txt);
-        CHECK(txt == "Q-Link 15: scroll, Q-Link 11: Target", "the LOCK panel hint (%s)", txt.c_str());
+        CHECK(txt == "Q-Link 15: scroll, Q-Link 14: page, Q-Link 11: Target", "the LOCK panel hint (%s)", txt.c_str());
         knob(kAsOpen, 0);
         CHECK((int)std::lround(u.get(kAsSlot)) == 12, "closing the panel: the sub-page edits PARAM again");
         knob(kLaneSel, 3); knob(kLaneAs, 1);
         u.formatValue(kAsTitle, 0, txt);
         CHECK((int)std::lround(u.get(kAsSlot)) == 2 && u.get(kAsOpen) == 1 && txt == "ASSIGN L3", "LANE ASSIGN opens the panel for L3 (%s)", txt.c_str());
         u.formatValue(kAsHint, 0, txt);
-        CHECK(txt == "Q-Link 14: scroll, Q-Link 3: Target", "the LANE panel hint (%s)", txt.c_str());
+        CHECK(txt == "Q-Link 14: scroll, Q-Link 13: page, Q-Link 3: Target", "the LANE panel hint (%s)", txt.c_str());
         knob(kAsOpen, 0);
         u.formatValue(kAsHint, 0, txt);
-        CHECK(txt == "Q-Link 5: TRACK, Q-Link 9: PARAM", "the sub-page hint (%s)", txt.c_str());
+        CHECK(txt == "Q-Link 5: TRACK, Q-Link 9: PARAM, Q-Link 10: PAGE", "the sub-page hint (%s)", txt.c_str());
         knob(kAsOp, 1);
         CHECK((int)std::lround(u.get(kAsSlot)) == 13, "the P MAX pad: the sub-page edits P MAX");
         knob(kParRest, 20);

@@ -42,6 +42,8 @@
 - Rows outside the scale mask are not dimmed in the grid, and the degree labels do not show the period number. Use the MASK pages and the NOTE page (Degree) for these.
 - Row heights by cents: in a scale with very small steps, a row can be lower than a note marker (24 px). Then markers of neighbouring rows overlap.
 - 1.3.0 (rows by cents) is tested on the MPC One G2: rows, period lines, degree labels and touch work.
+- Not known: what the MPC does with automation recorded before 3.3.0 on a parameter that can no longer be
+  automated. Not tested on the MPC.
 
 ## Sequence notes (2.5.0)
 

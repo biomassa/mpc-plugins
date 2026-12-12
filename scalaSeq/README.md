@@ -259,11 +259,11 @@ How to assign (the panel and the sub-page work the same):
 1. Touch POPULATE once (again after you add a track or a plugin). It loads the track and parameter names.
 2. Touch a track in the TRACK list. This only shows its parameters in the PARAM list; it does not change the assignment. A plugin track sets Target to Plug. A drum track sets Target back to the last pad or Prog target of the slot.
 3. For a drum track, set Target: a pad (A01-H16) or Prog.
-4. Touch a parameter in the PARAM list. This assigns it (Mode Off becomes Fixed). Touch [none] at the top of the list to remove the assignment.
+4. Touch a parameter in the PARAM list. This assigns it (Mode Off becomes Fixed). Touch [none] at the top of the list to remove the assignment. On a plugin track, the PARAM list shows only the parameters that the plugin reports as automatable. "no targets": the plugin has no automatable parameters.
 5. Or touch LEARN, then move the parameter on the MPC (a Q-Link, or a control on the screen). The plugin takes the first parameter that changes.
 6. X closes the panel.
 
-The lists: tap a row to pick it; drag a list up or down with the finger to move it row by row; the grey bar at the right shows which part of the list you see. The picked track and the assigned parameter have an amber background. Q-Links scroll the lists one row per step and select nothing: on the ASSIGN sub-page, Q-Link column 2 (top) scrolls TRACK and column 3 (top) scrolls PARAM; in the panel, Q-Link 12 (LANE) or Q-Link 8 (LOCK) scrolls PARAM.
+The lists: tap a row to pick it; drag a list up or down with the finger to move it row by row; the grey bar at the right shows which part of the list you see. The picked track and the assigned parameter have an amber background. Q-Links scroll the lists one row per step and select nothing: on the ASSIGN sub-page, Q-Link column 2 (top) scrolls TRACK and column 3 (top) scrolls PARAM; in the panel, Q-Link 12 (LANE) or Q-Link 8 (LOCK) scrolls PARAM. A second Q-Link moves PARAM by a page (10 rows) per step: MPC Q-Link 13 (LANE panel), MPC Q-Link 14 (LOCK panel), MPC Q-Link 10 (ASSIGN sub-page).
 
 The chance operations PARAM and P MAX (CHANCE page, Op 1-4):
 
@@ -334,6 +334,11 @@ and .kbm files there. scalaSeq reads the list when it loads.
 | 31-edo.scl | 31 equal divisions of the octave. |
 | ji_7.scl | 7-limit just intonation interpretation of 7-tET (Manuel Op de Coul). |
 | 31edo.kbm | Scale degree 0 on MIDI note 60, 261.63 Hz. |
+
+## Parameters and automation
+
+These parameters can be automated (85): Velocity, Steps, Range Start, Range End, Swing, Rate, Direction, Scale, Root, Root Tune, Out Ch, Voices, Bend Up, Bend Down, Curve, PTN Count, Group, Pad Note, Sequence, Op 1-4, Prob 1-4, PTN 1-4, Amount 1-4, Deg 1-31, Rate Mode, Ratio, Fine, Lock 1-8, Lane Steps, Lane Rate, Lane Mode, Lane Ratio, Lane Fine, Lane Dir, Rest, Param Rest.
+All other parameters are saved with the project, but are not in the MPC's automation list.
 
 ## CPU
 
