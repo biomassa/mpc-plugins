@@ -2,6 +2,41 @@
 
 All notable changes to paramBridge are in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- API version 5: `seq_current()` gives the index (0-127) of the MPC's current sequence, or -1. `seq_tempo(idx, &bpm)` reads the stored tempo of any sequence; it gives 0 (ok) or -1.
+- `seq`: shows the current sequence and its tempo, for example `OK seq=3 tempo=114.133`.
+
+### Changed
+
+- `pb_load()` asks for API 5, then 4, then 3.
+
+## [0.4.1] - 2026-12-12
+
+### Added
+
+- API version 4: `plug_param_automatable(track, index)` gives 1 if the VST plugin reports the parameter as automatable, 0 if not, -1 if not known.
+- API version 4: `tempo_get(&bpm)` reads the running tempo. It gives 0 (ok) or -1 (not found).
+- API version 4: `tempo_set(bpm)` sets the tempo of the current sequence without an undo step, as `tempo <bpm> direct` does. It puts the value in a queue and does not block. Only the latest value waits. It gives 1 (in the queue) or 0 (the value is not a number).
+- `params <track> plug`: each line has `automatable=1` or `automatable=0`.
+
+### Changed
+
+- `watch` (LEARN) ignores VST plugin parameters that are not automatable.
+- `pb_load()` in `param_bridge_api.h` asks for API 4. If the installed paramBridge is older, it uses API 3.
+
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- `tempo`: shows the running tempo, for example `OK bpm=90.000`.
+- `tempo <bpm>`: sets the tempo with an undo step, as the tempo Q-Link does. Reply: `OK queued bpm=100.370`.
+- `tempo <bpm> direct`: sets the tempo of the current sequence without an undo step. Reply: `OK queued bpm=100.370 direct`. The project saves this tempo.
+- The MPC limits the tempo to 20 to 999 BPM. Fractions, for example 100.37, work.
+- The change runs on the MPC's main thread, through the same queue as the tempo Q-Link.
+
 ## [0.3.7] - 2026-12-05
 
 ### Fixed

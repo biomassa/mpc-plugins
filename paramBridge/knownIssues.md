@@ -2,7 +2,7 @@
 
 ## paramBridge
 
-1. **Thread safety is not proven.** paramBridge calls the MPC's setter and getter from its own thread, not from the MPC's UI thread. All tests worked, but a parameter that the MPC sets at once (not through its queue) could clash with the screen. If you see a crash or a glitch, tell us. A later version can move the calls to the UI thread.
+1. **Thread safety is not proven.** paramBridge calls the MPC's setter and getter from its own thread, not from the MPC's UI thread. All tests worked, but a parameter that the MPC sets at once (not through its queue) could clash with the screen. If you see a crash or a glitch, tell us. A later version can move the calls to the UI thread. To find automatable parameters, paramBridge asks the VST plugin from paramBridge's thread, not from the MPC's UI thread. Plugins made with the MPC Plugin SDK answer from a value that does not change after the plugin loads. For other plugins, this is not known.
 2. **One MPC build only.** The offsets are for MPC OS 3.10.1.12 (Gen 2). After an MPC OS update, paramBridge does not start until the offsets are found again.
 3. **The track numbers are not proven for a reordered project.** The tests used projects in which the track order is the load order.
 4. **Finding the track list takes about 1 second.** This happens at the first command and after each project change. During this time paramBridge does not answer. While the MPC app starts, there is no track list yet: paramBridge searches again every 5 s, so the tracks can show up to about 6 s after the start.
@@ -14,3 +14,5 @@
 10. **Not tested with a reboot.** A plugin loads paramBridge from `/data`, which a reboot does not remove (not tested with a reboot). The loader setting for `pbctl` without a plugin is in `/run`, so a reboot removes it.
 11. **No undo.** A change from paramBridge does not go into the MPC's undo list. This is not verified.
 12. **paramBridge's thread takes the priority and the CPU of the thread that loads it.** If a plugin loads paramBridge from an MPC audio thread, paramBridge's thread runs at audio priority on the audio CPU. A track search (up to about 1 s, after a project change) then runs there too. No dropouts were seen.
+13. **Tempo with master tempo on is only partly tested.** With `direct` or `tempo_set()`, the sequence tempo changes, but the master tempo plays. `tempo <bpm>` without `direct` with master tempo on is not tested.
+14. **Many tempo changes per second are not measured.** The cost on the MPC screen and, without `direct`, the growth of the undo list are not known.

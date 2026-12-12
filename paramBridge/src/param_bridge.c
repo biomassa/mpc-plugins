@@ -1,4 +1,4 @@
-// paramBridge 0.4.0: control MPC parameters directly, without MIDI Learn.
+// paramBridge 0.4.1: control MPC parameters directly, without MIDI Learn.
 //
 // MIT licence, see LICENSE in the repository root.
 //
@@ -53,7 +53,7 @@
 
 typedef struct AEffect AEffect;
 
-#define PB_VERSION      "0.4.0"
+#define PB_VERSION      "0.5.0"
 #define PB_MPC_VERSION  "3.10.1.12"
 #define PB_DEFAULT_SOCK "/run/paramBridge.sock"
 #define PB_DISABLE_FILE "/data/mpc-addins/paramBridge/disabled"
@@ -515,6 +515,13 @@ static AEffect* effect_of_juce(uintptr_t juce)
     return m && m->x ? (AEffect*)e : NULL;
 }
 
+// 0.4.1 (API 4): the plugin's own answer to "can be automated" (opcode 26). The MPC asks it at load and keeps it;
+// SDK plugins answer from a flag that is set in their constructor.
+static int vst_automatable(AEffect* e, int index)
+{
+    return e->dispatcher(e, effCanBeAutomated, index, 0, NULL, 0) != 0;
+}
+
 static const char* strip_len_prefix(const char* cls)
 {
     while (isdigit((unsigned char)*cls)) cls++;
@@ -846,7 +853,7 @@ static void cmd_params(Out* o, char** tok, int nt)
             e->dispatcher(e, effGetParamName, i, 0, nm, 0);
             if (!contains_ci(nm, filter)) continue;
             e->dispatcher(e, effGetParamDisplay, i, 0, d, 0);
-            out_add(o, "PARAM index=%d name=\"%s\" display=\"%s\"\n", i, nm, d);
+            out_add(o, "PARAM index=%d name=\"%s\" display=\"%s\" automatable=%d\n", i, nm, d, vst_automatable(e, i));
             count++;
         }
         out_add(o, "END count=%d\n", count);
@@ -1078,6 +1085,10 @@ static void cmd_watch(Out* o, char** tok, int nt)
 // 20..999 in its storage). The MPC's SetSequenceTempoCommand does clamp + property set (rva 0x14f70e0); "direct" does
 // the same without the command, so the MPC adds no undo step.
 #define OFF_PJ_SEQUENCE 0x1c8
+// The project's sequence slots (MEASURED 2026-12-12, notes/mpc-plugins/tempo-automation-research.md): Project+0x13b8 =
+// a juce::Array of 8Sequence pointers (data, int allocated, int used = 128). The current sequence's number = its index.
+#define OFF_PJ_SEQS     0x13b8
+#define OFF_SQ_TEMPO_V  0x188     // the tempo property's value (float, BPM) = the sequence's stored tempo (measured)
 #define OFF_SQ_TEMPO    0x138
 #define OFF_SQ_CLAMP    0x190
 #define OFF_FN_INVOKER  0x18
@@ -1217,14 +1228,75 @@ static const char* tempo_setter(void)
     return NULL;
 }
 
-static void cmd_tempo(Out* o, char** tok, int nt)
+// The running tempo (SequencerTime+0x208). NULL = ok, else an error text. Caller holds g_work.
+static const char* tempo_read(double* bpm)
 {
     uintptr_t cf = find_factory();
-    if (!cf) { out_add(o, "ERR no command factory found\n"); return; }
+    if (!cf) return "no command factory found";
+    uintptr_t st = rd_ptr(cf + OFF_CF_SEQTIME);
+    if (!st || !safe_read(st + OFF_ST_BPM, bpm, sizeof *bpm)) return "tempo not readable";
+    return NULL;
+}
+
+// The index (0..) of the current sequence in the project's sequence slots. NULL = ok, else an error text.
+static const char* seq_read(int* idx)
+{
+    uintptr_t cf = find_factory();
+    if (!cf) return "no command factory found";
+    uintptr_t pj = rd_ptr(cf + OFF_CF_PROJECT);
+    uintptr_t cur = pj ? rd_ptr(pj + OFF_PJ_SEQUENCE) : 0;
+    if (!is_class(cur, "8Sequence")) return "no current sequence";
+    uintptr_t arr = rd_ptr(pj + OFF_PJ_SEQS);
+    int32_t used = 0;
+    if (!arr || !safe_read(pj + OFF_PJ_SEQS + 12, &used, sizeof used) || used < 1 || used > 4096) return "sequence list not readable";
+    for (int k = 0; k < used; ++k)
+        if (rd_ptr(arr + 8 * (uintptr_t)k) == cur) { *idx = k; return NULL; }
+    return "current sequence not in the list";
+}
+
+// The stored tempo of sequence slot idx (0..). NULL = ok, else an error text.
+static const char* seq_tempo_read(int idx, float* bpm)
+{
+    uintptr_t cf = find_factory();
+    if (!cf) return "no command factory found";
+    uintptr_t pj = rd_ptr(cf + OFF_CF_PROJECT);
+    uintptr_t arr = pj ? rd_ptr(pj + OFF_PJ_SEQS) : 0;
+    int32_t used = 0;
+    if (!arr || !safe_read(pj + OFF_PJ_SEQS + 12, &used, sizeof used) || used < 1 || used > 4096) return "sequence list not readable";
+    if (idx < 0 || idx >= used) return "no such sequence";
+    uintptr_t sq = rd_ptr(arr + 8 * (uintptr_t)idx);
+    if (!is_class(sq, "8Sequence") || !safe_read(sq + OFF_SQ_TEMPO_V, bpm, sizeof *bpm) || !isfinite(*bpm)) return "sequence tempo not readable";
+    return NULL;
+}
+
+// Posts one tempo job to the MPC's main-thread queue (as the Q-Link tempo knob). NULL = queued, else an error text.
+// Caller holds g_work.
+static const char* tempo_post(double v, int direct)
+{
+    uintptr_t cf = find_factory();
+    if (!cf) return "no command factory found";
+    const char* err = direct ? tempo_prop_setter() : tempo_setter();
+    if (err) return err;
+    uintptr_t tq = rd_ptr(cf + OFF_CF_QUEUES);
+    uintptr_t enq = tq + OFF_TQ_ENQUEUER;
+    uintptr_t vt = rd_ptr(enq);
+    char nm[128];
+    if (!tq || !class_of_vptr(vt, nm, sizeof nm) || strcmp(nm, "20LockingQueueEnqueuer") != 0) return "tempo queue not recognised";
+    PostFn post = (PostFn)rd_ptr(vt + 8 * SLOT_POST);
+    Map* mp = map_of((uintptr_t)post);
+    if (!mp || !mp->x) return "tempo queue not recognised";
+    TempoJob job = { tempo_job_invoke, tempo_job_manage, { cf, (float)v, direct } };
+    int ok = post((void*)enq, &job, (uintptr_t)&tempo_tag_anchor & ~(uintptr_t)3) & 0xff;
+    tempo_job_manage(1, &job.data, NULL);
+    return ok ? NULL : "tempo queue full";
+}
+
+static void cmd_tempo(Out* o, char** tok, int nt)
+{
     if (nt < 2) {
         double bpm = 0;
-        uintptr_t st = rd_ptr(cf + OFF_CF_SEQTIME);
-        if (!st || !safe_read(st + OFF_ST_BPM, &bpm, sizeof bpm)) { out_add(o, "ERR tempo not readable\n"); return; }
+        const char* e = tempo_read(&bpm);
+        if (e) { out_add(o, "ERR %s\n", e); return; }
         out_add(o, "OK bpm=%.3f\n", bpm);
         return;
     }
@@ -1236,24 +1308,20 @@ static void cmd_tempo(Out* o, char** tok, int nt)
         if (strcasecmp(tok[2], "direct") != 0 || nt > 3) { out_add(o, "ERR usage: tempo [<bpm> [direct]]\n"); return; }
         direct = 1;
     }
-    const char* err = direct ? tempo_prop_setter() : tempo_setter();
+    const char* err = tempo_post(v, direct);
     if (err) { out_add(o, "ERR %s\n", err); return; }
-    uintptr_t tq = rd_ptr(cf + OFF_CF_QUEUES);
-    uintptr_t enq = tq + OFF_TQ_ENQUEUER;
-    uintptr_t vt = rd_ptr(enq);
-    char nm[128];
-    if (!tq || !class_of_vptr(vt, nm, sizeof nm) || strcmp(nm, "20LockingQueueEnqueuer") != 0) {
-        out_add(o, "ERR tempo queue not recognised\n");
-        return;
-    }
-    PostFn post = (PostFn)rd_ptr(vt + 8 * SLOT_POST);
-    Map* mp = map_of((uintptr_t)post);
-    if (!mp || !mp->x) { out_add(o, "ERR tempo queue not recognised\n"); return; }
-    TempoJob job = { tempo_job_invoke, tempo_job_manage, { cf, (float)v, direct } };
-    int ok = post((void*)enq, &job, (uintptr_t)&tempo_tag_anchor & ~(uintptr_t)3) & 0xff;
-    tempo_job_manage(1, &job.data, NULL);
-    if (!ok) { out_add(o, "ERR tempo queue full\n"); return; }
     out_add(o, "OK queued bpm=%.3f%s\n", (double)(float)v, direct ? " direct" : "");
+}
+
+// SEQ: the number (1..) of the current sequence and its tempo (0.5.0)
+static void cmd_seq(Out* o)
+{
+    int k = -1;
+    const char* e = seq_read(&k);
+    if (e) { out_add(o, "ERR %s\n", e); return; }
+    float t = 0;
+    if (seq_tempo_read(k, &t)) { out_add(o, "OK seq=%d\n", k + 1); return; }
+    out_add(o, "OK seq=%d tempo=%.3f\n", k + 1, (double)t);
 }
 
 static void handle_line(char* line, Out* o)
@@ -1272,6 +1340,7 @@ static void handle_line(char* line, Out* o)
     else if (strcasecmp(c, "LATENCY") == 0) cmd_latency(o, tok, nt);
     else if (strcasecmp(c, "WATCH") == 0) cmd_watch(o, tok, nt);
     else if (strcasecmp(c, "TEMPO") == 0) cmd_tempo(o, tok, nt);
+    else if (strcasecmp(c, "SEQ") == 0) cmd_seq(o);
     else out_add(o, "ERR unknown command\n");
 }
 
@@ -1333,9 +1402,24 @@ static int q_pop(int* track, int* inst, int* id, float* value)
     }
 }
 
-// Server thread, under g_work: applies every queued change. A queued change also replaces a running ramp.
+// API v4 tempo_set: only the latest value waits; the server thread posts it (the no-undo "direct" path).
+static _Atomic uint32_t tempo_api_bits;   // the float's bits
+static _Atomic int tempo_api_pending;
+static void tempo_api_drain(void)
+{
+    if (!atomic_exchange(&tempo_api_pending, 0)) return;
+    uint32_t b = atomic_load(&tempo_api_bits);
+    float v;
+    memcpy(&v, &b, sizeof v);
+    const char* e = tempo_post(v, 1);
+    if (e) logf_("tempo_set %.3f: %s", (double)v, e);
+}
+
+// Server thread, under g_work: applies every queued change (and a pending API tempo). A queued change also replaces a
+// running ramp.
 static void q_drain(void)
 {
+    tempo_api_drain();
     int track, inst, id;
     float v;
     while (q_pop(&track, &inst, &id, &v)) {
@@ -1419,6 +1503,16 @@ static int api_plug_param_count(int track)
     int n = e ? e->numParams : -1;
     pthread_mutex_unlock(&g_work);
     return n;
+}
+
+static int api_plug_param_automatable(int track, int index)
+{
+    pthread_mutex_lock(&g_work);
+    AEffect* e = track_effect_locked(track);
+    int rc = -1;
+    if (e && index >= 0 && index < e->numParams) rc = vst_automatable(e, index);
+    pthread_mutex_unlock(&g_work);
+    return rc;
 }
 
 static int api_plug_param_name(int track, int index, char* out, int n)
@@ -1545,7 +1639,10 @@ static int api_watch_begin(void)
                 AEffect* e = effect_of_juce(j);
                 int np = e ? e->numParams : 256;
                 if (np > 4095) np = 4095;
-                for (int i = 0; i < np; ++i) w_add(tr, INST_PLUG, PLUG_ID_BASE + i, t.get(a, INST_PLUG, PLUG_ID_BASE + i));
+                for (int i = 0; i < np; ++i) {
+                    if (e && !vst_automatable(e, i)) continue;   // 0.4.1: not an automation target (display, setup)
+                    w_add(tr, INST_PLUG, PLUG_ID_BASE + i, t.get(a, INST_PLUG, PLUG_ID_BASE + i));
+                }
             }
         }
         // Keygroup tracks: keygroups 1-16, every per-keygroup parameter (PB_F_KG)
@@ -1608,15 +1705,56 @@ static void api_watch_end(void)
     pthread_mutex_unlock(&g_work);
 }
 
+// Version 4 (paramBridge 0.4.1): the MPC tempo. tempo_get may block (first call: the CommandFactory search, about as
+// long as the track search). tempo_set never blocks: the latest value is posted by paramBridge's thread.
+static int api_tempo_get(double* bpm)
+{
+    pthread_mutex_lock(&g_work);
+    const char* e = tempo_read(bpm);
+    pthread_mutex_unlock(&g_work);
+    return e ? -1 : 0;
+}
+static int api_tempo_set(float bpm)
+{
+    if (!isfinite(bpm)) return 0;
+    uint32_t b;
+    memcpy(&b, &bpm, sizeof b);
+    atomic_store(&tempo_api_bits, b);
+    atomic_store(&tempo_api_pending, 1);
+    uint64_t one = 1;
+    if (q_efd >= 0) { ssize_t w = write(q_efd, &one, 8); (void)w; }
+    return 1;
+}
+
+// Version 5: the current sequence's index (0..), -1 = not found. May block (first call: the CommandFactory search).
+static int api_seq_current(void)
+{
+    int k = -1;
+    pthread_mutex_lock(&g_work);
+    const char* e = seq_read(&k);
+    pthread_mutex_unlock(&g_work);
+    return e ? -1 : k;
+}
+
+// Version 5: the stored tempo of sequence slot idx (0..); 0 = ok, -1 = not found. May block (first call).
+static int api_seq_tempo(int idx, float* bpm)
+{
+    pthread_mutex_lock(&g_work);
+    const char* e = seq_tempo_read(idx, bpm);
+    pthread_mutex_unlock(&g_work);
+    return e ? -1 : 0;
+}
+
 static const PbApi pb_api = {
     PB_API_VERSION, api_set, api_get, api_track_count, api_track_info, api_plug_param_count,
     api_plug_param_name, api_param_table_count, api_param_table_entry, api_display,
-    api_watch_begin, api_watch_poll, api_watch_end, api_param_name,
+    api_watch_begin, api_watch_poll, api_watch_end, api_param_name, api_plug_param_automatable,
+    api_tempo_get, api_tempo_set, api_seq_current, api_seq_tempo,
 };
 
 __attribute__((visibility("default"))) const PbApi* paramBridge_api(int version)
 {
-    if (!armed || version < 2 || version > PB_API_VERSION) return NULL;   // 0.3.4: API 3 extends API 2
+    if (!armed || version < 2 || version > PB_API_VERSION) return NULL;   // 0.3.4: API 3 extends API 2; 0.4.1: API 4 extends 3; 5 extends 4
     return &pb_api;
 }
 

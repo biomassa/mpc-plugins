@@ -20,7 +20,7 @@
 
 #include <dlfcn.h>
 
-#define PB_API_VERSION 3
+#define PB_API_VERSION 5
 #define PB_INST_PLUG 256
 #define PB_INST_PROG 257
 #define PB_PLUG_ID_BASE 4096
@@ -53,6 +53,23 @@ typedef struct PbApi {
     // Version 3 (paramBridge 0.3.4): name and display range of any MPC parameter id (the full registry, also ids that
     // are not in param_table_*). 0 = ok, -1 = unknown id. Check version >= 3 before calling.
     int (*param_name)(int id, char* out, int out_len, int* lo, int* hi);
+    // Version 4 (paramBridge 0.4.1): whether a VST plugin parameter can be automated (the plugin's own answer to the
+    // host's "can be automated" question). 1 = yes, 0 = no, -1 = unknown (no VST plugin, or no such index).
+    // Check version >= 4 before calling.
+    int (*plug_param_automatable)(int track, int index);
+    // Version 4 (paramBridge 0.4.1): the MPC tempo. tempo_get: the running tempo in BPM; 0 = ok, -1 = not found; may
+    // block (first call). tempo_set: sets the CURRENT SEQUENCE's tempo without an undo step (clamped by the MPC to
+    // 20..999), on the MPC's main thread; queued, never blocks, only the latest value waits; 1 = queued, 0 = refused (not
+    // a number). With master tempo on, the sequence tempo changes but the master tempo plays (not measured further).
+    // Check version >= 4.
+    int (*tempo_get)(double* bpm);
+    int (*tempo_set)(float bpm);
+    // Version 5: the index (0..127) of the MPC's current sequence (sequence number - 1); -1 = not found. May block
+    // (first call). Check version >= 5.
+    int (*seq_current)(void);
+    // Version 5: the stored tempo (BPM) of sequence slot idx (0..127), also of a sequence that is not current;
+    // 0 = ok, -1 = not found. May block (first call).
+    int (*seq_tempo)(int idx, float* bpm);
 } PbApi;
 
 typedef const PbApi* (*PbGetApiFn)(int version);
@@ -63,7 +80,10 @@ static inline const PbApi* pb_load(void)
     void* h = dlopen(PB_LIBRARY_PATH, RTLD_NOW | RTLD_NODELETE);
     if (!h) return (const PbApi*)0;
     PbGetApiFn f = (PbGetApiFn)dlsym(h, "paramBridge_api");
-    return f ? f(PB_API_VERSION) : (const PbApi*)0;
+    if (!f) return (const PbApi*)0;
+    // An older paramBridge refuses a newer version: try the older ones (api->version tells which functions exist)
+    for (int v = PB_API_VERSION; v >= 3; --v) { const PbApi* api = f(v); if (api) return api; }
+    return (const PbApi*)0;
 }
 
 #endif

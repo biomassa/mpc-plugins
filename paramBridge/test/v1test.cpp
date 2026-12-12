@@ -298,7 +298,7 @@ int main(int argc, char** argv)
     for (int i = 0; i < 50 && cmd("HELLO") == "NOCONNECT"; ++i) sleep_ms(50);
 
     std::string r = cmd("HELLO");
-    check(has(r, "OK version=0.4.0") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
+    check(has(r, "OK version=0.4.1") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
 
     r = cmd("TRACKS");
     check(has(r, "TRACK n=1 type=drum") && has(r, "TRACK n=2 type=plugin plugin=\"percSeq\"")
@@ -377,7 +377,7 @@ int main(int argc, char** argv)
               "0.3.4: param_name(1039) = Layer 1 Level 0..127", nm);
         check(api->param_name(1417, nm, sizeof nm, nullptr, nullptr) == 0 && !std::strcmp(nm, "CV Out 1"), "0.3.4: param_name(1417) = CV Out 1", nm);
         check(api->param_name(9999, nm, sizeof nm, nullptr, nullptr) == -1, "0.3.4: param_name of an unknown id = -1");
-        check(getapi(2) == api && getapi(4) == nullptr, "0.3.4: API 2 clients get the same table; a newer version is refused");
+        check(getapi(2) == api && getapi(3) == api && getapi(PB_API_VERSION + 1) == nullptr, "API 2 and 3 clients get the same table; a newer version is refused");
     }
     int burst = 0;
     for (int i = 0; i < 200; ++i) burst += api->set(1, 0, 529, i / 199.0f);
@@ -403,8 +403,8 @@ int main(int argc, char** argv)
     g_vals[{ 37, 517 }] = 0.9f;   // "the user moves pad C06 Pan"
     check(api->watch_poll(&wt, &wi, &wid, &wv) == 1 && wt == 1 && wi == 37 && wid == 517 && std::fabs(wv - 0.9f) < 1e-6,
           "watch_poll finds track 1, pad 37, Pan (517)", std::to_string(wt) + " " + std::to_string(wi) + " " + std::to_string(wid));
-    g_vals[{ 256, 4096 + 12 }] = 0.3f;   // "the user moves plugin parameter 12 on track 2"
-    check(api->watch_poll(&wt, &wi, &wid, &wv) == 1 && wt == 2 && wi == 256 && wid == 4096 + 12, "watch_poll finds a plugin parameter");
+    g_vals[{ 256, 4096 + 3 }] = 0.3f;    // "the user moves plugin parameter 3 on track 2" (automatable: WATCH ignores the others)
+    check(api->watch_poll(&wt, &wi, &wid, &wv) == 1 && wt == 2 && wi == 256 && wid == 4096 + 3, "watch_poll finds a plugin parameter");
     check(api->watch_poll(&wt, &wi, &wid, &wv) == 0, "watch_poll: quiet again");
     api->watch_end();
     r = cmd("WATCH 1");
@@ -603,8 +603,20 @@ int main(int argc, char** argv)
         r = cmd("TEMPO 1500 direct");
         for (int i = 0; i < 200 && g_prop_calls < 2; ++i) sleep_ms(5);
         check(g_prop_calls == 2 && g_prop_value == 999.f, "direct 1500 is clamped to 999 by the sequence's range", std::to_string(g_prop_value));
+        // API v4: tempo_get reads the running tempo; tempo_set queues the direct (no-undo) path for paramBridge's thread
+        double gb = 0;
+        check(api->version >= 4 && api->tempo_get && api->tempo_get(&gb) == 0 && std::fabs(gb - factory->seqTime->bpm) < 1e-6,
+              "api tempo_get = SequencerTime BPM", std::to_string(gb));
+        const int pc0 = g_prop_calls, sc0 = g_set_calls;
+        check(api->tempo_set(133.25f) == 1, "api tempo_set is queued");
+        for (int i = 0; i < 200 && g_prop_calls == pc0; ++i) sleep_ms(5);
+        check(g_prop_calls == pc0 + 1 && g_set_calls == sc0 && std::fabs(g_prop_value - 133.25f) < 1e-4f && g_prop_tid == g_runner_tid,
+              "api tempo_set runs the direct path (no command) with 133.25 on the queue's thread", std::to_string(g_prop_value));
+        check(api->tempo_set(NAN) == 0, "api tempo_set refuses a value that is not a number");
+        const int pc1 = g_prop_calls, sc1 = g_set_calls;
         r = cmd("TEMPO 100 fast");
-        check(has(r, "ERR usage: tempo [<bpm> [direct]]") && g_prop_calls == 2 && g_set_calls == 2, "a wrong third word is refused", r);
+        sleep_ms(50);
+        check(has(r, "ERR usage: tempo [<bpm> [direct]]") && g_prop_calls == pc1 && g_set_calls == sc1, "a wrong third word is refused", r);
     }
     e->dispatcher(e, effClose, 0, 0, nullptr, 0);
     std::printf("%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);

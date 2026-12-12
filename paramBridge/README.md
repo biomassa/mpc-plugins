@@ -69,6 +69,8 @@ Run `pbctl` on the MPC: `/data/mpc-addins/paramBridge/pbctl <command> ...`. You 
 | `set <track> <target> <param> <value>` | Sets a value. |
 | `ramp <track> <target> <param> <value> <ms> [lin\|exp\|log]` | Moves a value to a new value over a time. |
 | `stop [<track> <target> <param>]` | Stops one ramp, or all ramps. |
+| `tempo [<bpm> [direct]]` | Shows the running tempo, or sets it (20 to 999 BPM). Without `direct`, the change has an undo step, as the tempo Q-Link. With `direct`, it sets the tempo of the current sequence without an undo step. |
+| `seq` | Shows the current sequence and its tempo, for example `OK seq=3 tempo=114.133`. |
 | `watch [seconds]` | Waits until a parameter on a normal track changes (default 10 s, at most 120 s). Then it shows the track, the target, the id and the new value. Use it to find the id of a parameter: start `watch`, then move the parameter on the MPC. |
 | `latency <track> <target> <param> <value> [repeats]` | A measurement command. It sets the value and reads it every 0.1 ms until the new value shows (at most 1 s). It shows the time in microseconds. With repeats (1 to 50), it goes between the old and the new value and shows the minimum, median and maximum. At the end, it sets the old value again. |
 
@@ -115,6 +117,9 @@ pbctl set 2 plug "Max Steps" 0.238095
 pbctl stop
 pbctl watch 30
 pbctl latency 1 A01 Tuning 0.6 20
+pbctl tempo
+pbctl tempo 100.37
+pbctl tempo 100.37 direct
 ```
 
 ## How ramps work
@@ -137,14 +142,18 @@ A plugin loads paramBridge with `pb_load()` from [`src/param_bridge_api.h`](src/
 - `pb_load()` opens `/data/mpc-addins/paramBridge/param_bridge.so` and returns the API, or NULL. If it returns NULL (paramBridge is not installed, is turned off, or the MPC build is not supported), your plugin must work without it.
 - The library stays loaded until the MPC app stops.
 - Never call an API function from the audio thread.
-- `set()` does not block: it puts the change in a queue. Call it from a worker thread of your plugin.
+- `set()` and `tempo_set()` do not block: they put the change in a queue. Call them from a worker thread of your plugin.
 - The other functions can block for up to about 1 s: at the first call and after a project change (paramBridge searches for the track list).
 - If paramBridge finds no track list (for example while the MPC app starts), it does not search again for 5 s. In this time the functions return at once with no tracks.
 - Addressing: track = the normal track number, from 1. inst = pad 0 to 127, 256 = the plugin, 257 = the program. id = the MPC parameter id; plugin parameters use 4096 + index. Values are from 0 to 1.
 - API versions:
   - Version 2: `set`, `get`, the track functions, the plugin parameter names, the parameter table, `display`, and move-to-assign (`watch_begin`, `watch_poll`, `watch_end`).
   - Version 3 (paramBridge 0.3.4): `param_name()` gives the name and display range of any MPC parameter id. Check `version >= 3` before you call it.
+  - Version 4 (paramBridge 0.4.1): `plug_param_automatable()`, `tempo_get()` and `tempo_set()`. Check `version >= 4` before you call them.
+  - Version 5 (paramBridge 0.5.0): `seq_current()` and `seq_tempo()`.
   - paramBridge 0.3.4 and later accept clients of version 2 and 3.
+  - paramBridge 0.4.1 and later accept clients of version 2, 3 and 4. A client of version 4 gets no API from an older paramBridge, unless it uses `pb_load()`: it then gets API 3.
+  - paramBridge 0.5.0 and later accept clients of version 2 to 5.
 
 ## How it works (short)
 
