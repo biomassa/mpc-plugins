@@ -7,6 +7,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-14
+
+### Changed
+
+- The MODE and LEARN TEMPO buttons are 40 px high (were 36 px). The timeline starts below them and is 374 px high (was
+  380 px).
+- MARKS: the POSITION knob moves the selected mark 1/96 note for each Q-Link click, 1/16 note when you turn it fast.
+  Before, each click moved the mark 1/128 of 16 bars (half a bar in 4/4). With SNAP on, the mark stops on each grid
+  line that it passes. The knob shows where the mark is.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added

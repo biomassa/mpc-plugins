@@ -38,7 +38,7 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 - Controls of the selected mark:
   - MARK BPM: its tempo. The MARK value knob moves 0.1 BPM (RELATIVE: 0.1 %) per Q-Link click, 1 when you turn it fast.
   - SHAPE: how the tempo arrives at this mark from the mark before it. JUMP holds the tempo of the mark before, then jumps at this mark. LIN is a straight line. EXP starts slowly. LOG starts quickly.
-  - POSITION: bar.beat.sixteenth. Off the 1/16 grid, the MPC ticks follow (960 ticks per quarter note), for example 2.1.1.40.
+  - POSITION: bar.beat.sixteenth. Off the 1/16 grid, the MPC ticks follow (960 ticks per quarter note), for example 2.1.1.40. The knob moves the mark 1/96 note for each Q-Link click, 1/16 note when you turn it fast. With SNAP on, the mark stops on each grid line that it passes.
 - DELETE removes the selected mark. CLEAR removes all marks and puts back one mark at 1.1.1 (0 %, or the MPC tempo in ABSOLUTE).
 - After the last mark, the tempo goes to the first mark of the next loop, with the SHAPE of the first mark.
 - The line shows what plays. A jump shows as a vertical line. The BPM lines and the grid lines are drawn over the line.

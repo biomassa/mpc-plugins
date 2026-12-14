@@ -27,7 +27,7 @@ public:
 
 private:
     static constexpr int kTempoApi = 4;                      // PbApi version with tempo_get / tempo_set
-    static constexpr float kTW = 1190.0f, kTH = 380.0f;      // timeline (skin: 70 52 1190 380)
+    static constexpr float kTW = 1190.0f, kTH = 374.0f;      // timeline (skin: 70 58 1190 374, under the 40 px header)
     static constexpr float kPadM = 16.0f, kHit = 40.0f, kDragPx = 8.0f;   // as driftMod's envelope canvas
     static constexpr int kNewShape = tde::kLin;               // a new mark's SHAPE (user round 11)
 
@@ -304,7 +304,7 @@ private:
         }
         lastSeen_[up(uMarkBpm)] = markPrev_ = getNormalised(up(uMarkBpm));
         lastSeen_[up(uMarkShape)] = getNormalised(up(uMarkShape));
-        lastSeen_[up(uMarkPos)] = getNormalised(up(uMarkPos));
+        lastSeen_[up(uMarkPos)] = posPrev_ = getNormalised(up(uMarkPos));
         marksDirty_ = true;
     }
     // the free range of mark i (between its neighbours; positions are unique and keep their order)
@@ -347,6 +347,33 @@ private:
         return out;
     }
     float markPrev_ = -1.0f;
+    // POSITION knob (user 2026-12-13, as the MSEG editors): a click (read as for the MARK knob) moves the mark 1/96
+    // note, 1/16 note when the clicks come less than 60 ms apart; with SNAP on, the mark stops on each grid line it
+    // passes. A touch value is taken (snapped). The mark stays between its neighbours; the knob shows its place.
+    double lastPosClick_ = -1.0;
+    float posPrev_ = -1.0f;
+    int posKnob(const tde::Marks& m, int i, int cur)
+    {
+        const float prev = posPrev_, v = getNormalised(up(uMarkPos));
+        posPrev_ = v;
+        const float g = v * 128.0f;
+        if (std::fabs(g - std::round(g)) > 1e-3f || v == prev || prev < 0.0f) return clampPos(m, i, getInt(up(uMarkPos)));
+        const double now = nowSec();
+        const bool fast = lastPosClick_ >= 0.0 && now - lastPosClick_ < 0.060;
+        lastPosClick_ = now;
+        const int n = std::max(1, (int)std::lround(std::fabs(v - prev) * 128.0f));
+        const int dir = v > prev ? 1 : -1;
+        int want = cur + (fast ? tde::kPosPerBeat / 4 : 1) * n * dir;
+        const int u = snapUnit();
+        if (getInt(kSnap) != 0 && u > 1)   // the next grid line in the direction of the turn stops the mark
+        {
+            const int gl = dir > 0 ? (cur / u + 1) * u : ((cur + u - 1) / u - 1) * u;
+            if (dir > 0 ? want > gl : want < gl) want = gl;
+        }
+        int lo, hi;
+        posRange(m, i, &lo, &hi);
+        return lo > hi ? cur : std::max(lo, std::min(hi, want));
+    }
     void marksUi()
     {
         const int s = sel();
@@ -360,8 +387,9 @@ private:
             if (changed(up(uMarkShape))) { k.shape = std::max(0, std::min(tde::kMarkShapes - 1, getInt(up(uMarkShape)))); edit = true; }
             if (changed(up(uMarkPos)))
             {
-                k.pos = clampPos(m, s - 1, getInt(up(uMarkPos)));
+                k.pos = posKnob(m, s - 1, k.pos);
                 echo(up(uMarkPos), (float)k.pos);
+                posPrev_ = lastSeen_[up(uMarkPos)] = getNormalised(up(uMarkPos));
                 edit = true;
             }
             if (edit) setMarks(m);

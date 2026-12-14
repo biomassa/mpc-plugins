@@ -44,7 +44,7 @@ public:
         info.name = "tempoDrift";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 100;   // 0.1.0.0
+        info.version = 101;   // 0.1.1
         info.isInstrument = false;
         info.numInputs = 2;
         info.numOutputs = 2;

@@ -32,10 +32,11 @@ SDK = os.path.dirname(os.path.dirname(PROJECT))
 OUT = os.path.join(PROJECT, "skins")
 
 # ---- geometry (src/td_control.inc kTW / kTH / kPadM, src/td_params.h) ----
-TX, TY, TW, TH, PADM = 70, 52, 1190, 380, 16
+TX, TY, TW, TH, PADM = 70, 58, 1190, 374, 16   # TY, TH: under the 40 px header (user 2026-12-13), as kTH
 COLS, COLW, LEVELS = 238, 5, 96
 DCOLS, DCOLW, DLEVELS, DX, DY, DH = 121, 10, 41, 37, 360, 220
 MARKS, HANDLE, SELH = 32, 24, 34
+HDR_H = 40   # the header buttons (user 2026-12-13: 40 px, as driftLoop's MSEG pages)
 AMBER, CYAN, GREYB, DARK, LIGHT, GREY = (0xd9, 0xa6, 0x4d), (0x4d, 0xc3, 0xd9), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0xe4, 0xe4, 0xe6), (0x8a, 0x8a, 0x8c)
 CANVAS, FIELD = "ff141414", "ff2e2d33"
 GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
@@ -85,17 +86,17 @@ def header(tag):
     """MODE switch (4 segments) and the MPC tempo, the same on every page (mock-ups)."""
     out = []
     for i, m in enumerate(MODES):
-        on = pic(f"td_mode{i}_on.png", 100, 36, m, AMBER, DARK, 22)
-        off = pic(f"td_mode{i}_off.png", 100, 36, m, GREYB, LIGHT, 22)
-        out.append(_button(f"{tag}mode{i}", prm("Mode"), on, off, i, len(MODES), f"{20 + i * 104} 0 100 36"))
+        on = pic(f"td_mode{i}_on.png", 100, HDR_H, m, AMBER, DARK, 22)
+        off = pic(f"td_mode{i}_off.png", 100, HDR_H, m, GREYB, LIGHT, 22)
+        out.append(_button(f"{tag}mode{i}", prm("Mode"), on, off, i, len(MODES), f"{20 + i * 104} 0 100 {HDR_H}"))
     # LEARN TEMPO (RELATIVE only; user 2026-12-12): takes the MPC sequence's tempo as its BASE while stopped; touched
     # while playing it shows STOP FIRST in red for 1.5 s
     rel_on = f"IndexedEnabling/1/2/{prm('Relative')}"
-    learn = pic("td_learn.png", 190, 36, "LEARN TEMPO", GREYB, LIGHT, 22)
-    stop = pic("td_learn_stop.png", 190, 36, "STOP FIRST", (0xd9, 0x4d, 0x4d), DARK, 22)
-    out.append(_button(f"{tag}learn", prm("Learn Tempo"), learn, learn, 1, 1, "556 0 190 36",
+    learn = pic("td_learn.png", 190, HDR_H, "LEARN TEMPO", GREYB, LIGHT, 22)
+    stop = pic("td_learn_stop.png", 190, HDR_H, "STOP FIRST", (0xd9, 0x4d, 0x4d), DARK, 22)
+    out.append(_button(f"{tag}learn", prm("Learn Tempo"), learn, learn, 1, 1, f"556 0 190 {HDR_H}",
                        [rel_on, f"IndexedEnabling/0/2/{prm('Learn State')}"]))
-    out.append(_button(f"{tag}learnx", prm("Learn Tempo"), stop, stop, 1, 1, "556 0 190 36",
+    out.append(_button(f"{tag}learnx", prm("Learn Tempo"), stop, stop, 1, 1, f"556 0 190 {HDR_H}",
                        [rel_on, f"IndexedEnabling/1/2/{prm('Learn State')}"]))
     # the MPC tempo; RELATIVE: "SEQ 3 BASE 120.00 · NOW 132.00" (wider field for the longer text)
     out.append(value_label(f"{tag}tempo", "Tempo Text", "760 0 500 40", 30, just="right verticallyCentred"))
