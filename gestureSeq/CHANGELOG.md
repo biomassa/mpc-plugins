@@ -15,6 +15,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- The 32 sequences are now called bits, so they are not mixed up with the MPC sequences. The Sequence knob is Bit, the SEQ header shows BIT, and Clear Seq is Clear Bit. MIDI notes 60-91 still select the bits. COPY SEQ, PASTE SEQ and CLEAR SEQ are COPY BIT, PASTE BIT and CLEAR BIT. The status text is 'MPC loop cut the bit'.
 - The PARAM list of a plugin track shows only the parameters that the plugin reports as automatable. Display and setup parameters are not in the list (for example the waveform columns W1-W240 of driftLoop). This needs paramBridge 0.4.1 or later. With an older paramBridge, the list shows all parameters, as before.
 - LEARN finds only automatable plugin parameters (paramBridge 0.4.1 or later).
 - If a plugin has no automatable parameters, the PARAM list shows "no targets" below [none].

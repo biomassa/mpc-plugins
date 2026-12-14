@@ -518,14 +518,14 @@ int main()
     const double kStepQ = 0.25;   // 1/16
 
     // --- 18. (MPC, measured) the MPC loop is shorter than the take (3 < 4 steps): DUB records at once anyway; the -----
-    // loop-back that cuts the sequence shows "MPC loop cut the sequence" until the next press
+    // loop-back that cuts the bit shows "MPC loop cut the bit" until the next press
     {
         Rig r;
         double noteAt;
         const double recStart = recordOne(r, noteAt);
         runLoop(r, recStart + 9 * kStep, 3 * kStepQ + 0.2);
         for (int i = 0; i < 3; ++i) r.ctl();
-        CHECK(r.p.testText(GestureSeq::kTestSeqStatus) == "MPC loop cut the sequence", "status '%s'", r.p.testText(GestureSeq::kTestSeqStatus).c_str());
+        CHECK(r.p.testText(GestureSeq::kTestSeqStatus) == "MPC loop cut the bit", "status '%s'", r.p.testText(GestureSeq::kTestSeqStatus).c_str());
         r.press(GestureSeq::kTestDub);
         r.block();
         r.ctl();

@@ -1425,7 +1425,7 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "h_SEQ",
+                        "name": "h_BIT",
                         "type": "Label",
                         "data": {
                             "version": 1,
@@ -1442,7 +1442,7 @@
                                 "case": "Original"
                             },
                             "type": "Name",
-                            "handleName": "WithName[SEQ]/Parameter 265"
+                            "handleName": "WithName[BIT]/Parameter 265"
                         }
                     },
                     "handle remapping": {
@@ -1462,7 +1462,7 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "v_SEQ",
+                        "name": "v_BIT",
                         "type": "Label",
                         "data": {
                             "version": 1,
@@ -85732,7 +85732,7 @@
                                 "case": "Original"
                             },
                             "type": "Name",
-                            "handleName": "WithName[Seq]/Parameter 265"
+                            "handleName": "WithName[Bit]/Parameter 265"
                         }
                     },
                     "handle remapping": {

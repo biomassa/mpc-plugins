@@ -146,7 +146,7 @@ ACTIONS = (("all", "ALL", "All"), ("copy", "COPY", "Copy"), ("paste", "PASTE", "
            ("undo", "UNDO", "Undo"), ("dup", "DUP", "Dup"))
 # Q-Link columns (user, plan sec. 15): the names on the page
 SEQ_BANKS = [[("Note", "Note"), ("Deg", "Deg"), ("Move", "Move"), ("PROB", "PROB")],
-             [("Seq", "Sequence"), ("Steps", "Steps"), ("Page", "Page")],
+             [("Bit", "Bit"), ("Steps", "Steps"), ("Page", "Page")],
              [("Rate", "Rate"), ("Zoom", "Steps/Page"), ("Nudge", "Nudge")]]
 NO_DRAG = {"Note", "Move"}                 # as scalaSeq: values the plugin limits get no drag
 FIXED0 = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
@@ -223,7 +223,7 @@ def seq_tab(lists):
     grey_txt, dark_txt = (0xe4, 0xe4, 0xe6), skin_ui.DARK_C
     # ---- header (mock-up G3): names 24 px grey, values 30 px white
     x = GX
-    for lab, pname, nw, vw in (("SEQ", "Sequence", 58, 40), ("NOTE", "Note Text", 70, 70), ("DEG", "Deg Text", 58, 50)):
+    for lab, pname, nw, vw in (("BIT", "Bit", 58, 40), ("NOTE", "Note Text", 70, 70), ("DEG", "Deg Text", 58, 50)):
         c.append(label(f"h_{lab}", f"WithName[{lab}]/{prm(pname)}", "Name", f"{x} 2 {nw} 40", 24, "ff8a8885"))
         c.append(skin_ui._label(f"v_{lab}", prm(pname), "Value", f"{x + nw} 2 {vw} 40", 30, WHITE, "left verticallyCentred", style="Bold"))
         x += nw + vw + 8
@@ -332,7 +332,7 @@ def seq_tab(lists):
     off = bpic(f"gsq_snap_off.png", 4 * QCOLW, SNAP_H, "FREE", skin_ui.OFF_C, grey_txt, 24)
     top.append(button("snap", prm("Snap"), on, off, 1, 1, f"{PANELX} {SNAP_Y} {4 * QCOLW} {SNAP_H}"))
     # column 4: COPY SEQ, PASTE SEQ, CLEAR SEQ (CLEAR lit while armed)
-    for k, (pname, t) in enumerate((("Copy Seq", "COPY\nSEQ"), ("Paste Seq", "PASTE\nSEQ"), ("Clear Seq", "CLEAR\nSEQ"))):
+    for k, (pname, t) in enumerate((("Copy Bit", "COPY\nBIT"), ("Paste Bit", "PASTE\nBIT"), ("Clear Bit", "CLEAR\nBIT"))):
         r = f"{PANELX + 3 * QCOLW + 2} {RY + 32 + k * 110} {QCOLW - 4} 76"
         on = text_pic(f"gsq_c4{k}_on.png", QCOLW - 4, 76, t, dark_txt, 17, True, bg=skin_ui.ON_C)
         off = text_pic(f"gsq_c4{k}_off.png", QCOLW - 4, 76, t, grey_txt, 17, True, bg=skin_ui.OFF_C)
@@ -582,7 +582,7 @@ def one_step_per_detent(tui):
     rs = '"replacementStrings": ['
     assert rs in tui, "no replacementStrings in the generated TUI.json"
     add = ""
-    for name, hi in (("Sequence", 32), ("Steps", 1024), ("Steps/Page", 1024), ("Page", 1024),
+    for name, hi in (("Bit", 32), ("Steps", 1024), ("Steps/Page", 1024), ("Page", 1024),
                      ("Scale", 64), ("Mapping", 64)):   # 0.3.0: Scale / Mapping = list entries 1-64 (user 2026-12-06)
         add += "\n" + json.dumps({"key": prm(name), "value": [str(i) for i in range(1, hi + 1)]}) + ","
     return tui.replace(rs, rs + add, 1)

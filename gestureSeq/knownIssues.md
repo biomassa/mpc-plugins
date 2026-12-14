@@ -23,7 +23,7 @@
 
 ## SEQ page
 
-- Display changes go to the MPC at most 6 each 10 ms. A scroll, a zoom or a sequence change moves many bars, so for
+- Display changes go to the MPC at most 6 each 10 ms. A scroll, a zoom or a bit change moves many bars, so for
   a moment the screen can show a mix of old and new bars.
 - gestureSeq has 1,908 parameters, and its skin has about 2,600 note-brightness pictures. The time to insert it on a
   track is not measured.
@@ -32,7 +32,7 @@
 - The ruler numbers go to step 64.
 - With a .kbm whose keys do not rise in pitch, all rows have the same height.
 - UNDO during a Dub also removes the edits made during that Dub.
-- The CPU use of the page with very large sequences is not measured (each change goes through all notes).
+- The CPU use of the page with very large bits is not measured (each change goes through all notes).
 
 ## Live latency
 

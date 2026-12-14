@@ -326,7 +326,7 @@ public:
         addParam(mpc::choiceParam("input", "Input", {"Direct", "Track"}, 0));   // 0.2.0
         slotParams(kOldSlots, kSlots);                                            // R1, R2 (0.2.0)
         // gestureSeq 0.1.0 (user 2026-12-06)
-        addParam(mpc::intParam   ("sequence", "Sequence",   1, gs::kSeqs, 1));
+        addParam(mpc::intParam   ("sequence", "Bit",        1, gs::kSeqs, 1));
         addParam(mpc::intParam   ("steps",    "Steps",      1, gs::kMaxSteps, gs::kDefSteps));
         addParam(mpc::intParam   ("zoom",     "Steps/Page", 1, gs::kMaxSteps, 16));
         addParam(mpc::choiceParam("rate",     "Rate",       {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4", "1/2", "1 bar"}, 2));
@@ -346,7 +346,7 @@ public:
         addParam(mpc::intParam   ("nudge",    "Nudge",      -48, 48, 0));
         addParam(mpc::intParam   ("viewlow",  "View Low",   0, 127, 0));
         addParam(mpc::choiceParam("tool",     "Tool",       {"SELECT", "ERASE"}, 0));
-        for (const char* b : {"All", "Copy", "Paste", "Del", "Dup", "Page Prev", "Page Next", "Copy Seq", "Paste Seq", "Clear Seq"})
+        for (const char* b : {"All", "Copy", "Paste", "Del", "Dup", "Page Prev", "Page Next", "Copy Bit", "Paste Bit", "Clear Bit"})
         {
             std::string idn;
             for (const char* c = b; *c; ++c) if (*c != ' ') idn += (char)std::tolower((unsigned char)*c);
@@ -398,7 +398,7 @@ public:
             "Velocity", "Root", "Root Tune", "Bend Up", "Bend Down", "Curve", "Voices", "First Track", "Scale",
             "Mapping", "X# Min", "Y# Min", "Z# Min", "F#.# Min", "X# Max", "Y# Max", "Z# Max", "F#.# Max",
             "R# Min", "R# Max", "F# CC", "Smooth", "Pattern", "Primes", "Harm", "Subharm", "Bottom-Left",
-            "Row Offset", "Input", "Sequence", "Steps", "Rate",
+            "Row Offset", "Input", "Bit", "Steps", "Rate",
         });
 
         for (auto& n : notify_) n.store(false);
@@ -1784,7 +1784,7 @@ private:
             case 2: return "Max length: recording stopped";
             case 3: return "REC armed: starts with the MPC";
             case 4: return "DUB armed: starts with the MPC";
-            case 5: return "MPC loop cut the sequence";   // user 2026-12-06
+            case 5: return "MPC loop cut the bit";   // user 2026-12-06
             default: return "";
         }
     }
