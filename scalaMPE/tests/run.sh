@@ -9,3 +9,6 @@ MPC_PLUGIN_FOLDER="$(pwd)" SCALES_DIR="$(pwd)/tests/Scales" "$OUT"
 L="$HOME/Dropbox/musicstuff/Max 9/linnstrument"
 c++ -std=c++17 -O2 -Wall -Wextra -o "$OUT.lights" tests/test_lights.cpp
 FIXTURES="$L/tests/fixtures" SCL="$L/SCL" "$OUT.lights"
+
+# the built skin against the plugin (common/skin_check.py: film-strip frames, parameter limit, panels)
+python3 ../common/skin_check.py .
