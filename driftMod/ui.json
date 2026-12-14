@@ -83,7 +83,28 @@
       ]
     },
     {
-      "name": "SESSION",
+      "name": "MSEG",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
+      ]
+    },
+    {
+      "name": "BITS",
       "controls": [
         "empty",
         "empty",
@@ -128,6 +149,38 @@
       "name": "SETUP",
       "controls": [
         {
+          "param": "M1 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "M2 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "M3 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "M4 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "M5 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "M6 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "M7 Note",
+          "widget": "knob"
+        },
+        {
+          "param": "M8 Note",
+          "widget": "knob"
+        },
+        {
           "param": "E1 Note",
           "widget": "knob"
         },
@@ -144,22 +197,6 @@
           "widget": "knob"
         },
         {
-          "param": "E5 Note",
-          "widget": "knob"
-        },
-        {
-          "param": "E6 Note",
-          "widget": "knob"
-        },
-        {
-          "param": "E7 Note",
-          "widget": "knob"
-        },
-        {
-          "param": "E8 Note",
-          "widget": "knob"
-        },
-        {
           "param": "L1 Note",
           "widget": "knob"
         },
@@ -173,22 +210,6 @@
         },
         {
           "param": "L4 Note",
-          "widget": "knob"
-        },
-        {
-          "param": "L5 Note",
-          "widget": "knob"
-        },
-        {
-          "param": "L6 Note",
-          "widget": "knob"
-        },
-        {
-          "param": "L7 Note",
-          "widget": "knob"
-        },
-        {
-          "param": "L8 Note",
           "widget": "knob"
         }
       ]

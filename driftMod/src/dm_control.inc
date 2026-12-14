@@ -88,11 +88,12 @@ private:
     // ---- slots and state ----
     // a session (see SESSIONS below): the values of the session parameters and the envelope points
     struct Pts { int n = 3; float x[kPts] = {0.0f, 0.5f, 1.0f}, y[kPts] = {0.0f, 1.0f, 0.0f}; };
-    struct Session { std::vector<float> v; Pts env[kN]; };
+    struct Session { std::vector<float> v; Pts env[kE]; mseg::Marks ms[kM]; };   // ENV 1-4 points, MSEG 1-8 marks
     std::mutex slotM_;                       // slots_, staged state, envStore_ (state save)
     std::array<Slot, kSlotsAll> slots_;
     std::array<Slot, kSlotsAll> stagedSlots_;
-    std::array<dme::EnvSet, kN> stagedEnvs_;
+    std::array<dme::EnvSet, kEnv> stagedEnvs_;
+    std::array<mseg::Marks, kM> stagedMs_;
     std::atomic<bool> staged_{false};
     void applyStaged()
     {
@@ -100,7 +101,8 @@ private:
         {
             std::lock_guard<std::mutex> l(slotM_);
             slots_ = stagedSlots_;
-            for (int i = 0; i < kN; ++i) envStore_[i] = stagedEnvs_[i];
+            for (int e = 0; e < kE; ++e) envStore_[envOfE(e)] = stagedEnvs_[(size_t)envOfE(e)];
+            for (int m = 0; m < kM; ++m) msStore_[m] = stagedMs_[(size_t)m];
         }
         publishEnvs();
         for (float& v : lastVal_) v = -1.0f;
@@ -114,6 +116,7 @@ private:
         }
         reqSes_.store(-1);
         allDirty();
+        editor_.redraw();
     }
     std::array<Session, kSessions> stagedSes_;
     int stagedCur_ = 0;
@@ -122,9 +125,9 @@ private:
     // ---- texts (under textM_; formatValue reads them) ----
     mutable std::mutex textM_;
     std::string statusText_ = "NO PARAMBRIDGE", titleText_, targetKnobText_ = "Prog", centreText_;
-    std::string lSlotText_[4], eSlotText_[4], ovText_[kOvSlots], trRowText_[kTrRows], prRowText_[kPrRows];
+    std::string lSlotText_[4], eSlotText_[4], sSlotText_[4], ovText_[kOvSlots], trRowText_[kTrRows], prRowText_[kPrRows];
     std::string trQsText_, prQsText_;
-    std::string ctrText_[4];   // CENTRE faders: L slot 1, L slot 2, E slot 1, E slot 2 (the target's own value text)
+    std::string ctrText_[6];   // CENTRE faders: L slot 1, 2, E slot 1, 2, M slot 1, 2 (the target's own value text)
     bool statusDirty_ = true;
     void setText(std::string& s, const std::string& v, int idx)
     {
@@ -134,11 +137,19 @@ private:
     }
 
     // ---- what is shown ----
-    int shownL_ = -1, shownE_ = -1;
+    int shownL_ = -1, shownE_ = -1, shownM_ = -1;   // the LFO 0-3, the envelope-style item of ENV (8-11), the MSEG 0-7
     bool picDirty_ = true, canvasDirty_ = true, slotTextDirty_ = true;
-    void allDirty() { shownL_ = shownE_ = -1; picDirty_ = canvasDirty_ = slotTextDirty_ = true; }
-    int lsel() const { return std::max(0, std::min(kN - 1, getInt(up(uLSel)))); }
-    int esel() const { return std::max(0, std::min(kN - 1, getInt(up(uESel)))); }
+    void allDirty() { shownL_ = shownE_ = shownM_ = -1; picDirty_ = canvasDirty_ = slotTextDirty_ = true; }
+    int lsel() const { return std::max(0, std::min(kL - 1, getInt(up(uLSel)))); }
+    int esel() const { return envOfE(std::max(0, std::min(kE - 1, getInt(up(uESel))))); }   // the envelope-style item 8-11
+    int msel() const { return std::max(0, std::min(kM - 1, getInt(up(uMSel)))); }
+    static std::string modName(int m) { return m < kM ? "M" + std::to_string(m + 1) : m < kEnv ? "E" + std::to_string(m - kM + 1) : "L" + std::to_string(m - kEnv + 1); }
+    // the mirrors of an envelope-style page: ENV (the shown envelope) and MSEG (the shown MSEG; user 2026-12-13)
+    struct EnvUi { int time, sync, mode, sus, bip, vel, amt1, amt2, slotT0, assign1, assign2, ctr0, band0, ctrOn0, run, gate; bool env; };
+    static constexpr EnvUi kEnvUi{uMTime, uMESync, uMMode, uMSus, uMEBipolar, uMEVel, uMEAmt1, uMEAmt2, uESlotT0, uEAssign1, uEAssign2,
+                                  uECtr0, uEBand0, uECtrOn0, uMERun, uMEGate, true};
+    static constexpr EnvUi kMsUi{uSTime, uSSync, uSMode, uSSus, uSBip, uSVel, uSAmt1, uSAmt2, uSSlotT0, uSAssign1, uSAssign2,
+                                 uSCtr0, uSBand0, uSCtrOn0, uSRun, uSGate, false};
 
     // mirrors <- real parameters
     void mirrorsFromLfo(int i)
@@ -157,17 +168,18 @@ private:
         for (int f = 0; f < kLS; ++f) lastSeen_[lp(i, f)] = getNormalised(lp(i, f));
         if (getBool(up(uAsOpen))) parkRow4();
     }
-    void mirrorsFromEnv(int i)
+    void mirrorsFromEnv(const EnvUi& u, int i)
     {
         const bool sync = getBool(ep(i, eSync));
-        echo(up(uMESync), sync ? 1.0f : 0.0f);
-        echoNorm(up(uMTime), sync ? (float)getInt(ep(i, eDiv)) / (mshape::kDivs - 1) : getNormalised(ep(i, eTime)));
-        static const int pairs[][2] = {{uMMode, eMode}, {uMSus, eSus}, {uMEBipolar, eBipolar}, {uMEVel, eVel}, {uMEAmt1, eAmt1}, {uMEAmt2, eAmt2}};
+        echo(up(u.sync), sync ? 1.0f : 0.0f);
+        echoNorm(up(u.time), sync ? (float)getInt(ep(i, eDiv)) / (mshape::kDivs - 1) : getNormalised(ep(i, eTime)));
+        const int pairs[][2] = {{u.mode, eMode}, {u.sus, eSus}, {u.bip, eBipolar}, {u.vel, eVel}, {u.amt1, eAmt1}, {u.amt2, eAmt2}};
         for (auto& p : pairs) echoNorm(up(p[0]), getNormalised(ep(i, p[1])));
         for (int f = 0; f < kES; ++f) lastSeen_[ep(i, f)] = getNormalised(ep(i, f));
-        pointsToMirrors(i);
+        if (u.env) pointsToMirrors(i);
         if (getBool(up(uAsOpen))) parkRow4();
     }
+    void allMirrors() { mirrorsFromLfo(lsel()); mirrorsFromEnv(kEnvUi, esel()); mirrorsFromEnv(kMsUi, msel()); }
     void pointsToMirrors(int i)
     {
         dme::EnvSet e;
@@ -187,41 +199,46 @@ private:
     // ===== UI pass ==================================================================================================
     void uiPass()
     {
-        // OVERVIEW: a touch on E1-E8 / L1-L8 selects it
+        // OVERVIEW: a touch on a modulator selects it on its page
         if (changed(up(uOvPick)) && getInt(up(uOvPick)) > 0)
         {
             const int m = getInt(up(uOvPick)) - 1;
             echo(up(uOvPick), 0);
-            if (m < kN) echo(up(uESel), (float)m); else echo(up(uLSel), (float)(m - kN));
+            if (m < kM) echo(up(uMSel), (float)m);
+            else if (m < kEnv) echo(up(uESel), (float)(m - kM));
+            else echo(up(uLSel), (float)(m - kEnv));
         }
-        const int li = lsel(), ei = esel();
+        const int li = lsel(), ei = esel(), mi = msel();
         if (li != shownL_) { shownL_ = li; mirrorsFromLfo(li); picDirty_ = slotTextDirty_ = true; lastSeen_[up(uLSel)] = getNormalised(up(uLSel)); }
-        if (ei != shownE_) { shownE_ = ei; mirrorsFromEnv(ei); canvasDirty_ = slotTextDirty_ = true; lastSeen_[up(uESel)] = getNormalised(up(uESel)); }
+        if (ei != shownE_) { shownE_ = ei; mirrorsFromEnv(kEnvUi, ei); canvasDirty_ = slotTextDirty_ = true; lastSeen_[up(uESel)] = getNormalised(up(uESel)); }
+        if (mi != shownM_) { shownM_ = mi; mirrorsFromEnv(kMsUi, mi); slotTextDirty_ = true; lastSeen_[up(uMSel)] = getNormalised(up(uMSel)); }
         lfoMirrorPass(li);
-        envMirrorPass(ei);
-        centrePass(li, ei);
-        runGatePass(li, ei);
+        envMirrorPass(kEnvUi, ei);
+        envMirrorPass(kMsUi, mi);
+        centrePass(li, ei, mi);
+        runGatePass(li, ei, mi);
         sessionPass();
-        // ASSIGN buttons
-        const int btn[4] = {uLAssign1, uLAssign2, uEAssign1, uEAssign2};
-        for (int b = 0; b < 4; ++b)
+        // ASSIGN buttons: LFO, ENV, MSEG page, slot 1 / 2
+        const int btn[6] = {uLAssign1, uLAssign2, uEAssign1, uEAssign2, uSAssign1, uSAssign2};
+        const int mod[3] = {modOfL(li), ei, mi};
+        for (int b = 0; b < 6; ++b)
             if (changed(up(btn[b])) && getBool(up(btn[b])))
             {
                 echo(up(btn[b]), 0);
-                openPanel(b < 2 ? kN + li : ei, b % 2);
+                openPanel(mod[b / 2], b % 2);
             }
         if (changed(up(uAsOpen)) && !getBool(up(uAsOpen)))   // closed: LEARN off, the AMOUNT knobs show the amounts again
         {
             learnArmed_ = false;
             echo(up(uAsLearn), 0);
-            mirrorsFromLfo(li);
-            mirrorsFromEnv(ei);
+            allMirrors();
         }
         if (getBool(up(uAsOpen))) panelPass();
         // SETUP LEARN: starts at E1
         if (changed(up(uLearn))) { learnStep_ = 0; uint8_t m[3]; while (learnRing_.pop(m)) {} }
         if (statusDirty_) { statusDirty_ = false; setText(statusText_, pb_ ? "PARAMBRIDGE OK" : "NO PARAMBRIDGE", up(uStatus)); }
         canvasTouch(ei);
+        msegPass(mi);
     }
     // ===== SESSIONS (user 2026-12-12) ===============================================================================
     // 32 sessions. A session holds all LFO and envelope settings (inSession: not the pad notes) and the envelope points;
@@ -244,6 +261,7 @@ private:
     {
         Session ses;
         for (int i : sesIdx()) ses.v.push_back(param(i).toNormalised(param(i).def));
+        for (int m = 0; m < kM; ++m) ses.ms[m] = mseg::flat(false);   // MSEGs start UNIPOLAR
         return ses;
     }
     Session capture()   // the playing session: the parameters and the envelope points
@@ -251,12 +269,13 @@ private:
         Session ses;
         for (int i : sesIdx()) ses.v.push_back(getNormalised(i));
         std::lock_guard<std::mutex> l(slotM_);
-        for (int i = 0; i < kN; ++i)
+        for (int e = 0; e < kE; ++e)
         {
-            const dme::EnvSet& e = envStore_[i];
-            ses.env[i].n = e.n;
-            for (int k = 0; k < kPts; ++k) { ses.env[i].x[k] = e.x[k]; ses.env[i].y[k] = e.y[k]; }
+            const dme::EnvSet& x = envStore_[envOfE(e)];
+            ses.env[e].n = x.n;
+            for (int k = 0; k < kPts; ++k) { ses.env[e].x[k] = x.x[k]; ses.env[e].y[k] = x.y[k]; }
         }
+        for (int m = 0; m < kM; ++m) ses.ms[m] = msStore_[m];
         return ses;
     }
     void restore(const Session& ses)   // make a session the playing one (the parameters are reported to the host)
@@ -265,16 +284,17 @@ private:
         for (size_t k = 0; k < ix.size() && k < ses.v.size(); ++k) echoNorm(ix[k], ses.v[k]);
         {
             std::lock_guard<std::mutex> l(slotM_);
-            for (int i = 0; i < kN; ++i)
+            for (int e = 0; e < kE; ++e)
             {
-                dme::EnvSet& e = envStore_[i];
-                e.n = ses.env[i].n;
-                for (int k = 0; k < kPts; ++k) { e.x[k] = ses.env[i].x[k]; e.y[k] = ses.env[i].y[k]; }
+                dme::EnvSet& x = envStore_[envOfE(e)];
+                x.n = ses.env[e].n;
+                for (int k = 0; k < kPts; ++k) { x.x[k] = ses.env[e].x[k]; x.y[k] = ses.env[e].y[k]; }
             }
+            for (int m = 0; m < kM; ++m) msStore_[m] = ses.ms[m];
         }
         publishEnvs();
-        mirrorsFromLfo(lsel());
-        mirrorsFromEnv(esel());
+        editor_.redraw();
+        allMirrors();
         allDirty();
     }
     void switchTo(int a)
@@ -345,9 +365,10 @@ private:
     // A touch on a mirror writes the shown modulator's setting; otherwise the mirror follows the setting (automation,
     // project load, another modulator selected).
     bool runGateInit_ = false;
-    void runGatePass(int li, int ei)
+    void runGatePass(int li, int ei, int mi)
     {
-        const int pairs[3][2] = {{up(uMRun), lRunP(li)}, {up(uMERun), eRunP(ei)}, {up(uMEGate), eGateP(ei)}};
+        const int pairs[5][2] = {{up(uMRun), lRunP(li)}, {up(uMERun), eRunP(ei)}, {up(uMEGate), eGateP(ei)},
+                                 {up(uSRun), eRunP(mi)}, {up(uSGate), eGateP(mi)}};
         for (const auto& pr : pairs)
         {
             if (!runGateInit_) { echoNorm(pr[0], getNormalised(pr[1])); continue; }   // first pass: no touch yet
@@ -357,18 +378,28 @@ private:
         runGateInit_ = true;
     }
     // ---- CENTRE faders in the SLOT fields (user 2026-12-12) ----
-    // f 0..3 = L slot 1, L slot 2, E slot 1, E slot 2. A touch sets the centre of the slot's target (all slots on that
+    // f 0..5 = L slot 1, 2, E slot 1, 2, M slot 1, 2. A touch sets the centre of the slot's target (all slots on that
     // target share it). The fader follows a centre that changes elsewhere (assign, LEARN, project load, another slot).
     // The band shows how far this slot's AMOUNT reaches from the centre: BIPOLAR centre +- |AMOUNT|, UNIPOLAR from the
     // centre towards the sign of AMOUNT (dm_engine.h mix: value = centre + amount * output), clipped to 0..1.
     struct CtrShown { int track = -1, inst = -1, id = -1; float centre = -1.0f; };
-    CtrShown ctrShown_[4];
-    void centrePass(int li, int ei)
+    CtrShown ctrShown_[6];
+    // fader f: its modulator, its parameters (centre, shown, band) and the modulator's AMOUNT / BIPOLAR
+    struct CtrF { int m, pc, pon, pband; };
+    CtrF ctrF(int f, int li, int ei, int mi) const
     {
-        // first the touches of all four faders, then what they show (a touch on one fader shows on the others at once)
-        for (int f = 0; f < 4; ++f)
+        const int pg = f / 2, k = f % 2;
+        if (pg == 0) return {modOfL(li), up(uLCtr0 + k), up(uLCtrOn0 + k), up(uLBand0 + 2 * k)};
+        if (pg == 1) return {ei, up(uECtr0 + k), up(uECtrOn0 + k), up(uEBand0 + 2 * k)};
+        return {mi, up(uSCtr0 + k), up(uSCtrOn0 + k), up(uSBand0 + 2 * k)};
+    }
+    void centrePass(int li, int ei, int mi)
+    {
+        // first the touches of all six faders, then what they show (a touch on one fader shows on the others at once)
+        for (int f = 0; f < 6; ++f)
         {
-            const int k = f % 2, j = (f < 2 ? kN + li : ei) * dme::kSlots + k, pc = up(uLCtr0 + f);
+            const CtrF c = ctrF(f, li, ei, mi);
+            const int k = f % 2, j = c.m * dme::kSlots + k, pc = c.pc;
             const Slot s = slotOf(j);
             const CtrShown& was = ctrShown_[f];
             if (!s.t.on() || was.track != s.t.track || was.inst != s.t.inst || was.id != s.t.id) continue;
@@ -379,11 +410,11 @@ private:
                 for (Slot& o : slots_) if (o.t.same(s.t)) o.centre = c;
             }
         }
-        for (int f = 0; f < 4; ++f)
+        for (int f = 0; f < 6; ++f)
         {
-            const bool lfo = f < 2;
-            const int k = f % 2, m = lfo ? kN + li : ei, j = m * dme::kSlots + k;
-            const int pc = up(uLCtr0 + f), pon = up((lfo ? uLCtrOn0 : uECtrOn0) + k), pband = up((lfo ? uLBand0 : uEBand0) + 2 * k);
+            const CtrF c = ctrF(f, li, ei, mi);
+            const bool lfo = c.m >= kEnv;
+            const int k = f % 2, j = c.m * dme::kSlots + k, pc = c.pc, pon = c.pon, pband = c.pband, i = lfo ? c.m - kEnv : c.m;
             Slot s = slotOf(j);
             setDisp(pon, s.t.on() ? 1.0f : 0.0f);
             if (!s.t.on()) { ctrShown_[f] = CtrShown(); continue; }
@@ -391,8 +422,8 @@ private:
             if (getNormalised(pc) != s.centre) echoNorm(pc, s.centre);
             else lastSeen_[pc] = getNormalised(pc);
             // the band
-            const float a = (lfo ? get(lp(li, k ? lAmt2 : lAmt1)) : get(ep(ei, k ? eAmt2 : eAmt1))) / 100.0f;
-            const bool bip = lfo ? getBool(lp(li, lBipolar)) : getBool(ep(ei, eBipolar));
+            const bool bip = lfo ? getBool(lp(i, lBipolar)) : getBool(ep(i, eBipolar));
+            const float a = (lfo ? get(lp(i, k ? lAmt2 : lAmt1)) : get(ep(i, k ? eAmt2 : eAmt1))) / 100.0f * (bip ? 0.5f : 1.0f);   // as the engine
             float lo = bip ? s.centre - std::fabs(a) : std::min(s.centre, s.centre + a);
             float hi = bip ? s.centre + std::fabs(a) : std::max(s.centre, s.centre + a);
             lo = std::max(0.0f, std::min(1.0f, lo)); hi = std::max(0.0f, std::min(1.0f, hi));
@@ -452,32 +483,32 @@ private:
         for (int f = 0; f < kLS; ++f) if (changed(lp(i, f))) moved = true;
         if (moved) { mirrorsFromLfo(i); picDirty_ = true; }
     }
-    void envMirrorPass(int i)
+    void envMirrorPass(const EnvUi& u, int i)
     {
-        const bool syncMoved = changed(up(uMESync));   // applied last: it re-reads all mirrors
-        if (changed(up(uMTime)))
+        const bool syncMoved = changed(up(u.sync));   // applied last: it re-reads all mirrors
+        if (changed(up(u.time)))
         {
-            const float v = getNormalised(up(uMTime));
+            const float v = getNormalised(up(u.time));
             if (getBool(ep(i, eSync))) writeRealPlain(ep(i, eDiv), (float)divOf(v)); else writeReal(ep(i, eTime), v);
-            textNotify(up(uMTime));
+            textNotify(up(u.time));
         }
         // user 2026-12-10: while the ASSIGN panel is open, the row-4 knobs AMOUNT 1 / 2 turn PARAM by a page (user 2026-12-12;
         // was TRACK) and CENTRE; the amounts keep their values
-        if (getBool(up(uAsOpen))) routeRow4(up(uMEAmt1), up(uMEAmt2), ep(i, eAmt1));
-        static const int pairs[][2] = {{uMMode, eMode}, {uMSus, eSus}, {uMEBipolar, eBipolar}, {uMEVel, eVel}, {uMEAmt1, eAmt1}, {uMEAmt2, eAmt2}};
+        if (getBool(up(uAsOpen))) routeRow4(up(u.amt1), up(u.amt2), ep(i, eAmt1));
+        const int pairs[][2] = {{u.mode, eMode}, {u.sus, eSus}, {u.bip, eBipolar}, {u.vel, eVel}, {u.amt1, eAmt1}, {u.amt2, eAmt2}};
         for (auto& p : pairs)
-            if (changed(up(p[0]))) { writeReal(ep(i, p[1]), getNormalised(up(p[0]))); if (p[1] == eBipolar || p[1] == eSus) canvasDirty_ = true; }
-        if (changed(up(uMClear)) && getBool(up(uMClear)))   // CLEAR: the polarity's default line (as driftLoop); timing stays
+            if (changed(up(p[0]))) { writeReal(ep(i, p[1]), getNormalised(up(p[0]))); if (u.env && (p[1] == eBipolar || p[1] == eSus)) canvasDirty_ = true; }
+        if (u.env && changed(up(uMClear)) && getBool(up(uMClear)))   // ENV CLEAR: the polarity's default line (as driftLoop); timing stays
         {
             echo(up(uMClear), 0);
             const float yv = getBool(ep(i, eBipolar)) ? 0.5f : 1.0f;
             const float x[2] = {0.0f, 1.0f}, y[2] = {yv, yv};
             envWrite(i, 2, x, y);
         }
-        if (syncMoved) { writeRealPlain(ep(i, eSync), getBool(up(uMESync)) ? 1.0f : 0.0f); mirrorsFromEnv(i); return; }
+        if (syncMoved) { writeRealPlain(ep(i, eSync), getBool(up(u.sync)) ? 1.0f : 0.0f); mirrorsFromEnv(u, i); return; }
         bool moved = false;
         for (int f = 0; f < kES; ++f) if (changed(ep(i, f))) moved = true;
-        if (moved) mirrorsFromEnv(i);
+        if (moved) mirrorsFromEnv(u, i);
     }
 
     // the panel is open: a turn of AMOUNT 1 scrolls PARAM one page (the shown rows; user 2026-12-12), a turn of AMOUNT 2 moves CENTRE; both amounts are
@@ -506,7 +537,7 @@ private:
     }
     void parkRow4()   // the panel opened: the row-4 knobs rest in the middle
     {
-        for (int a : {uMLAmt1, uMLAmt2, uMEAmt1, uMEAmt2}) echoNorm(up(a), 0.5f);
+        for (int a : {uMLAmt1, uMLAmt2, uMEAmt1, uMEAmt2, uSAmt1, uSAmt2}) echoNorm(up(a), 0.5f);
     }
 
     // ---- envelope canvas (as driftLoop: tap = add, drag = move, double tap = remove) ----
@@ -592,6 +623,71 @@ private:
         t.target = -1;
     }
 
+    // ===== MSEG (user 2026-12-13, notes/mpc-plugins/mseg-decisions.md, driftmod-split-plan.md) ======================
+    // The MSEG page shows the selected MSEG (1-8): the editor (common/mseg.h) and the envelope settings (kMsUi). Q-Link
+    // bank 1 turns TIME, MODE, SYNC and SUS (SUS mode) / GATE (LOOP), or with EDIT on VALUE, SHAPE, POSITION, MARK: four
+    // helper parameters (Ms Q 1-4) pass a turn to the control of the moment and follow it.
+    struct MsHost
+    {
+        DriftMod& p;
+        float getN(int i) { return p.getNormalised(i); }
+        void echoN(int i, float n) { p.echoNorm(i, n); }
+        void setDisp(int i, float v) { p.setDisp(i, v); }
+        void setDispN(int i, float n) { if (p.getNormalised(i) == n && p.lastSeen_[i] == n) return; p.echoNorm(i, n); }
+        bool changed(int i) { return p.changed(i); }
+        void textNotify(int i) { p.textNotify(i); }
+        double nowMs() { return DriftMod::nowMs(); }
+    };
+    static mseg::Idx msIdx()
+    {
+        mseg::Idx x;
+        x.hi0 = ms(msHi0); x.lo0 = ms(msLo0); x.x0 = ms(msX0); x.y0 = ms(msY0); x.s0 = ms(msS0); x.count = ms(msCount);
+        x.sel = ms(msSel); x.selX = ms(msSelX); x.selY = ms(msSelY); x.touchX = ms(msTouchX); x.touchY = ms(msTouchY);
+        x.head = ms(msHead); x.value = ms(msValue); x.shape = ms(msShape); x.pos = ms(msPos); x.mark = ms(msMark);
+        x.del = ms(msDel); x.clr = ms(msClr); x.countText = ms(msCountText);
+        return x;
+    }
+    static constexpr float kMsEditorH = 350.0f;   // the editor's height on the MSEG page (skin MS_H)
+    MsHost msHost_{*this};
+    mseg::Editor<MsHost> editor_{msHost_, msIdx(), kMsEditorH};
+    bool msBip_ = false;
+    // the control that bank-1 Q-Link q turns now
+    int msQTarget(int q) const
+    {
+        if (getBool(ms(msEdit))) { static const int ed[4] = {msValue, msShape, msPos, msMark}; return ms(ed[q]); }
+        const int st[4] = {uSTime, uSMode, uSSync, getInt(up(uSMode)) == dme::kLoop ? uSGate : uSSus};
+        return up(st[q]);
+    }
+    bool msQInit_ = false;
+    void msQPass()
+    {
+        for (int q = 0; q < 4; ++q)
+        {
+            const int pq = ms(msQ0 + q), t = msQTarget(q);
+            if (!msQInit_) { echoNorm(pq, getNormalised(t)); continue; }   // first pass: the helpers take their controls' values (no turn)
+            const float v = getNormalised(pq);
+            if (v != lastSeen_[pq]) { lastSeen_[pq] = v; setNormalised(t, v); }          // a turn: the control takes it (its own pass sees the change)
+            else if (v != getNormalised(t)) echoNorm(pq, getNormalised(t));               // the Q-Link follows the control
+        }
+        msQInit_ = true;
+    }
+    void msegPass(int mi)
+    {
+        msQPass();
+        editor_.show(mi);
+        const bool bip = getBool(ep(mi, eBipolar));
+        if (bip != msBip_) { msBip_ = bip; editor_.redraw(); }
+        if (changed(ms(msSnap))) editor_.redraw();
+        mseg::Marks mk;
+        { std::lock_guard<std::mutex> l(slotM_); mk = msStore_[mi]; }
+        if (editor_.pass(mk, bip, getInt(ms(msSnap))))
+        {
+            { std::lock_guard<std::mutex> l(slotM_); msStore_[mi] = mk; }
+            publishEnvs();
+        }
+    }
+    mseg::Marks msOf(int m) { std::lock_guard<std::mutex> l(slotM_); return msStore_[m]; }
+
     // ---- SETUP LEARN: the next 16 notes become E1-E8 Note, then L1-L8 Note ----
     int learnStep_ = 0;
     void noteLearnPass()
@@ -601,9 +697,9 @@ private:
         {
             const uint8_t note = m[0];
             if (!getBool(up(uLearn))) continue;
-            const int idx = learnStep_ < kN ? ep(learnStep_, eNote) : lp(learnStep_ - kN, lNote);
+            const int idx = learnStep_ < kEnv ? ep(learnStep_, eNote) : lp(learnStep_ - kEnv, lNote);   // pad order: M1-M8, E1-E4, L1-L4
             writeRealPlain(idx, (float)note);
-            if (++learnStep_ >= 2 * kN) { learnStep_ = 0; echo(up(uLearn), 0); }
+            if (++learnStep_ >= kMods) { learnStep_ = 0; echo(up(uLearn), 0); }
         }
     }
 
@@ -626,7 +722,6 @@ private:
     std::vector<PrEntry> prEntries_;           // the PARAM list without [none]
     bool listsDirty_ = true;
     int slotIndex() const { return asMod_ * dme::kSlots + asSlot_; }
-    std::string modName(int m) const { return (m < kN ? "E" : "L") + std::to_string(m % kN + 1); }
 
     void openPanel(int m, int k)
     {
@@ -1031,15 +1126,18 @@ private:
             rest.swap(restore_);
         }
         dme::Target t[kSlotsAll];
-        float amt[kSlotsAll], centre[kSlotsAll], out[2 * kN], vals[kSlotsAll];
+        float amt[kSlotsAll], centre[kSlotsAll], out[kMods], vals[kSlotsAll];
         for (int j = 0; j < kSlotsAll; ++j)
         {
             t[j] = sl[j].t; centre[j] = sl[j].centre;
             const int m = j / dme::kSlots, k = j % dme::kSlots;
-            const int idx = m < kN ? ep(m, k ? eAmt2 : eAmt1) : lp(m - kN, k ? lAmt2 : lAmt1);
-            amt[j] = get(idx) / 100.0f;
+            const int idx = m < kEnv ? ep(m, k ? eAmt2 : eAmt1) : lp(m - kEnv, k ? lAmt2 : lAmt1);
+            // Amount 100 % (user 2026-12-13, as driftLoop): a UNIPOLAR modulator (0..+1) moves the target over its full
+            // range; a BIPOLAR one (-1..+1) over half the range each way (the full range around the centre)
+            const bool bip = m < kEnv ? getBool(ep(m, eBipolar)) : getBool(lp(m - kEnv, lBipolar));
+            amt[j] = get(idx) / 100.0f * (bip ? 0.5f : 1.0f);
         }
-        for (int m = 0; m < 2 * kN; ++m) out[m] = out_[m].load(std::memory_order_relaxed);
+        for (int m = 0; m < kMods; ++m) out[m] = out_[m].load(std::memory_order_relaxed);
         dme::mix(t, out, amt, centre, vals);
         // first: a target without slots gets its centre once (not when an All Layers slot still covers it)
         for (auto& r : rest)
@@ -1121,7 +1219,7 @@ private:
             const bool eb = getBool(ep(ei, eBipolar));
             for (int c = 0; c < kECols; ++c)
             {
-                const float y = dme::envAt(e.n, e.x, e.y, (c + 0.5f) / kECols);
+                const float y = dme::envShape(e, e.n, (c + 0.5f) / kECols);
                 setDisp(up(uECol0 + c), (float)((eb ? kELevels : 0) + (int)std::lround(std::max(0.0f, std::min(1.0f, y)) * (kELevels - 1))));
             }
         }
@@ -1129,11 +1227,13 @@ private:
         {
             const float h = envRun_[ei].load() ? envPh_[ei].load() : 0.0f;
             if (std::fabs(h - getNormalised(up(uEHead))) > 0.002f) echoNorm(up(uEHead), h);
+            const int mi = msel();   // the MSEG editor's playhead: the shown MSEG while it runs
+            editor_.head(envRun_[mi].load(), envPh_[mi].load());
         }
-        // OVERVIEW: lit while an envelope runs / an LFO gate is open (changes only)
-        for (int m = 0; m < 2 * kN; ++m)
+        // OVERVIEW: lit while an envelope or MSEG runs / an LFO gate is open (changes only)
+        for (int m = 0; m < kMods; ++m)
         {
-            const bool on = m < kN ? envRun_[m].load() : lfoOpen_[m - kN].load();
+            const bool on = m < kEnv ? envRun_[m].load() : lfoOpen_[m - kEnv].load();
             setDisp(up(uOvLit0 + m), on ? 1.0f : 0.0f);
         }
         if (slotTextDirty_) slotTexts();
@@ -1144,7 +1244,7 @@ private:
         slotTextDirty_ = false;
         std::array<Slot, kSlotsAll> sl;
         { std::lock_guard<std::mutex> l(slotM_); sl = slots_; }
-        const int lm = kN + lsel(), em = esel();
+        const int lm = modOfL(lsel()), em = esel(), mm = msel();
         for (int k = 0; k < 2; ++k)
         {
             // one line in the SLOT field: "1 driftLoop V4 Level" (user 2026-12-12; the second line is not shown)
@@ -1154,6 +1254,9 @@ private:
             const Slot& b = sl[(size_t)(em * 2 + k)];
             setText(eSlotText_[k * 2], b.t.on() ? b.line1 + " " + b.line2 : "-", up(uESlotT0 + k * 2));
             setText(eSlotText_[k * 2 + 1], "", up(uESlotT0 + k * 2 + 1));
+            const Slot& c = sl[(size_t)(mm * 2 + k)];
+            setText(sSlotText_[k * 2], c.t.on() ? c.line1 + " " + c.line2 : "-", up(uSSlotT0 + k * 2));
+            setText(sSlotText_[k * 2 + 1], "", up(uSSlotT0 + k * 2 + 1));
         }
         for (int j = 0; j < kOvSlots; ++j)
         {
@@ -1195,8 +1298,9 @@ private:
     static uint32_t rgb(int r, int g, int b) { return (uint32_t)(r << 16 | g << 8 | b); }
     uint32_t padColour(int pad) const
     {
-        if (pad < kN) return envRun_[pad].load(std::memory_order_relaxed) ? rgb(76, 48, 0) : 0;   // envelopes: amber
-        const float l = lfoLevel_[pad - kN].load(std::memory_order_relaxed);                     // LFOs: cyan x gate level
+        if (pad < kM) return envRun_[pad].load(std::memory_order_relaxed) ? rgb(55, 76, 27) : 0;    // MSEGs: lime (user 2026-12-13)
+        if (pad < kEnv) return envRun_[pad].load(std::memory_order_relaxed) ? rgb(76, 48, 0) : 0;  // envelopes: amber
+        const float l = lfoLevel_[pad - kEnv].load(std::memory_order_relaxed);                    // LFOs: cyan x gate level
         if (l <= 0.001f) return 0;
         const float q = std::ceil(l * 8.0f) / 8.0f;   // 8 brightness steps: fewer writes
         return rgb(0, (int)std::lround(67 * q), (int)std::lround(76 * q));
@@ -1238,4 +1342,4 @@ private:
             padSent_[p] = c; padValid_[p] = true; padLastWrite_[p] = t;
         }
     }
-    std::atomic<bool> lfoOpen_[kN];
+    std::atomic<bool> lfoOpen_[kL];

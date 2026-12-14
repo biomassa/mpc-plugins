@@ -22,6 +22,7 @@ import tempfile
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "common"))
+import mseg_skin   # noqa: E402  the MSEG editor (user 2026-12-13)
 import skin_ui   # noqa: E402
 from skin_ui import _entry, _label, _button, xypad, slot_xy, text_png   # noqa: E402
 
@@ -35,6 +36,12 @@ QX, QY, QW, QH = 40, 48, 1200, 252          # envelope canvas (kEnvW / kEnvH)
 ECOLS, ECOLW, ELEVELS, PTS, HANDLE, PADM = 150, 8, 80, 16, 28, 16
 LPX, LPY, LCOLS, LCOLW, LPH, LLEVELS = 678, 350, 62, 9, 100, 41   # LFO picture (row 3, the two right slots)
 AMBER, CYAN, GREYB, DARK, LIGHT = (0xd9, 0xa6, 0x4d), (0x4d, 0xc8, 0xd9), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0xe4, 0xe4, 0xe6)
+LIME = (0x9c, 0xd9, 0x4d)   # the MSEGs (user 2026-12-13)
+# MSEG page (user 2026-12-13, notes/mpc-plugins/driftmod-split-plan.md): 40 px header, the editor, two compact rows
+MS_HDR_H, MS_Y, MS_H = 40, 64, 350            # MS_H as kMsEditorH in src/dm_control.inc
+ROW_A, ROW_B, ROW_H, KNOB_C, TEXT_C = 440, 530, 85, 70, 30
+A_X, A_W, A_STEP = 20, 203, 207                # row A: 6 cells
+B_X, B_W, B_STEP = 20, 306, 310                # row B: 4 cells
 GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
          "displayString '' name '' value 0")
 FIXED_Y = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0.5 "
@@ -77,12 +84,13 @@ def toggle(nm, param, text_on, text_off, rect, lit=AMBER, size=22):
     return _button(nm, prm(param), on, off, 1, 1, rect)
 
 
-def selector(tag, param, colour, x0):
+def selector(tag, param, colour, x0, n=8, w=64, step=70, h=32, y=0):
+    """Number buttons 1..n that pick the modulator shown (ENV, LFO: 4; MSEG: 8; user 2026-12-13)."""
     out = []
-    for i in range(8):
-        on = pic(f"dm_sel{tag}{i}_on.png", 64, 32, str(i + 1), colour, DARK, 24)
-        off = pic(f"dm_sel{tag}{i}_off.png", 64, 32, str(i + 1), GREYB, LIGHT, 24)
-        out.append(_button(f"sel{tag}{i}", prm(param), on, off, i, 8, f"{x0 + i * 70} 0 64 32"))
+    for i in range(n):
+        on = pic(f"dm_sel{tag}{i}_on.png", w, h, str(i + 1), colour, DARK, 24)
+        off = pic(f"dm_sel{tag}{i}_off.png", w, h, str(i + 1), GREYB, LIGHT, 24)
+        out.append(_button(f"sel{tag}{i}", prm(param), on, off, i, n, f"{x0 + i * step} {y} {w} {h}"))
     return out
 
 
@@ -146,6 +154,21 @@ def entry_of(tab, param):
     raise KeyError(param)
 
 
+def polar_value(tab, bip_param, tag):
+    """VALUE follows the polarity (user 2026-12-13): the centre-zero knob while BIPOLAR, a copy with the unipolar
+    knob (0 at the left end) while UNIPOLAR (bip_param: 1 = BIPOLAR)."""
+    e = next(x for x in tab["componentDefinition"]["componentsData"]
+             if any(m["value"].endswith(prm("Value")) for m in x.get("handle remapping", {}).get("map", [])))
+    u = json.loads(json.dumps(e))
+    u["componentData"]["name"] = f"{tag}valueUni"
+    u["componentData"]["type"] = "knobUni"
+    for x, step in ((e, 1), (u, 0)):
+        x["bounds"]["version"] = 2
+        x["bounds"]["additionalInvalidatingHandles"] = (x["bounds"].get("additionalInvalidatingHandles") or []) + [f"IndexedEnabling/{step}/2/{prm(bip_param)}"]
+    cd = tab["componentDefinition"]["componentsData"]
+    cd.insert(cd.index(e) + 1, u)
+
+
 def rename(tab, param, text):
     """A generated control's name shown as text (the value is unchanged; ui-reference 7.2 WithName)."""
     e = entry_of(tab, param)
@@ -195,7 +218,7 @@ def env_canvas():
     for q in range(PTS):
         vis = [] if q < 2 else [f"RangedEnabling/{q - 1}/14/15/{cnt}"]
         c.append(xypad(f"ept{q}", prm(f"X{q}"), prm(f"Y{q}"), "dm_handle.png",
-                       f"{QX - HANDLE // 2} {QY - HANDLE // 2} {QW + HANDLE} {QH + HANDLE}", vis or None))
+                       f"{QX - HANDLE // 2} {QY - HANDLE // 2} {QW + HANDLE} {QH + HANDLE}", vis))
     # the sustain point (SUSTAIN mode): white and larger (user 2026-12-09)
     for q in range(1, PTS - 1):
         vis = [f"IndexedEnabling/{q - 1}/14/{prm('Sus Point')}", f"IndexedEnabling/1/3/{prm('Mode')}"]
@@ -284,7 +307,7 @@ def pictures():
     st.save(os.path.join(OUT, "dm_lfocol.png"))
     # CENTRE fader (user 2026-12-12): band strips (frame k = the first k pixels in the dim page colour), the mask strip
     # (frame k = the first k pixels in the bar colour, drawn over the band up to its low end) and the page-colour markers
-    for pg, col in (("l", CYAN), ("e", AMBER)):
+    for pg, col in (("l", CYAN), ("e", AMBER), ("s", LIME)):
         st = Image.new("RGBA", (BANDW, 14 * (BANDW + 1)), (0, 0, 0, 0))
         d = ImageDraw.Draw(st)
         for k in range(1, BANDW + 1):
@@ -296,6 +319,125 @@ def pictures():
     for k in range(1, BANDW + 1):
         d.rectangle([0, k * 14, k - 1, k * 14 + 13], fill=(0x14, 0x14, 0x14, 255))
     st.save(os.path.join(OUT, "dm_bandmask.png"))
+
+
+def compact_def(head, name):
+    """A compact copy (ROW_H tall, the knob KNOB_C px, the texts TEXT_C px) of a generated knob (MSEG page)."""
+    cname = name + "C"
+    if cname in DEFS:
+        return cname
+    d = json.loads(json.dumps(block(head, name)))
+    for e in d["componentsData"]:
+        cd, b = e["componentData"], e["bounds"]
+        if cd["type"] == "Focus":
+            b["bounds"] = f"0 0 {A_W} {ROW_H}"
+        elif cd["type"] == "Knob":
+            cd["data"]["filmStrip"] = cd["data"]["filmStrip"].replace(".png", f"{KNOB_C}.png")
+            b["bounds"] = f"6 8 {KNOB_C} {KNOB_C}"
+        elif cd["type"] == "Label":
+            cd["data"]["textStyle"]["font"]["height"] = float(TEXT_C)
+            b["bounds"] = f"82 {4 if cd['name'] == 'name' else 42} {A_W - 84} 38"
+    DEFS[cname] = d
+    return cname
+
+
+def knob_c(head, nm, param, title, x, y, comp="knobUni", vis=None):
+    e = _entry(nm, compact_def(head, comp), {"version": 1, "handleName": "Data"}, f"{x} {y} {A_W} {ROW_H}", vis)
+    e["handle remapping"]["map"] = [{"key": "Data", "value": f"WithName[{title}]/{prm(param)}"}]
+    e["bounds"]["acceptsHWFocus"] = "Yes"
+    return e
+
+
+def seg(tag, param, words, title, x, y, w=A_W, vis=None, colour=LIME):
+    """A title line and one button per choice (MSEG page cells)."""
+    n = len(words)
+    bw = (w - 12 - (n - 1) * 4) // n
+    out = [name_label(f"{tag}t", title, param, f"{x + 6} {y + 2} {w - 12} 34", 26, vis=vis)]
+    for i, wd in enumerate(words):
+        on = pic(f"dm_seg_{tag}{i}_on.png", bw, 40, wd, colour, DARK, 20 if n > 3 else 22)
+        off = pic(f"dm_seg_{tag}{i}_off.png", bw, 40, wd, GREYB, LIGHT, 20 if n > 3 else 22)
+        out.append(_button(f"{tag}{i}", prm(param), on, off, i, n, f"{x + 6 + i * (bw + 4)} {y + 40} {bw} 40", vis))
+    return out
+
+
+def slot_field_c(tag, n, x, y):
+    """A compact SLOT field of the MSEG page: SLOT n and ASSIGN on one line, the target, the CENTRE fader."""
+    box = pic("dm_field_c.png", B_W - 12, 22, "", (0x30, 0x30, 0x34), (0, 0, 0))
+    btn = pic("dm_assign_c.png", 116, 34, "ASSIGN", LIME, DARK, 22)
+    on = [f"IndexedEnabling/1/2/{prm(f'M Ctr On {n}')}"]
+    bx, by = x + 10, y + 64
+    return [name_label(f"{tag}n", f"SLOT {n}", f"M Slot Text {2 * n - 1}", f"{x + 6} {y + 2} 120 34", 26),
+            _button(f"{tag}a", prm(f"M Assign {n}"), btn, btn, 1, 1, f"{x + B_W - 122} {y + 2} 116 34"),
+            image(f"{tag}b", "0", f"{x + 6} {y + 38} {B_W - 12} 22", img=box),
+            value_label(f"{tag}l1", f"M Slot Text {2 * n - 1}", f"{x + 10} {y + 38} {B_W - 20} 22", 18),
+            image(f"{tag}ct", "ff141414", f"{bx} {by} {BANDW} 14", vis=on),
+            strip(f"{tag}ch", "dm_band_s.png", BANDW + 1, prm(f"M Band {n} Hi"), f"{bx} {by} {BANDW} 14", vis=on),
+            strip(f"{tag}cl", "dm_bandmask.png", BANDW + 1, prm(f"M Band {n} Lo"), f"{bx} {by} {BANDW} 14", vis=on),
+            xypad(f"{tag}cm", prm(f"M Centre {n}"), FIXED_Y, "dm_ctr_s.png",
+                  f"{bx - MARKW // 2} {by - (MARKH - 14) // 2} {BANDW + MARKW} {MARKH}", on),
+            value_label(f"{tag}cv", f"M Centre {n}", f"{bx + BANDW + 6} {by - 5} {B_W - BANDW - 26} 24", 18, vis=on)]
+
+
+def mseg_page(head, t, lists):
+    """The MSEG page (user 2026-12-13): header, editor, row A (settings, or with EDIT the mark controls), row B (slots)."""
+    hb = MS_HDR_H
+    off, on = f"IndexedEnabling/0/2/{prm('Ms Edit')}", f"IndexedEnabling/1/2/{prm('Ms Edit')}"
+    mode = prm("M Mode")
+    x = [value_label("mshdr", None, f"20 1 100 {hb}", 28, "ff8a8885", handle=f"WithPrefix[MSEG ]/{prm('MSEG Sel')}")]
+    x += selector("m", "MSEG Sel", LIME, 125, n=8, w=52, step=56, h=hb, y=1)
+    x += [_button("msbip", prm("M Bipolar"), pic("dm_msbip_on.png", 130, hb, "BIPOLAR", LIME, DARK, 22),
+                  pic("dm_msbip_off.png", 130, hb, "UNIPOLAR", GREYB, (0x8a, 0x88, 0x85), 22), 1, 1, f"580 1 130 {hb}"),
+          _button("msclr", prm("Ms Clear"), pic("dm_msclr.png", 100, hb, "CLEAR", GREYB, LIGHT, 22),
+                  "dm_msclr.png", 1, 1, f"718 1 100 {hb}"),
+          _button("msedit", prm("Ms Edit"), pic("dm_msedit_on.png", 90, hb, "EDIT", LIME, DARK, 22),
+                  pic("dm_msedit_off.png", 90, hb, "EDIT", GREYB, (0x8a, 0x88, 0x85), 22), 1, 1, f"826 1 90 {hb}"),
+          _button("msdel", prm("Ms Delete"), pic("dm_msdel.png", 100, hb, "DELETE", GREYB, LIGHT, 22),
+                  "dm_msdel.png", 1, 1, f"924 1 100 {hb}")]
+    snaps = ["OFF", "1/4", "1/8", "1/16", "1/32"]
+    for n, w in enumerate(snaps):   # SNAP: a tap steps to the next value
+        im = pic(f"dm_mssnap{n}.png", 120, hb, f"SNAP {w}", GREYB, LIGHT, 20)
+        x.append(_button(f"mssnap{n}", prm("Snap"), im, im, (n + 1) % 5, 5, f"1032 1 120 {hb}", [f"IndexedEnabling/{n}/5/{prm('Snap')}"]))
+    x += mseg_skin.editor("ms", P, bip_handle=prm("M Bipolar"), bip_step=1, y=MS_Y, h=MS_H)
+    ax = [A_X + c * A_STEP for c in range(6)]
+    # row A, EDIT off: TIME, MODE, SYNC, SUS (SUS) / GATE (LOOP), VEL, RUN (LOOP)
+    x += [knob_c(head, "mstime", "M Time", "TIME", ax[0], ROW_A, vis=[off])]
+    x += seg("msmode", "M Mode", ["1-SHOT", "SUS", "LOOP"], "MODE", ax[1], ROW_A, vis=[off])
+    x += seg("mssync", "M Sync", ["OFF", "ON"], "SYNC", ax[2], ROW_A, vis=[off])
+    x += [knob_c(head, "mssus", "M Sus", "SUS", ax[3], ROW_A, vis=[off, f"IndexedEnabling/1/3/{mode}"])]
+    x += seg("msgate", "M Gate", ["PAD", "LATCH", "ALWAYS"], "GATE", ax[3], ROW_A, vis=[off, f"IndexedEnabling/2/3/{mode}"])
+    x += seg("msvel", "M Vel", ["OFF", "ON"], "VEL", ax[4], ROW_A)
+    x += seg("msrun", "M Run", ["FREE", "PLAY"], "RUN", ax[5], ROW_A, vis=[f"IndexedEnabling/2/3/{mode}"])
+    # row A, EDIT on: VALUE (as the polarity: centre-zero while BIPOLAR), SHAPE, POSITION, MARK
+    x += [knob_c(head, "msvalb", "Value", "VALUE", ax[0], ROW_A, comp="knobBi", vis=[on, f"IndexedEnabling/1/2/{prm('M Bipolar')}"]),
+          knob_c(head, "msvalu", "Value", "VALUE", ax[0], ROW_A, vis=[on, f"IndexedEnabling/0/2/{prm('M Bipolar')}"])]
+    x += seg("msshape", "Ms Shape", ["JUMP", "LIN", "EXP", "LOG"], "SHAPE", ax[1], ROW_A, vis=[on])
+    x += [knob_c(head, "mspos", "Position", "POSITION", ax[2], ROW_A, vis=[on]),
+          knob_c(head, "msmark", "Mark", "MARK", ax[3], ROW_A, vis=[on])]
+    # row B: SLOT 1, AMOUNT 1, SLOT 2, AMOUNT 2
+    bx = [B_X + c * B_STEP for c in range(4)]
+    x += slot_field_c("mss1", 1, bx[0], ROW_B) + slot_field_c("mss2", 2, bx[2], ROW_B)
+    for c, n in ((1, 1), (3, 2)):
+        e = knob_c(head, f"msamt{n}", f"M Amount {n}", f"AMOUNT {n}", bx[c], ROW_B, comp="knobBi")
+        e["bounds"]["bounds"] = f"{bx[c]} {ROW_B} {B_W} {ROW_H}"
+        x.append(e)
+    x += panel("s", head, lists) + seen()
+    skin_ui.add_to_tab(t, x)
+    g = 2   # frame margin: the cells are 4 px apart
+    t["qlinkBoundsData"] = [f"{ax[0] - g} {ROW_A - g} {ax[3] + A_W + 2 * g - ax[0]} {ROW_H + 2 * g}",   # bank 1: cells 1-4 of row A
+                            f"{ax[4] - g} {ROW_A - g} {ax[5] + A_W + 2 * g - ax[4]} {ROW_H + 2 * g}",   # bank 2: VEL, RUN
+                            f"{bx[0] - g} {ROW_B - g} {bx[3] + B_W + 2 * g - bx[0]} {ROW_H + 2 * g - 1}"]   # bank 3: the slots row (ends at the hidden labels, y 616)
+
+
+def knob_pictures(size):
+    """The UI kit's knob film strips at size px (frames resized; the MSEG page's compact knobs)."""
+    for nm in ("knob_uni", "knob_bi"):
+        src = Image.open(os.path.join(PROJECT, "build", "ui-kit-amber", f"{nm}.png")).convert("RGBA")
+        fw = src.width
+        n = src.height // fw
+        dst = Image.new("RGBA", (size, size * n), (0, 0, 0, 0))
+        for i in range(n):
+            dst.paste(src.crop((0, i * fw, fw, (i + 1) * fw)).resize((size, size), Image.LANCZOS), (0, i * size))
+        dst.save(os.path.join(OUT, f"{nm}{size}.png"))
 
 
 def main():
@@ -323,7 +465,7 @@ def main():
         def q(tab_no, k, name):
             qmap[tab_no][f"Q-Link {skin_ui.qlink_of_slot(k)}"] = P[name]
 
-        env, lfo, ses, ov, setup = tabs
+        env, lfo, msp, ses, ov, setup = tabs
         offon = ["OFF", "ON"]
         # ---- ENV (function key 1) ----
         loop = f"IndexedEnabling/2/3/{prm('Mode')}"
@@ -338,7 +480,7 @@ def main():
         rename(env, "Time", "TIME")
         x = []
         x += [value_label("ehdr", None, "20 0 110 32", 28, "ff8a8885", handle=f"WithPrefix[ENV ]/{prm('ENV Sel')}")]
-        x += selector("e", "ENV Sel", AMBER, 140)
+        x += selector("e", "ENV Sel", AMBER, 140, n=4)
         x += [toggle("ebip", "E Bipolar", "BIPOLAR", "UNIPOLAR", "730 0 150 32"),
               toggle("eclr", "Clear", "CLEAR", "CLEAR", "890 0 110 32"),
               toggle("evel", "E Vel", "VEL", "VEL", "1010 0 110 32"),
@@ -359,7 +501,7 @@ def main():
                       ("Amount 2", "AMOUNT 2")):
             rename(lfo, nm, t)
         x = [value_label("lhdr", None, "20 0 110 32", 28, "ff8a8885", handle=f"WithPrefix[LFO ]/{prm('LFO Sel')}")]
-        x += selector("l", "LFO Sel", CYAN, 140)
+        x += selector("l", "LFO Sel", CYAN, 140, n=4)
         x += [toggle("lrun", "Run", "RUN PLAY", "RUN FREE", "800 0 140 32", lit=CYAN),   # user 2026-12-12
               toggle("lrst", "Reset", "RESET", "RESET", "950 0 140 32", lit=CYAN),
               toggle("lbip", "Bipolar", "BIPOLAR", "UNIPOLAR", "1110 0 150 32", lit=CYAN)]
@@ -380,7 +522,7 @@ def main():
         # session waiting for the bar line blue, the others grey; header: SESSION n, COPY, PASTE, CLEAR (PASTE / CLEAR lit
         # while armed: a second touch within 3 s); the SESSION knob on Q-Link 13 ----
         BLUE = (0x4D, 0xB6, 0xD9)
-        x = [value_label("seshdr", None, "20 0 400 44", 34, "ffe4e4e6", handle=f"WithPrefix[SESSION ]/{prm('Session')}"),
+        x = [value_label("seshdr", None, "20 0 400 44", 34, "ffe4e4e6", handle=f"WithPrefix[BIT ]/{prm('Bit')}"),
              toggle("sescopy", "Ses Copy", "COPY", "COPY", "880 4 120 40", size=24),
              toggle("sespaste", "Ses Paste", "PASTE", "PASTE", "1010 4 120 40", size=24),
              toggle("sesclear", "Ses Clear", "CLEAR", "CLEAR", "1140 4 120 40", size=24)]
@@ -396,24 +538,24 @@ def main():
                   _button(f"sesb{k}", prm("Ses Pick"), sclear, sclear, k + 1, 33, rect)]
         x += seen()
         skin_ui.add_to_tab(ses, x)
-        qmap[3] = {f"Q-Link {n}": -1 for n in range(1, 17)}
-        qmap[3]["Q-Link 13"] = P["Session"]
+        qmap[4] = {f"Q-Link {n}": -1 for n in range(1, 17)}
+        qmap[4]["Q-Link 13"] = P["Bit"]
         ses["qlinkBoundsData"] = []
-        # ---- OVERVIEW (function key 4): E1-E8 left, L1-L8 right; lit while running / gate open; a tap selects ----
+        # ---- OVERVIEW (user 2026-12-13): M1-M8 left, E1-E4 then L1-L4 right; lit while running / gate open; a tap
+        # selects it on its page ----
         x = []
-        for col, kind in enumerate("EL"):
+        for col, mods in ((0, range(0, 8)), (1, range(8, 16))):
             bx = 20 + col * 630
-            colour = AMBER if kind == "E" else CYAN
-            lit = pic(f"dm_ov{kind}_lit.png", 90, 62, "", colour, DARK)
-            dim = pic("dm_ov_dim.png", 90, 62, "", GREYB, DARK)
-            clear = pic("dm_ov_clear.png", 90, 62, "", None, DARK)
-            for i in range(8):
-                m = i if kind == "E" else 8 + i
-                y = 8 + i * 76
-                litp = prm(f"Ov {kind}{i + 1}")
+            for row, m in enumerate(mods):
+                kind, no, colour = ("M", m + 1, LIME) if m < 8 else (("E", m - 7, AMBER) if m < 12 else ("L", m - 11, CYAN))
+                y = 8 + row * 76
+                lit = pic(f"dm_ov{kind}_lit.png", 90, 62, "", colour, DARK)
+                dim = pic("dm_ov_dim.png", 90, 62, "", GREYB, DARK)
+                clear = pic("dm_ov_clear.png", 90, 62, "", None, DARK)
+                litp = prm(f"Ov {kind}{no}")
                 x += [image(f"ovd{m}", "0", f"{bx} {y} 90 62", img=dim),
                       image(f"ovl{m}", "0", f"{bx} {y} 90 62", vis=[f"IndexedEnabling/1/2/{litp}"], img=lit),
-                      _label(f"ovn{m}", f"WithName[{kind}{i + 1}]/{litp}", "Name", f"{bx} {y} 90 62", 30, "ffe4e4e6",
+                      _label(f"ovn{m}", f"WithName[{kind}{no}]/{litp}", "Name", f"{bx} {y} 90 62", 30, "ffe4e4e6",
                              "horizontallyCentred verticallyCentred"),
                       _button(f"ovb{m}", prm("Ov Pick"), clear, clear, m + 1, 17, f"{bx} {y} 90 62"),
                       image(f"ovf{m}", "ff2e2d33", f"{bx + 100} {y} 500 62"),
@@ -432,21 +574,37 @@ def main():
         slot_r = f"28 {y3} {1271 - 28} 127"                          # row 4 starts with the SLOT 1 field (x 38)
         lfo["qlinkBoundsData"] = row[:2] + [pic_r, slot_r]
         env["qlinkBoundsData"] = [row[2], slot_r]
-        for n, t in enumerate(tabs):
+        for n, t in enumerate(tabs):   # ENV, LFO, MSEG, BITS, OVERVIEW, SETUP (user 2026-12-13)
             t["fnKeyIndex"], t["fnKeySubIndex"] = n, 0
+        # ---- MSEG (function key 3, user 2026-12-13) ----
+        mseg_page(head, msp, lists)
+        qmap[3] = {f"Q-Link {n}": -1 for n in range(1, 17)}
+        for c, nm in enumerate(("Time / Value", "Mode / Shape", "Sync / Position", "Sus / Mark")):   # bank 1 (follows EDIT)
+            qmap[3][f"Q-Link {13 + c}"] = P[nm]
+        qmap[3]["Q-Link 9"], qmap[3]["Q-Link 10"] = P["M Vel"], P["M Run"]                          # bank 2
+        for c, nm in enumerate(("Target", "M Amount 1", "Param", "M Amount 2")):                     # bank 3
+            qmap[3][f"Q-Link {5 + c}"] = P[nm]
         # replacement strings: discrete steps on the knobs / wheel
-        rs = [{"key": prm("ENV Sel"), "value": [str(i) for i in range(1, 9)]},
-              {"key": prm("LFO Sel"), "value": [str(i) for i in range(1, 9)]},
+        rs = [{"key": prm("ENV Sel"), "value": [str(i) for i in range(1, 5)]},
+              {"key": prm("LFO Sel"), "value": [str(i) for i in range(1, 5)]},
+              {"key": prm("MSEG Sel"), "value": [str(i) for i in range(1, 9)]},
+              {"key": prm("M Mode"), "value": ["1-SHOT", "SUS", "LOOP"]},
+              {"key": prm("M Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
+              {"key": prm("M Run"), "value": ["FREE", "PLAY"]},
               {"key": prm("Shape"), "value": choices["Shape"]},
               {"key": prm("Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
               {"key": prm("Mode"), "value": ["1-SHOT", "SUS", "LOOP"]},
               {"key": prm("E Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
-              {"key": prm("Session"), "value": [str(i) for i in range(1, 33)]},
+              {"key": prm("Bit"), "value": [str(i) for i in range(1, 33)]},
               {"key": prm("Run"), "value": ["FREE", "PLAY"]},
-              {"key": prm("E Run"), "value": ["FREE", "PLAY"]}]
+              {"key": prm("E Run"), "value": ["FREE", "PLAY"]},
+              {"key": prm("Ms Shape"), "value": ["JUMP", "LIN", "EXP", "LOG"]},
+              {"key": prm("Snap"), "value": ["OFF", "1/4", "1/8", "1/16", "1/32"]},
+              {"key": prm("Mark"), "value": [str(i) for i in range(1, 17)]}]
         rs += [{"key": prm(n), "value": ["Off", "On"]} for n in ("Sync", "E Sync", "Restart", "Vel", "Reset", "Bipolar", "E Bipolar",
                                                                 "E Vel", "Clear", "Learn", "As Learn", "Populate", "Assign Open",
-                                                                "Ses Copy", "Ses Paste", "Ses Clear")]
+                                                                "Ses Copy", "Ses Paste", "Ses Clear", "Ms Delete", "Ms Clear",
+                                                                "M Sync", "M Vel", "M Bipolar", "Ms Edit")]
         key3 = '"replacementStrings": ['
         body = ",\n".join(json.dumps(r) for r in rs)
         if '"replacementStrings": []' in head:
@@ -476,6 +634,8 @@ def main():
                 shutil.copy(os.path.join(tmp, n), OUT)
         lists.write_images()
         pictures()
+        mseg_skin.pictures(OUT, "ms", LIME, h=MS_H)   # the MSEG page's editor (user 2026-12-13)
+        knob_pictures(KNOB_C)
         print(f"skin written to {OUT}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

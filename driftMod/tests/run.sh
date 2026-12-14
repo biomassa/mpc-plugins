@@ -7,3 +7,6 @@ c++ -std=c++17 -O2 -Wall -Wextra -I../../framework -Isrc -o "$OUT" tests/test_en
 "$OUT"
 c++ -std=c++17 -O1 -w -I../../framework -Isrc -o "${OUT}_plugin" tests/test_plugin.cpp -lpthread
 "${OUT}_plugin"
+
+# the built skin against the plugin (common/skin_check.py: film-strip frames, parameter limit, panels)
+python3 ../common/skin_check.py .

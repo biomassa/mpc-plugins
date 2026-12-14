@@ -13,7 +13,7 @@
 
 - A switch changes about 300 parameters. The sound changes at once; driftMod reports the new values to the MPC within about 0.5 s.
 - A switch can come up to 10 ms after the bar line.
-- Not known: does the MPC record a session switch as automation while it records automation? Not tested on the MPC.
+- Not known: does the MPC record a bit switch as automation while it records automation? Not tested on the MPC.
 - The copy is lost when the MPC app restarts.
 - While the ASSIGN panel is open, the knob pop-up of the MPC shows AMOUNT 1 for the knob that moves PARAM by a page, and AMOUNT 2 for knob 4, which does nothing.
 - Not known: does the CENTRE fader follow the finger without delay on the MPC? Each change reads the target's value text through paramBridge.
@@ -27,3 +27,8 @@
 - A pad hit flashes on the MPC; while a pad is held, and 0.4 s after you release it, driftMod paints all 16 pads every 30 ms.
 - Not known: what the MPC does with automation recorded before 0.2.0 on a parameter that can no longer be
   automated. Not tested on the MPC.
+- A project that was saved with 0.1.0 does not load its settings: the parameters changed in 0.2.0 (4 LFOs, 4
+  envelopes, 8 MSEGs).
+- Not measured on the MPC: the pad colour of the MSEGs (lime). The amber and cyan colours were measured.
+- MSEG page: the texts in row A are 30 px high in cells 203 px wide. A long value (for example POSITION 100.0 %) may
+  not fit. Not seen on the MPC yet.

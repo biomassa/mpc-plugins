@@ -64,12 +64,12 @@ static void testRescaled()
 static void testSeeds()
 {
     // user 2026-12-10: random seeds per LFO: new at every load (each Bank / reseed()), new at each RESTART / RESET
-    LfoSet ls[kN];
-    EnvSet es[kN];
+    LfoSet ls[kL];
+    EnvSet es[kEnv];
     for (int sh : {(int)mshape::kPerlin, (int)mshape::kDrift, (int)mshape::kLorenz, (int)mshape::kStepRnd, (int)mshape::kTuring})
     {
         Bank c, d;
-        for (int i = 0; i < kN; ++i) { ls[i] = LfoSet(); ls[i].shape = sh; ls[i].gate = kGateAlways; ls[i].onset = 0; ls[i].rateHz = 3.0f; ls[i].sp = 0.6f; }
+        for (int i = 0; i < kL; ++i) { ls[i] = LfoSet(); ls[i].shape = sh; ls[i].gate = kGateAlways; ls[i].onset = 0; ls[i].rateHz = 3.0f; ls[i].sp = 0.6f; }
         // compare the whole 2 s movement (a stepped shape can match at one moment by chance)
         int diff12 = 0, diffLoad = 0;
         const double dt = 128.0 / 44100.0;
@@ -94,13 +94,13 @@ static void testSeeds()
     Bank r;
     int notes[16];
     for (int i = 0; i < 16; ++i) notes[i] = 72 + i;
-    for (int i = 0; i < kN; ++i) { ls[i] = LfoSet(); ls[i].shape = mshape::kLorenz; ls[i].restart = true; ls[i].onset = 0; ls[i].gate = kGatePad; }
+    for (int i = 0; i < kL; ++i) { ls[i] = LfoSet(); ls[i].shape = mshape::kLorenz; ls[i].restart = true; ls[i].onset = 0; ls[i].gate = kGatePad; }
     ls[1].shape = mshape::kSaw; ls[1].reset = true; ls[1].gate = kGateAlways; ls[1].rateHz = 1.0f;
     ls[2].reset = true; ls[2].gate = kGateAlways;
     run(r, 0.4, ls, es);
     const uint32_t a1 = r.lfo[0].core.seed;
     const double lx0 = r.lfo[0].core.lx;
-    r.note(80, 100, true, notes, ls, es);
+    r.note(84, 100, true, notes, ls, es);   // LFO 1 = pad 13 (user 2026-12-13)
     CHECK(r.lfo[0].core.seed == a1 && r.lfo[0].core.lx == lx0, "RESTART: the chaos state and the seed stay (no jump)");
     const uint32_t b2 = r.lfo[2].core.seed;
     const double lx2 = r.lfo[2].core.lx;
@@ -161,15 +161,15 @@ static void testShapeValues()
 static void testLfoGate()
 {
     Bank b;
-    LfoSet ls[kN];
-    EnvSet es[kN];
+    LfoSet ls[kL];
+    EnvSet es[kEnv];
     int notes[16];
     for (int i = 0; i < 16; ++i) notes[i] = 72 + i;
     ls[0].shape = mshape::kSquare; ls[0].sp = (50 - 5) / 90.0f; ls[0].rateHz = 0.01f;   // +1 for a long time
     ls[0].onset = 0.1f; ls[0].release = 0.5f;
     run(b, 0.2, ls, es);
     CHECK(near(b.lfo[0].out, 0.0), "PAD gate closed: no output");
-    b.note(80, 100, true, notes, ls, es);
+    b.note(84, 100, true, notes, ls, es);   // LFO 1-4 = notes 84-87 (pads 13-16, user 2026-12-13)
     run(b, 0.05, ls, es);
     CHECK(b.lfo[0].out > 0.3f && b.lfo[0].out < 0.7f, "ONSET half way after 50 ms of 100 ms");
     run(b, 0.005, ls, es);
@@ -180,21 +180,21 @@ static void testLfoGate()
     }
     run(b, 0.1, ls, es);
     CHECK(near(b.lfo[0].out, 1.0), "full after ONSET");
-    b.note(80, 0, false, notes, ls, es);
+    b.note(84, 0, false, notes, ls, es);
     run(b, 0.25, ls, es);
     CHECK(b.lfo[0].out > 0.4f && b.lfo[0].out < 0.6f, "RELEASE half way after 250 ms of 500 ms");
     run(b, 0.3, ls, es);
     CHECK(near(b.lfo[0].out, 0.0), "closed after RELEASE");
     // LATCH
-    for (int i = 1; i < kN; ++i) b.lfo[i].core.restart();   // the test LFOs start at phase 0 (square high)
+    for (int i = 1; i < kL; ++i) b.lfo[i].core.restart();   // the test LFOs start at phase 0 (square high)
     ls[1] = ls[0]; ls[1].gate = kGateLatch; ls[1].onset = 0; ls[1].release = 0;
-    b.note(81, 100, true, notes, ls, es); b.note(81, 0, false, notes, ls, es);
+    b.note(85, 100, true, notes, ls, es); b.note(85, 0, false, notes, ls, es);
     run(b, 0.01, ls, es);
     CHECK(near(b.lfo[1].out, 1.0), "LATCH: open after tap");
     b.allNotesOff(ls, es);
     run(b, 0.01, ls, es);
     CHECK(near(b.lfo[1].out, 1.0), "LATCH stays open on Stop");
-    b.note(81, 100, true, notes, ls, es);
+    b.note(85, 100, true, notes, ls, es);
     run(b, 0.01, ls, es);
     CHECK(near(b.lfo[1].out, 0.0), "LATCH: second tap closes");
     // ALWAYS
@@ -203,35 +203,38 @@ static void testLfoGate()
     CHECK(near(b.lfo[2].out, 1.0), "ALWAYS open without pads");
     // PAD + Stop closes
     ls[3] = ls[1]; ls[3].gate = kGatePad;
-    b.note(83, 100, true, notes, ls, es);
+    b.note(87, 100, true, notes, ls, es);
     run(b, 0.01, ls, es);
     CHECK(near(b.lfo[3].out, 1.0), "PAD open while held");
     b.allNotesOff(ls, es);
     run(b, 0.01, ls, es);
     CHECK(near(b.lfo[3].out, 0.0), "PAD closes on Stop");
-    // VEL
-    ls[4] = ls[3]; ls[4].vel = true;
-    b.note(84, 64, true, notes, ls, es);
-    run(b, 0.01, ls, es);
-    CHECK(near(b.lfo[4].out, 64.0 / 127.0), "VEL scales the depth");
+    // VEL, UNIPOLAR, RESTART: a second bank (4 LFOs since the split, user 2026-12-13)
+    Bank b2;
+    LfoSet l2[kL];
+    for (int i = 0; i < kL; ++i) { b2.lfo[i].core.restart(); l2[i] = ls[3]; }
+    l2[0].vel = true;
+    b2.note(84, 64, true, notes, l2, es);
+    run(b2, 0.01, l2, es);
+    CHECK(near(b2.lfo[0].out, 64.0 / 127.0), "VEL scales the depth");
     // UNIPOLAR square low = 0
-    ls[5] = ls[3]; ls[5].bipolar = false; ls[5].phase = 0.75f;
-    b.note(85, 100, true, notes, ls, es);
-    run(b, 0.01, ls, es);
-    CHECK(near(b.lfo[5].out, 0.0), "UNIPOLAR low = 0");
+    l2[1].bipolar = false; l2[1].phase = 0.75f;
+    b2.note(85, 100, true, notes, l2, es);
+    run(b2, 0.01, l2, es);
+    CHECK(near(b2.lfo[1].out, 0.0), "UNIPOLAR low = 0");
     // RESTART: the phase starts again at the gate opening
-    ls[6] = ls[3]; ls[6].shape = mshape::kSaw; ls[6].rateHz = 1.0f; ls[6].restart = true;
-    run(b, 0.6, ls, es);
-    b.note(86, 100, true, notes, ls, es);
-    run(b, 0.01, ls, es);
-    CHECK(b.lfo[6].core.ph < 0.02, "RESTART: phase 0 at gate open");
+    l2[2].shape = mshape::kSaw; l2[2].rateHz = 1.0f; l2[2].restart = true;
+    run(b2, 0.6, l2, es);
+    b2.note(86, 100, true, notes, l2, es);
+    run(b2, 0.01, l2, es);
+    CHECK(b2.lfo[2].core.ph < 0.02, "RESTART: phase 0 at gate open");
 }
 
 static void testLfoSync()
 {
     Bank b;
-    LfoSet ls[kN];
-    EnvSet es[kN];
+    LfoSet ls[kL];
+    EnvSet es[kEnv];
     ls[0].sync = true; ls[0].div = 13; ls[0].gate = kGateAlways;   // 1/4 = one beat
     CHECK(near(lfoCps(ls[0], 120, 4), 2.0), "1/4 at 120 bpm = 2 Hz");
     ls[0].div = 19;
@@ -256,8 +259,8 @@ static void testLfoSync()
 static void testEnv()
 {
     Bank b;
-    LfoSet ls[kN];
-    EnvSet es[kN];
+    LfoSet ls[kL];
+    EnvSet es[kEnv];
     int notes[16];
     for (int i = 0; i < 16; ++i) notes[i] = 72 + i;
     // default: rise and fall, ONE-SHOT, 2 s
@@ -325,20 +328,20 @@ static void testEnv()
 static void testMix()
 {
     Target s[kAllSlots];
-    float out[2 * kN] = {}, amt[kAllSlots] = {}, centre[kAllSlots] = {}, vals[kAllSlots];
+    float out[kMods] = {}, amt[kAllSlots] = {}, centre[kAllSlots] = {}, vals[kAllSlots];
     mix(s, out, amt, centre, vals);
     bool none = true;
     for (float v : vals) if (v >= 0) none = false;
     CHECK(none, "no targets, no values");
     // env 0 slot 0 and lfo 0 slot 1 on the same target: summed around one centre
     s[0] = {1, 256, 4100}; centre[0] = 0.5f; amt[0] = 1.0f; out[0] = 0.4f;
-    const int j = (kN + 0) * kSlots + 1;
-    s[j] = {1, 256, 4100}; centre[j] = 0.5f; amt[j] = -0.25f; out[kN] = 0.8f;
+    const int j = (kEnv + 0) * kSlots + 1;   // LFO 1 (modulator 12) slot 2
+    s[j] = {1, 256, 4100}; centre[j] = 0.5f; amt[j] = -0.25f; out[kEnv] = 0.8f;
     mix(s, out, amt, centre, vals);
     CHECK(near(vals[0], 0.5 + 0.4 - 0.25 * 0.8), "two slots summed (100 % = the full range, user 2026-12-10)");
     CHECK(vals[j] < 0, "second slot is not a lead");
     // clipping
-    amt[0] = 1.0f; out[0] = 1.0f; amt[j] = 1.0f; out[kN] = 1.0f;
+    amt[0] = 1.0f; out[0] = 1.0f; amt[j] = 1.0f; out[kEnv] = 1.0f;
     mix(s, out, amt, centre, vals);
     CHECK(near(vals[0], 1.0), "clipped at 1");
     // another target on its own
@@ -347,7 +350,7 @@ static void testMix()
     CHECK(near(vals[3], 0.0), "own target, clipped at 0");
     // a UNIPOLAR modulator at 100 % takes a closed target (centre 0) to the top
     Target u[kAllSlots];
-    float o2[2 * kN] = {}, a2[kAllSlots] = {}, c2[kAllSlots] = {}, v2[kAllSlots];
+    float o2[kMods] = {}, a2[kAllSlots] = {}, c2[kAllSlots] = {}, v2[kAllSlots];
     u[0] = {1, 256, 4200}; a2[0] = 1.0f; o2[0] = 1.0f; c2[0] = 0.0f;
     mix(u, o2, a2, c2, v2);
     CHECK(near(v2[0], 1.0), "UNIPOLAR 100 % from 0 reaches 1");
@@ -359,19 +362,19 @@ static void testMix()
 // user 2026-12-12: RUN FREE / PLAY (LFO, LOOP envelope) and the envelope GATE (LOOP mode)
 static void testRunGate()
 {
-    LfoSet ls[kN];
-    EnvSet es[kN];
+    LfoSet ls[kL];
+    EnvSet es[kEnv];
     TransportIn stop, play;
     play.playing = true;
     // (1) LFO: a periodic shape waits at PHASE while stopped, starts there on Play; a noise shape gives 0 and continues
     {
         Bank b;
-        for (int i = 0; i < kN; ++i) { ls[i] = LfoSet(); ls[i].gate = kGateAlways; ls[i].onset = 0; ls[i].rateHz = 1.0f; }
+        for (int i = 0; i < kL; ++i) { ls[i] = LfoSet(); ls[i].gate = kGateAlways; ls[i].onset = 0; ls[i].rateHz = 1.0f; }
         ls[0].shape = mshape::kSine; ls[0].phase = 0.25f; ls[0].runPlay = true;
         ls[1].shape = mshape::kPerlin; ls[1].runPlay = true;
         ls[2].shape = mshape::kSine; ls[2].phase = 0.25f;   // FREE
         run(b, 0.3, ls, es, stop);
-        CHECK(near(b.lfo[0].out, 1.0) && b.lfo[0].core.ph < 1e-9, "RUN PLAY stopped: sine waits at PHASE 1/4 and gives its value 1");
+        CHECK(near(b.lfo[0].out, 0.0) && b.lfo[0].core.ph < 1e-9, "RUN PLAY stopped: sine waits at PHASE 1/4 and gives 0 (user 2026-12-14)");
         CHECK(b.lfo[1].out == 0.0f, "RUN PLAY stopped: a noise shape gives 0 (the centre)");
         const double c1 = b.lfo[1].core.cycles;
         CHECK(b.lfo[2].core.ph > 0.25, "RUN FREE: the LFO runs while stopped");
@@ -382,11 +385,11 @@ static void testRunGate()
     // (2) LOOP envelope, RUN PLAY: the first point while stopped, loops again on Play
     {
         Bank b;
-        for (int i = 0; i < kN; ++i) es[i] = EnvSet();
+        for (int i = 0; i < kEnv; ++i) es[i] = EnvSet();
         es[0].mode = kLoop; es[0].gate = kGateAlways; es[0].runPlay = true; es[0].timeSec = 1.0f;
         es[0].y[0] = 0.2f;
         run(b, 0.3, ls, es, stop);
-        CHECK(near(b.env[0].out, 0.2) && b.env[0].ph == 0.0, "LOOP RUN PLAY stopped: the first point, at the loop start");
+        CHECK(near(b.env[0].out, 0.0) && b.env[0].ph == 0.0, "LOOP RUN PLAY stopped: 0 (no modulation), at the loop start (user 2026-12-14)");
         run(b, 0.25, ls, es, play);
         CHECK(b.env[0].ph > 0.2 && b.env[0].running(), "LOOP RUN PLAY on Play: the envelope loops");
         run(b, 1.0, ls, es, play);
@@ -397,7 +400,7 @@ static void testRunGate()
         Bank b;
         int notes[16];
         for (int i = 0; i < 16; ++i) notes[i] = 72 + i;
-        for (int i = 0; i < kN; ++i) { es[i] = EnvSet(); es[i].mode = kLoop; es[i].timeSec = 1.0f; }
+        for (int i = 0; i < kEnv; ++i) { es[i] = EnvSet(); es[i].mode = kLoop; es[i].timeSec = 1.0f; }
         es[0].gate = kGateLatch;
         es[1].gate = kGateAlways;
         es[2].gate = kGatePad;

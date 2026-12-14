@@ -3,18 +3,28 @@
 // SPDX-License-Identifier: MIT
 //
 // 0            Seen (hidden; the MPC asks for its text while a driftMod page is on screen; harmless when nudged)
-// 1..216       LFO 1-8, 27 each (automatable): Rate, Div, Sync, Shape, 12 SHAPE PARAMs, Phase, Bipolar, Gate,
+// 1..108       LFO 1-4, 27 each (automatable): Rate, Div, Sync, Shape, 12 SHAPE PARAMs, Phase, Bipolar, Gate,
 //              Restart, Reset, Vel, Onset, Release, Amt 1, Amt 2, Note
-// 217..296     ENV 1-8, 10 each (automatable): Time, Div, Sync, Mode, Sus Pt, Bipolar, Vel, Amt 1, Amt 2, Note
-// 297..        UI: selectors, mirrors of the shown LFO / envelope (not automatable), display columns, texts, the
-//              ASSIGN panel, OVERVIEW, SETUP.
+// 109..228     envelope-style modulators 0-11, 10 each (automatable): MSEG 1-8 ("M#"), then ENV 1-4 ("E#"): Time, Div,
+//              Sync, Mode, Sus Pt, Bipolar, Vel, Amt 1, Amt 2, Note
+// 229..        UI: selectors, mirrors of the shown LFO / envelope / MSEG (not automatable), display columns, texts,
+//              the ASSIGN panel, OVERVIEW, SETUP.
+//
+// The split (user 2026-12-13, notes/mpc-plugins/driftmod-split-plan.md): 4 LFOs, 4 drawn envelopes, 8 MSEGs. A modulator
+// m (slots, outputs, OVERVIEW, notes, pads) in pad order: 0-7 MSEG 1-8, 8-11 ENV 1-4, 12-15 LFO 1-4. Envelope-style
+// item i = m for m < 12 (i < 8: an MSEG, the marks in place of drawn points).
 
 #ifndef DRIFTMOD_PARAMS_H
 #define DRIFTMOD_PARAMS_H
 
 namespace dmp {
 
-constexpr int kN = 8, kSPs = 12;
+constexpr int kL = 4, kE = 4, kM = 8;         // LFOs, drawn envelopes, MSEGs
+constexpr int kEnv = kM + kE;                    // envelope-style items: MSEG 1-8, ENV 1-4
+constexpr int kMods = kEnv + kL;                 // 16 modulators
+constexpr int kSPs = 12;
+constexpr int envOfE(int e) { return kM + e; }   // ENV e (0..3) -> envelope-style item
+constexpr int modOfL(int l) { return kEnv + l; } // LFO l (0..3) -> modulator
 constexpr int kSeen = 0;
 // ---- LFO block ----
 constexpr int kL0 = 1, kLS = 27;
@@ -23,7 +33,7 @@ enum LfoField { lRate = 0, lDiv, lSync, lShape, lSP0, lPhase = lSP0 + kSPs, lBip
 static_assert(kLfoFields == kLS, "LFO block size");
 constexpr int lp(int i, int f) { return kL0 + i * kLS + f; }
 // ---- ENV block ----
-constexpr int kE0 = kL0 + kN * kLS, kES = 10;
+constexpr int kE0 = kL0 + kL * kLS, kES = 10;
 enum EnvField { eTime = 0, eDiv, eSync, eMode, eSus, eBipolar, eVel, eAmt1, eAmt2, eNote, kEnvFields };
 static_assert(kEnvFields == kES, "ENV block size");
 constexpr int ep(int i, int f) { return kE0 + i * kES + f; }
@@ -41,15 +51,15 @@ inline int spShape(int slot)   // the shape of SHAPE PARAM slot 0..11
 }
 
 // ---- UI block ----
-constexpr int kU0 = kE0 + kN * kES;
+constexpr int kU0 = kE0 + kEnv * kES;
 constexpr int kBandW = 160;   // CENTRE fader: bar width in pixels (skin/make_skin.py BANDW)
 constexpr int kLCols = 62, kLLevels = 41;     // LFO picture: columns, levels per column
 constexpr int kECols = 150, kELevels = 80;    // envelope canvas: columns, levels
 constexpr int kPts = 16;
 constexpr int kTrRows = 9, kPrRows = 9, kBar = 10;   // ASSIGN panel lists, position bar pieces
-constexpr int kOvSlots = 2 * kN * 2;          // OVERVIEW slot texts (16 modulators x 2)
+constexpr int kOvSlots = kMods * 2;           // OVERVIEW slot texts (16 modulators x 2)
 enum UiField {
-    uLSel = 0, uESel,
+    uLSel = 0, uESel, uMSel,         // the LFO (1-4), ENV (1-4) and MSEG (1-8) shown
     // LFO page mirrors (the shown LFO)
     uMRate, uMShape, uMSP, uMSPName, uMPhase, uMSync, uMGate, uMRestart, uMReset, uMVel, uMOnset, uMRelease,
     uMLAmt1, uMLAmt2, uMLBipolar,
@@ -62,9 +72,9 @@ enum UiField {
     uMCount, uMX0, uMY0 = uMX0 + kPts, uETouchX = uMY0 + kPts, uETouchY, uEHead,
     uECol0, // envelope columns
     // OVERVIEW
-    uOvLit0 = uECol0 + kECols,      // 16: E1-E8, L1-L8 lit
-    uOvText0 = uOvLit0 + 2 * kN,    // 32: modulator m slot k
-    uOvPick = uOvText0 + kOvSlots,  // a touch on an E/L button: 1..16 (0 = none)
+    uOvLit0 = uECol0 + kECols,      // 16: modulator m lit (M1-M8, E1-E4, L1-L4)
+    uOvText0 = uOvLit0 + kMods,     // 32: modulator m slot k
+    uOvPick = uOvText0 + kOvSlots,  // a touch on a modulator's button: m + 1 (0 = none)
     // SETUP
     uLearn, uStatus,
     // ASSIGN panel
@@ -82,28 +92,46 @@ enum UiField {
     uLCtrOn0 = uEBand0 + 4, uECtrOn0 = uLCtrOn0 + 2,
     // RUN / GATE (user 2026-12-12): the mirrors of the shown LFO's RUN, the shown envelope's RUN and GATE
     uMRun = uECtrOn0 + 2, uMERun, uMEGate,
+    // MSEG page mirrors (the shown MSEG; user 2026-12-13): as the ENV page's, with their own SLOT fields
+    uSTime, uSSync, uSMode, uSSus, uSBip, uSVel, uSAmt1, uSAmt2,
+    uSSlotT0, uSAssign1 = uSSlotT0 + 4, uSAssign2,
+    uSCtr0, uSBand0 = uSCtr0 + 2, uSCtrOn0 = uSBand0 + 4, uSRun = uSCtrOn0 + 2, uSGate,
     kUiFields
 };
 constexpr int up(int f) { return kU0 + f; }
-// after the UI (appended 2026-12-12, automatable): L1-L8 RUN, E1-E8 RUN, E1-E8 GATE
+// after the UI (automatable): L1-L4 RUN, RUN of the 12 envelope-style items, GATE of the 12
 constexpr int kX0 = kU0 + kUiFields;
 constexpr int lRunP(int i) { return kX0 + i; }
-constexpr int eRunP(int i) { return kX0 + kN + i; }
-constexpr int eGateP(int i) { return kX0 + 2 * kN + i; }
+constexpr int eRunP(int i) { return kX0 + kL + i; }
+constexpr int eGateP(int i) { return kX0 + kL + kEnv + i; }
 // SESSIONS (user 2026-12-12): Session 1-32 (automatable; seqSwitch, the knob and the buttons switch), then the SESSION
 // page's display parameters: the playing session 0..31, the waiting one (0 none, 1..32), a button touch (0 none,
 // 1..32), COPY, PASTE, CLEAR (PASTE / CLEAR armed by the first touch, done by a second within 3 s)
 constexpr int kSessions = 32;
-constexpr int kSesP = kX0 + 3 * kN;
+constexpr int kSesP = kX0 + kL + 2 * kEnv;
 constexpr int kSesCur = kSesP + 1, kSesWait = kSesP + 2, kSesPick = kSesP + 3, kSesCopy = kSesP + 4, kSesPaste = kSesP + 5,
               kSesClear = kSesP + 6;
-constexpr int kNumParams = kSesClear + 1;
-// the parameters a session holds: all LFO and envelope settings except the pad notes, and RUN / GATE
+// MSEG (user 2026-12-13, notes/mpc-plugins/mseg-decisions.md): the MSEG page's editor (display): the line, the markers,
+// the selection, the touch pad, the playhead, VALUE / SHAPE / POSITION / MARK, DELETE, CLEAR, SNAP, EDIT
+constexpr int kMsCols = 150, kMsLevels = 64, kMsMax = 16;   // common/mseg.h kCols, kLevels, kMax
+constexpr int kMs0 = kSesClear + 1;
+enum MsField {
+    msHi0 = 0, msLo0 = msHi0 + kMsCols, msX0 = msLo0 + kMsCols, msY0 = msX0 + kMsMax, msS0 = msY0 + kMsMax,
+    msCount = msS0 + kMsMax, msSel, msSelX, msSelY, msTouchX, msTouchY, msHead,
+    msValue, msShape, msPos, msMark, msDel, msClr, msCountText,
+    msSnap,          // SNAP (Off, 1/4, 1/8, 1/16, 1/32), one for the plugin
+    msEdit,          // EDIT: row A shows VALUE / SHAPE / POSITION / MARK
+    msQ0,            // 4 Q-Link helpers of bank 1: TIME / VALUE, MODE / SHAPE, SYNC / POSITION, SUS or GATE / MARK
+    kMsFields = msQ0 + 4
+};
+constexpr int ms(int f) { return kMs0 + f; }
+constexpr int kNumParams = kMs0 + kMsFields;
+// the parameters a session holds: all LFO, envelope and MSEG settings except the pad notes, and RUN / GATE
 inline bool inSession(int i)
 {
     if (i >= kL0 && i < kE0) return (i - kL0) % kLS != lNote;
     if (i >= kE0 && i < kU0) return (i - kE0) % kES != eNote;
-    return i >= kX0 && i < kX0 + 3 * kN;
+    return i >= kX0 && i < kX0 + kL + 2 * kEnv;
 }
 
 } // namespace dmp

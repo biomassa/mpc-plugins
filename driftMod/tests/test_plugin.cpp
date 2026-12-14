@@ -84,14 +84,14 @@ static void testSessions()
     ticks(s, 1);
     { std::lock_guard<std::mutex> l(s.slotM_); s.slots_[0].t.track = 1; s.slots_[0].t.inst = 256; s.slots_[0].t.id = 4097; s.slots_[0].centre = 0.3f; }
     s.set(lp(0, lRate), 3.0f); s.set(lp(0, lNote), 60);
-    { const float x[2] = {0.0f, 1.0f}, y[2] = {0.4f, 0.4f}; s.envWrite(0, 2, x, y); }
+    { const float x[2] = {0.0f, 1.0f}, y[2] = {0.4f, 0.4f}; s.envWrite(envOfE(0), 2, x, y); }
     ticks(s, 1);
     // (1) a switch stores the playing session and loads the new one; targets, centres and pad notes stay
     s.set(kSesP, 2); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
-    CHECK(s.cur_ == 1 && near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def) && s.envStore_[0].n == 3, "switch to session 2: its default settings");
+    CHECK(s.cur_ == 1 && near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def) && s.envStore_[envOfE(0)].n == 3, "switch to session 2: its default settings");
     CHECK(s.getInt(lp(0, lNote)) == 60 && s.slotOf(0).t.id == 4097 && near(s.slotOf(0).centre, 0.3), "switch: pad notes, targets and centres stay");
     s.set(kSesP, 1); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
-    CHECK(s.cur_ == 0 && near(s.get(lp(0, lRate)), 3.0) && s.envStore_[0].n == 2 && near(s.envStore_[0].y[0], 0.4), "back to session 1: its settings and points");
+    CHECK(s.cur_ == 0 && near(s.get(lp(0, lRate)), 3.0) && s.envStore_[envOfE(0)].n == 2 && near(s.envStore_[envOfE(0)].y[0], 0.4), "back to session 1: its settings and points");
     // (2) the knob waits for the bar line while playing; at once while stopped
     s.set(kSesP, 3); ticks(s, 1);
     blockT(s, true, 1.0); ticks(s, 1);
@@ -106,13 +106,13 @@ static void testSessions()
     s.set(kSesPaste, 1); ticks(s, 1);
     CHECK(!near(s.get(lp(0, lRate)), 3.0), "PASTE: one touch only arms it");
     s.set(kSesPaste, 0); ticks(s, 1);
-    CHECK(near(s.get(lp(0, lRate)), 3.0) && s.envStore_[0].n == 2, "PASTE: a second touch puts the copy into the playing session");
+    CHECK(near(s.get(lp(0, lRate)), 3.0) && s.envStore_[envOfE(0)].n == 2, "PASTE: a second touch puts the copy into the playing session");
     s.set(kSesClear, 1); ticks(s, 1);
     s.clearT_ -= 4000.0;   // the second touch comes too late
     s.set(kSesClear, 0); ticks(s, 1);
     CHECK(near(s.get(lp(0, lRate)), 3.0), "CLEAR: a second touch after 3 s does nothing");
     s.set(kSesClear, 1); ticks(s, 1); s.set(kSesClear, 0); ticks(s, 1);
-    CHECK(near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def) && s.envStore_[0].n == 3, "CLEAR: default settings in the playing session");
+    CHECK(near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def) && s.envStore_[envOfE(0)].n == 3, "CLEAR: default settings in the playing session");
     // (4) the saved state keeps all 32 sessions; an older project loads into session 1, 2-32 default
     s.set(kSesP, 1); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
     std::vector<uint8_t> st;
@@ -126,15 +126,14 @@ static void testSessions()
     q.ctlTick(1);
     CHECK(q.cur_ == 0 && near(q.sessions_[1].v[kr], s.param(lp(0, lRate)).toNormalised(s.param(lp(0, lRate)).def)) && q.sessions_[3].env[0].n == 3,
           "state: the stored sessions come back (session 2 default, session 4 cleared)");
-    const size_t sesBytes = 8 + (size_t)kSessions * (ix.size() * 4 + (size_t)kN * (4 + kPts * 8));
-    std::vector<uint8_t> v1(st.begin(), st.end() - (long)sesBytes);
-    v1[0] = 1;
+    // the split (user 2026-12-13): an older state (version 1-3) is not read; no projects to keep yet
+    std::vector<uint8_t> v1(st.begin(), st.end());
+    v1[0] = 3;
     DriftMod o;
     o.testSetBridge(&g_api);
     o.loadExtraState(v1.data(), v1.size());
     o.ctlTick(1);
-    CHECK(o.cur_ == 0 && o.slotOf(0).t.id == 4097 && near(o.sessions_[5].v[kr], o.param(lp(0, lRate)).toNormalised(o.param(lp(0, lRate)).def)),
-          "an older project: its settings in session 1, sessions 2-32 default");
+    CHECK(!o.slotOf(0).t.on(), "an older state is ignored (the defaults stay)");
 }
 
 int main()
@@ -171,7 +170,7 @@ int main()
     p.set(up(uMShape), mshape::kPerlin); p.set(up(uMSync), 0); ticks(p, 1);
     CHECK(p.getInt(lp(2, lShape)) == mshape::kPerlin && !p.getBool(lp(2, lSync)), "SHAPE and SYNC in one tick: both kept");
     p.set(up(uMMode), 2); p.set(up(uMESync), 1); ticks(p, 1);
-    CHECK(p.getInt(ep(0, eMode)) == 2 && p.getBool(ep(0, eSync)), "MODE and SYNC in one tick: both kept (ENV)");
+    CHECK(p.getInt(ep(envOfE(0), eMode)) == 2 && p.getBool(ep(envOfE(0), eSync)), "MODE and SYNC in one tick: both kept (ENV)");
     p.set(up(uMESync), 0); p.set(up(uMMode), 0); ticks(p, 1);
     p.set(up(uMSync), 1); ticks(p, 1);
     p.set(up(uMShape), mshape::kLorenz); ticks(p, 1);
@@ -198,7 +197,7 @@ int main()
     auto rowY = [&](int r) { return 1.0f - (r * flist::kPitch + 20) / H; };
     g_vals[{1, 256, 4097}] = 0.3f;
     touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
-    DriftMod::Slot s = p.slotOf(dmp::kN * 0 + (kN + 2) * 2 + 0);
+    DriftMod::Slot s = p.slotOf((kEnv + 2) * 2 + 0);
     CHECK(s.t.track == 1 && s.t.inst == 256 && s.t.id == 4097, "slot L3/1 -> 1 plug 4097");
     CHECK(near(s.centre, 0.3), "centre captured from the target");
     CHECK(s.line1 == "1 percSeq" && s.line2 == "Max Steps", "slot text lines");
@@ -211,7 +210,7 @@ int main()
     g_sets.clear();
     for (int k = 0; k < 4; ++k) block(p);
     ticks(p, 1);
-    CHECK(!g_sets.empty() && near(g_sets.back().v, 0.3 + 0.5 * 1.0, 0.02), "square +1 at 50 % -> centre + 0.5 (100 % = full range)");
+    CHECK(!g_sets.empty() && near(g_sets.back().v, 0.3 + 0.5 * 0.5, 0.02), "square +1 at 50 % -> centre + 0.25 (BIPOLAR: 100 % = half the range)");
     const size_t n0 = g_sets.size();
     ticks(p, 3);
     CHECK(g_sets.size() == n0, "no send while the value stays the same");
@@ -220,31 +219,31 @@ int main()
     p.set(up(uESel), 0); ticks(p, 1);
     p.set(up(uEAssign1), 1); ticks(p, 1);
     touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
-    CHECK(near(p.slotOf(0).centre, 0.3), "shared target takes the existing centre");
+    CHECK(near(p.slotOf(envOfE(0) * 2).centre, 0.3), "shared target takes the existing centre");
     p.setNormalised(up(uAsCentre), 0.6f); ticks(p, 1);
-    CHECK(near(p.slotOf(0).centre, 0.6) && near(p.slotOf((kN + 2) * 2).centre, 0.6), "CENTRE changes all slots of the target");
+    CHECK(near(p.slotOf(envOfE(0) * 2).centre, 0.6) && near(p.slotOf((kEnv + 2) * 2).centre, 0.6), "CENTRE changes all slots of the target");
     CHECK(p.centreText_ == "D0.60", "CENTRE shows the target's own value text");
     // ---- CENTRE faders in the SLOT fields (user 2026-12-12) ----
     ticks(p, 1);
-    CHECK(near(p.slotOf(0).centre, 0.6), "a newly shown target keeps its centre (the fader's old value is no touch)");
+    CHECK(near(p.slotOf(envOfE(0) * 2).centre, 0.6), "a newly shown target keeps its centre (the fader's old value is no touch)");
     CHECK(p.getBool(up(uECtrOn0)) && near(p.getNormalised(up(uECtr0)), 0.6), "the E slot 1 fader follows a centre changed elsewhere");
     CHECK(!p.getBool(up(uECtrOn0 + 1)), "the E slot 2 fader is hidden without a target");
     p.setNormalised(up(uECtr0), 0.25f); ticks(p, 1);
-    CHECK(near(p.slotOf(0).centre, 0.25) && near(p.slotOf((kN + 2) * 2).centre, 0.25), "a touch on the fader sets the centre of every slot on the target");
+    CHECK(near(p.slotOf(envOfE(0) * 2).centre, 0.25) && near(p.slotOf((kEnv + 2) * 2).centre, 0.25), "a touch on the fader sets the centre of every slot on the target");
     CHECK(near(p.getNormalised(up(uLCtr0)), 0.25), "the LFO page fader of the same target follows");
     auto band = [&](int lo, int hi) { return p.getInt(up(uEBand0)) == lo && p.getInt(up(uEBand0 + 1)) == hi; };
-    p.set(ep(0, eBipolar), 0); p.set(ep(0, eAmt1), 40); ticks(p, 1);
+    p.set(ep(envOfE(0), eBipolar), 0); p.set(ep(envOfE(0), eAmt1), 40); ticks(p, 1);
     CHECK(band(40, 104), "band UNIPOLAR +40 %: centre 0.25 to 0.65");
-    p.set(ep(0, eAmt1), -40); ticks(p, 1);
+    p.set(ep(envOfE(0), eAmt1), -40); ticks(p, 1);
     CHECK(band(0, 40), "band UNIPOLAR -40 %: clipped at 0, up to the centre");
-    p.set(ep(0, eBipolar), 1); p.set(ep(0, eAmt1), 10); ticks(p, 1);
-    CHECK(band(24, 56), "band BIPOLAR 10 %: centre +- 0.1");
-    p.setNormalised(up(uECtr0), 0.9f); p.set(ep(0, eAmt1), 40); ticks(p, 1);
-    CHECK(band(80, 160), "band BIPOLAR 40 % at centre 0.9: clipped at 1");
-    p.set(ep(0, eAmt1), 0); p.setNormalised(up(uECtr0), 0.6f); ticks(p, 1);
+    p.set(ep(envOfE(0), eBipolar), 1); p.set(ep(envOfE(0), eAmt1), 10); ticks(p, 1);
+    CHECK(band(32, 48), "band BIPOLAR 10 %: centre +- 0.05 (half the range per 100 %)");
+    p.setNormalised(up(uECtr0), 0.9f); p.set(ep(envOfE(0), eAmt1), 40); ticks(p, 1);
+    CHECK(band(112, 160), "band BIPOLAR 40 % at centre 0.9: 0.7 to 1 (clipped)");
+    p.set(ep(envOfE(0), eAmt1), 0); p.setNormalised(up(uECtr0), 0.6f); ticks(p, 1);
     // [none] clears; when the last slot leaves, the centre is sent once
     touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});
-    CHECK(!p.slotOf(0).t.on(), "[none] clears the slot");
+    CHECK(!p.slotOf(envOfE(0) * 2).t.on(), "[none] clears the slot");
     p.set(up(uAsOpen), 0); ticks(p, 1);
     p.set(up(uLAssign1), 1); ticks(p, 1);
     g_sets.clear();
@@ -278,25 +277,25 @@ int main()
     p.set(up(uAsLearn), 1); ticks(p, 10);
     g_wTr = 3; g_wIn = 0; g_wId = 2002; g_pollReady = 1;   // noise in the first 0.3 s: ignored
     ticks(p, 10);
-    CHECK(!p.slotOf((kN + 2) * 2).t.on(), "LEARN ignores a change in the first 0.3 s");
+    CHECK(!p.slotOf((kEnv + 2) * 2).t.on(), "LEARN ignores a change in the first 0.3 s");
     std::this_thread::sleep_for(std::chrono::milliseconds(320));
     g_pollReady = 1;
     ticks(p, 10);
-    CHECK(!p.slotOf((kN + 2) * 2).t.on(), "the same parameter stays ignored");
+    CHECK(!p.slotOf((kEnv + 2) * 2).t.on(), "the same parameter stays ignored");
     g_wTr = 3; g_wIn = 0; g_wId = 1100; g_pollReady = 1;
     ticks(p, 10);
     // 1100 is not a layer parameter: a Keygroup target
-    CHECK(p.slotOf((kN + 2) * 2).t.id == 1100 && p.slotOf((kN + 2) * 2).t.track == 3, "LEARN assigns keygroup KG 1 Filter Cutoff");
+    CHECK(p.slotOf((kEnv + 2) * 2).t.id == 1100 && p.slotOf((kEnv + 2) * 2).t.track == 3, "LEARN assigns keygroup KG 1 Filter Cutoff");
     p.set(up(uAsLearn), 1); ticks(p, 10);
     std::this_thread::sleep_for(std::chrono::milliseconds(320));
     g_wTr = 3; g_wIn = 0; g_wId = 2003; g_pollReady = 1;
     ticks(p, 10);
-    CHECK(p.slotOf((kN + 2) * 2).t.id == 2003, "LEARN a layer parameter (Layer 4 Level)");
+    CHECK(p.slotOf((kEnv + 2) * 2).t.id == 2003, "LEARN a layer parameter (Layer 4 Level)");
     CHECK(p.getInt(up(uAsTarget)) == 5 && p.targetKnobText_ == "Layer 4", "TARGET shows Layer 4");
     g_sets.clear();
     p.set(up(uAsTarget), 10); ticks(p, 1);
-    CHECK((p.slotOf((kN + 2) * 2).t.id & DriftMod::kAllLayers) != 0, "TARGET All Layers");
-    CHECK(p.slotOf((kN + 2) * 2).line2 == "All Layers Level", "All Layers name");
+    CHECK((p.slotOf((kEnv + 2) * 2).t.id & DriftMod::kAllLayers) != 0, "TARGET All Layers");
+    CHECK(p.slotOf((kEnv + 2) * 2).line2 == "All Layers Level", "All Layers name");
     for (int k = 0; k < 4; ++k) block(p);
     ticks(p, 1);
     int layers = 0;
@@ -305,23 +304,23 @@ int main()
     CHECK(near(g_vals[{3, 0, 2003}], g_vals[{3, 0, 2000}]), "layer 4 keeps the All Layers value");
     if (layers != 8) for (auto& q : g_sets) std::printf("  set %d %d %d %.3f\n", q.track, q.inst, q.id, q.v);
     p.set(up(uAsTarget), 3); ticks(p, 1);
-    CHECK(p.slotOf((kN + 2) * 2).t.id == 2001, "TARGET Layer 2");
+    CHECK(p.slotOf((kEnv + 2) * 2).t.id == 2001, "TARGET Layer 2");
 
     // ---- envelope canvas: tap adds, drag moves, double tap removes ----
     p.set(up(uAsOpen), 0); ticks(p, 1);
-    p.set(up(uESel), 4); ticks(p, 1);
+    p.set(up(uESel), 3); ticks(p, 1);   // ENV 4 (item 11)
     const float W = 1200 + 32, Hh = 252 + 32;
     auto cx = [&](float x) { return (x * 1200 + 16) / W; };
     auto cy = [&](float y) { return (y * 252 + 16) / Hh; };
     CHECK(p.getInt(up(uMCount)) == 3, "default: 3 points (rise and fall)");
     touchSeq(p, uETouchX, uETouchY, {{cx(0.25f), cy(0.2f)}, {0.0f, 0.0f}});
-    CHECK(p.getInt(up(uMCount)) == 4 && near(p.envStore_[4].x[1], 0.25, 0.01), "tap adds a point");
+    CHECK(p.getInt(up(uMCount)) == 4 && near(p.envStore_[envOfE(3)].x[1], 0.25, 0.01), "tap adds a point");
     touchSeq(p, uETouchX, uETouchY, {{cx(0.25f), cy(0.2f)}, {cx(0.3f), cy(0.8f)}, {0.0f, 0.0f}});
-    CHECK(near(p.envStore_[4].y[1], 0.8, 0.01) && near(p.envStore_[4].x[1], 0.3, 0.01), "drag moves it");
+    CHECK(near(p.envStore_[envOfE(3)].y[1], 0.8, 0.01) && near(p.envStore_[envOfE(3)].x[1], 0.3, 0.01), "drag moves it");
     touchSeq(p, uETouchX, uETouchY, {{cx(0.3f), cy(0.8f)}, {0.0f, 0.0f}, {cx(0.3f), cy(0.8f)}, {0.0f, 0.0f}});
-    CHECK(p.envStore_[4].n == 3, "double tap removes it");
+    CHECK(p.envStore_[envOfE(3)].n == 3, "double tap removes it");
     p.set(up(uMClear), 1); ticks(p, 1);
-    CHECK(p.envStore_[4].n == 2 && near(p.envStore_[4].y[0], 1.0), "CLEAR: flat 100 % (Unipolar)");
+    CHECK(p.envStore_[envOfE(3)].n == 2 && near(p.envStore_[envOfE(3)].y[0], 1.0), "CLEAR: flat 100 % (Unipolar)");
 
     // ---- SETUP LEARN: 16 notes in order ----
     p.set(up(uLearn), 1); ticks(p, 1);
@@ -329,7 +328,8 @@ int main()
     for (int k = 0; k < 16; ++k) ev.push_back(mpc::MidiEvent::noteOn(0, 40 + k, 100, k));
     block(p, ev);
     ticks(p, 1);
-    CHECK(p.getInt(ep(0, eNote)) == 40 && p.getInt(ep(7, eNote)) == 47 && p.getInt(lp(0, lNote)) == 48 && p.getInt(lp(7, lNote)) == 55, "LEARN: E1-E8 then L1-L8");
+    CHECK(p.getInt(ep(0, eNote)) == 40 && p.getInt(ep(7, eNote)) == 47 && p.getInt(ep(envOfE(0), eNote)) == 48 && p.getInt(ep(envOfE(3), eNote)) == 51
+          && p.getInt(lp(0, lNote)) == 52 && p.getInt(lp(3, lNote)) == 55, "LEARN: M1-M8, E1-E4, then L1-L4 (pad order, user 2026-12-13)");
     CHECK(!p.getBool(up(uLearn)), "LEARN turns off after 16 notes");
 
     // ---- state: slots and points survive save / load ----
@@ -339,8 +339,8 @@ int main()
     q.testSetBridge(&g_api);
     q.loadExtraState(st.data(), st.size());
     q.ctlTick(1);
-    CHECK(q.slotOf((kN + 2) * 2).t.id == 2001 && q.slotOf((kN + 2) * 2).line2 == "Layer 2 Level", "state: slot restored");
-    CHECK(q.envStore_[4].n == 2, "state: envelope points restored");
+    CHECK(q.slotOf((kEnv + 2) * 2).t.id == 2001 && q.slotOf((kEnv + 2) * 2).line2 == "Layer 2 Level", "state: slot restored");
+    CHECK(q.envStore_[envOfE(3)].n == 2, "state: envelope points restored");
 
     // ---- keygroup layers without POPULATE (a loaded project): All Layers sends 8 different ids ----
     {
@@ -348,7 +348,7 @@ int main()
         r.testSetBridge(&g_api);
         r.loadExtraState(st.data(), st.size());
         r.ctlTick(1);
-        { std::lock_guard<std::mutex> l(r.slotM_); r.slots_[(kN + 2) * 2].t.id = 2001 | DriftMod::kAllLayers; }
+        { std::lock_guard<std::mutex> l(r.slotM_); r.slots_[(kEnv + 2) * 2].t.id = 2001 | DriftMod::kAllLayers; }
         g_sets.clear();
         r.ctlTick(2);
         std::vector<int> ids;
@@ -378,19 +378,23 @@ int main()
     {
         p.set(up(uAsOpen), 0); ticks(p, 1);
         p.set(up(uLSel), 1); p.set(up(uESel), 1); ticks(p, 1);
-        p.set(lRunP(1), 1); p.set(eRunP(1), 1); p.set(eGateP(1), 2); ticks(p, 1);
+        p.set(lRunP(1), 1); p.set(eRunP(envOfE(1)), 1); p.set(eGateP(envOfE(1)), 2); ticks(p, 1);
         CHECK(p.getInt(up(uMRun)) == 1 && p.getInt(up(uMERun)) == 1 && p.getInt(up(uMEGate)) == 2, "mirrors follow L2 / E2 RUN and GATE");
         p.set(up(uLSel), 0); p.set(up(uESel), 0); ticks(p, 1);
         CHECK(p.getInt(up(uMRun)) == 0 && p.getInt(up(uMERun)) == 0 && p.getInt(up(uMEGate)) == 0, "another LFO / envelope: mirrors show its settings");
         p.set(up(uMRun), 1); p.set(up(uMEGate), 1); ticks(p, 1);
-        CHECK(p.getInt(lRunP(0)) == 1 && p.getInt(eGateP(0)) == 1 && p.getInt(lRunP(1)) == 1, "a touch writes the shown LFO / envelope only");
-        p.set(lRunP(0), 0); p.set(eGateP(0), 0); p.set(lRunP(1), 0); p.set(eRunP(1), 0); p.set(eGateP(1), 0); ticks(p, 1);
+        CHECK(p.getInt(lRunP(0)) == 1 && p.getInt(eGateP(envOfE(0))) == 1 && p.getInt(lRunP(1)) == 1, "a touch writes the shown LFO / envelope only");
+        p.set(lRunP(0), 0); p.set(eGateP(envOfE(0)), 0); p.set(lRunP(1), 0); p.set(eRunP(envOfE(1)), 0); p.set(eGateP(envOfE(1)), 0); ticks(p, 1);
     }
-    // ---- note handling: E1 note plays envelope 1 ----
-    p.set(ep(0, eNote), 72);
+    // ---- note handling: E1 note plays envelope 1, M1 note plays MSEG 1 ----
+    p.set(ep(envOfE(0), eNote), 72);
     block(p, {mpc::MidiEvent::noteOn(0, 72, 100)});
     for (int k = 0; k < 30; ++k) block(p);
-    CHECK(p.envRun_[0].load(), "pad note runs envelope 1");
+    CHECK(p.envRun_[envOfE(0)].load(), "pad note runs envelope 1");
+    p.set(ep(0, eNote), 73);
+    block(p, {mpc::MidiEvent::noteOn(0, 73, 100)});
+    for (int k = 0; k < 30; ++k) block(p);
+    CHECK(p.envRun_[0].load(), "pad note runs MSEG 1");
 
     testSessions();
     // regression 2026-12-12: the RUN / GATE mirrors' defaults do not overwrite stored settings on the first pass
