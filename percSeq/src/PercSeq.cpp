@@ -271,7 +271,7 @@ public:
         addParam(mpc::boolParam  ("delete",    "Delete",     false));
         // VIEW
         addParam(mpc::intParam   ("page",      "Page",       1, kMaxSteps / 8, 1));   // 1.1: pages of Steps/Page steps (was View Start)
-        addParam(mpc::intParam   ("sequence",  "Sequence",   1, kSeqs, 1));
+        addParam(mpc::intParam   ("sequence",  "Bit",        1, kSeqs, 1));
         addParam(mpc::intParam   ("selrow",    "Sel Row",    1, kRows, 1));
         // ROW
         addParam(mpc::intParam   ("rnote",     "MIDI Note",  0, 127, 36));
@@ -379,7 +379,7 @@ public:
         for (int j = 0; j < kMaxSteps; ++j) disp(num("lnbary", j), num("Lane Bar Y ", j), 0);
         addParam(mpc::boolParam  ("seqcopy",   "Copy",       false));
         addParam(mpc::boolParam  ("seqpaste",  "Paste",      false));
-        addParam(mpc::boolParam  ("seqclear",  "Clear Seq",  false));
+        addParam(mpc::boolParam  ("seqclear",  "Clear Bit",  false));
         for (int k = 0; k < 4; ++k) addParam(mpc::boolParam(num("sendlock", k).c_str(), num("Send Lock ", k).c_str(), false));
         addParam(mpc::boolParam  ("sendlane",  "Send Lane",  false));
         addParam(mpc::boolParam  ("sendrev",   "Send Rev CC", false));
@@ -475,7 +475,7 @@ public:
         // screen markers, touch pads, buttons and texts are not automatable
         keepauto::apply(params_, {
             "Group", "Pad # Note", "Out Ch", "PTN Count", "Reset", "MIDI Note", "Velocity", "Rate", "Steps",
-            "Range Start", "Range End", "Direction", "Swing", "CC Rest", "Sequence",
+            "Range Start", "Range End", "Direction", "Swing", "CC Rest", "Bit",
             "Op #", "Prob #", "PTN #", "Amount #", "Row #", "Rate Mode", "Ratio", "Fine", "Lock #",
             "Lane Steps", "Lane Rate", "Lane Mode", "Lane Ratio", "Lane Fine", "Lane Dir", "Rest",
             "Max Steps", "Restart", "Restart Rate", "Drum Track",

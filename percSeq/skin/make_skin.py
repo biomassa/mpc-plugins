@@ -139,13 +139,13 @@ def row_top(r):
     return GY + GH - (r + 1) * ROWH
 
 
-SHORT = {"Length": "Len", "Entry Len": "Entry", "Sel Row": "Sel", "Sequence": "Seq"}
+SHORT = {"Length": "Len", "Entry Len": "Entry", "Sel Row": "Sel", "Bit": "Bit"}
 # 2026-11-24 (user): HIT, SHAPE, ENTRY, ROW; columns 1-2 as on the HIT page. The titles are not drawn
 # (the MPC's Q badge covered the title of the active bank).
 BANKS = [("HIT", ["Hit", "Row", "Move", "Length"]),
          ("SHAPE", ["VEL", "RATCH", "FADE", "DUTY"]),
          ("ENTRY", ["Nudge", "Entry Len", "Snap", "Page"]),
-         ("ROW", ["Sel Row", "Rate", "Steps", "Sequence"])]
+         ("ROW", ["Sel Row", "Rate", "Steps", "Bit"])]
 HCP_W = 100     # 2026-11-26 (user): the COPY and PASTE buttons of the header (before the selection phase)
 ACT_X, ACT_W, ACT_GAP = 678, 72, 4   # selection phase: ALL COPY PASTE DEL UNDO DUP
 ACTIONS = (("all", "ALL", "All"), ("hcopy", "COPY", "Copy Hit"), ("hpaste", "PASTE", "Paste Hit"),
@@ -162,7 +162,7 @@ def seq_tab(lists):
     # header: names 24 px, values 30 px
     x = GX
     # 2026-11-24: LAST PAD and PAD 1 moved to SETUP; the page buttons and FOLLOW move left
-    for label, pname, nw, vw in (("SEQ", "Sequence", 58, 46), ("HIT", "Hit", 54, 80), ("ROW", "Sel Row", 62, 46)):
+    for label, pname, nw, vw in (("BIT", "Bit", 58, 46), ("HIT", "Hit", 54, 80), ("ROW", "Sel Row", 62, 46)):
         c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ff8a8885"))
         c.append(value_label(f"v_{label}", prm(pname), f"{x + nw} 2 {vw} 40", 30))
         x += nw + vw + 10
@@ -692,7 +692,7 @@ SUBTABS = True
 TAB_ORDER = ["SEQ", "HIT", ("CHANCE", "ASSIGN"), "LANE", "LOCK", ("ROW", "RATE"), "POOL", "SETUP"]   # 2026-11-28 (user): ASSIGN under CHANCE   # direct-params: ASSIGN under LOCK
 # Program Mode Q-Links (knobs banked to the plugin), one column per set, top to bottom (user, 2026-11-24);
 # Range Start, Range End, Direction, Rate, Swing, Ratio and Fine are those of the selected row
-PROGRAM_COLUMNS = [["Sequence", "Range Start", "Range End", "Direction"], ["Rate", "Swing", "Ratio", "Fine"],
+PROGRAM_COLUMNS = [["Bit", "Range Start", "Range End", "Direction"], ["Rate", "Swing", "Ratio", "Fine"],
                    ["Prob 1", "Prob 2", "Prob 3", "Prob 4"], ["Sel Row", "Hit", "VEL", "RATCH"]]
 LOCK_FADER_W = 150   # 2026-11-24: Lock CC fader strip; the SEND button (90 px) sits right of it
 KIT_THEME = "mono"   # as ui.json "kit"
@@ -934,7 +934,7 @@ def main():
                 set_q(name, 6, P["Param Page"])   # user 2026-12-12: MPC Q-Link 10 pages PARAM
                 slots |= {1, 2, 5, 6, 9, 10, 13, 14}
             if name == "SETUP":   # COPY, PASTE, CLEAR of the edited sequence (PASTE, CLEAR: touch twice)
-                for k, pname, label in ((4, "Copy", "COPY"), (8, "Paste", "PASTE"), (12, "Clear Seq", "CLEAR")):
+                for k, pname, label in ((4, "Copy", "COPY"), (8, "Paste", "PASTE"), (12, "Clear Bit", "CLEAR")):
                     fields += lists.text_button(f"t{P[pname]}", P[pname], label, k)
                 x, y = skin_ui.slot_xy(3)   # LAST PAD under the Pad 1 Note fader (moved from the SEQ header)
                 fields.append(name_label("lastpad_n", named("LAST PAD", "Last Note"), f"{x + 15} {y + 90} 110 18", 20, "ff8a8885"))

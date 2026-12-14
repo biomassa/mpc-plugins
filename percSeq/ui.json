@@ -136,7 +136,7 @@
         },
         "empty",
         {
-          "param": "Sequence",
+          "param": "Bit",
           "widget": "fader"
         },
         {
@@ -249,7 +249,7 @@
       "name": "SETUP",
       "controls": [
         {
-          "param": "Sequence",
+          "param": "Bit",
           "widget": "fader"
         },
         "empty",

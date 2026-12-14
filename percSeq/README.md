@@ -10,14 +10,14 @@ The user guide is in [docs-percSeq.md](../docs-percSeq.md). This README has the 
 
 ## How it works
 
-- A sequence has 16 rows. Each row is one sound: one MIDI note (a pad of a drum track, or a chop slice). Row 1 is at the bottom.
+- A bit has 16 rows. Each row is one sound: one MIDI note (a pad of a drum track, or a chop slice). Row 1 is at the bottom.
 - Each row has its own playhead with its own Rate, Steps, Range Start, Range End, Direction and Swing. Rows with different lengths and rates make polyrhythms.
 - Hits of different rows can play at the same time. Hits of one row do not overlap: an edit stops at the neighbour.
 - Each hit has a start and a length in steps of its row, and the lanes VEL, RATCH, FADE and DUTY.
 - Each hit has 4 chance lanes, as in scalaSeq. The pitch operations of scalaSeq change the sound (the row) of a hit: SND+, SND-, SND?, SND?+, SND?-, SND HOLD, SND PREV, SND NEXT. New operations: FLAM, SMP REV and CC.
 - percSeq follows the song position of the MPC. It plays when the MPC plays and stops when the MPC stops.
 - percSeq sends all hits on one MIDI channel (Out Ch) through its own MIDI port. The MPC shows this port as "percSeq MIDI Out". The MPC ignores MIDI that a plugin sends to the host, so percSeq opens its own ALSA sequencer port, as scalaSeq does. This is not part of the official SDK host contract.
-- There are 32 sequences. MIDI notes 60-91 on the percSeq track select them (see "Arrange the sequences").
+- There are 32 bits. MIDI notes 60-91 on the percSeq track select them (see "Arrange the bits").
 
 ## After an update
 
@@ -30,14 +30,14 @@ Remove percSeq from its track and add it again. Otherwise the MPC can keep the Q
 
 ## Setup on the MPC
 
-1. Put percSeq on a track. Set the MIDI Input Port of this track to your controller or the pads (for step entry, preview and sequence notes). Do not use "All Ports".
+1. Put percSeq on a track. Set the MIDI Input Port of this track to your controller or the pads (for step entry, preview and bit notes). Do not use "All Ports".
 2. Make a drum track (or a track with a chopped sample). On this track, set:
    - MIDI Input Port: percSeq MIDI Out.
    - MIDI Input Channel: Out Ch (SETUP page, default 1), or All.
    - MIDI Monitor: In.
 3. The rows send notes 36-51 (row 1 = note 36). Set the Pad Note Map of the drum track to "Chromatic C1", or set the MIDI Note of each row (ROW page) to the note of its pad. Not checked on the MPC: the default pad notes of a new drum track, and that "Chromatic C1" starts at note 36.
 
-## Make a sequence
+## Make a bit
 
 The SEQ page is a roll of 16 rows. From top to bottom: the header, the ruler (step numbers) and the roll. The velocity lane is on the LANE page (1.3.0). The labels at the left show the row number (grey) and its note (white), for example "1 36". The row numbers show again at the right of the roll. The Q-Link banks and the FREE button are at the right.
 
@@ -93,7 +93,7 @@ A second finger on the roll stops the touch. These events cancel the edit of the
 
 **Header buttons.** The buttons are ALL, COPY, PASTE, DEL, UNDO and DUP. They are where COPY and PASTE were.
 
-- ALL: selects all hits of the sequence, in all rows and pages. The kept hits after the Steps of a row are not
+- ALL: selects all hits of the bit, in all rows and pages. The kept hits after the Steps of a row are not
   selected. ALL is on when all hits are selected. Push ALL again: no hit is selected.
 - COPY: copies the selected hits with all their settings. If no hit is selected, COPY does nothing.
 - PASTE: the button is on while it waits. The next touch on the roll puts the copy there.
@@ -136,7 +136,7 @@ roll. If two hits have the same position, the first hit is the hit in the row wi
 - A lock: a change sets that lock on all selected hits.
 - Clear Note clears the chance lanes of all selected hits.
 - If no hit is selected, the hit controls show "-" and do nothing.
-- After you load a project or change the sequence, no hit is selected.
+- After you load a project or change the bit, no hit is selected.
 
 **Hit knob and Hit < >.** They select one hit. The other hits are not selected.
 
@@ -180,13 +180,13 @@ UNDO does not keep these edits:
 
 UNDO also sets the selection back to the selection before the step.
 
-These actions clear the UNDO steps: a sequence change, a project load, and PASTE or CLEAR of a sequence.
+These actions clear the UNDO steps: a bit change, a project load, and PASTE or CLEAR of a bit.
 
-The project does not keep the selection. A sequence change clears the selection.
+The project does not keep the selection. A bit change clears the selection.
 
 Row labels:
 
-- Touch a row label: switch the row on or off. The small square left of the label shows the state: amber = on, grey = off. An off row is shaded. It stops and sends nothing, also when a sound operation of another row picks it. Switched on while the MPC plays, it starts at its Range Start at the next bar line. Each sequence has its own on and off rows.
+- Touch a row label: switch the row on or off. The small square left of the label shows the state: amber = on, grey = off. An off row is shaded. It stops and sends nothing, also when a sound operation of another row picks it. Switched on while the MPC plays, it starts at its Range Start at the next bar line. Each bit has its own on and off rows.
 
 Other touch areas:
 
@@ -203,26 +203,26 @@ The Q-Links (the 4 banks show right of the roll; the bank names are not shown on
 | HIT | Hit (select, in the selected row) | Row (move the hit to a row) | Move (snap steps) | Length (snap steps) |
 | SHAPE | VEL | RATCH | FADE | DUTY |
 | ENTRY | Nudge (-96 to +96 /96 step, from the Move position) | Entry Len | Snap | Page |
-| ROW | Sel Row (select a row; shown as "Sel") | Rate (of the selected row) | Steps (of the selected row) | Sequence |
+| ROW | Sel Row (select a row; shown as "Sel") | Rate (of the selected row) | Steps (of the selected row) | Bit |
 
-Program Mode Q-Links (the knobs when they control the plugin, not the screen), one column each: Sequence, Range Start, Range End, Direction / Rate, Swing, Ratio, Fine (of the selected row) / Prob 1-4 / Sel Row, Hit, VEL, RATCH.
+Program Mode Q-Links (the knobs when they control the plugin, not the screen), one column each: Bit, Range Start, Range End, Direction / Rate, Swing, Ratio, Fine (of the selected row) / Prob 1-4 / Sel Row, Hit, VEL, RATCH.
 
 With the pads:
 
 1. Set Step Entry to on (HIT page).
 2. Pads 1-16 are rows 1-16. Each pad adds a hit at the cursor in its row, and the cursor moves on by Entry Len. The pads also play the row's note.
-3. If the pads do not match the rows, look at LAST PAD (SETUP page, under Pad 1 Note) while you press pad 1, and set Pad 1 Note to that value. Pad 1 Note cannot be 45-91 (the sequence notes): the knob jumps from 44 to 92.
+3. If the pads do not match the rows, look at LAST PAD (SETUP page, under Pad 1 Note) while you press pad 1, and set Pad 1 Note to that value. Pad 1 Note cannot be 45-91 (the bit notes): the knob jumps from 44 to 92.
 
-Press Play on the MPC to play the sequence.
+Press Play on the MPC to play the bit.
 
-## Arrange the sequences
+## Arrange the bits
 
-MIDI notes 60-91 on the percSeq track select the sequences: note 60 is sequence 1, note 91 is sequence 32. Record these notes in the MPC sequence of the percSeq track.
+MIDI notes 60-91 on the percSeq track select the bits: note 60 is bit 1, note 91 is bit 32. Record these notes in the MPC sequence of the percSeq track.
 
-- While the MPC plays, all rows of the new sequence start at their Range Start at the time of the note. A note off does nothing.
-- While the MPC is stopped, the note selects the sequence. Play starts it.
-- The Sequence knob also selects a sequence. While the MPC plays, the knob's sequence starts at the next bar line.
-- The seqSwitch plugin also selects the sequence. A seqSwitch command acts as a sequence note. The sequence notes work as before. See [seqSwitch](../seqSwitch/README.md).
+- While the MPC plays, all rows of the new bit start at their Range Start at the time of the note. A note off does nothing.
+- While the MPC is stopped, the note selects the bit. Play starts it.
+- The Bit knob also selects a bit. While the MPC plays, the knob's bit starts at the next bar line.
+- The seqSwitch plugin also selects the bit. A seqSwitch command acts as a bit note. The bit notes work as before. See [seqSwitch](../seqSwitch/README.md).
 - When the MPC jumps (Play, a loop back, a locate), each row plays from the step that the song position gives.
 
 ## Reset
@@ -231,7 +231,7 @@ Reset (SETUP page, off or 1-64 bars): every N bars of the song, all rows start a
 
 ## Max Steps and Restart
 
-Max Steps (SETUP page, 1-64, per sequence; a new sequence has 7): no row plays more than Max Steps of its own steps, and no parameter lane more than Max Steps of its lane steps. Each row keeps its own Steps, Range, Rate and Ratio. With Max Steps 7, a row with Steps 16 plays steps 1-7; set Max Steps to 16 or more and it plays 16 again. A hit that crosses the end plays cut at the end; a hit after the end does not play. The end bar of the row on the SEQ page shows where it ends; a see-through dark shade covers the row from its end to the right edge (after Steps, or after Max Steps when that is smaller). The LANE page shades the lane after the steps that play. On the RATE page, Steps shows "16 (7)" while Max Steps (7) caps a row with Steps 16.
+Max Steps (SETUP page, 1-64, per bit; a new bit has 7): no row plays more than Max Steps of its own steps, and no parameter lane more than Max Steps of its lane steps. Each row keeps its own Steps, Range, Rate and Ratio. With Max Steps 7, a row with Steps 16 plays steps 1-7; set Max Steps to 16 or more and it plays 16 again. A hit that crosses the end plays cut at the end; a hit after the end does not play. The end bar of the row on the SEQ page shows where it ends; a see-through dark shade covers the row from its end to the right edge (after Steps, or after Max Steps when that is smaller). The LANE page shades the lane after the steps that play. On the RATE page, Steps shows "16 (7)" while Max Steps (7) caps a row with Steps 16.
 
 Restart (On/Off) and Restart Rate (1/64 ... 1 bar, default 1/16): with Restart on, all rows and parameter lanes start again at their Range Start every Max Steps x Restart Rate (7 x 1/16 = 7 sixteenths), counted from the song start. Between two restarts each row plays at its own rate, also with Ratio. A row whose loop is longer than the cycle is cut at each restart. Reset and Restart can be on together.
 
@@ -304,11 +304,11 @@ Values are 0-1000 (0-1000 = the whole range of the parameter).
 | HIT | The selected hits, one column for each set. The controls show the first selected hit: Hit, Row, Move, Length / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len / Nudge (-96 to +96 /96 step from the Move position, independent of Snap), DELETE. DELETE removes the selected hits (one touch; it has no Q-Link). |
 | CHANCE | Header: Hit < > selects one hit. Row < > sets Sel Row. The selection does not change; HIT and ROW as on the SEQ page. 4 chance lanes of the selected hits, one column for each lane: Op, Prob, PTN, Amount. |
 | LANE | Lane pads VEL / L1 / L2 / L3 / L4, Row < >, page < >, FOLLOW. VEL: the velocities of the row's hits. L1-L4: the row's parameter lanes; drag across the bars to draw. The lane starts at Q-Link column 2 and runs to the right edge (918 px). Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column as wide as the step; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). When the VEL lane shows, they are HIT and VEL. HIT selects one hit of Sel Row. VEL is 0-127 (0-100 %). VEL changes all selected hits by the same quantity. Settings: Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
-| LOCK | Lock 1-8 of the selected hits (off or 0-1000), each with ASSIGN at its right / Hit < >, Row < > / Sequence. A lock sets its target 3 ms before its hit's note. |
+| LOCK | Lock 1-8 of the selected hits (off or 0-1000), each with ASSIGN at its right / Hit < >, Row < > / Bit. A lock sets its target 3 ms before its hit's note. |
 | ROW | The selected row: Row, MIDI Note, Velocity / CC OP: CC REST, the value of the CC operation's target after a hit without the operation. At the right, 16 row pads (laid out like the MPC pads, row 1 at the bottom left): the lit pad is the selected row; touch a pad to select a row. Push the ROW button again for RATE. |
 | RATE | The timing of the selected row: Rate, Mode (Musical / Ratio), Ratio, Fine (Ratio mode: the step is Rate divided by Ratio + Fine) / Steps, Range Start, Range End, Direction / Swing / Row < >. |
 | POOL | Header: ROWS THAT SND+ / SND- / SND? CAN PICK. 16 pads laid out like the MPC pads (row 1 at the bottom left). Each pad shows its row and note. A lit pad is in the pool: the sound operations can pick it. Touch a pad to put it in or out. Q-Link 1-16 = row 1-16. |
-| SETUP | Sequence, COPY, PASTE, CLEAR (PASTE and CLEAR: touch twice within 3 s; the copy is shared by all percSeq instances) / Steps/Page, Group, Restart Rate (under Group) / PTN Count, Reset, Max Steps, Restart / Pad 1 Note (LAST PAD under it), Out Ch, Clear Ops (the chance lanes of the selected hit), Clear All Ops (of all hits; touch twice within 3 s). |
+| SETUP | Bit, COPY, PASTE, CLEAR (PASTE and CLEAR: touch twice within 3 s; the copy is shared by all percSeq instances) / Steps/Page, Group, Restart Rate (under Group) / PTN Count, Reset, Max Steps, Restart / Pad 1 Note (LAST PAD under it), Out Ch, Clear Ops (the chance lanes of the selected hit), Clear All Ops (of all hits; touch twice within 3 s). |
 
 The page order is SEQ, HIT, CHANCE, LANE, LOCK, ROW (RATE), POOL, SETUP. On each page a Q-Link column holds one set of controls ("/" separates the columns above). The orange Q-Link frame starts above the top control, so that the MPC's Q badge does not cover its name (not yet seen on the MPC).
 
@@ -319,9 +319,9 @@ The page order is SEQ, HIT, CHANCE, LANE, LOCK, ROW (RATE), POOL, SETUP. On each
 | MIDI Note | 0-127 (default 36-51) | The MIDI note of the row. |
 | Velocity | 0-100 % (default 100) | Scales the velocity of all hits of the row. At 0 % the row sends nothing. |
 | Rate | 1/64, 1/32T, 1/32, 1/16T, 1/16Q, 1/16, 1/8T, 1/8Q, 1/8D, 1/8, 1/4T, 1/4, 1/4D, 1/2, 1 bar (default 1/16) | The note value of one step. Q = quintuplet, D = dotted. |
-| Steps | 1-64 | The length of the row's loop (at most Max Steps of its sequence play). |
-| Max Steps | 1-64 (default 7) | Per sequence: no row or parameter lane plays more steps. |
-| Restart, Restart Rate | Off/On (default Off); 1/64 ... 1 bar (default 1/16) | Per sequence: all rows start again every Max Steps x Restart Rate. |
+| Steps | 1-64 | The length of the row's loop (at most Max Steps of its bit play). |
+| Max Steps | 1-64 (default 7) | Per bit: no row or parameter lane plays more steps. |
+| Restart, Restart Rate | Off/On (default Off); 1/64 ... 1 bar (default 1/16) | Per bit: all rows start again every Max Steps x Restart Rate. |
 | Range Start, Range End | 1-64 | The play range. |
 | Direction | Fwd, Rev, Rnd | |
 | Swing | 50-75 % | Swing of pairs of steps. |
@@ -362,7 +362,7 @@ Assign the targets of SMP REV and CC on CHANCE > ASSIGN (see MPC parameters with
 
 ## Parameters and automation
 
-These parameters can be automated (69): Group, Pad 1-16 Note, Out Ch, PTN Count, Reset, MIDI Note, Velocity, Rate, Steps, Range Start, Range End, Direction, Swing, CC Rest, Sequence, Op 1-4, Prob 1-4, PTN 1-4, Amount 1-4, Row 1-16, Rate Mode, Ratio, Fine, Lock 1-8, Lane Steps, Lane Rate, Lane Mode, Lane Ratio, Lane Fine, Lane Dir, Rest, Max Steps, Restart, Restart Rate, Drum Track.
+These parameters can be automated (69): Group, Pad 1-16 Note, Out Ch, PTN Count, Reset, MIDI Note, Velocity, Rate, Steps, Range Start, Range End, Direction, Swing, CC Rest, Bit, Op 1-4, Prob 1-4, PTN 1-4, Amount 1-4, Row 1-16, Rate Mode, Ratio, Fine, Lock 1-8, Lane Steps, Lane Rate, Lane Mode, Lane Ratio, Lane Fine, Lane Dir, Rest, Max Steps, Restart, Restart Rate, Drum Track.
 All other parameters are saved with the project, but are not in the MPC's automation list.
 
 ## CPU
@@ -371,7 +371,7 @@ All other parameters are saved with the project, but are not in the MPC's automa
 - Host simulator (desktop): 0.04 % of a block with an empty pattern, about 0.5 % with hits in all 16 rows. Not measured on the MPC.
 - Measured 2026-11-25 (desktop, 128-frame blocks, 4 hits in each of the 16 rows, lanes off, playing): process() median 17 us (0.6 % of a block), p99 35-42 us (was 21 us / 50 us before the 2026-11-25 changes). Not measured on the MPC One G2 (aarch64, Cortex-A55); the SDK gives no factor for this CPU. Most of it is the engine of each row, every sample (profile: Engine::tick and tickRow).
 - 2026-11-25: a row that stays idle for a whole block (no hit sounds, waits or starts, and its step does not change) is ticked once at the block end instead of every sample. Measured on the desktop: 4 short hits per row 17 -> 2.6 us per block (median), p99 about 23 us; a dense pattern (a full-length hit on every step of every row) about 20 us, as before. Not while a hit uses SND NEXT (it reads every row's position). A differential test checks that every message and step is identical to the per-sample path.
-- After a project load the copy for project saving is made on the UI thread (2026-11-25). The audio thread copies the loaded model into place once (reset()), and after an edit only the edited sequence (60.8 KB).
+- After a project load the copy for project saving is made on the UI thread (2026-11-25). The audio thread copies the loaded model into place once (reset()), and after an edit only the edited bit (60.8 KB).
 - All rows run half a step ahead of the song, so that a FLAM grace hit can come before its hit. The hits wait in a queue until the song reaches them.
 
 ## Build and test
@@ -388,7 +388,7 @@ sh plugins/percSeq/tests/run.sh
 
 The skin in `skins/` is hand-written. `skin/make_skin.py` makes it again: the SEQ page, and the other pages from `ui.json`. Run it after each change to `ui.json` or to the parameters, then build again.
 
-`tests/run.sh` tests step entry and the Pad 1 Note limit, playback with own rates and lengths per row, the time of each MIDI message, row Velocity, FLAM, SMP REV, CC, SND+ with the pool, SND PREV, sequence notes, the Sequence knob at the bar line, Reset, a jump, touch (tap, row label), the Row knob, the ROW page, the step squares, row on/off (silent, next-bar start, as a sound-op target, per sequence) and the project state.
+`tests/run.sh` tests step entry and the Pad 1 Note limit, playback with own rates and lengths per row, the time of each MIDI message, row Velocity, FLAM, SMP REV, CC, SND+ with the pool, SND PREV, bit notes, the Bit knob at the bar line, Reset, a jump, touch (tap, row label), the Row knob, the ROW page, the step squares, row on/off (silent, next-bar start, as a sound-op target, per bit) and the project state.
 
 The shared code (ALSA port, real-time helpers) is in `../common/`.
 

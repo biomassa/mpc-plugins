@@ -33,7 +33,7 @@
 - Seen on the MPC One G2: the ROW row pads draw with their numbers, and the selected row is lit. Not checked: a touch on them, and the POOL pads.
 - Not yet seen on the MPC: Max Steps, Restart and Restart Rate (SETUP page), and the shade after each row's end (SEQ) and after the played lane steps (LANE). The shade is one picture per row in a container of the roll's size; that the container clips it at the roll edge rests on the cut Snap pads seen on the MPC One G2.
 - Not yet seen on the MPC: the ROW header CHANCE OP CCs with the labels REV CC, OP CC, OP REST, and the POOL header.
-- Not yet seen on the MPC: the fix for hits seen for a moment while editing on the SEQ page. The desktop test shows no wrong bars between display passes. A scroll, a zoom or a sequence switch still moves most bars and takes several passes (6 reports each 10 ms), so the screen can show a mix of old and new bars for up to a few hundred ms.
+- Not yet seen on the MPC: the fix for hits seen for a moment while editing on the SEQ page. The desktop test shows no wrong bars between display passes. A scroll, a zoom or a bit switch still moves most bars and takes several passes (6 reports each 10 ms), so the screen can show a mix of old and new bars for up to a few hundred ms.
 - Q-Links that seem stuck (on every page, mostly just after a page change, a turn changes nothing for a while, then the knob works): cause unknown. A trace on the MPC (after the plugin was removed and added again) showed every turn arriving at percSeq at once, on every page tested (HIT, SEQ, CHANCE, LANE, LOCK; 21 parameters, about 1,700 writes), and the user saw no dead knobs in that test. Not proven: that the old Q-Link assignments in the project caused it. If it comes back: note the page and knob and whether the plugin was added again after the update. A desktop sweep set each of the 88 Q-Link parameters one step up and down, stopped and playing: all held, except intended limits: Row does not move a hit to a row where it does not fit; Amount stays 0 for an operation without an amount; Clear Ops is a button. Not yet known which page and knob, and whether the project still has the Q-Link assignments from before the Q-Link redesign of 1.4.0 (remove the plugin and add it again).
 - Not known: the default pad notes of a new drum track, and if the "Chromatic C1" pad note map starts at note 36.
 - CPU on the MPC is not measured. Host simulator (desktop): about 0.5 % of a block with hits in all 16 rows.
@@ -45,12 +45,12 @@
 - Reported by the user: MIDI Learn learns a CC from an ALSA port like percSeq's, and the CC switches the Layer Reverse of a pad (the pad was played by hand).
 - Not measured: if a CC that comes just before a note acts on that same hit. percSeq sends the CC in the same audio block as the note, just before it.
 - The MPC stores the settings of a MIDI input port (Track, Control) under the ALSA client number of the port, not under its name (seen in /data/Settings/MPC/MPC.settings). If the client number of "percSeq MIDI Out" changes (for example another plugin with a MIDI port loads first), the MPC can show it as a new port without your settings.
-- percSeq remembers the last Rev CC and CC value it sent for each row, and sends them back to forward and rest when the MPC stops. A jump or a sequence switch does not reset them.
+- percSeq remembers the last Rev CC and CC value it sent for each row, and sends them back to forward and rest when the MPC stops. A jump or a bit switch does not reset them.
 
 ## Timing
 
 - Notes go out once for each audio block, as in scalaSeq (resolution one block, 2.9 ms at 128 frames).
-- All rows run half a step ahead of the song. After a jump, a sequence switch or a Reset, the rows catch up over this half step in 64 sub-ticks (1/128 step).
+- All rows run half a step ahead of the song. After a jump, a bit switch or a Reset, the rows catch up over this half step in 64 sub-ticks (1/128 step).
 - The FLAM grace hit of the first hit after a jump or switch is dropped (its time has passed).
 - In the unit tests some messages go out one sample after their exact time (floating-point rounding at step boundaries).
 
@@ -83,7 +83,7 @@
 - Not tested on the MPC.
 - The lane bars and the velocity bars are XYPad markers with pads twice the lane height (as the velocity bars before); the lower half is under a mask and under the LANE controls. The validator warns that these pads overlap the Q-Link frames (accepted).
 - COPY / PASTE / CLEAR: the copy is held in memory only (not in the project). PASTE waits for the next audio block if another instance is copying at the same moment.
-- Host simulator: with some seeds the state round trip reports a one-touch button (Copy, Paste, Clear Seq, SEND, the < > buttons) as not restored: the plugin sets them back to off on load (by design).
+- Host simulator: with some seeds the state round trip reports a one-touch button (Copy, Paste, Clear Bit, SEND, the < > buttons) as not restored: the plugin sets them back to off on load (by design).
 - Measured (percSeq, MPC One G2): a single CC message reached the MPC (MIDI Monitor) but MIDI Learn ignored it; a lane playing changing CC 74 values with no notes was learned. While notes also play, Learn takes the first note. Also measured: MIDI Learn turns off when its page is left. So SEND keeps sending a zigzag until a second touch or 15 s. Confirmed on the MPC One G2 (percSeq): MIDI Learn takes the CC from SEND. Not separated: whether Learn needs changing values or only several messages.
 - Not known: if WithName titles on generated faders (CC Num, Steps, Fine on LANE) show on the G2.
 - The host simulator lists choices that look like numbers (Ratio) as a float; the skin script uses its own ratio list.
@@ -129,7 +129,7 @@
 
 ## Performance
 
-- CPU on the MPC is not measured. Desktop, 16 rows of hits: 17 us per block (median). The MPC One G2 is aarch64 (Cortex-A55); the SDK gives no factor for it (its factor of 15-25 is for the 32-bit Cortex-A17). Since 1.4.0 an idle row ticks once per block; a row with a hit sounding (or with SND NEXT anywhere in the sequence) still ticks every sample, so a dense pattern costs as before (desktop: about 20 us per block). Skipping inside a sounding hit would sum its time differently and could move a gate edge by one sample: not done.
+- CPU on the MPC is not measured. Desktop, 16 rows of hits: 17 us per block (median). The MPC One G2 is aarch64 (Cortex-A55); the SDK gives no factor for it (its factor of 15-25 is for the 32-bit Cortex-A17). Since 1.4.0 an idle row ticks once per block; a row with a hit sounding (or with SND NEXT anywhere in the bit) still ticks every sample, so a dense pattern costs as before (desktop: about 20 us per block). Skipping inside a sounding hit would sum its time differently and could move a gate edge by one sample: not done.
 - Seen on the MPC One G2: the MPC cuts a control at the edge of its container (the tall Snap pads ran 19 px below their slot-sized container and were cut in half). Fixed by a taller container. Not known: whether the page itself shows all 628 px; the CHANCE page's bottom faders (moved 17 px down) end at about y 621: not yet seen on the MPC.
 - Not yet seen on the MPC: the hit COPY and PASTE buttons of the SEQ header.
 - Host simulator with --playing: the state round trip sometimes reports a playhead display value (Cell X, the current step cell): the plugin writes it every block while playing, as Play X in scalaSeq. Without --playing the test passes.

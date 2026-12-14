@@ -1372,7 +1372,7 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "h_SEQ",
+                        "name": "h_BIT",
                         "type": "Label",
                         "data": {
                             "version": 1,
@@ -1389,7 +1389,7 @@
                                 "case": "Original"
                             },
                             "type": "Name",
-                            "handleName": "WithName[SEQ]/Parameter 21"
+                            "handleName": "WithName[BIT]/Parameter 21"
                         }
                     },
                     "handle remapping": {
@@ -1409,7 +1409,7 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "v_SEQ",
+                        "name": "v_BIT",
                         "type": "Label",
                         "data": {
                             "version": 1,
@@ -2277,7 +2277,7 @@
                                 "case": "Original"
                             },
                             "type": "Name",
-                            "handleName": "WithName[Seq]/Parameter 21"
+                            "handleName": "WithName[Bit]/Parameter 21"
                         }
                     },
                     "handle remapping": {
@@ -55215,7 +55215,7 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "Sequence",
+                        "name": "Bit",
                         "type": "faderUni",
                         "data": {
                             "version": 1,
@@ -63103,7 +63103,7 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "Sequence",
+                        "name": "Bit",
                         "type": "faderUni",
                         "data": {
                             "version": 1,
