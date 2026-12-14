@@ -155,13 +155,13 @@ def image(nm, colour, rect):
 
 
 SHORT = {"Degree": "Deg", "Period": "Per", "Length": "Len", "Entry Len": "Entry", "View Low": "Low",
-         "View Start": "Start", "Sequence": "Seq"}
+         "View Start": "Start", "Bit": "Bit"}
 # 2026-11-24 (user): PITCH, TIME, SHAPE, VIEW; columns 1-3 as on the NOTE page. The titles are not drawn
 # (the MPC's Q badge covered the title of the active bank).
 BANKS = [("PITCH", ["Note", "Degree", "Period", "GLIDE"]),
          ("TIME", ["Move", "Length", "Nudge", "Entry Len"]),
          ("SHAPE", ["VEL", "RATCH", "FADE", "DUTY"]),
-         ("VIEW", ["View Low", "View Start", "Sequence", "Snap"])]
+         ("VIEW", ["View Low", "View Start", "Bit", "Snap"])]
 # panel cells without drag: values that scalaSeq limits (they have < > step controls on the other pages)
 NO_DRAG = {"Note", "Move", "Length"}
 
@@ -179,7 +179,7 @@ def seq_tab(lists):
     # header: names 24 px, values 30 px
     x = GX
     # 2026-11-24: LAST PAD and PAD 1 moved to SETUP
-    for label, pname, nw, vw in (("SEQ", "Sequence", 58, 46), ("NOTE", "Note", 74, 80), ("DEG", "Deg Text", 60, 100),
+    for label, pname, nw, vw in (("BIT", "Bit", 58, 46), ("NOTE", "Note", 74, 80), ("DEG", "Deg Text", 60, 100),
                                  ("VIEW", "View Text", 70, 90)):
         c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ff8a8885"))
         c.append(value_label(f"v_{label}", prm(pname), f"{x + nw} 2 {vw} 40", 30))
@@ -657,7 +657,7 @@ def lane_controls(lists):
 SUBTABS = True
 TAB_ORDER = ["SEQ", "NOTE", ("CHANCE", "ASSIGN"), "LANE", "LOCK", "RATE", "SETUP", "OUTPUT", ("MASK", "MASK 2")]   # 2026-11-28 (user): ASSIGN under CHANCE
 # Program Mode Q-Links (knobs banked to the plugin), one column per set, top to bottom (user, 2026-11-24)
-PROGRAM_COLUMNS = [["Sequence", "Range Start", "Range End", "Direction"], ["Rate", "Swing", "Ratio", "Fine"],
+PROGRAM_COLUMNS = [["Bit", "Range Start", "Range End", "Direction"], ["Rate", "Swing", "Ratio", "Fine"],
                    ["Prob 1", "Prob 2", "Prob 3", "Prob 4"], ["VEL", "RATCH", "GLIDE", "Nudge"]]
 HDR_Y, HDR_H, CHANCE_SHIFT = 0, 30, 17   # CHANCE: header strip, and how far the controls move down
 
@@ -891,7 +891,7 @@ def main():
                 set_q(name, 7, P["Param Page"])   # user 2026-12-12: MPC Q-Link 14 pages the panel's PARAM
                 set_q(name, 10, P["Target"])   # 2026-11-29 (user, parity): MPC Q-Link 11 drives the panel's Target
             if name == "SETUP":   # COPY, PASTE, CLEAR of the edited sequence (PASTE, CLEAR: touch twice)
-                for k, pname, label in ((4, "Copy", "COPY"), (8, "Paste", "PASTE"), (12, "Clear Seq", "CLEAR")):
+                for k, pname, label in ((4, "Copy", "COPY"), (8, "Paste", "PASTE"), (12, "Clear Bit", "CLEAR")):
                     fields += lists.text_button(f"t{P[pname]}", P[pname], label, k)
                 x, y = skin_ui.slot_xy(3)   # LAST PAD under the Pad 1 Note fader (moved from the SEQ header)
                 fields.append(name_label("lastpad_n", named("LAST PAD", "Last Note"), f"{x + 15} {y + 90} 110 18", 20, "ff8a8885"))

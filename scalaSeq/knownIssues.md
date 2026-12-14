@@ -45,12 +45,12 @@
 - Not known: what the MPC does with automation recorded before 3.3.0 on a parameter that can no longer be
   automated. Not tested on the MPC.
 
-## Sequence notes (2.5.0)
+## Bit notes (2.5.0)
 
 - Tested in the unit tests and the host simulator only. Not yet tested on the MPC.
 - Not known: the name that the MPC shows for note 60 (C3 or C4). scalaSeq's Root knob calls it C4.
 - scalaSeq switches at the exact sample of the note. Its MIDI goes out once for each audio block, as all its MIDI does (see Timing).
-- Pad 1 Note cannot be 45-91. Notes 60-91 on this track always select sequences: they do no step entry and no preview.
+- Pad 1 Note cannot be 45-91. Notes 60-91 on this track always select bits: they do no step entry and no preview.
 
 ## Timing
 
@@ -89,7 +89,7 @@
 - The velocity bars use a picture that goes below the lane; the MPC must clip it at the bottom of the page. Not checked on the device.
 - The knob ranges (64 values or fewer) must not skip values. Check: turn Note one click at a time.
 - With more than 64 degrees in the scale mask, the Degree knob cannot reach each degree. Use Period and a smaller mask, or touch.
-- Move covers 64 snap steps from the start of the sequence (Snap 1/8: 8 steps). Touch moves a note anywhere.
+- Move covers 64 snap steps from the start of the bit (Snap 1/8: 8 steps). Touch moves a note anywhere.
 - A press at the exact left or bottom edge of a touch area counts only when the finger moves (the value 0 means "no finger").
 - Knob lag (reported with 1.5.0): not checked again.
 - CPU: the engine runs per sample. An event-based engine is planned after the timing fix.
@@ -140,13 +140,13 @@
 - Not tested on the MPC.
 - The lane bars and the velocity bars are XYPad markers with pads twice the lane height (as the velocity bars before); the lower half is under a mask and under the LANE controls. The validator warns that these pads overlap the Q-Link frames (accepted).
 - COPY / PASTE / CLEAR: the copy is held in memory only (not in the project). PASTE waits for the next audio block if another instance is copying at the same moment.
-- Host simulator: with some seeds the state round trip reports a one-touch button (Copy, Paste, Clear Seq, SEND, the < > buttons) as not restored: the plugin sets them back to off on load (by design).
+- Host simulator: with some seeds the state round trip reports a one-touch button (Copy, Paste, Clear Bit, SEND, the < > buttons) as not restored: the plugin sets them back to off on load (by design).
 - Measured (percSeq, MPC One G2): a single CC message reached the MPC (MIDI Monitor) but MIDI Learn ignored it; a lane playing changing CC 74 values with no notes was learned. While notes also play, Learn takes the first note. Also measured: MIDI Learn turns off when its page is left. So SEND keeps sending a zigzag until a second touch or 15 s. Confirmed on the MPC One G2 (percSeq): MIDI Learn takes the CC from SEND. Not separated: whether Learn needs changing values or only several messages.
 - Not known: if WithName titles on generated faders (CC Num, Steps, Fine on LANE) show on the G2.
 - The host simulator lists choices that look like numbers (Ratio) as a float; the skin script uses its own ratio list.
 - Not measured on the MPC: the display traffic of a lane redraw (up to 64 bars per page).
 - SETUP: in the em font case, "Steps/Page" and its value ("16 st") touch.
-- Lanes, Lock CCs and the rate mode are stored per sequence (user choice); Rate itself is one setting for all sequences.
+- Lanes, Lock CCs and the rate mode are stored per bit (user choice); Rate itself is one setting for all bits.
 
 ## Tests
 

@@ -285,7 +285,7 @@ public:
         // VIEW
         addParam(mpc::intParam   ("viewlow",   "View Low",   -32, 31, 0));
         addParam(mpc::intParam   ("viewstart", "View Start", 1, kMaxSteps, 1));
-        addParam(mpc::intParam   ("sequence",  "Sequence",   1, kSeqs, 1));
+        addParam(mpc::intParam   ("sequence",  "Bit",        1, kSeqs, 1));
         // CHANCE
         std::vector<std::string> opNames, ptnNames{"always"};
         for (int o = 0; o < kNumOps; ++o) opNames.push_back(opInfo(opOfChoice(o)).name);
@@ -379,7 +379,7 @@ public:
             for (int k = 0; k < kMaxSteps; ++k) addParam(mpc::floatParam(nm("lnbary", k).c_str(), nm("Lane Bar Y ", k).c_str(), 0, 1, 0, "", 4));
             addParam(mpc::boolParam  ("seqcopy",   "Copy",       false));
             addParam(mpc::boolParam  ("seqpaste",  "Paste",      false));
-            addParam(mpc::boolParam  ("seqclear",  "Clear Seq",  false));
+            addParam(mpc::boolParam  ("seqclear",  "Clear Bit",  false));
             for (int k = 0; k < 4; ++k) addParam(mpc::boolParam(nm("sendlock", k).c_str(), nm("Send Lock ", k).c_str(), false));
             addParam(mpc::boolParam  ("sendlane",  "Send Lane",  false));
             addParam(mpc::floatParam ("kepttext",  "Kept Text",  0, 1, 0, "", 4));
@@ -479,7 +479,7 @@ public:
         keepauto::apply(params_, {
             "Velocity", "Steps", "Range Start", "Range End", "Swing", "Rate", "Direction", "Scale", "Root",
             "Root Tune", "Out Ch", "Voices", "Bend Up", "Bend Down", "Curve", "PTN Count", "Group", "Pad # Note",
-            "Sequence", "Op #", "Prob #", "PTN #", "Amount #", "Deg #", "Rate Mode", "Ratio", "Fine", "Lock #",
+            "Bit", "Op #", "Prob #", "PTN #", "Amount #", "Deg #", "Rate Mode", "Ratio", "Fine", "Lock #",
             "Lane Steps", "Lane Rate", "Lane Mode", "Lane Ratio", "Lane Fine", "Lane Dir", "Rest", "Param Rest",
         });
 

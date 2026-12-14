@@ -14,7 +14,7 @@ The user guide is in [docs-scalaSeq.md](../docs-scalaSeq.md). This README has th
 - The sequencer follows the song position of the MPC. It plays when the MPC plays and stops when the MPC stops. Rate sets the note value of one step.
 - For each note, scalaSeq sends the nearest 12-TET note and a pitch bend through its own MIDI port. The MPC shows this port as "scalaSeq MIDI Out". Each new note uses the next output channel, so the release of a note does not get the bend of the next note.
 - GLIDE is a pitch-bend sweep from the pitch of the note before.
-- There are 32 sequences. MIDI notes 60-91 on the scalaSeq track select them (see "Arrange the sequences").
+- There are 32 bits. MIDI notes 60-91 on the scalaSeq track select them (see "Arrange the bits").
 - The MPC ignores MIDI that a plugin sends to the host. Thus scalaSeq opens its own ALSA sequencer port, as Scala Retuner does. This is not part of the official SDK host contract.
 
 ## After an update
@@ -32,7 +32,7 @@ Remove scalaSeq from its track and add it again. Otherwise the MPC can keep the 
 
 ## Setup on the MPC
 
-1. Put scalaSeq on a track. Set the MIDI Input Port of this track to your controller or the pads (for step entry, preview and sequence notes). Do not use "All Ports".
+1. Put scalaSeq on a track. Set the MIDI Input Port of this track to your controller or the pads (for step entry, preview and bit notes). Do not use "All Ports".
 2. Make one target track for each output channel. Voices sets the number of channels (default 4). For example, make 4 keygroup tracks with the same sample.
 3. On each target track, set:
    - MIDI Input Port: scalaSeq MIDI Out.
@@ -41,11 +41,11 @@ Remove scalaSeq from its track and add it again. Otherwise the MPC can keep the 
 4. In Preferences → Hardware → Global Pitch Bend, set the bend range. Set Bend Up and Bend Down (OUTPUT page) to the same values.
 5. Set Curve (OUTPUT page): Sym for keygroups, OPx-4 for OPx-4.
 
-## Make a sequence
+## Make a bit
 
 The SEQ page is a piano roll. From top to bottom: the header, the ruler (step numbers) and the roll (16 rows of scale degrees, sized by cents). The velocity lane is on the LANE page (2.8.0). The Q-Link banks and the FREE button are at the right.
 
-When you make Steps smaller, the notes outside it are kept, not deleted: they come back when Steps goes up again. "+N kept" at the right end of the ruler shows how many notes of the sequence are kept.
+When you make Steps smaller, the notes outside it are kept, not deleted: they come back when Steps goes up again. "+N kept" at the right end of the ruler shows how many notes of the bit are kept.
 
 The Q-Link banks react to touch. Tap a value to select its Q-Link column. Drag up or down on a value to change it. Double-tap a value (or push Enter) to open the big knob editor. Note, Move and Length have no drag: use the Q-Link or the big knob.
 
@@ -64,7 +64,7 @@ Touch on the roll with **DRAW**:
 - Push a note, or a place less than 21 px to the left or right of it. You hear the note. If the note was not
   selected, it is now the only selected note.
   - Move the body of the note: the note moves in time and in pitch (rows). The start of the note goes to a snap
-    line. The end of the note stops at the end of the sequence.
+    line. The end of the note stops at the end of the bit.
   - Move the right third of the note: the length changes. The right third is 12-24 px wide.
   - If the note is one of two or more selected notes, all selected notes move or change length. The note below your
     finger moves immediately. The other notes move when you lift your finger.
@@ -95,13 +95,13 @@ A second finger on the roll stops the touch. These events cancel the edit of the
 
 **Header buttons.** The buttons are ALL, COPY, PASTE, DEL, UNDO and DUP. They are where COPY and PASTE were.
 
-- ALL: selects all notes of the sequence. The kept notes after Steps are not selected. ALL is on when all notes are
+- ALL: selects all notes of the bit. The kept notes after Steps are not selected. ALL is on when all notes are
   selected. Push ALL again: no note is selected.
 - COPY: copies the selected notes with all their settings. If no note is selected, COPY does nothing.
 - PASTE: the button is on while it waits. The next touch on the roll puts the copy there.
   - The earliest note goes to the snap line below your finger. Its Nudge stays.
   - One copied note goes to the pitch that you touch. Two or more notes keep their pitches and their distances.
-  - If a note touches the next note or the end of the sequence, PASTE makes it shorter.
+  - If a note touches the next note or the end of the bit, PASTE makes it shorter.
   - If a note has no space, PASTE does not put it in.
   - The new notes are the selection.
   - If no note has space, PASTE continues to wait. Push PASTE again to stop.
@@ -131,7 +131,7 @@ The note controls and the header "NOTE n/m" show the first selected note. This i
 - A lock: a change sets that lock on all selected notes.
 - Clear Ops clears the chance lanes of all selected notes.
 - If no note is selected, the note controls show "-" and do nothing.
-- After you load a project or change the sequence, no note is selected.
+- After you load a project or change the bit, no note is selected.
 
 **Note knob and Note < >.** They select one note. The other notes are not selected.
 
@@ -163,9 +163,9 @@ UNDO does not keep these edits:
 
 UNDO also sets the selection back to the selection before the step.
 
-These actions clear the UNDO steps: a sequence change, a project load, and PASTE or CLEAR of a sequence.
+These actions clear the UNDO steps: a bit change, a project load, and PASTE or CLEAR of a bit.
 
-The project does not keep the selection. A sequence change clears the selection.
+The project does not keep the selection. A bit change clears the selection.
 
 Other touch areas:
 
@@ -182,9 +182,9 @@ The Q-Links (the 4 banks show right of the roll; the bank names are not shown on
 | PITCH | Note (select, 1-64) | Degree (in the period) | Period (-4 to +4) | GLIDE |
 | TIME | Move (0-63 snap steps) | Length (1-64 snap steps) | Nudge (1/96 step, -32 to +31) | Entry Len |
 | SHAPE | VEL | RATCH | FADE | DUTY |
-| VIEW | View Low (rows, -32 to +31) | View Start (step 1-64) | Sequence (1-32) | Snap |
+| VIEW | View Low (rows, -32 to +31) | View Start (step 1-64) | Bit (1-32) | Snap |
 
-Program Mode Q-Links (the knobs when they control the plugin, not the screen), one column each: Sequence, Range Start, Range End, Direction / Rate, Swing, Ratio, Fine / Prob 1-4 / VEL, RATCH, GLIDE, Nudge (of the selected note).
+Program Mode Q-Links (the knobs when they control the plugin, not the screen), one column each: Bit, Range Start, Range End, Direction / Rate, Swing, Ratio, Fine / Prob 1-4 / VEL, RATCH, GLIDE, Nudge (of the selected note).
 
 - Note: past the last note, the knob stays on the last note.
 - Degree: the full knob turn covers the degrees of the scale mask in the period. Period moves the note by whole periods.
@@ -196,23 +196,23 @@ With the pads:
 1. Set Step Entry to on (NOTE page).
 2. Pads 1-16 are the 16 visible rows: pad 1 is the bottom row. Each pad adds a note at the cursor, and the cursor moves on by Entry Len. The pads also play the note.
 3. If the pads do not match the rows, look at LAST PAD (SETUP page, under Pad 1 Note) while you press pad 1, and set Pad 1 Note to that value.
-4. Pad 1 Note cannot be 45-91, because the rows must not overlap the sequence notes (60-91). The knob jumps from 44 to 92. If pad 1 sends a note in this range, change the pad notes on the MPC.
+4. Pad 1 Note cannot be 45-91, because the rows must not overlap the bit notes (60-91). The knob jumps from 44 to 92. If pad 1 sends a note in this range, change the pad notes on the MPC.
 
 On the NOTE page, select a note with Note and change it with Degree, Period, Move, Length, Nudge and the lanes. DELETE (a button) removes the selected note.
 
-Press Play on the MPC to play the sequence.
+Press Play on the MPC to play the bit.
 
-## Arrange the sequences
+## Arrange the bits
 
-MIDI notes 60-91 on the scalaSeq track select the sequences: note 60 is sequence 1, note 61 is sequence 2, and note 91 is sequence 32. Record these notes in the MPC sequence of the scalaSeq track to arrange the sequences. The Root knob (OUTPUT page) calls note 60 "C4". Not known: the name the MPC shows for note 60.
+MIDI notes 60-91 on the scalaSeq track select the bits: note 60 is bit 1, note 61 is bit 2, and note 91 is bit 32. Record these notes in the MPC sequence of the scalaSeq track to arrange the bits. The Root knob (OUTPUT page) calls note 60 "C4". Not known: the name the MPC shows for note 60.
 
-- While the MPC plays, the new sequence starts at its Range Start at the time of the note. It plays until the next sequence note. A note off does nothing.
-- While the MPC is stopped, the note selects the sequence. Play starts it.
-- The SEQ page and the Sequence knob show the selected sequence.
-- A sequence note does not sound and does not enter a note.
-- When the MPC jumps (Play, a loop back, a locate), the sequence plays from the step that the song position gives, until the next sequence note.
-- The Sequence knob also selects a sequence. While the MPC plays, the knob's sequence starts at the end of the current loop.
-- The seqSwitch plugin also selects the sequence. A seqSwitch command acts as a sequence note. The sequence notes work as before. See [seqSwitch](../seqSwitch/README.md).
+- While the MPC plays, the new bit starts at its Range Start at the time of the note. It plays until the next bit note. A note off does nothing.
+- While the MPC is stopped, the note selects the bit. Play starts it.
+- The SEQ page and the Bit knob show the selected bit.
+- A bit note does not sound and does not enter a note.
+- When the MPC jumps (Play, a loop back, a locate), the bit plays from the step that the song position gives, until the next bit note.
+- The Bit knob also selects a bit. While the MPC plays, the knob's bit starts at the end of the current loop.
+- The seqSwitch plugin also selects the bit. A seqSwitch command acts as a bit note. The bit notes work as before. See [seqSwitch](../seqSwitch/README.md).
 
 ## Controls on the pages
 
@@ -248,7 +248,7 @@ Without paramBridge:
 - The pitches, gates, the tuning and the other chance operations work as usual.
 - The status text shows "paramBridge not loaded".
 
-Where you assign (all targets belong to the edited sequence):
+Where you assign (all targets belong to the edited bit):
 
 - A lane: on the LANE page, show L1-L4 and touch ASSIGN (Q-Link column 1, third). The assign panel opens over the page.
 - A lock: on the LOCK page, touch ASSIGN at the right of the Lock fader. The assign panel opens over the page.
@@ -282,10 +282,10 @@ Values are 0-1000 (0-1000 = the whole range of the parameter).
 | SEQ | The piano roll (see above). Header: COPY takes the selected note with all its settings; PASTE (lit while it waits) puts the copy where you touch the roll next: that pitch, the Snap line under the finger plus the copied Nudge, shortened if there is no room. Push PASTE again to stop waiting. The copy is shared by all scalaSeq instances. |
 | NOTE | The selected notes, one column for each set. The controls show the first selected note: Note, Degree, Period, GLIDE / Move, Length, Nudge, DELETE / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len. DELETE removes the selected notes (one touch; it has no Q-Link). |
 | CHANCE | Header: < > select the note; NOTE and DEG as on the SEQ page. 4 chance lanes for the selected note, one column for each lane: Op, Prob, PTN, Amount. The lanes run in order 1-4; UNMUTE and UNSKIP undo an earlier lane's MUTE or SKIP (for example MUTE 100 % + UNMUTE 50 % on PTN 1:4). GLIDE (Amount = share of the note) and NO GLIDE switch the glide for one hit. DELAY delays a hit by 1/16 .. 1 step, DELAY % by 1-100 % of a step. |
-| LANE | Lane pads VEL / L1 / L2 / L3 / L4. The lane starts at Q-Link column 2 and runs to the right edge (918 px); it shows the SEQ view (View Start, Steps/Page); each step is a thin bar; drag across to draw. Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). When the VEL lane shows, they are NOTE and VEL. NOTE selects one note. VEL is 0-127 (0-100 %). VEL changes all selected notes by the same quantity. Settings of L1-L4 (per sequence): Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
-| LOCK | Lock 1-8 of the selected notes (off or 0-1000), each with ASSIGN at its right / Note < > / Sequence. A lock sets its target just before its note. |
-| RATE | Rate, Mode (Musical / Ratio), Ratio, Fine (Ratio mode: the step is Rate divided by Ratio + Fine) / Steps, Range Start, Range End, Direction / Swing. Mode, Ratio and Fine are per sequence. |
-| SETUP | Sequence (1-32), COPY, PASTE, CLEAR (PASTE and CLEAR: touch twice within 3 s; the copy is shared by all scalaSeq instances) / Steps/Page, Group / PTN Count, Velocity / Pad 1 Note (0-44 or 92-127; LAST PAD under it), Clear Ops (the chance lanes of the selected note), Clear All Ops (of all notes; touch twice within 3 s). |
+| LANE | Lane pads VEL / L1 / L2 / L3 / L4. The lane starts at Q-Link column 2 and runs to the right edge (918 px); it shows the SEQ view (View Start, Steps/Page); each step is a thin bar; drag across to draw. Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). When the VEL lane shows, they are NOTE and VEL. NOTE selects one note. VEL is 0-127 (0-100 %). VEL changes all selected notes by the same quantity. Settings of L1-L4 (per bit): Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
+| LOCK | Lock 1-8 of the selected notes (off or 0-1000), each with ASSIGN at its right / Note < > / Bit. A lock sets its target just before its note. |
+| RATE | Rate, Mode (Musical / Ratio), Ratio, Fine (Ratio mode: the step is Rate divided by Ratio + Fine) / Steps, Range Start, Range End, Direction / Swing. Mode, Ratio and Fine are per bit. |
+| SETUP | Bit (1-32), COPY, PASTE, CLEAR (PASTE and CLEAR: touch twice within 3 s; the copy is shared by all scalaSeq instances) / Steps/Page, Group / PTN Count, Velocity / Pad 1 Note (0-44 or 92-127; LAST PAD under it), Clear Ops (the chance lanes of the selected note), Clear All Ops (of all notes; touch twice within 3 s). |
 | OUTPUT | Scale, Root, Root Tune / Out Ch, Voices / Bend Up, Bend Down, Curve. |
 | MASK (MASK 2) | Pads laid out like the MPC pads, one for each scale degree: MASK has degrees 0-15 (degree 0 at the bottom left); push the MASK button again for MASK 2 (degrees 16-30). A lit pad (amber frame) is in the scale mask. Touch a pad to put it in or out. Q-Link n is the pad at the same place. |
 
@@ -337,7 +337,7 @@ and .kbm files there. scalaSeq reads the list when it loads.
 
 ## Parameters and automation
 
-These parameters can be automated (85): Velocity, Steps, Range Start, Range End, Swing, Rate, Direction, Scale, Root, Root Tune, Out Ch, Voices, Bend Up, Bend Down, Curve, PTN Count, Group, Pad Note, Sequence, Op 1-4, Prob 1-4, PTN 1-4, Amount 1-4, Deg 1-31, Rate Mode, Ratio, Fine, Lock 1-8, Lane Steps, Lane Rate, Lane Mode, Lane Ratio, Lane Fine, Lane Dir, Rest, Param Rest.
+These parameters can be automated (85): Velocity, Steps, Range Start, Range End, Swing, Rate, Direction, Scale, Root, Root Tune, Out Ch, Voices, Bend Up, Bend Down, Curve, PTN Count, Group, Pad Note, Bit, Op 1-4, Prob 1-4, PTN 1-4, Amount 1-4, Deg 1-31, Rate Mode, Ratio, Fine, Lock 1-8, Lane Steps, Lane Rate, Lane Mode, Lane Ratio, Lane Fine, Lane Dir, Rest, Param Rest.
 All other parameters are saved with the project, but are not in the MPC's automation list.
 
 ## CPU
@@ -346,7 +346,7 @@ All other parameters are saved with the project, but are not in the MPC's automa
 - A worker thread sends the MIDI messages and writes the display parameters. No system calls occur on the audio thread.
 - Host simulator: about 0.01 % CPU for each block (desktop, transport stopped).
 - Measured 2026-11-25 (desktop, 128-frame blocks, 16 notes, playing): process() median 1.9 us (0.06 % of a block), p99 about 5 us; a block with an edit or a view change about 4-8 us (p99 about 20 us). Not measured on the MPC One G2 (aarch64, Cortex-A55); the SDK gives no factor for this CPU.
-- After a project load the copy for project saving is made on the UI thread (2026-11-25). The audio thread copies the loaded model into place once (reset()), and after an edit only the edited sequence (15.5 KB).
+- After a project load the copy for project saving is made on the UI thread (2026-11-25). The audio thread copies the loaded model into place once (reset()), and after an edit only the edited bit (15.5 KB).
 
 ## Build and test
 
@@ -362,7 +362,7 @@ sh plugins/scalaSeq/tests/run.sh
 
 The skin in `skins/` is hand-written. `skin/make_skin.py` makes it again: the SEQ page, and the other pages from `ui.json`. Run it after each change to `ui.json` or to the parameters.
 
-`tests/run.sh` tests the engine (timing, ratchets and FADE, reverse, play range, SKIP and MUTE, P+ in a scale mask, glide, swing) and the plugin (step entry with the pads, sequence notes and the Pad 1 Note limit, preview, note edits, chance lanes, playback to MIDI, delete, the grid display, touch: tap, drag and tap-to-delete, project state).
+`tests/run.sh` tests the engine (timing, ratchets and FADE, reverse, play range, SKIP and MUTE, P+ in a scale mask, glide, swing) and the plugin (step entry with the pads, bit notes and the Pad 1 Note limit, preview, note edits, chance lanes, playback to MIDI, delete, the grid display, touch: tap, drag and tap-to-delete, project state).
 
 The shared code (Scala parser, bend values, ALSA port, real-time helpers) is in `../common/`.
 
