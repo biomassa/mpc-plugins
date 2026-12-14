@@ -1,14 +1,14 @@
 # seqSwitch
 
-seqSwitch is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It switches all instances of scalaSeq, percSeq and gestureSeq (the LinnStrument gesture recorder) in the project to the same sequence (1-32). You touch one button on seqSwitch, and all seqs switch together.
+seqSwitch is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It switches all instances of scalaSeq, percSeq and gestureSeq (the LinnStrument gesture recorder) in the project to the same bit (1-32). You touch one button on seqSwitch, and all seqs switch together.
 
 See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
 ## How it works
 
 - The plugin makes no sound.
-- You touch a sequence button (1-32). seqSwitch sends a command to all seqs.
-- Each seq starts the new sequence at its Range Start.
+- You touch a bit button (1-32). seqSwitch sends a command to all seqs.
+- Each seq starts the new bit at its Range Start.
 - Timing sets when the seqs switch:
   - AT ONCE: the seqs switch in their next audio block.
   - NEXT BAR: the seqs switch together at the next bar line.
@@ -17,21 +17,21 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
 ### The buttons
 
-- Amber: the sequence that the seqs play.
-- Blue: the sequence that waits for the next bar line (NEXT BAR only).
-- Grey: the other sequences.
+- Amber: the bit that the seqs play.
+- Blue: the bit that waits for the next bar line (NEXT BAR only).
+- Grey: the other bits.
 
 ### Touches while a switch waits
 
-- Touch the amber button: the waiting switch is cancelled. The seqs continue with the sequence that plays.
-- Touch another sequence: it replaces the waiting one. The seqs switch to it at the same bar line.
+- Touch the amber button: the waiting switch is cancelled. The seqs continue with the bit that plays.
+- Touch another bit: it replaces the waiting one. The seqs switch to it at the same bar line.
 - The MPC stops while a switch waits: the seqs switch at once.
 
 ### Which seqs follow
 
 - All instances of scalaSeq, percSeq and gestureSeq in the project follow seqSwitch.
-- A seq keeps its own sequence until the next seqSwitch command. A seq that you add, and a project that you load, do not switch to the sequence that seqSwitch shows.
-- You can still switch a seq on its own (its Sequence knob or its notes 60-91; gestureSeq: notes 60-91 on MIDI channel 1). The next seqSwitch command switches it again.
+- A seq keeps its own bit until the next seqSwitch command. A seq that you add, and a project that you load, do not switch to the bit that seqSwitch shows.
+- You can still switch a seq on its own (its Bit knob or its notes 60-91; gestureSeq: notes 60-91 on MIDI channel 1). The next seqSwitch command switches it again.
 - FOLLOWING shows how many seqs were active in the last second, for example FOLLOWING 3 SEQS.
 
 ### Two seqSwitch instances
@@ -55,9 +55,9 @@ You can use more than one seqSwitch. The last command wins. Each seqSwitch shows
 | Parameter | Values | Default | What it does |
 |---|---|---|---|
 | Following | (shows) | | How many seqs follow seqSwitch: NO SEQS FOLLOWING, FOLLOWING 1 SEQ, FOLLOWING n SEQS. |
-| Sequence | 1-32 | 1 | The sequence to switch to (the 32 buttons). |
+| Bit | 1-32 | 1 | The bit to switch to (the 32 buttons). |
 | Timing | AT ONCE, NEXT BAR | NEXT BAR | When the seqs switch. |
-| Playing | (shows) 1-32 | | The sequence that the seqs play (amber button). |
+| Playing | (shows) 1-32 | | The bit that the seqs play (amber button). |
 | Waiting | (shows) off, on | | On: a switch waits for the next bar line (blue button). |
 
 seqSwitch has no Q-Link assignments.
@@ -79,7 +79,7 @@ The shared memory code is in `common/seq_bus.h`. The seqs use the same file.
 
 ## Parameters and automation
 
-These parameters can be automated (2): Sequence, Timing.
+These parameters can be automated (2): Bit, Timing.
 All other parameters are saved with the project, but are not in the MPC's automation list.
 
 ## CPU

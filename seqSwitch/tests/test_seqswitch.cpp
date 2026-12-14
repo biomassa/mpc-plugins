@@ -186,9 +186,9 @@ static void testPlugin()
     shm_unlink(SEQBUS_NAME);
     SeqSwitch p;
     std::string t;
-    p.formatValue(kFollowing, 0, t); CHECK(t == "NO SEQS FOLLOWING", "text 0: %s", t.c_str());
-    p.formatValue(kFollowing, 1, t); CHECK(t == "FOLLOWING 1 SEQ", "text 1: %s", t.c_str());
-    p.formatValue(kFollowing, 4, t); CHECK(t == "FOLLOWING 4 SEQS", "text 4: %s", t.c_str());
+    p.formatValue(kFollowing, 0, t); CHECK(t == "NO PLUGINS FOLLOWING", "text 0: %s", t.c_str());
+    p.formatValue(kFollowing, 1, t); CHECK(t == "FOLLOWING 1 PLUGIN", "text 1: %s", t.c_str());
+    p.formatValue(kFollowing, 4, t); CHECK(t == "FOLLOWING 4 PLUGINS", "text 4: %s", t.c_str());
     for (int i = 0; i < 100 && !p.busForTest(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     seqbus::Bus* b = p.busForTest();
     CHECK(b != nullptr, "the plugin opens the bus");

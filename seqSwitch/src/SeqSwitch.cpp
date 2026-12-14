@@ -19,7 +19,7 @@
 //   the host (Following, Playing, Waiting, and Sequence when another seqSwitch sent a command). Every 25 ms.
 //
 // Parameters (ids are permanent; append new ones at the end)
-//   0  Following  readout: "FOLLOWING n SEQS" (parameter 0 is nudged by the host at load: the worker writes it back)
+//   0  Following  readout: "FOLLOWING n PLUGINS" (parameter 0 is nudged by the host at load: the worker writes it back)
 //   1  Sequence   1-32: the sequence to switch to (the 32 buttons)
 //   2  Timing     AT ONCE / NEXT BAR (default NEXT BAR)
 //   3  Playing    readout: the sequence the seqs play (amber button)
@@ -48,12 +48,12 @@ public:
     SeqSwitch() : mpc::Plugin(makeInfo())
     {
         addParam(mpc::intParam("following", "Following", 0, seqbus::kSlots, 0));
-        addParam(mpc::intParam("sequence", "Sequence", 1, seqbus::kSeqs, 1));
+        addParam(mpc::intParam("sequence", "Bit", 1, seqbus::kSeqs, 1));
         addParam(mpc::choiceParam("timing", "Timing", {"AT ONCE", "NEXT BAR"}, 1));
         addParam(mpc::intParam("playing", "Playing", 1, seqbus::kSeqs, 1));
         addParam(mpc::boolParam("waiting", "Waiting", false));
         // automation targets (user 2026-12-12): Following, Playing and Waiting are screen parameters
-        keepauto::apply(params_, {"Sequence", "Timing"});
+        keepauto::apply(params_, {"Bit", "Timing"});
         logic_.id = (uint32_t)(((uintptr_t)this >> 4) ^ (uintptr_t)seqbus::nowNs()) | 1u;
         worker_ = std::thread([this] { run(); });
     }
@@ -87,7 +87,7 @@ public:
     {
         if (index != kFollowing) return false;
         const int n = (int)std::lround(plain);
-        out = n <= 0 ? "NO SEQS FOLLOWING" : n == 1 ? "FOLLOWING 1 SEQ" : "FOLLOWING " + std::to_string(n) + " SEQS";
+        out = n <= 0 ? "NO PLUGINS FOLLOWING" : n == 1 ? "FOLLOWING 1 PLUGIN" : "FOLLOWING " + std::to_string(n) + " PLUGINS";
         return true;
     }
 

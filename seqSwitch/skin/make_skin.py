@@ -46,7 +46,7 @@ def main():
         sys.exit("build/params.json is missing: build the plugin first")
     pj = json.load(open(params))
     P = {e["name"]: e["index"] for e in (pj if isinstance(pj, list) else pj["params"])}
-    seq, timing, playing, waiting, following = (f"Parameter {P[n]}" for n in ("Sequence", "Timing", "Playing", "Waiting", "Following"))
+    seq, timing, playing, waiting, following = (f"Parameter {P[n]}" for n in ("Bit", "Timing", "Playing", "Waiting", "Following"))
     tmp = tempfile.mkdtemp()
     try:
         subprocess.run([sys.executable, os.path.join(SDK, "tools", "gen_ui.py"), "--params", params,

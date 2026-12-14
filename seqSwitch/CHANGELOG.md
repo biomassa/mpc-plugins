@@ -11,6 +11,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- The 32 sequences are now called bits: the Sequence knob is Bit. The status line counts plugins, for example FOLLOWING 3 PLUGINS.
 - Fewer parameters can be automated: 2 (was 5). Only the controls that change the sound or the playback are in the
   MPC's automation list. The screen parameters (markers, touch areas, buttons, lists and texts) are no longer in the
   list. All parameters are still saved with the project.
