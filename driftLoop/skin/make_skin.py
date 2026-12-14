@@ -23,6 +23,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "common"))
 import skin_ui   # noqa: E402
+import mseg_skin   # noqa: E402  the MSEG editor (user 2026-12-13)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(HERE)
@@ -332,7 +333,8 @@ FX_BUTTONS = {"FX 1": [("FILTER", "Filter On", 0, 0), ("DRIVE", "Drive On", 1, 0
               "FX 3": [("DELAY", "Delay On", 0, 0)],
               "FX 4": [("BEADS", "Beads On", 0, 0)],
               "LFO 1": [("LFO 1", "L1 On", 0, 0)], "LFO 2": [("LFO 2", "L2 On", 0, 0)],
-              "ENV 1": [("ENV 1", "ME1 On", 0, 0)], "ENV 2": [("ENV 2", "ME2 On", 0, 0)]}
+              "ENV 1": [("ENV 1", "ME1 On", 0, 0)], "ENV 2": [("ENV 2", "ME2 On", 0, 0)],
+              "MSEG 1": [("MSEG 1", "MS1 On", 0, 0)], "MSEG 2": [("MSEG 2", "MS2 On", 0, 0)]}
 # segment words that differ from the choice names (the full names do not fit 58 px segments)
 SEG_WORDS = {"Media": ["DIGI", "VINT", "CLEAN", "DIRTY"]}
 
@@ -569,6 +571,35 @@ def pictures():
     for v in range(4):   # small V1-V4 on FX 1
         skin_ui.text_png(os.path.join(OUT, f"dl_vbs{v}_on.png"), 56, 32, f"V{v + 1}", VOICE_C[v], (0x1e, 0x1d, 0x1e), 24)
         skin_ui.text_png(os.path.join(OUT, f"dl_vbs{v}_off.png"), 56, 32, f"V{v + 1}", (0x3a, 0x3a, 0x3c), VOICE_C[v], 24)
+    # MSEG header (user 2026-12-13): CLEAR, EDIT, DELETE, SNAP n
+    skin_ui.text_png(os.path.join(OUT, "dl_msclr.png"), 100, 32, "CLEAR", (0x3a, 0x3a, 0x3c), (0xe4, 0xe4, 0xe6), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_msdel.png"), 100, 32, "DELETE", (0x3a, 0x3a, 0x3c), (0xe4, 0xe4, 0xe6), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_msedit_on.png"), 90, 32, "EDIT", (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_msedit_off.png"), 90, 32, "EDIT", (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+    for n, w in enumerate(SNAPS):
+        skin_ui.text_png(os.path.join(OUT, f"dl_mssnap{n}.png"), 98, 32, f"SNAP {w}", (0x3a, 0x3a, 0x3c), (0xe4, 0xe4, 0xe6), 20)
+    for k in (1, 2):   # the line in the focused voice's colour (user 2026-12-13)
+        mseg_skin.pictures(OUT, f"ms{k}e", VOICE_C[0], h=MS_H, colours=VOICE_C)
+    # MSEG header buttons, 40 px tall (user 2026-12-13): the same words and colours as the 32 px ones
+    hb, on_c, off_c, dark, grey, light = MS_HDR_H, (0xd9, 0xa6, 0x4d), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0x8a, 0x88, 0x85), (0xe4, 0xe4, 0xe6)
+    for k in (1, 2):
+        skin_ui.text_png(os.path.join(OUT, f"dl_m40_on_MSEG{k}.png"), 100, hb, f"MSEG {k}", on_c, dark, 22)
+        skin_ui.text_png(os.path.join(OUT, f"dl_m40_off_MSEG{k}.png"), 100, hb, f"MSEG {k}", off_c, grey, 22)
+    for v in range(4):
+        skin_ui.text_png(os.path.join(OUT, f"dl_m40_vb{v}_on.png"), 100, hb, f"V{v + 1}", VOICE_C[v], dark, 26)
+        skin_ui.text_png(os.path.join(OUT, f"dl_m40_vb{v}_off.png"), 100, hb, f"V{v + 1}", off_c, VOICE_C[v], 26)
+    skin_ui.text_png(os.path.join(OUT, "dl_m40_pol_bi.png"), 130, hb, "BIPOLAR", on_c, dark, 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_m40_pol_uni.png"), 130, hb, "UNIPOLAR", off_c, grey, 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_m40_clr.png"), 100, hb, "CLEAR", off_c, light, 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_m40_del.png"), 100, hb, "DELETE", off_c, light, 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_m40_edit_on.png"), 90, hb, "EDIT", on_c, dark, 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_m40_edit_off.png"), 90, hb, "EDIT", off_c, grey, 22)
+    for n, w in enumerate(SNAPS):
+        skin_ui.text_png(os.path.join(OUT, f"dl_m40_snap{n}.png"), 98, hb, f"SNAP {w}", off_c, light, 20)
+    knob_pictures(OUT, MS_KNOB)
+    for h, pre in ((32, "dl_run"), (MS_HDR_H, "dl_m40_run")):   # RUN FREE / PLAY (user 2026-12-13): PLAY amber, FREE grey
+        skin_ui.text_png(os.path.join(OUT, f"{pre}_play.png"), 140, h, "RUN PLAY", on_c, dark, 22)
+        skin_ui.text_png(os.path.join(OUT, f"{pre}_free.png"), 140, h, "RUN FREE", off_c, grey, 22)
     for page in FX_BUTTONS.values():   # FX On/Off buttons
         for text, _, _, _ in page:
             t = text.replace(" ", "")
@@ -735,7 +766,7 @@ def dest_fields(k):
         out += [label(f"dn{k}{r}", "Name", f"WithName[DEST {r + 1}]/{d}", f"{x + 15} {y + 4} 248 44", 34, WHITE),
                 image(f"db{k}{r}", "ff303034", f"{x + 15} {y + 52} 248 50"),
                 label(f"dv{k}{r}", "Value", d, f"{x + 25} {y + 52} 230 50", 34, WHITE),
-                button(f"dp{k}{r}", prm("Pick Slot"), "dl_none.png", "dl_none.png", (k - 1) * 4 + r + 1, 17, f"{x + 15} {y + 4} 248 98")]
+                button(f"dp{k}{r}", prm("Pick Slot"), "dl_none.png", "dl_none.png", (k - 1) * 4 + r + 1, PICKS, f"{x + 15} {y + 4} 248 98")]
     return out
 
 
@@ -820,9 +851,14 @@ def mod_env_canvas(k):
     return c
 
 
-def env_amount_names(head, tab, k):
-    """ENV k page, row 4: each Amount knob's name line shows its destination ('DEST 2 -' when empty); a tap there opens
-    the destination list."""
+PICKS = 25   # Pick Slot steps: none + 6 sources x 4 slots (MSEG 1-2: user 2026-12-13)
+DESTS = 81   # the destination list (src/DriftMod.h kDests)
+
+
+def env_amount_names(head, tab, k, pre="ME", src=None):
+    """ENV k page (pre "ME") or MSEG k page (pre "MS"), row 4: each Amount knob's name line shows its destination
+    ('DEST 2 -' when empty); a tap there opens the destination list. src: the source index 0-5 (default: ENV k)."""
+    src = k + 1 if src is None else src
     base = component_def(head, "knobBi")
     name = next(e for e in base["componentsData"] if e["componentData"]["name"] == "name")
     if "knobBiNoName" not in DEFS:
@@ -832,21 +868,178 @@ def env_amount_names(head, tab, k):
     cd = tab["componentDefinition"]["componentsData"]
     nx, ny, nw, nh = (float(v) for v in name["bounds"]["bounds"].split())
     for j in range(4):
-        amt = P[f"ME{k} Amt {j + 1}"]
+        amt = P[f"{pre}{k} Amt {j + 1}"]
         slot = next(e for e in cd if e["componentData"]["type"] == "knobBi"
                     and any(m["value"].endswith(f"Parameter {amt}") for m in e["handle remapping"]["map"]))
         slot["componentData"]["type"] = "knobBiNoName"
         sx, sy = (float(v) for v in slot["bounds"]["bounds"].split()[:2])
         rect = f"{sx + nx:g} {sy + ny:g} {nw:g} {nh:g}"
-        d = prm(f"ME{k} Dest {j + 1}")
+        d = prm(f"{pre}{k} Dest {j + 1}")
         lab = json.loads(json.dumps(name))
-        lab["componentData"]["name"] = f"edn{k}{j}"
+        lab["componentData"]["name"] = f"edn{pre}{k}{j}"
         lab["componentData"]["data"]["type"] = "Value"
         lab["componentData"]["data"]["handleName"] = d
-        lab["bounds"] = bounds(rect, [f"RangedEnabling/1/{70}/71/{d}"])
+        lab["bounds"] = bounds(rect, [f"RangedEnabling/1/{DESTS - 1}/{DESTS}/{d}"])
         cd.append(lab)
-        cd.append(image(f"ede{k}{j}", "0", rect, vis=[f"IndexedEnabling/0/71/{d}"], img=f"dl_dest{j + 1}_none.png"))
-        cd.append(button(f"edp{k}{j}", prm("Pick Slot"), "dl_none.png", "dl_none.png", (k + 1) * 4 + j + 1, 17, rect))
+        cd.append(image(f"ede{pre}{k}{j}", "0", rect, vis=[f"IndexedEnabling/0/{DESTS}/{d}"], img=f"dl_dest{j + 1}_none.png"))
+        cd.append(button(f"edp{pre}{k}{j}", prm("Pick Slot"), "dl_none.png", "dl_none.png", src * 4 + j + 1, PICKS, rect))
+
+
+SNAPS = ["OFF", "1/4", "1/8", "1/16", "1/32"]
+# MSEG page geometry (user 2026-12-13): header buttons 40 px; the editor below them (its touch parts start under the
+# header), 350 px tall; two compact knob rows of 85 px (knob 70 px, text 30 px) instead of slot rows 3-4
+MS_HDR_H, MS_Y, MS_H = 40, 64, 350          # MS_H as kMsEditorH in src/DriftLoop.cpp
+MS_ROW_Y, MS_ROW_H, MS_KNOB, MS_TEXT = (440, 530), 85, 70, 30
+
+
+HEAD = [None]   # the generated head (component definitions), set in main()
+LISTS = [None]  # the pad lists (their own definitions), set in main()
+COMPACTED = set()
+
+
+def compact_def(name):
+    """A compact copy (MS_ROW_H tall) of a generated slot widget: the knob picture MS_KNOB px, the texts MS_TEXT px;
+    buttons keep their pictures (the MPC draws pictures at their own size)."""
+    own = next((d for n, d in LISTS[0].defs if n == name), None)   # a pad list: only on the MSEG page, changed in place
+    cname = name if own else name + "C"
+    if cname in DEFS or (own and name in COMPACTED):
+        return cname
+    d = own if own else json.loads(json.dumps(DEFS[name] if name in DEFS else component_def(HEAD[0], name)))
+    for e in d["componentsData"]:
+        cdt, b = e["componentData"], e["bounds"]
+        x, y, w, h = (float(v) for v in b["bounds"].split())
+        ty, nm = cdt["type"], cdt["name"]
+        if ty == "Focus":
+            b["bounds"] = f"0 0 {skin_ui.SLOT_W} {MS_ROW_H}"
+            continue
+        if ty == "Knob":
+            cdt["data"]["filmStrip"] = cdt["data"]["filmStrip"].replace(".png", f"{MS_KNOB}.png")
+            b["bounds"] = f"8 8 {MS_KNOB} {MS_KNOB}"
+            continue
+        if ty == "Label":
+            cdt["data"]["textStyle"]["font"]["height"] = float(MS_TEXT)
+            knobbed = x >= 100   # a label right of a knob moves left with the smaller knob
+            nx = x - 20 if knobbed else x
+            if nm == "name" or cdt["data"].get("type") == "Name" and y < 30:
+                b["bounds"] = f"{nx:g} 4 {w + (20 if knobbed else 0):g} 36"
+            else:
+                b["bounds"] = f"{nx:g} 42 {w + (20 if knobbed else 0):g} 38"
+            continue
+        if ty == "Button":   # segment / pad buttons: under the name line; the big toggle: centred
+            b["bounds"] = f"{x:g} {MS_ROW_H - h - 3 if h < 60 else (MS_ROW_H - h) / 2:g} {w:g} {h:g}"
+    if own:
+        COMPACTED.add(name)
+    else:
+        DEFS[cname] = d
+    return cname
+
+
+def knob_pictures(out, size):
+    """The UI kit's knob film strips at size px (frames resized)."""
+    for nm in ("knob_uni", "knob_bi"):
+        src = Image.open(os.path.join(PROJECT, "build", "ui-kit-amber", f"{nm}.png")).convert("RGBA")
+        n = src.height // src.width
+        fw = src.width
+        dst = Image.new("RGBA", (size, size * n), (0, 0, 0, 0))
+        for i in range(n):
+            dst.paste(src.crop((0, i * fw, fw, (i + 1) * fw)).resize((size, size), Image.LANCZOS), (0, i * size))
+        dst.save(os.path.join(out, f"{nm}{size}.png"))
+
+
+def run_button(tag, src_name, h, loop_param=None):
+    """RUN FREE / PLAY (user 2026-12-13): a header button right of V1-V4 (amber = PLAY); envelopes and MSEGs: LOOP only."""
+    vis = [f"IndexedEnabling/1/2/{prm(loop_param)}"] if loop_param else None
+    on, off = ("dl_m40_run_play.png", "dl_m40_run_free.png") if h == MS_HDR_H else ("dl_run_play.png", "dl_run_free.png")
+    return [button(f"run{tag}", prm(f"{src_name} Run"), on, off, 1, 1, f"1132 1 140 {h}", vis)]
+
+
+def mseg_compact(t, k):
+    """The MSEG page's slot rows 3-4 as two compact rows (MS_ROW_Y); VALUE follows the polarity (BIPOLAR: centre-zero
+    knob, UNIPOLAR: from the left end); POSITION's name; the Q-Link frames around the compact rows."""
+    pol = prm(f"MS{k} Polarity")   # 0 = BIPOLAR
+    cd = t["componentDefinition"]["componentsData"]
+    rows = {skin_ui.SLOT_Y[2]: MS_ROW_Y[0], skin_ui.SLOT_Y[3]: MS_ROW_Y[1]}
+    out = []
+    for e in cd:
+        b = e["bounds"].get("bounds", "").split()
+        if len(b) != 4:
+            out.append(e)
+            continue
+        x, y, w, h = (float(v) for v in b)
+        base = next((r for r in rows if r <= y < r + skin_ui.SLOT_H), None)
+        nm = e["componentData"]["name"]
+        slot = h == skin_ui.SLOT_H and y == base
+        if base is None or not (slot or nm[:3] in ("edn", "ede", "edp")):   # only the slots and their DEST lines
+            out.append(e)
+            continue
+        ny = rows[base] + (y - base)
+        if slot:   # a slot widget
+            e["componentData"]["type"] = compact_def(e["componentData"]["type"])
+            e["bounds"]["bounds"] = f"{x:g} {ny:g} {w:g} {MS_ROW_H}"
+        else:   # a DEST name line over an AMOUNT knob (name label offsets as compact_def)
+            e["bounds"]["bounds"] = f"{x - 20:g} {rows[base] + 4:g} {w + 20:g} 36"
+            if e["componentData"]["type"] == "Label":
+                e["componentData"]["data"]["textStyle"]["font"]["height"] = float(MS_TEXT)
+        out.append(e)
+        if e["componentData"]["name"] == f"ms{k}Value":   # VALUE: BIPOLAR knob, plus a UNIPOLAR copy
+            u = json.loads(json.dumps(e))
+            u["componentData"]["name"] = f"ms{k}ValueUni"
+            u["componentData"]["type"] = compact_def("knobUni")
+            for z, step in ((e, 0), (u, 1)):
+                z["bounds"]["additionalInvalidatingHandles"] = z["bounds"]["additionalInvalidatingHandles"] + [f"IndexedEnabling/{step}/2/{pol}"]
+            out.append(u)
+        for m in e.get("handle remapping", {}).get("map", []):   # names on the editor knobs
+            for p, word in (("Ms Position", "POSITION"),):
+                if m["value"] == prm(p):
+                    m["value"] = f"WithName[{word}]/{prm(p)}"
+    cd[:] = out
+    top = MS_ROW_Y[0] - 8   # down to the rows' end: the probe labels sit at y 616
+    t["qlinkBoundsData"] = [f"{x - 10} {top} {skin_ui.SLOT_W + 20} {MS_ROW_Y[1] + MS_ROW_H - top}" for x in skin_ui.SLOT_X]
+
+
+
+def mseg_page(head, t, k, edit_tab, lists):
+    """MSEG k page (user 2026-12-13): header ON, polarity, CLEAR, EDIT, DELETE, SNAP, V1-V4; rows 1-2 the editor
+    (common/mseg_skin.py, shared by both pages); row 3 TIME / MODE / SYNC / PAD TRIG, or with EDIT on VALUE / SHAPE /
+    POSITION / MARK (the knobs come from the helper page MSEG EDIT); row 4 AMOUNT 1-4 with their DEST lines."""
+    mod_labels(t)
+    env_amount_names(head, t, k, "MS", 3 + k)
+    edit = prm("Ms Edit")
+    off, on = f"IndexedEnabling/0/2/{edit}", f"IndexedEnabling/1/2/{edit}"
+    cd = t["componentDefinition"]["componentsData"]
+    row3 = skin_ui.SLOT_Y[2]
+    for e in cd:   # row 3 (TIME, MODE, SYNC, PAD TRIG): only with EDIT off
+        b = e["bounds"]["bounds"].split()
+        if len(b) == 4 and int(float(b[1])) == row3:
+            e["bounds"]["version"] = 2
+            e["bounds"]["additionalInvalidatingHandles"] = (e["bounds"].get("additionalInvalidatingHandles") or []) + [off]
+    for e in edit_tab["componentDefinition"]["componentsData"]:   # VALUE, POSITION, MARK knobs: only with EDIT on
+        b = e["bounds"]["bounds"].split()
+        if len(b) == 4 and int(float(b[1])) == row3:
+            ne = json.loads(json.dumps(e))
+            ne["componentData"]["name"] = f"ms{k}{ne['componentData']['name']}"
+            ne["bounds"]["version"] = 2
+            ne["bounds"]["additionalInvalidatingHandles"] = (ne["bounds"].get("additionalInvalidatingHandles") or []) + [on]
+            cd.append(ne)
+    x1 = skin_ui.SLOT_X[0] + 15
+    hb = MS_HDR_H   # the header buttons: 40 px tall (user 2026-12-13), pictures "dl_m40_*"
+    extra = [button(f"fxonMSEG{k}", prm(f"MS{k} On"), f"dl_m40_on_MSEG{k}.png", f"dl_m40_off_MSEG{k}.png", 1, 1, f"{x1} 1 100 {hb}")]
+    extra += [button(f"vbms{k}{v}", prm("Voice"), f"dl_m40_vb{v}_on.png", f"dl_m40_vb{v}_off.png", v, 4, f"{700 + v * 108} 1 100 {hb}")
+              for v in range(4)]
+    extra += [button(f"mspol{k}", prm(f"MS{k} Polarity"), "dl_m40_pol_uni.png", "dl_m40_pol_bi.png", 1, 1, f"{x1 + 108} 1 130 {hb}"),
+              button(f"msclr{k}", prm("Ms Clear"), "dl_m40_clr.png", "dl_m40_clr.png", 1, 1, f"{x1 + 246} 1 100 {hb}"),
+              button(f"msedit{k}", prm("Ms Edit"), "dl_m40_edit_on.png", "dl_m40_edit_off.png", 1, 1, f"{x1 + 354} 1 90 {hb}"),
+              button(f"msdel{k}", prm("Ms Delete"), "dl_m40_del.png", "dl_m40_del.png", 1, 1, f"{x1 + 452} 1 100 {hb}")]
+    for n in range(len(SNAPS)):   # SNAP: a tap steps to the next value (one button per value, shown by Snap MS)
+        extra.append(button(f"mssnap{k}{n}", prm("Snap MS"), f"dl_m40_snap{n}.png", f"dl_m40_snap{n}.png", (n + 1) % len(SNAPS),
+                            len(SNAPS), f"{x1 + 560} 1 98 {hb}", [f"IndexedEnabling/{n}/{len(SNAPS)}/{prm('Snap MS')}"]))
+    extra += run_button(f"ms{k}", f"MS{k}", MS_HDR_H, f"MS{k} Mode")
+    extra += mseg_skin.editor(f"ms{k}e", P, bip_handle=prm(f"MS{k} Polarity"), bip_step=0, y=MS_Y, h=MS_H, colours=4)
+    extra += lists.pad_list(f"msshape{k}", P["Ms Shape"], ["JUMP", "LIN", "EXP", "LOG"], 9, title="SHAPE", visible_when=[on])
+    extra += [label(f"msprobe{k}", "Value", prm(f"Ms Probe {k}"), "1240 616 30 12", 12, "00000000")]
+    extra += list_panel(f"ms{k}")   # the DEST list (a tap on a DEST line opens it), as on the MOD ENV pages
+    skin_ui.add_to_tab(t, extra)
+    mseg_compact(t, k)
 
 
 def fx1_header():
@@ -927,16 +1120,22 @@ def main():
         os.makedirs(OUT)
         head, gtabs, tail = skin_ui.split_tabs(tui)
         head = bigger_labels(head)
-        lists = skin_ui.Lists(OUT, "dls", P["Shape List"], 2)   # own prefix: "dl" made dl_clear.png clash with the ENV CLEAR picture   # the SHAPE pop-up of the LFO pages (0.5.0)
+        HEAD[0] = head
+        lists = skin_ui.Lists(OUT, "dls", P["Shape List"], 2)
+        LISTS[0] = lists   # own prefix: "dl" made dl_clear.png clash with the ENV CLEAR picture   # the SHAPE pop-up of the LFO pages (0.5.0)
         tn_none, tn_bars = skin_ui.bar_pictures(OUT, "tn")
         # function keys (max 6 top-level): PLAY 0, VOICE 1, ENV 2 (AMP ENV / PAN ENV), MOD 3 (LFO 1, LFO 2, ENV 1, ENV 2),
         # EFFECTS 4 (FX 1-4), SETUP 5 (SETUP / LEARN)
-        keys = {"VOICE": (1, 0), "LFO 1": (3, 0), "LFO 2": (3, 1), "ENV 1": (3, 2), "ENV 2": (3, 3),
+        keys = {"VOICE": (1, 0), "LFO 1": (3, 0), "LFO 2": (3, 1), "ENV 1": (3, 2), "ENV 2": (3, 3), "MSEG 1": (3, 4), "MSEG 2": (3, 5),
+                "MSEG EDIT": (9, 9),
                 "FX 1": (4, 0), "FX 2": (4, 1), "FX 3": (4, 2), "FX 4": (4, 3), "SETUP": (5, 0), "LEARN": (5, 1), "REC": (0, 1)}
+        edit_tab = next(t for t in gtabs if t["tabName"] == "MSEG EDIT")
         for t in gtabs:
             t["fnKeyIndex"], t["fnKeySubIndex"] = keys[t["tabName"]]
             segments_with_text(head, t)
-            if t["tabName"] == "FX 1":
+            if t["tabName"] in ("MSEG 1", "MSEG 2"):
+                mseg_page(head, t, int(t["tabName"][-1]), edit_tab, lists)
+            elif t["tabName"] == "FX 1":
                 name_switch(head, t, "faderUni", "Reso Width", ("Reso Width", "Reso Bal"), "Reso Out", "rwn")
                 skin_ui.add_to_tab(t, fx_buttons(t["tabName"]) + fx1_header())
             elif t["tabName"] == "SETUP":
@@ -948,6 +1147,8 @@ def main():
                 k = int(t["tabName"][-1])
                 mod_labels(t)
                 extra = fx_buttons(t["tabName"]) + voice_buttons(t["tabName"][0].lower() + str(k), 1, 700)
+                extra += run_button(t["tabName"][0].lower() + str(k), f"L{k}" if t["tabName"].startswith("LFO") else f"ME{k}", 32,
+                                    None if t["tabName"].startswith("LFO") else f"ME{k} Mode")
                 if t["tabName"].startswith("LFO"):
                     sp_name(head, t, k)
                     extra += shape_field(t, k, lists)
@@ -976,6 +1177,7 @@ def main():
                 skin_ui.add_to_tab(t, rec_tab_extras())
             elif t["tabName"] in FX_BUTTONS:
                 skin_ui.add_to_tab(t, fx_buttons(t["tabName"]) + voice_buttons("x" + t["tabName"][-1], 1, 700))
+        gtabs = [t for t in gtabs if t["tabName"] != "MSEG EDIT"]   # only a source of the EDIT knobs
         voice = next(t for t in gtabs if t["tabName"] == "VOICE")
         speed_pitch_label(head, voice)
         skin_ui.add_to_tab(voice, voice_buttons("v", 1))   # above the Q-Link frames (y 35)
@@ -994,6 +1196,10 @@ def main():
         rs += [{"key": prm(n), "value": ["Off", "On"]} for n in ("Filter On", "Drive On", "Crush On", "SRR On", "AM On", "Delay On", "Reso On", "Beads On",
                                                                  "L1 On", "L2 On", "ME1 On", "ME2 On")]
         rs += [{"key": prm(f"L{k} Polarity"), "value": ["Bipolar", "Unipolar"]} for k in (1, 2)]
+        rs += [{"key": prm(n), "value": ["Off", "On"]} for n in ("MS1 On", "MS2 On", "Ms Edit", "Ms Delete", "Ms Clear")]
+        rs += [{"key": prm(f"{n} Run"), "value": ["FREE", "PLAY"]} for n in ("L1", "L2", "ME1", "ME2", "MS1", "MS2")]   # RUN (user 2026-12-13)
+        rs += [{"key": prm("Ms Shape"), "value": ["JUMP", "LIN", "EXP", "LOG"]}, {"key": prm("Snap MS"), "value": SNAPS},
+               {"key": prm("Mark"), "value": [str(i) for i in range(1, 17)]}]
         rs.append({"key": prm("Reso Out"), "value": ["Stereo", "Mono"]})
         rs.append({"key": prm("Learn"), "value": ["Off", "On"]})
         rs.append({"key": prm("Tuning"), "value": [str(i) for i in range(1, 65)]})   # one knob step = one list entry (0.4.0)
@@ -1005,7 +1211,8 @@ def main():
         # page probes: an invisible Value label per page; the MPC asks for its text when it shows the page (measured on the
         # G2), so the plugin knows the page shown (probe n = tab n in function key order)
         # (REC, added later, has probe 15: the plugin's page numbers of the other tabs stay)
-        for n, t in enumerate(sorted([t for t in tabs + gtabs if t["tabName"] != "REC"], key=lambda t: (t["fnKeyIndex"], t["fnKeySubIndex"]))):
+        for n, t in enumerate(sorted([t for t in tabs + gtabs if t["tabName"] not in ("REC", "MSEG 1", "MSEG 2")],   # MSEG: own probes
+                                     key=lambda t: (t["fnKeyIndex"], t["fnKeySubIndex"]))):
             skin_ui.add_to_tab(t, [label(f"probe{n}", "Value", prm(f"Page Probe {n + 1}"), "1240 616 30 12", 12, "00000000")])
         for t in tabs + gtabs:   # heartbeat: one hidden label bound to the same parameter on every page
             skin_ui.add_to_tab(t, [label("seen", "Value", prm("Seen Probe"), "1200 616 30 12", 12, "00000000")])
@@ -1019,8 +1226,13 @@ def main():
             # generated tabs 1 VOICE, 2-5 FX 1-4, 6-9 LFO 1-2 / ENV 1-2, 10 SETUP, 11 LEARN -> VOICE 2, MOD 4 / 1-4, EFFECTS 5 / 1-4,
             # SETUP 6 / 1-2
             gen = m["Tab"]
+            if gen == 15:   # MSEG EDIT: not a page
+                continue
             m["Tab"], m["SubTab"] = {1: (2, 1), 2: (5, 1), 3: (5, 2), 4: (5, 3), 5: (5, 4), 6: (4, 1), 7: (4, 2), 8: (4, 3), 9: (4, 4),
-                                     10: (6, 1), 11: (6, 2), 12: (1, 2)}[gen]
+                                     10: (6, 1), 11: (6, 2), 12: (1, 2), 13: (4, 5), 14: (4, 6)}[gen]
+            if gen in (13, 14):   # MSEG: the row-3 Q-Links follow EDIT (user 2026-12-13)
+                for c, nm in enumerate(("Time / Value", "Mode / Shape", "Sync / Position", "Pad Trig / Mark")):
+                    m["Q-Links"][f"Q-Link {skin_ui.qlink_of_slot(8 + c)}"] = P[nm]
             if gen == 12:   # REC: rows, top first: MONITOR, MON LEVEL | (REC: no knob), MODE, SYNC, FEEDBACK | INPUT, LENGTH, BUF LEN, FADE
                 m["Bank Direction"] = "RowTopDown"
                 m["Q-Links"] = {f"Q-Link {n}": -1 for n in range(1, 17)}
@@ -1054,6 +1266,7 @@ def main():
                 qe["Q-Link 5"] = P["Pad Rel"]
             qe["Q-Link 1"] = P[f"{x} Sync"]
             ql["Screen Mode Q-Links"]["map"].insert(1 + kind, {"Tab": 3, "SubTab": 1 + kind, "Bank Direction": "Column", "Q-Links": qe})
+        ql["Screen Mode Q-Links"]["map"] = [m for m in ql["Screen Mode Q-Links"]["map"] if not (m["Tab"] == 15)]
         with open(os.path.join(OUT, "Q-Links.json"), "w") as f:
             json.dump(ql, f, indent=4)
         for n in os.listdir(tmp):

@@ -7,6 +7,40 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
+### Added
+
+- MSEG 1 and MSEG 2 for each voice: two multi-segment modulators. The MOD key shows them after ENV 2.
+- An MSEG has up to 16 marks. Each mark has a value and a shape (JUMP, LIN, EXP, LOG) that tells how the value
+  arrives at the mark. Touch the editor to add or select a mark. Drag a mark to move it.
+- MSEG page header: the MSEG's On / Off button, BIPOLAR / UNIPOLAR, CLEAR, EDIT, DELETE, SNAP (OFF, 1/4, 1/8, 1/16,
+  1/32; touch for the next value), V1-V4 and RUN.
+- The MSEG line has the colour of the focused voice. The line that arrives at the selected mark is white.
+- The MSEG settings are as on the MOD ENV pages: TIME or a tempo division (SYNC), MODE ONCE / LOOP, PAD TRIG, and 4 slots
+  with DEST and AMOUNT. MS1 Time, MS2 Time and the MSEG amounts are MOD destinations.
+- EDIT: row 3 shows VALUE, SHAPE, POSITION and MARK of the selected mark. The Q-Links of row 3 follow EDIT.
+- VALUE moves 0.1 % for each Q-Link click, 1 % when you turn fast. UNIPOLAR: 0 % to 100 % from the left end of the knob.
+  BIPOLAR: -100 % to +100 % from the centre.
+- POSITION moves the mark 0.1 % of the pass for each click, 1 % when you turn fast. With SNAP on, the mark stops on
+  each grid line that it passes. The knob shows where the mark is.
+- A new MSEG has one flat mark at 0 (BIPOLAR: at the centre). When you change the polarity of a curve that is still
+  flat, the mark moves to the new 0.
+- RUN FREE / PLAY for each LFO, MOD envelope and MSEG: a header button right of V1-V4. On the envelope and MSEG pages
+  it shows only in LOOP mode. PLAY: the source runs only while the MPC plays. While the MPC is stopped it gives 0
+  (no modulation). An LFO waits at PHASE and starts there on Play (the random, noise and chaos shapes continue). A LOOP
+  envelope or MSEG waits at its start.
+- New parameters for the MSEGs (settings per voice, mirrors and the editor) and for RUN.
+
+### Changed
+
+- AMOUNT 100 % moves the destination over its full range for a UNIPOLAR source (a UNIPOLAR LFO, a MOD envelope or an
+  MSEG in UNIPOLAR). A BIPOLAR source moves it by half the range in each direction, as before.
+- 1200 parameters fewer: the picture columns of AMP ENV and PAN ENV for each voice are now inside the plugin. No page
+  showed them. The picture of the focused voice does not change. driftLoop has 3253 parameters.
+- The parameter order changed. A project that was saved with 0.6.1 or older does not load its settings correctly.
+- 566 parameters can be automated (was 510): the MSEG Time, Div, Sync and Amt 1-4 of each voice are added.
+
 ## [0.6.1] - 2026-12-12
 
 ### Fixed

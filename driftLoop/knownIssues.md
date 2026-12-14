@@ -22,15 +22,23 @@
 
 - Measured on the MPC One G2 (2026-11-29): the pads send polyphonic aftertouch (pressure per pad) while held. driftLoop does not use it yet.
 
-- The envelope line is drawn from 150 columns of 8 px, so slopes show small steps (the MPC's own envelope draws a smooth line). Finer columns need more parameters (now about 1,090).
+- The envelope line is drawn from 150 columns of 8 px, so slopes show small steps (the MPC's own envelope draws a smooth line). Finer columns need more parameters.
 - Not known on the MPC: the double tap timing (350 ms) on envelope points.
 - Host simulator: "instrument produced silence" (WARN) is expected: new voices are at the bottom of the field (silent).
 
 - Not known on the MPC: whether touching an ENV page slot (bound with WithName[...]) banks the Q-Links to it.
-- Parameters: 3,746 (percSeq about 1,150, Loopop's Grain Synth about 3,900).
+- Parameters: 3,253 (percSeq about 1,150, Loopop's Grain Synth about 3,900).
+- Measured on the MPC One G2: controls bound to parameter numbers 4385 and higher did nothing; numbers up to 3916
+  worked. The numbers between are not measured. driftLoop stays below 3916.
 
 - Pad colours: a plugin cannot set the pad lights. Set them in the MPC's Pad Color mode (user guide p. 337).
 - Not known on the MPC: the double tap timing (350 ms) on the gesture pads.
+
+## MSEG
+
+- A project that was saved with 0.6.1 or older does not load its settings correctly (the parameter order changed in
+  0.7.0).
+- Not measured on the MPC: the CPU of the MSEGs. A source that is Off costs nothing.
 
 ## Stretch (not tested on the MPC)
 

@@ -9,7 +9,7 @@
 
 namespace dmod {
 
-constexpr int kSources = 4;   // LFO 1, LFO 2, ENV 1, ENV 2
+constexpr int kSources = 6;   // LFO 1, LFO 2, ENV 1, ENV 2, MSEG 1, MSEG 2 (MSEG: user 2026-12-13)
 constexpr int kSlots = 4;     // destinations per source
 
 // ---- tempo divisions (Sync On): 1/64 .. 8 bars, each triplet / straight / dotted ----
@@ -90,7 +90,7 @@ struct Env
 
 // ---- destinations (a stable list: the index is saved in projects; append only) ----
 enum Group { gNone = 0, gPlayback, gReso, gDirt, gBeads, gDelay, gMod, kGroups };
-constexpr int kDests = 71;
+constexpr int kDests = 81;
 struct Dest { const char* name; int group; };
 inline const Dest& dest(int i)
 {
@@ -113,6 +113,10 @@ inline const Dest& dest(int i)
         {"L2 Amt 1", gMod}, {"L2 Amt 2", gMod}, {"L2 Amt 3", gMod}, {"L2 Amt 4", gMod},
         {"ME1 Amt 1", gMod}, {"ME1 Amt 2", gMod}, {"ME1 Amt 3", gMod}, {"ME1 Amt 4", gMod},
         {"ME2 Amt 1", gMod}, {"ME2 Amt 2", gMod}, {"ME2 Amt 3", gMod}, {"ME2 Amt 4", gMod},
+        // MSEG 1-2 (user 2026-12-13): their slots' Amounts follow the others (amtDest), then their Times
+        {"MS1 Amt 1", gMod}, {"MS1 Amt 2", gMod}, {"MS1 Amt 3", gMod}, {"MS1 Amt 4", gMod},
+        {"MS2 Amt 1", gMod}, {"MS2 Amt 2", gMod}, {"MS2 Amt 3", gMod}, {"MS2 Amt 4", gMod},
+        {"MS1 Time", gMod}, {"MS2 Time", gMod},
     };
     return d[i < 0 || i >= kDests ? 0 : i];
 }
@@ -122,12 +126,15 @@ inline const char* groupName(int g)
     return n[g < 0 || g >= kGroups ? 0 : g];
 }
 constexpr int kDestRate0 = 49, kDestPW0 = 51, kDestTime0 = 53, kDestAmt0 = 55;   // + source / LFO / ENV index
+constexpr int kDestAmtEnd = kDestAmt0 + kSources * kSlots;   // 79: the Amount destinations end here
+constexpr int kDestMsTime0 = kDestAmtEnd;                     // 79, 80: MS1 Time, MS2 Time
+static_assert(kDestMsTime0 + 2 == kDests, "destination list");
 // the destination of slot j of source s's Amount
 inline int amtDest(int s, int j) { return kDestAmt0 + s * kSlots + j; }
 // may source s target destination d? (not its own slots' Amounts)
 inline bool allowed(int s, int d)
 {
-    if (d < kDestAmt0 || d >= kDests) return d >= 0 && d < kDests;
+    if (d < kDestAmt0 || d >= kDestAmtEnd) return d >= 0 && d < kDests;
     return (d - kDestAmt0) / kSlots != s;
 }
 

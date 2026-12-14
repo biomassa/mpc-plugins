@@ -672,6 +672,135 @@
         "empty",
         "empty"
       ]
+    },
+    {
+      "name": "MSEG 1",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "MS1 Time",
+          "widget": "knob"
+        },
+        {
+          "param": "MS1 Mode",
+          "widget": "switch"
+        },
+        {
+          "param": "MS1 Sync",
+          "widget": "switch"
+        },
+        {
+          "param": "MS1 Pad Trig",
+          "widget": "switch"
+        },
+        {
+          "param": "MS1 Amt 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "MS1 Amt 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "MS1 Amt 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "MS1 Amt 4",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
+      "name": "MSEG 2",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "MS2 Time",
+          "widget": "knob"
+        },
+        {
+          "param": "MS2 Mode",
+          "widget": "switch"
+        },
+        {
+          "param": "MS2 Sync",
+          "widget": "switch"
+        },
+        {
+          "param": "MS2 Pad Trig",
+          "widget": "switch"
+        },
+        {
+          "param": "MS2 Amt 1",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "MS2 Amt 2",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "MS2 Amt 3",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "MS2 Amt 4",
+          "widget": "knob",
+          "polarity": "bipolar"
+        }
+      ]
+    },
+    {
+      "name": "MSEG EDIT",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Value",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        "empty",
+        {
+          "param": "Ms Position",
+          "widget": "knob"
+        },
+        {
+          "param": "Mark",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty"
+      ]
     }
   ],
   "style": {

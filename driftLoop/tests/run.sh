@@ -17,3 +17,7 @@ rm -rf "$L" && mkdir -p "$L/Content/Samples"
 cp plugin.json "$L/"
 for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do cp Content/Samples/test3-clicks.wav "$L/Content/Samples/s$i.wav"; done
 DL_LIST_TEST=1 MPC_SCALES_DIR="$(pwd)/tests/Scales" MPC_PLUGIN_FOLDER="$L" "$OUT/driftloop_plugin_tests"
+
+# the built skin against the plugin (common/skin_check.py: film-strip frames, parameter limit, panels); a DEST line
+# (Pick Slot) and the sample list open the list panel (List Open)
+python3 ../common/skin_check.py . --opens "Pick Slot:List Open" --opens "List Open:List Open"

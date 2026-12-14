@@ -184,7 +184,7 @@ static void recTests()
         std::this_thread::sleep_for(std::chrono::milliseconds(300)); waitWorker();
         CHECK(!p.recRun_[0].load() && p.sampleOf(0) && !p.sampleOf(0)->live && p.vpath_[0] == p.origPath_[0], "RELOAD: the take stops, the voice plays its original (%s; run %d, sample %d, live %d)", p.vpath_[0].c_str(), (int)p.recRun_[0].load(), (int)(p.sampleOf(0) != nullptr), p.sampleOf(0) ? (int)p.sampleOf(0)->live : -1);
         DriftLoop q; q.loadExtraState(st.data(), st.size());
-        CHECK(st[0] == 8 && q.origPath_[0] == p.origPath_[0], "the original is saved with the project (%s)", q.origPath_[0].c_str());
+        CHECK(st[0] == 9 && q.origPath_[0] == p.origPath_[0], "the original is saved with the project (%s)", q.origPath_[0].c_str());
         // RELOAD deletes the voice's take file (a finished take), but not while another voice plays it
         {
             run(1, 330, {on(93)}); waitWorker(); run(30, 330); run(1, 330, {on(93)}); run(10, 330);   // a take: saved
@@ -408,9 +408,9 @@ static void envPolarityTest()
           "new ENV 1: Unipolar, a flat line at 100 %%");
     p.set(qv(0, 0, qOn), 1); p.set(qv(0, 0, qMode), 1); p.set(qv(0, 0, qDest0), 1); p.set(qv(0, 0, qAmt0), 100); waitWorker();
     blocks(p, 4); waitWorker();
-    CHECK(std::fabs(p.dOffOf(vp(0, fStart)) - 0.5f) < 0.01f, "Unipolar 100 %%, Amount 100 %%: Start + half its range (%.3f)", p.dOffOf(vp(0, fStart)));
+    CHECK(std::fabs(p.dOffOf(vp(0, fStart)) - 1.0f) < 0.01f, "Unipolar 100 %%, Amount 100 %%: Start + its full range (%.3f)", p.dOffOf(vp(0, fStart)));
     p.set(kQPolV0, 0); waitWorker(); blocks(p, 4); waitWorker();
-    CHECK(std::fabs(p.dOffOf(vp(0, fStart)) - 0.5f) < 0.01f && p.get(qv(0, 0, qY0)) == 1.0f, "switch to Bipolar keeps the shape (top: + half, %.3f)", p.dOffOf(vp(0, fStart)));
+    CHECK(std::fabs(p.dOffOf(vp(0, fStart)) - 0.5f) < 0.01f && p.get(qv(0, 0, qY0)) == 1.0f, "switch to Bipolar keeps the shape (top: + half the range, %.3f)", p.dOffOf(vp(0, fStart)));
     p.set(kFocus, 0); p.set(kQClr0, 1); waitWorker(); blocks(p, 4); waitWorker();
     CHECK(p.get(qv(0, 0, qY0)) == 0.5f && std::fabs(p.dOffOf(vp(0, fStart))) < 0.01f, "CLEAR in Bipolar: the centre line, no change (%.3f)", p.dOffOf(vp(0, fStart)));
     p.set(qv(0, 0, qY0), 0.0f); p.set(qv(0, 0, qY0 + 1), 0.0f); waitWorker(); blocks(p, 4); waitWorker();
@@ -431,6 +431,35 @@ static void zoomKnobTest()
           "Zoom 4x: the same step moves Start 0.01, the knob shows the value (%.4f, knob %.4f)", p.get(vp(0, fStart)), p.getNormalised(mp(fStart)));
     p.setNormalised(mp(fLen), p.getNormalised(mp(fLen)) - 0.08f); waitWorker();
     CHECK(std::fabs(p.get(vp(0, fLen)) - 0.18f) < 1e-3f, "Zoom 4x: a Length step of -0.08 moves Length -0.02 (%.4f)", p.get(vp(0, fLen)));
+}
+
+
+// MSEG editor (user 2026-12-13): short taps reach the editor; a selection past the last mark is cleared; with no mark
+// selected the VALUE knob stays where it was
+static void msegEditorTest()
+{
+    DriftLoop p;
+    p.prepare(44100, 512); p.reset(); waitWorker(); waitWorker();
+    p.page_.store(16);   // MSEG 1 on screen
+    p.setNormalised(mse(zSnap), 0.0f); waitWorker();   // SNAP Off: every tap is a new mark
+    const int f = p.focus();
+    auto marks = [&]() { std::lock_guard<std::mutex> l(p.msM_); return p.msStore_[f][0].n; };
+    const int n0 = marks();
+    for (int t = 0; t < 10; ++t)   // 15 ms taps (shorter than the old 30 ms editor tick), each on an empty spot
+    {
+        p.setNormalised(mse(zTouchX), 0.12f + 0.08f * t); p.setNormalised(mse(zTouchY), 0.5f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        p.setNormalised(mse(zTouchX), 0.0f); p.setNormalised(mse(zTouchY), 0.0f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    CHECK(marks() == n0 + 10, "10 short taps add 10 marks (%d -> %d)", n0, marks());
+    // a selection past the last mark (Ms Sel 14 of 16, 11 marks): the editor selects nothing
+    p.setNormalised(mse(zSel), 14.0f / mseg::kMax); waitWorker();
+    CHECK(p.getInt(mse(zSel)) == 0, "Ms Sel past the last mark is cleared (%d)", p.getInt(mse(zSel)));
+    // no mark selected: a turn of VALUE is undone
+    const float rest = p.getNormalised(mse(zValue));
+    p.setNormalised(mse(zValue), rest < 0.5f ? 0.9f : 0.1f); waitWorker();
+    CHECK(std::fabs(p.getNormalised(mse(zValue)) - rest) < 1e-6f, "no mark selected: VALUE stays put (%.3f, was %.3f)", p.getNormalised(mse(zValue)), rest);
 }
 
 int main()
@@ -616,7 +645,7 @@ int main()
             std::vector<uint8_t> st;
             p.saveExtraState(st);
             std::string text = p.tnText_;
-            for (size_t i = st.size() - text.size() - 4 - 5; i + 5 <= st.size(); ++i)   // rename it in the state: "22edo" -> "gone1"
+            for (size_t i = st.size() - text.size() - 4 - 5 - kVoices * 2 * (1 + mseg::kMax * 9); i + 5 <= st.size(); ++i)   // rename it in the state: "22edo" -> "gone1" (the MSEG marks follow the tuning, version 9)
                 if (std::memcmp(st.data() + i, "22edo", 5) == 0) { std::memcpy(st.data() + i, "gone1", 5); break; }
             DriftLoop q;
             q.prepare(44100, 512);
@@ -810,7 +839,7 @@ int main()
         // state: names are stored; a renamed / missing file shows "(missing)"
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        CHECK(st.size() > 8 && st[0] == 8, "extra state written (paths + gestures + playing voices + originals + tuning, version 8)");
+        CHECK(st.size() > 8 && st[0] == 9, "extra state written (paths + gestures + playing voices + originals + tuning + MSEG marks, version 9)");
         std::vector<uint8_t> bad = {1, 3, 'x', 'y', 'z', 0, 0, 0};   // a 0.1.0 project with a file that is gone
         p.loadExtraState(bad.data(), bad.size());
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
@@ -913,8 +942,8 @@ int main()
         touch(p, eTX(1), eTY(1), epx(1.0f), epy(1.0f)); touch(p, eTX(1), eTY(1), epx(1.0f), epy(0.3f)); lift(p, eTX(1), eTY(1));
         // columns follow the shape
         waitWorker();
-        CHECK(p.getInt(eCol(1, 0)) == kEnvLevels - 1, "column 0 at the top (%d)", p.getInt(eCol(1, 0)));
-        CHECK(p.getInt(eCol(1, kEnvCols - 1)) < kEnvLevels / 2, "last column follows the lowered end (%d)", p.getInt(eCol(1, kEnvCols - 1)));
+        CHECK(p.vCol(0, 1, 0) == kEnvLevels - 1, "column 0 at the top (%d)", p.vCol(0, 1, 0));
+        CHECK(p.vCol(0, 1, kEnvCols - 1) < kEnvLevels / 2, "last column follows the lowered end (%d)", p.vCol(0, 1, kEnvCols - 1));
     }
     {
         // pan envelope: an offset around the field pan; off for a stereo sample
@@ -1391,7 +1420,7 @@ int main()
         p.saveExtraState(st);
         DriftLoop q;
         q.loadExtraState(st.data(), st.size());
-        CHECK(st[0] == 8 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
+        CHECK(st[0] == 9 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
     }
     {
         // ---- effects ----
@@ -1608,7 +1637,7 @@ int main()
         blocks(p, 5);
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        CHECK(st[0] == 8, "state version 8 (%d)", st[0]);   // the playing voices: checked by the load below
+        CHECK(st[0] == 9, "state version 9 (%d)", st[0]);   // the playing voices: checked by the load below
         DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
         q.set(vp(1, fMode), 1);
         q.loadExtraState(st.data(), st.size());
@@ -1819,7 +1848,7 @@ int main()
         auto idx = [&](const char* nm) { for (int i = 0; i < p.numParams(); ++i) if (p.param(i).name == nm) return i; return -1; };
         auto txt = [&](int i, float x) { std::string t; if (i >= 0) p.formatValue(i, x, t); return t; };
         auto pget = [&](int i) { return i >= 0 ? p.get(i) : -99.0f; };   // a missing parameter (before 0.5.0) fails, not crashes
-        CHECK(p.numParams() == 3903, "0.5.0: 3903 parameters (%d)", p.numParams());
+        CHECK(p.numParams() == 3253, "3253 parameters with MSEG 1-2 and RUN, without the per-voice envelope columns (%d)", p.numParams());
         static const char* shapes[19] = {"Sine", "Triangle", "Saw", "Inv Saw", "Square", "Step Rnd", "Smooth Rnd", "Perlin", "Fractal", "Drift",
                                          "Lorenz", "Roessler", "Logistic", "Turing", "Henon", "Exp Ramp", "Shark", "Bounce", "Stepped"};
         { bool ok = true;
@@ -1943,7 +1972,7 @@ int main()
         CHECK(zero, "MOD Off: no offsets, nothing computed");
         // LFO 1 -> Level, 1 Hz sine, Amount 50 %: the level moves +-0.5 of its range, the knob stays
         p.set(vp(0, fLevel), 0.5f);
-        p.set(lv(0, 0, lOn), 1); p.set(lv(0, 0, lRate), 1.0f); p.set(lv(0, 0, lDest0), 7); p.set(lv(0, 0, lAmt0), 100);   // 100 % = half the range
+        p.set(lv(0, 0, lOn), 1); p.set(lv(0, 0, lRate), 1.0f); p.set(lv(0, 0, lDest0), 7); p.set(lv(0, 0, lAmt0), 100);   // Bipolar: 100 % = half the range each way
         float lo = 1, hi = -1;
         for (int b = 0; b < 400; ++b) { block(p); lo = std::min(lo, p.modOff_[0][7]); hi = std::max(hi, p.modOff_[0][7]); }
         CHECK(hi > 0.49f && hi <= 0.5001f && lo < -0.49f && lo >= -0.5001f && std::fabs(p.get(vp(0, fLevel)) - 0.5f) < 1e-4f,
@@ -1953,10 +1982,18 @@ int main()
         // rate: 1 Hz -> one cycle per second
         { const double ph0 = p.mod_[0].lfo[0].ph; blocks(p, 86); double d = p.mod_[0].lfo[0].ph - ph0; if (d < 0) d += 1.0;
           CHECK(std::fabs(d - 86 * 128 / 44100.0) < 1e-6, "LFO 1 Hz: phase advances by the time (%f)", d); }
-        // Sync: 1/4 at 120 bpm (no transport: 120) = 2 Hz
+        // Sync: 1/4 at 120 bpm = 2 Hz while the MPC plays; stopped, a synced LFO waits (user 2026-12-13)
         p.set(lv(0, 0, lSync), 1); p.set(lv(0, 0, lDiv), 13); block(p);
-        { const double ph0 = p.mod_[0].lfo[0].ph; blocks(p, 43); double d = p.mod_[0].lfo[0].ph - ph0; if (d < 0) d += 1.0;
-          CHECK(std::fabs(d - 2.0 * 43 * 128 / 44100.0) < 1e-6, "Sync 1/4 at 120 bpm: 2 Hz (%f)", d); }
+        { static float l[128], r[128]; float* o[2] = {l, r};
+          mpc::ProcessContext c; c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.sampleRate = 44100;
+          c.transport.valid = true; c.transport.tempoValid = true; c.transport.bpm = 120.0; c.transport.ppqValid = true; c.transport.playing = true;
+          p.process(c);
+          const double ph0 = p.mod_[0].lfo[0].ph;
+          for (int b = 0; b < 43; ++b) { p.process(c); c.transport.ppqPos += 128 / 44100.0 * 2; }
+          double d = p.mod_[0].lfo[0].ph - ph0; if (d < 0) d += 1.0;
+          CHECK(std::fabs(d - 2.0 * 43 * 128 / 44100.0) < 1e-6, "Sync 1/4 at 120 bpm, playing: 2 Hz (%f)", d);
+          const double ph1 = p.mod_[0].lfo[0].ph; blocks(p, 10);
+          CHECK(p.mod_[0].lfo[0].ph != ph1, "Sync On, RUN FREE, the MPC stopped: the LFO runs (RUN decides, user 2026-12-14)"); }
         waitWorker();
         { std::string t; p.formatValue(lm(0, lRate), p.get(lm(0, lRate)), t); CHECK(t == "1/4", "Sync On: the Rate knob shows the division (%s)", t.c_str()); }
         p.set(lv(0, 0, lSync), 0); waitWorker();
@@ -1982,10 +2019,10 @@ int main()
         block(p, {on(72)});
         float peak = 0; int peakB = 0;
         for (int b = 0; b < 400; ++b) { block(p); if (p.modOff_[0][17] > peak) { peak = p.modOff_[0][17]; peakB = b; } }
-        CHECK(peak > 0.49f && peak <= 0.5001f && std::abs(peakB - 115) < 4 && p.modOff_[0][17] == 0.0f && !p.mod_[0].env[0].running,
-              "voice start: rise-fall over 1 s (peak %.3f at block %d), then holds the end", peak, peakB);
+        CHECK(peak > 0.99f && peak <= 1.0001f && std::abs(peakB - 115) < 4 && p.modOff_[0][17] == 0.0f && !p.mod_[0].env[0].running,
+              "voice start: rise-fall over 1 s (Unipolar, Amount 100 %%: peak = the full range, %.3f at block %d), then holds the end", peak, peakB);
         // row-3 pad (E1 Note 86) starts it again; with Pad Trig Off it does not
-        block(p, {on(86)}); blocks(p, 30);   // 31 blocks = 0.09 of 1 s: the rise reaches about 0.27
+        block(p, {on(86)}); blocks(p, 30);   // 31 blocks = 0.09 of 1 s: the rise reaches about 0.54
         CHECK(p.modOff_[0][17] > 0.1f && p.mod_[0].env[0].running, "row-3 pad 86 starts ENV 1 of voice 1 (%.3f)", p.modOff_[0][17]);
         blocks(p, 400);
         p.set(qv(0, 0, qPad), 0);
@@ -2048,10 +2085,10 @@ int main()
             std::string w0; p.formatValue(kListRow0, 0, w0);
             CHECK(w0 != "none", "the list shows samples again (%s)", w0.c_str());
             p.set(kListOpen, 0); waitWorker();
-            // Modulation group of LFO 1: 6 + 12 (not its own Amounts)
+            // Modulation group of LFO 1: 6 + 2 MSEG Times + 20 (not its own Amounts)
             p.set(kPickSlot, 1); waitWorker(); row(6);
             int cnt; { std::lock_guard<std::mutex> l(p.browseM_); cnt = (int)p.entries_.size(); }
-            CHECK(cnt == 1 + 18, "Modulation group for LFO 1: 18 entries (%d)", cnt - 1);
+            CHECK(cnt == 1 + 28, "Modulation group for LFO 1: 28 entries (%d)", cnt - 1);
             p.set(kListOpen, 0); waitWorker();
         }
         // MOD ENV 1 canvas: a tap on the mirror canvas adds a point to the focused voice's ENV 1
@@ -2087,7 +2124,7 @@ int main()
             DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
             q.set(vp(0, fLevel), 0.5f); q.set(vp(0, fStart), 0.2f); q.set(vp(0, fLen), 0.3f);
             q.set(lv(0, 0, lOn), 1); q.set(lv(0, 0, lShape), 4); q.set(lv(0, 0, lPW), 95); q.set(lv(0, 0, lRate), 0.05f);   // square, high 95 %
-            q.set(lv(0, 0, lDest0), 7); q.set(lv(0, 0, lAmt0), 40);    // Level +0.2 (100 % = half the range)
+            q.set(lv(0, 0, lDest0), 7); q.set(lv(0, 0, lAmt0), 40);    // Level +0.2 (Bipolar: 100 % = half the range)
             q.set(lv(0, 0, lDest0 + 1), 1); q.set(lv(0, 0, lAmt0 + 1), 20);   // Start +0.1
             waitWorker(); block(q, {on(72)}); blocks(q, 5); waitWorker(); std::this_thread::sleep_for(std::chrono::milliseconds(100));
             CHECK(std::fabs(q.getNormalised(mp(fLevel)) - 0.7f) < 0.01f && std::fabs(q.get(vp(0, fLevel)) - 0.5f) < 1e-4f,
@@ -2192,6 +2229,7 @@ int main()
         }
 #endif
     }
+    msegEditorTest();
     recTests();
     zipTest(false);
     speedStopTest();

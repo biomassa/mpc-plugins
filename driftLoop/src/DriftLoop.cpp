@@ -28,6 +28,7 @@
 #include <bungee/Bungee.h>   // Bungee Basic (MPL-2.0), third_party/bungee: the Stretch mode
 #include "DriftFx.h"          // per-voice effects
 #include "DriftMod.h"         // MOD sources and destinations
+#include "../../common/mseg.h"   // MSEG 1-2: marks, their curve, the editor (user 2026-12-13)
 #include "DriftRec.h"         // live recording: input reader (driftLoop In), crossing fade, WAV writer
 
 #include <algorithm>
@@ -84,6 +85,16 @@ enum LfoField { lOn = 0, lRate, lDiv, lShape, lPW, lPhase, lSync, lReset, lDest0
 enum MEnvField { qOn = 0, qTime, qDiv, qMode, qSync, qPad, qDest0, qAmt0 = qDest0 + 4, qCount = qAmt0 + 4, qX0, qY0 = qX0 + kEnvPts,
                  kQF = qY0 + kEnvPts };
 constexpr int kModBlk = 2 * kLF + 2 * kQF;   // one voice: LFO 1, LFO 2, ENV 1, ENV 2
+// MSEG 1-2 (user 2026-12-13, notes/mpc-plugins/mseg-decisions.md): two more sources per voice, as the MOD ENVs but with
+// marks (common/mseg.h, saved in the extra state) in place of the drawn points
+enum MsField { wOn = 0, wTime, wDiv, wMode, wSync, wPad, wDest0, wAmt0 = wDest0 + 4, wPol = wAmt0 + 4, kSF };
+// the shared MSEG editor of the MSEG 1 / MSEG 2 pages (display): the line, the markers, the selection, the touch pad,
+// the playhead, the mark controls (row 3 with EDIT on), DELETE, CLEAR, SNAP
+constexpr int kMsCols = 150, kMsLevels = 64, kMsMax = 16;   // common/mseg.h kCols, kLevels, kMax
+enum MsEField { zHi0 = 0, zLo0 = zHi0 + kMsCols, zX0 = zLo0 + kMsCols, zY0 = zX0 + kMsMax, zS0 = zY0 + kMsMax,
+                zCount = zS0 + kMsMax, zSel, zSelX, zSelY, zTouchX, zTouchY, zHead, zValue, zShape, zPos, zMark, zDel, zClr,
+                zCountText, zSnap, zEdit,
+                zQ0, kZF = zQ0 + 4 };   // zQ0..+3: the row-3 Q-Links, routed by EDIT (user 2026-12-13)
 constexpr int kQCanvas = 3 + kEnvCols;       // MOD ENV canvas mirror: head, touch x, touch y, columns
 constexpr int kLfoCols = 62, kLfoLevels = 41;   // LFO picture: 4 px columns, levels -1..+1 (centre = 20)
 enum FxField
@@ -122,13 +133,13 @@ enum ParamIndex
     kNote0,                                // SETUP: the note of voice 1-4 (measured pads 1-4 on a plugin track: 72 74 76 77)
     kXfade = kNote0 + kVoices,             // crossfade at loop wraps and ping-pong turns, all voices (0-200 ms, 20)
     kEnv0,                                 // per voice: envelope block (see ef*)
-    kEnvSync0 = kEnv0 + kVoices * (2 + 2 * kEnvPts + 3 + kEnvCols),   // per voice: Loop / Free
+    kEnvSync0 = kEnv0 + kVoices * (2 + 2 * kEnvPts + 3),   // per voice: Loop / Free
     kEnvTime0 = kEnvSync0 + kVoices,       // per voice: Free time per envelope pass, 0.05-30 s
     kListQ = kEnvTime0 + kVoices,          // Q-Link 10: opens the sample list / scrolls it
     kAtt0,                                 // per voice: pad attack 0-10 s (default 100 ms)
     kRel0 = kAtt0 + kVoices,               // per voice: pad release 0-10 s (default 500 ms)
     kPEnv0 = kRel0 + kVoices,              // per voice: PAN envelope block (= amp block + sync + time)
-    kPStereo0 = kPEnv0 + kVoices * (2 + 2 * kEnvPts + 3 + kEnvCols + 2),   // display: the voice's sample is stereo
+    kPStereo0 = kPEnv0 + kVoices * (2 + 2 * kEnvPts + 3 + 2),   // display: the voice's sample is stereo
     kRT0 = kPStereo0 + kVoices,            // per envelope and voice: RATE (Loop) / TIME (Free) on one knob (index e * 4 + v)
     kListTitle = kRT0 + 2 * kVoices,       // display: the list panel's folder (text)
     kGNote0,                               // SETUP: gesture pad note of voice 1-4 (measured pads 5-8: 79 81 83 84)
@@ -209,7 +220,17 @@ enum ParamIndex
     kSP0 = kTnBar0 + 2 * flist::kBarPieces,
     kSPName0 = kSP0 + kVoices * 2 * dmod::kSPs,
     kShapeList = kSPName0 + 2,
-    kNumParams
+    // MSEG 1-2 (user 2026-12-13): mirrors of the focused voice (not automatable), then voice v MSEG k at
+    // kMsV0 + (v * 2 + k) * kSF; the shared editor; the page probes of MSEG 1 / MSEG 2
+    kMsM0,
+    kMsV0 = kMsM0 + 2 * kSF,
+    kMsE0 = kMsV0 + kVoices * 2 * kSF,
+    kMsProbe0 = kMsE0 + kZF,
+    // RUN FREE / PLAY (user 2026-12-13): mirrors of source 0-5 (L1, L2, ME1, ME2, MS1, MS2) of the focused voice, then
+    // voice v source s at kRunV0 + v * 6 + s
+    kRunM0 = kMsProbe0 + 2,
+    kRunV0 = kRunM0 + 6,
+    kNumParams = kRunV0 + kVoices * 6
 };
 // REC fields: the mirror block and each voice block (the voice block's cRec is unused: REC is not saved)
 enum RecField { cRec = 0, cMode, cSync, cFb, cIn, cBuf, cFade, kCF };
@@ -241,8 +262,9 @@ inline double timeOf(float p) { return p <= 0.5f ? 2.0 * std::max(0.0f, p) : std
 constexpr float kSpeedStop = -2400.0f - 4800.0f / 9.0f;   // the knob's left end (a plain value, not cents)
 inline double stopZoneRatio(float c) { return 0.25 * std::max(0.0, (double)(c - kSpeedStop)) / (-2400.0 - kSpeedStop); }
 inline int vp(int v, int f) { return kVoice0 + v * kVF + f; }
-// envelope block of voice v: count, rate, x[16], y[16], playhead, touch x, touch y, columns[150]
-constexpr int kEnvBlock = 2 + 2 * kEnvPts + 3 + kEnvCols;
+// envelope block of voice v: count, rate, x[16], y[16], playhead, touch x, touch y (its 150 picture columns are an
+// internal array, vCol_: no page shows them, and the MPC ignores parameters past about 4000)
+constexpr int kEnvBlock = 2 + 2 * kEnvPts + 3;
 inline int ep(int v) { return kEnv0 + v * kEnvBlock; }
 [[maybe_unused]] inline int eCount(int v) { return ep(v); }
 [[maybe_unused]] inline int eRate(int v) { return ep(v) + 1; }
@@ -251,7 +273,6 @@ inline int ep(int v) { return kEnv0 + v * kEnvBlock; }
 inline int eHead(int v) { return ep(v) + 2 + 2 * kEnvPts; }
 [[maybe_unused]] inline int eTX(int v) { return eHead(v) + 1; }
 [[maybe_unused]] inline int eTY(int v) { return eHead(v) + 2; }
-[[maybe_unused]] inline int eCol(int v, int c) { return eHead(v) + 3 + c; }
 // MOD parameters
 inline int lm(int k, int f) { return kModM0 + k * kLF + f; }                    // LFO k mirror
 inline int qm(int k, int f) { return kModM0 + 2 * kLF + k * kQF + f; }         // ENV k mirror
@@ -262,8 +283,12 @@ inline int qcTX(int k) { return qcHead(k) + 1; }
 inline int qcTY(int k) { return qcHead(k) + 2; }
 inline int qcCol(int k, int c) { return qcHead(k) + 3 + c; }
 // source s (0-1 LFO 1-2, 2-3 ENV 1-2) of voice v
-inline int srcOn(int v, int s) { return s < 2 ? lv(v, s, lOn) : qv(v, s - 2, qOn); }
-inline int srcDest(int v, int s, int j) { return s < 2 ? lv(v, s, lDest0 + j) : qv(v, s - 2, qDest0 + j); }
+inline int msm(int k, int f) { return kMsM0 + k * kSF + f; }                    // MSEG k mirror
+inline int msv(int v, int k, int f) { return kMsV0 + (v * 2 + k) * kSF + f; }   // voice v MSEG k
+inline int mse(int f) { return kMsE0 + f; }                                     // the MSEG editor
+// source s (0-1 LFO 1-2, 2-3 ENV 1-2, 4-5 MSEG 1-2) of voice v
+inline int srcOn(int v, int s) { return s < 2 ? lv(v, s, lOn) : s < 4 ? qv(v, s - 2, qOn) : msv(v, s - 4, wOn); }
+inline int srcDest(int v, int s, int j) { return s < 2 ? lv(v, s, lDest0 + j) : s < 4 ? qv(v, s - 2, qDest0 + j) : msv(v, s - 4, wDest0 + j); }
 // SHAPE PARAM of voice v LFO k: slot s (0.5.0), and the parameter the shape uses (PW for Square; -1 = none)
 inline int spv(int v, int k, int s) { return kSP0 + (v * 2 + k) * dmod::kSPs + s; }
 inline int spParamOf(int v, int k, int shape) { const int s = dmod::spSlot(shape); return s == -2 ? lv(v, k, lPW) : s >= 0 ? spv(v, k, s) : -1; }
@@ -276,7 +301,7 @@ inline std::string spText(int shape, float v)
     if (ps.kind == 3) return std::to_string(n);
     return (ps.kind == 2 && n > 0 ? "+" : "") + std::to_string(n) + "%";
 }
-inline int srcAmt(int v, int s, int j) { return s < 2 ? lv(v, s, lAmt0 + j) : qv(v, s - 2, qAmt0 + j); }
+inline int srcAmt(int v, int s, int j) { return s < 2 ? lv(v, s, lAmt0 + j) : s < 4 ? qv(v, s - 2, qAmt0 + j) : msv(v, s - 4, wAmt0 + j); }
 // generic: envelope e (0 = amp, 1 = pan, 2-3 = MOD ENV 1-2: points only) of voice v
 constexpr int kPEnvBlock = kEnvBlock + 2;
 inline int eBase(int e, int v) { return e == 0 ? ep(v) : kPEnv0 + v * kPEnvBlock; }
@@ -287,7 +312,6 @@ inline int gY(int e, int v, int k) { return e >= 2 ? qv(v, e - 2, qY0 + k) : eBa
 inline int gHead(int e, int v) { return eBase(e, v) + 2 + 2 * kEnvPts; }
 inline int gTX(int e, int v) { return gHead(e, v) + 1; }
 inline int gTY(int e, int v) { return gHead(e, v) + 2; }
-inline int gCol(int e, int v, int c) { return gHead(e, v) + 3 + c; }
 inline int gSync(int e, int v) { return e == 0 ? kEnvSync0 + v : eBase(e, v) + kEnvBlock; }
 inline int gTime(int e, int v) { return e == 0 ? kEnvTime0 + v : eBase(e, v) + kEnvBlock + 1; }
 inline int mp(int f) { return kMirror0 + f; }
@@ -425,7 +449,6 @@ public:
             addDisp(mpc::floatParam((id + "head").c_str(), (nm + "Head").c_str(), 0, 1, 0, "", 4));
             addDisp(mpc::floatParam((id + "tx").c_str(), (nm + "Touch X").c_str(), 0, 1, 0, "", 4));
             addDisp(mpc::floatParam((id + "ty").c_str(), (nm + "Touch Y").c_str(), 0, 1, 0, "", 4));
-            for (int c = 0; c < kEnvCols; ++c) addDisp(mpc::intParam((id + "c" + std::to_string(c)).c_str(), (nm + "C" + std::to_string(c)).c_str(), 0, kEnvLevels - 1, kEnvLevels - 1));
         }
         for (int v = 0; v < kVoices; ++v)
             addParam(mpc::choiceParam(("e" + std::to_string(v + 1) + "sync").c_str(), ("E" + std::to_string(v + 1) + " Sync").c_str(), {"Loop", "Free"}, 0));
@@ -446,7 +469,6 @@ public:
             addDisp(mpc::floatParam((id + "head").c_str(), (nm + "Head").c_str(), 0, 1, 0, "", 4));
             addDisp(mpc::floatParam((id + "tx").c_str(), (nm + "Touch X").c_str(), 0, 1, 0, "", 4));
             addDisp(mpc::floatParam((id + "ty").c_str(), (nm + "Touch Y").c_str(), 0, 1, 0, "", 4));
-            for (int c = 0; c < kEnvCols; ++c) addDisp(mpc::intParam((id + "c" + std::to_string(c)).c_str(), (nm + "C" + std::to_string(c)).c_str(), 0, kEnvLevels - 1, kEnvLevels / 2));
             addParam(mpc::choiceParam((id + "sync").c_str(), (nm + "Sync").c_str(), {"Loop", "Free"}, 0));
             addParam(mpc::logParam((id + "time").c_str(), (nm + "Time").c_str(), 0.05f, 30.0f, 2.0f, "s", 2));
         }
@@ -537,7 +559,7 @@ public:
         }
         for (int v = 0; v < kVoices; ++v) addModParams(v);
         for (int v = 0; v < kVoices; ++v) addDisp(mpc::choiceParam(("mmark" + std::to_string(v + 1)).c_str(), ("Mod Mark " + std::to_string(v + 1)).c_str(), {"Off", "On"}, 0));
-        addDisp(mpc::intParam("pickslot", "Pick Slot", 0, 16, 0));
+        addDisp(mpc::intParam("pickslot", "Pick Slot", 0, 4 * dmod::kSources, 0));   // 1-24: source x 4 + slot + 1
         for (int v = 0; v < kVoices; ++v)   // field circles: same ranges as Pan / Level
         {
             mpc::Param q = param(vp(v, fPan)); q.id = "fpan" + std::to_string(v + 1); q.name = "Field Pan " + std::to_string(v + 1);
@@ -613,6 +635,17 @@ public:
         }
         for (int k = 0; k < 2; ++k) addDisp(mpc::intParam(("l" + std::to_string(k + 1) + "spname").c_str(), ("L" + std::to_string(k + 1) + " SP Name").c_str(), 0, 100000, 0));
         addDisp(mpc::choiceParam("shapelist", "Shape List", {"Off", "On"}, 0));
+        addMsParams(-1);
+        for (int v = 0; v < kVoices; ++v) addMsParams(v);
+        addMsEditor();
+        {   // RUN FREE / PLAY per source (user 2026-12-13)
+            static const char* const nm[6] = {"L1", "L2", "ME1", "ME2", "MS1", "MS2"};
+            for (int s = 0; s < 6; ++s) addDisp(mpc::choiceParam(("mrun" + std::to_string(s + 1)).c_str(), (std::string(nm[s]) + " Run").c_str(), {"FREE", "PLAY"}, 0));
+            for (int v = 0; v < kVoices; ++v)
+                for (int s = 0; s < 6; ++s)
+                    addParam(mpc::choiceParam(("v" + std::to_string(v + 1) + "run" + std::to_string(s + 1)).c_str(),
+                                              ("V" + std::to_string(v + 1) + " " + nm[s] + " Run").c_str(), {"FREE", "PLAY"}, 0));
+        }
         limitAutomation();
 #ifdef DL_MEASURE
         mCt_[1] = nowMs();   // parameters added
@@ -630,6 +663,8 @@ public:
                 }
         }
         if (numParams() != kNumParams) std::abort();
+        for (int v = 0; v < kVoices; ++v) for (int k = 0; k < 2; ++k) msStore_[v][k] = mseg::flat(false);   // Unipolar: 0
+        msPublish();
 
         for (int i = 0; i < kNumParams; ++i) seen_[i] = getNormalised(i);
         // a new instance: voices 1-4 get the plugin's samples 1-4 (constructor: file I/O allowed here)
@@ -793,7 +828,10 @@ public:
                 if (ev.isNoteOn())
                     for (int k = 0; k < kVoices; ++k)
                         if (getInt(kENote0 + k) == ev.note())
+                        {
                             for (int e = 0; e < 2; ++e) if (getInt(qv(k, e, qPad)) == 1) mod_[k].trig[e] = true;
+                            for (int e = 0; e < 2; ++e) if (getInt(msv(k, e, wPad)) == 1) mod_[k].trig[2 + e] = true;   // MSEG 1-2
+                        }
                 // REC pads (row 4, pads 13-16): a press starts / stops recording on the voice
                 if (ev.isNoteOn())
                     for (int k = 0; k < kVoices; ++k)
@@ -830,7 +868,7 @@ public:
             const double bpm = tr.tempoValid && tr.bpm > 1.0 ? tr.bpm : 120.0;
             const double barBeats = tr.timeSigDenominator > 0 ? tr.timeSigNumerator * 4.0 / tr.timeSigDenominator : 4.0;
             bpm_.store(bpm, std::memory_order_relaxed); barBeats_.store(barBeats, std::memory_order_relaxed);
-            for (int v = 0; v < kVoices; ++v) computeMod(v, n, bpm, barBeats, resetEvt);
+            for (int v = 0; v < kVoices; ++v) computeMod(v, n, bpm, barBeats, resetEvt, playing);
         }
         {   // live recording: this block's input (read for all voices at once), then each voice's REC state
             const int ni = std::min(n, kInMax);
@@ -885,6 +923,33 @@ public:
     {
         // the MPC asks for a page's probe text when it shows the page (measured on the G2): the page now shown
         if (index >= kProbe0 && index < kProbe0 + kPages) page_.store(index - kProbe0 + 1, std::memory_order_relaxed);
+        // MSEG 1 / MSEG 2 (user 2026-12-13): their own probes; pages 16 and 17
+        if (index >= kMsProbe0 && index < kMsProbe0 + 2) { page_.store(16 + index - kMsProbe0, std::memory_order_relaxed); out = " "; return true; }
+        if (index >= mse(zQ0) && index < mse(zQ0) + 4)   // a row-3 Q-Link: the text of what it turns now
+        {
+            const int t = msQTarget(index - mse(zQ0));
+            const float pl = param(t).toPlain(getNormalised(t));
+            if (formatValue(t, pl, out)) return true;
+            const mpc::Param& pr = param(t);
+            if (!pr.choices.empty()) { const int c = std::max(0, std::min((int)pr.choices.size() - 1, (int)std::lround(pl))); out = pr.choices[(size_t)c]; return true; }
+            char b[24]; std::snprintf(b, sizeof b, "%.2f", pl); out = b; return true;
+        }
+        if (index >= kMsE0 && index < kMsProbe0 && msEditor_.text(index, out)) return true;
+        if (index >= kMsM0 && index < kMsE0)   // MSEG 1-2: mirrors and voices
+        {
+            const bool mirror = index < kMsV0;
+            const int o = mirror ? index - kMsM0 : (index - kMsV0) % (2 * kSF);
+            const int v = mirror ? focus() : (index - kMsV0) / (2 * kSF), k = o / kSF, fld = o % kSF;
+            char b2[24];
+            if (fld == wTime)
+            {
+                if (mirror && getInt(msv(v, k, wSync)) == 1) { out = dmod::divName((int)std::lround(param(index).toNormalised(plain) * (dmod::kDivs - 1))); return true; }
+                std::snprintf(b2, sizeof b2, "%.2f s", plain); out = b2; return true;
+            }
+            if (fld >= wDest0 && fld < wDest0 + 4) { out = dmod::dest((int)std::lround(plain)).name; return true; }
+            if (fld >= wAmt0 && fld < wAmt0 + 4) { const int r = (int)std::lround(plain); if (r == 0) out = "0%"; else { std::snprintf(b2, sizeof b2, "%+d%%", r); out = b2; } return true; }
+            return false;
+        }
         if (index == kSeen) seenAt_.store(nowMs(), std::memory_order_relaxed);   // a page of this instance is on screen
 #ifdef DL_MEASURE   // which texts the MPC asks for, and when (page detection test)
         {
@@ -1183,7 +1248,7 @@ public:
         // gestures (playing ones; per voice: u16 count, u8 flags (1 = speed, 2 = time), then count x (u16 pan,
         // u16 level [, u16 speed] [, u16 time])). Version 3 = the same with flags 0 / 1 only.
         loadedAt_.store(nowMs());   // a save: the display stays still for a moment (the host may restore this state next)
-        out.push_back(8);
+        out.push_back(9);
         {
             std::lock_guard<std::mutex> l(browseM_);
             for (int v = 0; v < kVoices; ++v)
@@ -1226,11 +1291,24 @@ public:
         out.insert(out.end(), tnName_.begin(), tnName_.begin() + (long)nl);
         for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(tl >> (8 * b)));
         out.insert(out.end(), tnText_.begin(), tnText_.end());
+        // version 9 (user 2026-12-13): the MSEG 1-2 marks of each voice: u8 count, then 16 x (f32 x, f32 y, u8 shape)
+        std::lock_guard<std::mutex> lm(msM_);
+        for (int v = 0; v < kVoices; ++v)
+            for (int k = 0; k < 2; ++k)
+            {
+                const mseg::Marks& m = msStore_[v][k];
+                out.push_back((uint8_t)m.n);
+                for (int q = 0; q < mseg::kMax; ++q)
+                {
+                    for (float f : {m.m[q].x, m.m[q].y}) { uint32_t u; std::memcpy(&u, &f, 4); for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(u >> (8 * b))); }
+                    out.push_back((uint8_t)m.m[q].shape);
+                }
+            }
     }
 
     void loadExtraState(const uint8_t* d, size_t n) override
     {
-        if (n < 1 || d[0] < 1 || d[0] > 8) return;
+        if (n < 1 || d[0] < 1 || d[0] > 9) return;
         restoredAt_.store(nowMs()); loadedAt_.store(nowMs());   // hold the worker from the start of the load (not after the parse)
         setNormalised(kRecClr, 0.0f); setNormalised(cm(cRec), 0.0f); setNormalised(kReload, 0.0f);
         setNormalised(kQClr0, 0.0f); setNormalised(kQClr0 + 1, 0.0f);   // taps, not settings (REC never starts from a project)
@@ -1298,6 +1376,32 @@ public:
                     {
                         { std::lock_guard<std::mutex> lt(tnStageM_); tnStagedName_ = name; tnStagedText_.assign((const char*)d + q, tl); }
                         tnStaged_.store(true);
+                        q += tl;
+                        // version 9: the MSEG marks (older projects: one flat mark each)
+                        mseg::Marks ms[kVoices][2];
+                        for (auto& a : ms) for (auto& b : a) b = mseg::flat(false);
+                        const size_t per = 1 + mseg::kMax * 9;
+                        if (d[0] >= 9 && q + kVoices * 2 * per <= n)
+                            for (int v = 0; v < kVoices; ++v)
+                                for (int k = 0; k < 2; ++k, q += per)
+                                {
+                                    mseg::Marks& m = ms[v][k];
+                                    m.n = d[q];
+                                    for (int i = 0; i < mseg::kMax; ++i)
+                                    {
+                                        const size_t o = q + 1 + (size_t)i * 9;
+                                        float f[2];
+                                        for (int c = 0; c < 2; ++c) { uint32_t u = 0; for (int b = 0; b < 4; ++b) u |= (uint32_t)d[o + 4 * c + b] << (8 * b); std::memcpy(&f[c], &u, 4); }
+                                        m.m[i].x = f[0]; m.m[i].y = f[1]; m.m[i].shape = d[o + 8];
+                                    }
+                                    mseg::tidy(m);
+                                }
+                        {
+                            std::lock_guard<std::mutex> lm(msM_);
+                            for (int v = 0; v < kVoices; ++v) for (int k = 0; k < 2; ++k) msStore_[v][k] = ms[v][k];
+                        }
+                        msPublish();
+                        msRedraw_.store(true);
                     }
                 }
             }
@@ -1320,7 +1424,7 @@ private:
         info.name = "driftLoop";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'D', 'l');
-        info.version = 601;   // 0.6.1
+        info.version = 700;   // 0.7.0
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -1375,6 +1479,7 @@ private:
             "L# Rough", "L# Pull", "L# Lorenz", "L# Roessler", "L# Logistic", "L# Change", "L# Henon",
             "L# Exp Curve", "L# Shark", "L# Decay", "L# Steps",
             "ME# Time", "ME# Div", "ME# Sync", "ME# Amt #",
+            "MS# Time", "MS# Div", "MS# Sync", "MS# Amt #",
         };
         for (mpc::Param& p : params_)
         {
@@ -1489,6 +1594,57 @@ private:
             for (int q = 0; q < kEnvPts; ++q) add(mpc::floatParam((p + "y" + std::to_string(q)).c_str(), (P + "Y" + std::to_string(q)).c_str(), 0, 1, 1.0f, "", 4));
         }
     }
+    // MSEG 1-2 of voice v (v < 0: the mirrors of the focused voice; user 2026-12-13): as the MOD ENVs (ONCE 2 s, Pad Trig
+    // On, Unipolar), the marks are in the extra state
+    void addMsParams(int v)
+    {
+        const std::string i = v < 0 ? "ms" : "v" + std::to_string(v + 1) + "ms", n = v < 0 ? "" : "V" + std::to_string(v + 1) + " ";
+        auto add = [&](mpc::Param q) { if (v < 0) q.automatable = false; addParam(q); };
+        auto onoff = [&](const std::string& id, const std::string& nm, int def) { add(mpc::choiceParam(id.c_str(), nm.c_str(), {"Off", "On"}, def)); };
+        std::vector<std::string> divs;
+        for (int d = 0; d < dmod::kDivs; ++d) divs.push_back(dmod::divName(d));
+        for (int k = 0; k < 2; ++k)
+        {
+            const std::string p = i + std::to_string(k + 1), P = n + "MS" + std::to_string(k + 1) + " ";
+            onoff(p + "on", P + "On", 0);
+            add(mpc::logParam((p + "time").c_str(), (P + "Time").c_str(), 0.01f, 30.0f, 2.0f, "s", 2));
+            add(mpc::choiceParam((p + "div").c_str(), (P + "Div").c_str(), divs, dmod::kDivDefault));
+            add(mpc::choiceParam((p + "mode").c_str(), (P + "Mode").c_str(), {"ONCE", "LOOP"}, 0));
+            onoff(p + "sync", P + "Sync", 0);
+            onoff(p + "pad", P + "Pad Trig", 1);
+            for (int j = 0; j < 4; ++j) add(mpc::intParam((p + "dest" + std::to_string(j + 1)).c_str(), (P + "Dest " + std::to_string(j + 1)).c_str(), 0, dmod::kDests - 1, 0));
+            for (int j = 0; j < 4; ++j) add(mpc::floatParam((p + "amt" + std::to_string(j + 1)).c_str(), (P + "Amt " + std::to_string(j + 1)).c_str(), -100, 100, 0, "%", 0));
+            add(mpc::choiceParam((p + "pol").c_str(), (P + "Polarity").c_str(), {"Bipolar", "Unipolar"}, 1));
+        }
+    }
+    void addMsEditor()
+    {
+        for (int c = 0; c < kMsCols; ++c) addDisp(mpc::intParam(("mshi" + std::to_string(c)).c_str(), ("MH " + std::to_string(c)).c_str(), 0, (kVoices + 1) * (kMsLevels + 1) - 1, kMsLevels));   // a frame set per voice colour + the white one (skin: mseg_skin colours)
+        for (int c = 0; c < kMsCols; ++c) addDisp(mpc::intParam(("mslo" + std::to_string(c)).c_str(), ("MLo " + std::to_string(c)).c_str(), 0, kMsLevels, kMsLevels));
+        for (int k = 0; k < kMsMax; ++k) addDisp(mpc::floatParam(("msx" + std::to_string(k)).c_str(), ("MsX " + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
+        for (int k = 0; k < kMsMax; ++k) addDisp(mpc::floatParam(("msy" + std::to_string(k)).c_str(), ("MsY " + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
+        for (int k = 0; k < kMsMax; ++k) addDisp(mpc::intParam(("mss" + std::to_string(k)).c_str(), ("MsS " + std::to_string(k)).c_str(), 0, mseg::kShapes - 1, 1));
+        addDisp(mpc::intParam("mscount", "Ms Count", 0, kMsMax, 1));
+        addDisp(mpc::intParam("mssel", "Ms Sel", 0, kMsMax, 0));
+        addDisp(mpc::floatParam("msselx", "Ms Sel X", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("mssely", "Ms Sel Y", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("mstx", "Ms Touch X", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("msty", "Ms Touch Y", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("mshead", "Ms Head", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("msvalue", "Value", -100, 100, 0, "%", 1));
+        addDisp(mpc::choiceParam("msshape", "Ms Shape", {"JUMP", "LIN", "EXP", "LOG"}, 1));
+        addDisp(mpc::floatParam("mspos", "Ms Position", 0, 1, 0, "", 4));
+        addDisp(mpc::intParam("msmark", "Mark", 1, kMsMax, 1));
+        addDisp(mpc::choiceParam("msdel", "Ms Delete", {"Off", "On"}, 0));
+        addDisp(mpc::choiceParam("msclr", "Ms Clear", {"Off", "On"}, 0));
+        addDisp(mpc::intParam("mscounttext", "Ms Count Text", 0, 100000, 0));
+        addDisp(mpc::choiceParam("mssnap", "Snap MS", {"OFF", "1/4", "1/8", "1/16", "1/32"}, mseg::kSnapDefault));
+        addDisp(mpc::choiceParam("msedit", "Ms Edit", {"Off", "On"}, 0));
+        // the row-3 Q-Links of the MSEG pages: EDIT off = TIME, MODE, SYNC, PAD TRIG; EDIT on = VALUE, SHAPE, POSITION, MARK
+        static const char* qn[4] = {"Time / Value", "Mode / Shape", "Sync / Position", "Pad Trig / Mark"};
+        for (int q = 0; q < 4; ++q) addDisp(mpc::floatParam(("msq" + std::to_string(q + 1)).c_str(), qn[q], 0, 1, 0, "", 4));
+        for (int k = 0; k < 2; ++k) addDisp(mpc::floatParam(("msprobe" + std::to_string(k + 1)).c_str(), ("Ms Probe " + std::to_string(k + 1)).c_str(), 0, 1, 0, "", 0));
+    }
     // destination d of voice v -> its parameter(s): the second one where one knob shows two values (Reso Width / Bal,
     // Rate / Div, Time / Div)
     void buildDests()
@@ -1515,7 +1671,8 @@ private:
                     for (int sl = 0; sl < dmod::kSPs; ++sl) destOf_[spv(v, d - 51, sl)] = (int16_t)(v * dmod::kDests + d);
                 }
                 else if (d <= 54) { a = qv(v, d - 53, qTime); b = qv(v, d - 53, qDiv); }
-                else { const int s2 = (d - dmod::kDestAmt0) / 4, j = (d - dmod::kDestAmt0) % 4; a = srcAmt(v, s2, j); }
+                else if (d < dmod::kDestAmtEnd) { const int s2 = (d - dmod::kDestAmt0) / 4, j = (d - dmod::kDestAmt0) % 4; a = srcAmt(v, s2, j); }
+                else { a = msv(v, d - dmod::kDestMsTime0, wTime); b = msv(v, d - dmod::kDestMsTime0, wDiv); }   // MS1 / MS2 Time
                 if (a >= 0) destOf_[a] = (int16_t)(v * dmod::kDests + d);
                 if (b >= 0) destOf_[b] = (int16_t)(v * dmod::kDests + d);
             }
@@ -2737,11 +2894,13 @@ private:
     int otherCursor_ = 0;
     int waveCursor_ = 0;
     static constexpr int kEnvReports = 90;   // envelope columns per pass (all 4 voices together), same precaution
-    int envCursor_ = 0;
+    // the envelope picture of AMP ENV (e 0) / PAN ENV (e 1) per voice: level 0..kEnvLevels-1 per column (display thread)
+    unsigned char vCol_[2][kVoices][kEnvCols] = {};
+public:
+    int vCol(int e, int v, int c) const { return vCol_[e][v][c]; }   // tests
+private:
     static bool isEnvCol(int i)
     {
-        if (i >= kEnv0 && i < kEnv0 + kVoices * kEnvBlock) return (i - kEnv0) % kEnvBlock >= 2 + 2 * kEnvPts + 3;
-        if (i >= kPEnv0 && i < kPEnv0 + kVoices * kPEnvBlock) { const int o = (i - kPEnv0) % kPEnvBlock; return o >= 2 + 2 * kEnvPts + 3 && o < kEnvBlock; }
         for (int e = 0; e < 2; ++e) if (i >= mCol(e, 0) && i < mCol(e, 0) + kEnvCols) return true;
         return false;
     }
@@ -2778,20 +2937,12 @@ private:
         colReports_ += sent;
         budget -= sent;
         sent = 0;
-        // the shown envelope columns (AMP ENV / PAN ENV, MOD ENV 1 / 2, the LFO pictures) first, then the voices' own
-        // columns (not shown); all within kEnvReports per pass
+        // the shown envelope columns (AMP ENV / PAN ENV, MOD ENV 1 / 2, the LFO pictures), within kEnvReports per pass
         for (int k = 0; k < 4 * kEnvCols + 2 * kLfoCols && sent < std::min(kEnvReports, budget); ++k)
         {
             const int i = k < 2 * kEnvCols ? mCol(k / kEnvCols, k % kEnvCols) : k < 4 * kEnvCols ? qcCol((k - 2 * kEnvCols) / kEnvCols, k % kEnvCols)
                                                                                                     : kLfoCol0 + (k - 4 * kEnvCols);
             if (dirty_[i]) { dirty_[i] = false; notifyH(i); ++sent; }
-        }
-        const int total = 2 * kVoices * kEnvCols;
-        for (int k = 0; k < total && sent < std::min(kEnvReports, budget); ++k)
-        {
-            const int j = (envCursor_ + k) % total;
-            const int i = gCol(j / (kVoices * kEnvCols), (j / kEnvCols) % kVoices, j % kEnvCols);
-            if (dirty_[i]) { dirty_[i] = false; notifyH(i); ++sent; envCursor_ = (j + 1) % total; }
         }
         colReports_ += sent;
         maxColReports_ = std::max(maxColReports_, colReports_);
@@ -2923,7 +3074,7 @@ private:
         const int mode = getInt(sStretch(f));
         const bool modeChanged = mode != mirMode_;
         // AMP ENV / PAN ENV: the knobs and switches of the focused voice's envelopes
-        int pm[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2], pv[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2];
+        int pm[kPairsMax], pv[kPairsMax];   // + MSEG 1-2 (user 2026-12-13)
         int np = 0;
         for (int k = 0; k < kVF; ++k) { pm[np] = mp(k); pv[np++] = (k == fSpeed && mode == 1) ? sPitch(f) : vp(f, k); }
         pm[np] = kFStretch; pv[np++] = sStretch(f);
@@ -2946,8 +3097,8 @@ private:
         for (int k = 0; k < kRF; ++k) { pm[np] = rm(k); pv[np++] = (k == rWidth && rout == 1) ? rv(f, rBal) : rv(f, k); }
         for (int k = 0; k < kBF; ++k) { pm[np] = bm(k); pv[np++] = bv(f, k); }   // Beads
         // MOD: the Rate (LFO) / Time (ENV) knob drives the rate / time, or the division with Sync On (as Width / Bal)
-        int syncPair[6];
-        bool syncChanged[6];
+        int syncPair[8];
+        bool syncChanged[8];
         for (int k = 0; k < 2; ++k)
         {
             const int sy = getInt(lv(f, k, lSync));
@@ -2975,11 +3126,18 @@ private:
             syncChanged[2 + k] = sy != mirSync_[2 + k]; mirSync_[2 + k] = sy; syncPair[2 + k] = np + qTime;
             for (int q = 0; q < qCount; ++q) { pm[np] = qm(k, q); pv[np++] = (q == qTime && sy == 1) ? qv(f, k, qDiv) : qv(f, k, q); }
         }
+        for (int k = 0; k < 2; ++k)   // MSEG 1-2 (user 2026-12-13): the Time knob drives the time, or the division with Sync On
+        {
+            const int sy = getInt(msv(f, k, wSync));
+            syncChanged[6 + k] = sy != mirSync_[4 + k]; mirSync_[4 + k] = sy; syncPair[6 + k] = np + wTime;
+            for (int q = 0; q < kSF; ++q) { pm[np] = msm(k, q); pv[np++] = (q == wTime && sy == 1) ? msv(f, k, wDiv) : msv(f, k, q); }
+        }
         for (int k = 0; k < 2; ++k) { pm[np] = kLfoPolM0 + k; pv[np++] = kLfoPolV0 + f * 2 + k; }   // LFO Polarity
         for (int k = cMode; k < kCF; ++k) { pm[np] = cm(k); pv[np++] = cv(f, k); }   // REC page
         for (int k = 0; k < 2; ++k) { pm[np] = kMonM0 + k; pv[np++] = kMonV0 + f * 2 + k; }   // MONITOR
         for (int k = 0; k < 2; ++k) { pm[np] = kQPolM0 + k; pv[np++] = kQPolV0 + f * 2 + k; }   // MOD ENV polarity
-        auto syncForced = [&](int k) { for (int q = 0; q < 6; ++q) if (k == syncPair[q] && syncChanged[q]) return true; return false; };
+        for (int s = 0; s < 6; ++s) { pm[np] = kRunM0 + s; pv[np++] = kRunV0 + f * 6 + s; }      // RUN (user 2026-12-13)
+        auto syncForced = [&](int k) { for (int q = 0; q < 8; ++q) if (k == syncPair[q] && syncChanged[q]) return true; return false; };
         for (int k = 0; k < np; ++k)
         {
             const int m = pm[k];
@@ -3012,9 +3170,10 @@ private:
         mirROut_ = rout;
     }
     int mirMode_ = -1;
-    int mirSync_[4] = {-1, -1, -1, -1};
+    int mirSync_[6] = {-1, -1, -1, -1, -1, -1};
     int mirShape_[2] = {-1, -1};   // the shape of the focused voice's LFO 1 / 2 the PW fader was paired for
-    int pm_[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2] = {}, pv_[kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 + 6 + 2 + 2] = {}, np_ = 0;
+    static constexpr int kPairsMax = kVF + 2 + 12 + kFXF + kRF + kBF + 2 * kLF + 2 * qCount + 2 * kSF + 2 + 6 + 2 + 2 + 6;   // as syncMirrors (+ MSEG 1-2, + RUN)
+    int pm_[kPairsMax] = {}, pv_[kPairsMax] = {}, np_ = 0;
     int lfoDrawn_[2] = {-1, -1};          // LFO picture: the drawn voice x shape (-1 = redraw)
     float lfoDrawC_[2] = {0, 0}, lfoDrawPw_[2] = {0, 0}, lfoDrawPh_[2] = {0, 0};
     int lfoCursor_[2] = {-1, -1};
@@ -3105,7 +3264,8 @@ private:
     }
 
     // ---- MOD (audio thread; computed once per audio block for each voice with a source On) ----
-    struct ModRt { mshape::Core lfo[2]; dmod::Env env[2]; bool trig[2] = {}; float mute[3] = {1.0f, 1.0f, 1.0f}; bool any = false; };
+    // env / trig 0-1: MOD ENV 1-2, 2-3: MSEG 1-2
+    struct ModRt { mshape::Core lfo[2]; dmod::Env env[4]; bool trig[4] = {}; float mute[3] = {1.0f, 1.0f, 1.0f}; bool any = false; };
     ModRt mod_[kVoices];
     float modOff_[kVoices][dmod::kDests] = {};   // normalised offset of each destination for this block
     int16_t destOf_[kNumParams];                 // parameter -> voice x kDests + destination, or -1 (constructor)
@@ -3113,6 +3273,23 @@ private:
     double lastPpq_ = -1.0;
     std::atomic<int> gestMask_[kVoices] = {};    // worker -> audio: a playing gesture's parameters (1 pan / level, 2 Speed / Pitch, 4 Time)
     std::atomic<float> modEnvPh_[kVoices][2] = {};   // display: MOD ENV positions
+    // MSEG 1-2 (user 2026-12-13): the marks per voice; the worker writes msStore_ and publishes a copy (3 buffers, as
+    // driftMod's envelope points); the audio thread reads msBuf_[msPub_]
+    mseg::Marks msStore_[kVoices][2];
+    std::mutex msM_;                       // msStore_ (worker edits, state save / load)
+    std::atomic<bool> msRedraw_{false};    // a project load: the editor shows the new marks
+    mseg::Marks msBuf_[3][kVoices][2];
+    std::atomic<int> msPub_{0}, msUse_{0};
+    std::atomic<float> msPh_[kVoices][2] = {};
+    std::atomic<bool> msRun_[kVoices][2] = {};
+    void msPublish()
+    {
+        const int pub = msPub_.load(), use = msUse_.load();
+        int b = 0;
+        while (b == pub || b == use) ++b;
+        for (int v = 0; v < kVoices; ++v) for (int k = 0; k < 2; ++k) msBuf_[b][v][k] = msStore_[v][k];
+        msPub_.store(b, std::memory_order_release);
+    }
     std::atomic<bool> modEnvRun_[kVoices][2] = {};   // pads: a MOD envelope runs (LOOP: always while On; ONCE: after a trigger)
     std::atomic<float> dOff_[kVoices][dmod::kDests] = {};   // display: the offsets of the last block (audio -> worker)
     std::atomic<double> lfoCyc_[kVoices][2] = {};    // display: LFO cycles run, modulated rate (Hz), PW, value
@@ -3135,7 +3312,10 @@ private:
     }
     float gdN(int i) const { return std::max(0.0f, std::min(1.0f, getNormalised(i) + dOffOf(i))); }
     float gd(int i) const { return param(i).toPlain(gdN(i)); }
-    void computeMod(int v, int n, double bpm, double barBeats, bool resetEvt)
+    // playing: the MPC plays. RUN decides (user 2026-12-14; SYNC plays no part): with RUN PLAY a source waits while the
+    // MPC is stopped and gives 0 (no modulation): an LFO waits at PHASE (random, noise and chaos shapes continue on Play),
+    // a LOOP envelope / MSEG at its start. A ONCE envelope / MSEG runs on a hit also while stopped
+    void computeMod(int v, int n, double bpm, double barBeats, bool resetEvt, bool playing)
     {
         ModRt& m = mod_[v];
         bool on[dmod::kSources];
@@ -3144,7 +3324,7 @@ private:
         if (!anyOn)   // no MOD source On: nothing to compute
         {
             if (m.any) { for (float& o : modOff_[v]) o = 0.0f; for (auto& o : dOff_[v]) o.store(0.0f, std::memory_order_relaxed); m.any = false; }
-            m.trig[0] = m.trig[1] = false;
+            for (bool& t : m.trig) t = false;
             return;
         }
         const float* prev = modOff_[v];   // modulation of rates, times and amounts: the previous block's values
@@ -3164,9 +3344,18 @@ private:
             if (resetEvt && getInt(lv(v, k, lReset)) == 1) m.lfo[k].ph = 0.0;   // the phase only: noise and chaos go on (never repeat)
             const int sh = getInt(lv(v, k, lShape)), spi = spParamOf(v, k, sh);
             const float pw = spi >= 0 ? modN(spi, dmod::kDestPW0 + k) : 0.0f;   // SHAPE PARAM 0..1 (Square: PW 5-95 %)
-            m.lfo[k].advance(hz * dt, sh, pw);
-            val[k] = m.lfo[k].value(sh, get(lv(v, k, lPhase)) / 360.0f, pw);
-            if (getInt(kLfoPolV0 + v * 2 + k) == 1) val[k] = (val[k] + 1.0f) * 0.5f;   // Unipolar: 0..+1
+            const bool wait = !playing && getInt(kRunV0 + v * 6 + k) == 1;   // RUN PLAY (RUN decides, user 2026-12-14)
+            if (wait)   // RUN PLAY, stopped: 0, no modulation (user 2026-12-14); a periodic shape waits at PHASE and starts there on Play
+            {
+                if (dmod::periodic(sh)) m.lfo[k].resetPhase();
+                val[k] = 0.0f;
+            }
+            else
+            {
+                m.lfo[k].advance(hz * dt, sh, pw);
+                val[k] = m.lfo[k].value(sh, get(lv(v, k, lPhase)) / 360.0f, pw);
+                if (getInt(kLfoPolV0 + v * 2 + k) == 1) val[k] = (val[k] + 1.0f) * 0.5f;   // Unipolar: 0..+1
+            }
             lfoCyc_[v][k].store(m.lfo[k].cycles, std::memory_order_relaxed); lfoHz_[v][k].store((float)hz, std::memory_order_relaxed);
             lfoPw_[v][k].store(pw, std::memory_order_relaxed); lfoVal_[v][k].store(val[k], std::memory_order_relaxed);
         }
@@ -3183,14 +3372,46 @@ private:
             const bool loop = getInt(qv(v, k, qMode)) == 1;
             if (m.trig[k] && !loop) m.env[k].trigger();
             m.trig[k] = false;
-            m.env[k].advance(dt / std::max(1e-3, secs), loop);
+            const bool qWait = loop && !playing && getInt(kRunV0 + v * 6 + 2 + k) == 1;   // RUN PLAY: a LOOP waits for Play
+            if (qWait) m.env[k].ph = 0.0;
+            else m.env[k].advance(dt / std::max(1e-3, secs), loop);
             const int np = std::max(2, std::min(kEnvPts, getInt(qv(v, k, qCount))));
             float x[kEnvPts], y[kEnvPts];
             for (int q = 0; q < np; ++q) { x[q] = get(qv(v, k, qX0 + q)); y[q] = get(qv(v, k, qY0 + q)); }
             val[2 + k] = dmod::envAt(np, x, y, (float)m.env[k].ph);
             if (getInt(kQPolV0 + v * 2 + k) == 0) val[2 + k] = (val[2 + k] - 0.5f) * 2.0f;   // Bipolar: centre = no change, -1..+1
+            if (qWait) val[2 + k] = 0.0f;   // a waiting LOOP gives 0, no modulation (user 2026-12-14)
             modEnvPh_[v][k].store((float)m.env[k].ph, std::memory_order_relaxed);
             modEnvRun_[v][k].store(loop || m.env[k].running, std::memory_order_relaxed);   // LOOP runs all the time
+        }
+        // MSEG 1-2 (user 2026-12-13): as the MOD ENVs, the marks in place of the drawn points
+        {
+            const int pub = msPub_.load(std::memory_order_acquire);
+            msUse_.store(pub, std::memory_order_release);
+            for (int k = 0; k < 2; ++k)
+            {
+                if (!on[4 + k]) { m.trig[2 + k] = false; msRun_[v][k].store(false, std::memory_order_relaxed); continue; }
+                double secs;
+                if (getInt(msv(v, k, wSync)) == 1)
+                {
+                    const int di = (int)std::lround(modN(msv(v, k, wDiv), dmod::kDestMsTime0 + k) * (dmod::kDivs - 1));
+                    secs = dmod::divBeats(di, barBeats) * 60.0 / bpm;
+                }
+                else secs = param(msv(v, k, wTime)).toPlain(modN(msv(v, k, wTime), dmod::kDestMsTime0 + k));
+                const bool loop = getInt(msv(v, k, wMode)) == 1;
+                dmod::Env& e = m.env[2 + k];
+                if (m.trig[2 + k] && !loop) e.trigger();
+                m.trig[2 + k] = false;
+                const bool wWait = loop && !playing && getInt(kRunV0 + v * 6 + 4 + k) == 1;   // RUN PLAY: a LOOP waits for Play
+                if (wWait) e.ph = 0.0;
+                else e.advance(dt / std::max(1e-3, secs), loop);
+                float y = mseg::at(msBuf_[pub][v][k], e.ph);
+                if (getInt(msv(v, k, wPol)) == 0) y = (y - 0.5f) * 2.0f;   // Bipolar: centre = no change, -1..+1
+                if (wWait) y = 0.0f;   // a waiting LOOP gives 0, no modulation (user 2026-12-14)
+                val[4 + k] = y;
+                msPh_[v][k].store((float)e.ph, std::memory_order_relaxed);
+                msRun_[v][k].store(loop || e.running, std::memory_order_relaxed);
+            }
         }
         // a playing gesture sets the centre of Pan, Level, Speed and Time (as the finger did); MOD adds on top of it
         float off[dmod::kDests] = {};
@@ -3201,8 +3422,11 @@ private:
             {
                 const int d = getInt(srcDest(v, s2, j));
                 if (d <= 0 || d >= dmod::kDests || !dmod::allowed(s2, d)) continue;
-                // Amount 100 % = half the destination's range
-                const float amt = param(srcAmt(v, s2, j)).toPlain(modN(srcAmt(v, s2, j), dmod::amtDest(s2, j))) * 0.005f;
+                // Amount 100 % (user 2026-12-13): a UNIPOLAR source (0..+1) moves the destination over its full range;
+                // a BIPOLAR source (-1..+1) over half the range each way (the full range around the centre)
+                const bool uni = s2 < 2 ? getInt(kLfoPolV0 + v * 2 + s2) == 1 : s2 < 4 ? getInt(kQPolV0 + v * 2 + (s2 - 2)) == 1
+                                                                                      : getInt(msv(v, s2 - 4, wPol)) == 1;
+                const float amt = param(srcAmt(v, s2, j)).toPlain(modN(srcAmt(v, s2, j), dmod::amtDest(s2, j))) * (uni ? 0.01f : 0.005f);
                 off[d] += val[s2] * amt;
             }
         }
@@ -3477,7 +3701,7 @@ private:
             float val = y[n - 1];
             for (int k = 1; k < n; ++k)
                 if (ph <= x[k]) { const float dx = x[k] - x[k - 1]; val = dx > 1e-6f ? y[k - 1] + (y[k] - y[k - 1]) * (ph - x[k - 1]) / dx : y[k]; break; }
-            show(gCol(e, v, c), (float)std::lround(std::max(0.0f, std::min(1.0f, val)) * (kEnvLevels - 1)));
+            vCol_[e][v][c] = (unsigned char)std::lround(std::max(0.0f, std::min(1.0f, val)) * (kEnvLevels - 1));
         }
         if (e == 1) show(kPStereo0 + v, stereo_[v].load() ? 1.0f : 0.0f);
     }
@@ -3532,7 +3756,7 @@ private:
     void setDest(int v, int s2, int j, int d)
     {
         show(srcDest(v, s2, j), (float)d);
-        if (v == focus()) show(s2 < 2 ? lm(s2, lDest0 + j) : qm(s2 - 2, qDest0 + j), (float)d);
+        if (v == focus()) show(s2 < 2 ? lm(s2, lDest0 + j) : s2 < 4 ? qm(s2 - 2, qDest0 + j) : msm(s2 - 4, wDest0 + j), (float)d);
     }
     // the destination list for the picked slot: group 0 = the groups ('none' on top), else the group's parameters
     void destBrowse(int g)
@@ -3932,7 +4156,7 @@ private:
         {
             show(mCount(e), (float)getInt(gCount(e, f)));
             for (int k = 0; k < kEnvPts; ++k) { show(mX(e, k), get(gX(e, f, k))); show(mY(e, k), get(gY(e, f, k))); }
-            if (shown(3 + e)) for (int c = 0; c < kEnvCols; ++c) show(mCol(e, c), (float)(f * kEnvLevels + getInt(gCol(e, f, c))));
+            if (shown(3 + e)) for (int c = 0; c < kEnvCols; ++c) show(mCol(e, c), (float)(f * kEnvLevels + vCol_[e][f][c]));
             show(mStereo(e), stereo_[f].load() ? 1.0f : 0.0f);
         }
 
@@ -4089,6 +4313,87 @@ private:
         send(kWShow);
         for (int e = 0; e < 2; ++e) send(mHead(e));
         for (int k = 0; k < 2; ++k) send(qcHead(k));
+        send(mse(zHead));
+    }
+    // ===== MSEG 1-2 (user 2026-12-13, notes/mpc-plugins/mseg-decisions.md) =========================================
+    // One editor (common/mseg.h) for the MSEG 1 and MSEG 2 pages: it shows the focused voice's MSEG of the page on
+    // screen (the page probes). Row 3 shows TIME / MODE / SYNC / PAD TRIG, or with EDIT on the mark controls (skin).
+    struct MsHost
+    {
+        DriftLoop& p;
+        float getN(int i) { return p.getNormalised(i); }
+        void echoN(int i, float n) { p.setNormalised(i, n); p.seen_[i] = n; p.dirty_[i] = true; }
+        void setDisp(int i, float v) { p.show(i, v); }
+        void setDispN(int i, float n) { p.showN(i, n); }
+        bool changed(int i) { const float v = p.getNormalised(i); if (v == p.seen_[i]) return false; p.seen_[i] = v; return true; }
+        void textNotify(int i) { p.dirty_[i] = true; }
+        double nowMs() { return ::nowMs(); }
+    };
+    static mseg::Idx msIdx()
+    {
+        mseg::Idx x;
+        x.hi0 = mse(zHi0); x.lo0 = mse(zLo0); x.x0 = mse(zX0); x.y0 = mse(zY0); x.s0 = mse(zS0); x.count = mse(zCount);
+        x.sel = mse(zSel); x.selX = mse(zSelX); x.selY = mse(zSelY); x.touchX = mse(zTouchX); x.touchY = mse(zTouchY);
+        x.head = mse(zHead); x.value = mse(zValue); x.shape = mse(zShape); x.pos = mse(zPos); x.mark = mse(zMark);
+        x.del = mse(zDel); x.clr = mse(zClr); x.countText = mse(zCountText);
+        return x;
+    }
+    MsHost msHost_{*this};
+    static constexpr float kMsEditorH = 350.0f;   // the editor's height on the MSEG pages (skin MS_H, user 2026-12-13)
+    mseg::Editor<MsHost> msEditor_{msHost_, msIdx(), kMsEditorH, kVoices};   // the line in the voice colours
+    int msK_ = 0, msBipShown_ = -1;
+    int msPolSeen_[kVoices][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};   // the polarity last seen per voice and MSEG
+    // the parameter that row-3 Q-Link q turns now (EDIT off: the MSEG's mirror; EDIT on: the mark control)
+    int msQTarget(int q) const
+    {
+        static const int ed[4] = {zValue, zShape, zPos, zMark}, st[4] = {wTime, wMode, wSync, wPad};
+        return getInt(mse(zEdit)) == 1 ? mse(ed[q]) : msm(msK_, st[q]);
+    }
+    void msQPass()
+    {
+        for (int q = 0; q < 4; ++q)
+        {
+            const int pq = mse(zQ0 + q), t = msQTarget(q);
+            const float v = getNormalised(pq);
+            if (v != seen_[pq]) { seen_[pq] = v; setNormalised(t, v); dirty_[t] = true; }   // a turn: the target takes it (its own pass sees the change)
+            else if (v != getNormalised(t)) showN(pq, getNormalised(t));                    // the Q-Link follows its target
+        }
+    }
+    void msegPass(int f)
+    {
+        msQPass();
+        // a polarity switch moves an untouched curve (one flat mark) to "no modulation" of the new polarity: BIPOLAR the
+        // centre, UNIPOLAR 0 (user 2026-12-13); an edited curve stays as it is
+        bool moved = false;
+        for (int v = 0; v < kVoices; ++v)
+            for (int k = 0; k < 2; ++k)
+            {
+                const int b = getInt(msv(v, k, wPol)) == 0;
+                if (b == msPolSeen_[v][k]) continue;
+                const bool first = msPolSeen_[v][k] < 0;
+                msPolSeen_[v][k] = b;
+                if (first) continue;
+                std::lock_guard<std::mutex> l(msM_);
+                if (mseg::isFlat(msStore_[v][k], !b)) { msStore_[v][k] = mseg::flat(b); moved = true; }
+            }
+        if (moved) { msPublish(); msEditor_.redraw(); }
+        const int pg = page_.load(std::memory_order_relaxed);
+        if (pg == 16 || pg == 17) msK_ = pg - 16;
+        const int k = msK_;
+        msEditor_.show(f * 2 + k);
+        msEditor_.colour(f);   // the focused voice's colour (user 2026-12-13)
+        if (msRedraw_.exchange(false)) msEditor_.redraw();
+        const bool bip = getInt(msv(f, k, wPol)) == 0;
+        if ((int)bip != msBipShown_) { msBipShown_ = bip; msEditor_.redraw(); }
+        if (MsHost{*this}.changed(mse(zSnap))) msEditor_.redraw();
+        mseg::Marks mk;
+        { std::lock_guard<std::mutex> l(msM_); mk = msStore_[f][k]; }
+        if (msEditor_.pass(mk, bip, getInt(mse(zSnap))))
+        {
+            { std::lock_guard<std::mutex> l(msM_); msStore_[f][k] = mk; }
+            msPublish();
+        }
+        msEditor_.head(msRun_[f][k].load(std::memory_order_relaxed), msPh_[f][k].load(std::memory_order_relaxed));
     }
     bool listWasOpen_ = false;
     std::string lastHdr_;
@@ -4216,6 +4521,7 @@ private:
             stagedPass();
             freeRetired();
             touchPass();
+            msegPass(focus());   // the MSEG editor every 5 ms, as the other touch areas: a short tap is not lost (user 2026-12-13)
             tuningPass();   // 0.4.0: the TUNING list (touches every 5 ms, as the other lists)
             gesturePass();
             glidePass();
