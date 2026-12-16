@@ -47,6 +47,7 @@
     }
     static int mxSrcGroupOf(int v) { return v <= 0 ? 0 : (v <= kM ? 1 : (v <= kEnv ? 2 : 3)); }
     static const char* mxSrcGroupTitle(int g) { static const char* t[4] = {"", "MSEGS", "ENVELOPES", "LFOS"}; return t[g & 3]; }
+    std::mutex& mxTextMutex() { return textM_; }
     void mxOpenPanel(int row) { openPanel(row); }
     bool mxPanelOpen() { return getBool(up(uAsOpen)); }
     void rowsChanged() { ++rowsGen_; slotTextDirty_ = true; }

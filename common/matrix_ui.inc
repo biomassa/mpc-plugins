@@ -22,7 +22,7 @@
 //   void mxOpenPanel(int row);  bool mxPanelOpen();  void mxPanelKnobs(int r);    the target panel
 //   void mxStepTarget(int row, int dir);                                          Q-Link 15
 // and the usual helpers: getNormalised / getInt / getBool, echo / echoNorm / setDisp / setDispN, setText, changed,
-// textNotify, lastSeen_[], textM_ (the text mutex).
+// textNotify, lastSeen_[], and std::mutex& mxTextMutex() (the mutex of the texts formatValue reads).
 //
 // Cost: a pass reads ~70 parameters and does nothing else unless one moved; no allocation in a quiet pass.
 
@@ -43,12 +43,12 @@
                 case rShp: out = mmx::shaperName(v); return true;
                 case rDir: out = v ? "Bipolar" : "Unipolar"; return true;
                 case rAmt: case rMin: case rMax: case rVamt: case rSamt: out = std::to_string(v); return true;
-                case rLine1: { std::lock_guard<std::mutex> l(textM_); out = mxL1_[r]; return true; }
-                case rLine2: case rTgtStep: { std::lock_guard<std::mutex> l(textM_); out = mxL2_[r]; return true; }
+                case rLine1: { std::lock_guard<std::mutex> l(mxTextMutex()); out = mxL1_[r]; return true; }
+                case rLine2: case rTgtStep: { std::lock_guard<std::mutex> l(mxTextMutex()); out = mxL2_[r]; return true; }
                 default: return false;
             }
         }
-        std::lock_guard<std::mutex> l(textM_);
+        std::lock_guard<std::mutex> l(mxTextMutex());
         if (f == mxPkTitle) { out = pkTitle_; return true; }
         if (f >= mxPkRow0 && f < mxPkRow0 + kMxPkRows) { out = pkRowText_[f - mxPkRow0]; return true; }
         return false;
