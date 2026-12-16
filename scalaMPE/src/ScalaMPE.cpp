@@ -1527,7 +1527,6 @@ private:
         { std::lock_guard<std::mutex> l(textMutex_); if (f == v) return; f = v; }
         textNotify(idx);
     }
-    std::mutex& mxTextMutex() { return textMutex_; }
     void rowsChanged() { ++rowsGen_; }
     mmx::RowCfg mxCfg(int row)
     {
@@ -1548,6 +1547,7 @@ private:
         if (std::abs(mx - maxOf(row)) > kValMax / 200) { if (park) parkMax_[row / 2].store(mx); else echo(maxIdx(row), (float)mx); }
         slotDirty_[row] = textsDirty_ = true;
     }
+    bool mxTargetOn(int row) { std::lock_guard<std::mutex> l(textMutex_); return slots_[(size_t)row].on(); }
     bool mxTarget(int row, std::string& l1, std::string& l2)
     {
         std::lock_guard<std::mutex> l(textMutex_);

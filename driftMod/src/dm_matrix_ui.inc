@@ -23,6 +23,7 @@
     // ---- the hooks of common/matrix_ui.inc: driftMod's rows are its 32 slots (slots_, slotM_) ----
     mmx::RowCfg mxCfg(int row) { std::lock_guard<std::mutex> l(slotM_); return slots_[(size_t)row].c; }
     void mxSetCfg(int row, const mmx::RowCfg& c) { std::lock_guard<std::mutex> l(slotM_); slots_[(size_t)row].c = c; }
+    bool mxTargetOn(int row) { std::lock_guard<std::mutex> l(slotM_); return slots_[(size_t)row].t.on(); }
     bool mxTarget(int row, std::string& l1, std::string& l2)
     {
         std::lock_guard<std::mutex> l(slotM_);
@@ -47,7 +48,6 @@
     }
     static int mxSrcGroupOf(int v) { return v <= 0 ? 0 : (v <= kM ? 1 : (v <= kEnv ? 2 : 3)); }
     static const char* mxSrcGroupTitle(int g) { static const char* t[4] = {"", "MSEGS", "ENVELOPES", "LFOS"}; return t[g & 3]; }
-    std::mutex& mxTextMutex() { return textM_; }
     void mxOpenPanel(int row) { openPanel(row); }
     bool mxPanelOpen() { return getBool(up(uAsOpen)); }
     void rowsChanged() { ++rowsGen_; slotTextDirty_ = true; }

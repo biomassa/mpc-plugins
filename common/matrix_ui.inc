@@ -14,21 +14,23 @@
 // The plugin provides (the hooks):
 //   mmx::RowCfg mxCfg(int row);  void mxSetCfg(int row, const mmx::RowCfg& c);   the row store (any thread-safety
 //                                                                                    is the plugin's)
-//   bool mxTarget(int row, std::string& line1, std::string& line2);              true when the row has a target
+//   bool mxTargetOn(int row);                                                     the row has a target (any thread)
+//   bool mxTarget(int row, std::string& line1, std::string& line2);              its two lines (formatValue's thread)
 //   const char* mxSrcName(int v);                                                 SOURCE / VIA names (0 = "None")
 //   int mxSrcItems(int group, MxPkItem* it, int max);                             the SOURCE tree: group 0 the top,
 //   int mxSrcGroupOf(int v);  const char* mxSrcGroupTitle(int group);             >0 a group (items with group > 0
 //                                                                                    open that group)
 //   void mxOpenPanel(int row);  bool mxPanelOpen();  void mxPanelKnobs(int r);    the target panel
 //   void mxStepTarget(int row, int dir);                                          Q-Link 15
-// and the usual helpers: getNormalised / getInt / getBool, echo / echoNorm / setDisp / setDispN, setText, changed,
-// textNotify, lastSeen_[], and std::mutex& mxTextMutex() (the mutex of the texts formatValue reads).
+// and the usual helpers: getNormalised / getInt / getBool, echo / echoNorm / setDisp / setDispN, changed, textNotify,
+// lastSeen_[].
 //
-// Cost: a pass reads ~70 parameters and does nothing else unless one moved; no allocation in a quiet pass.
+// Real time: a pass allocates nothing and takes no lock of its own: every text (row lines, picker title and rows) is
+// made when the host asks for it (mxText, from formatValue) out of plain state, so the pass can run on an audio thread
+// (scalaSeq, percSeq) as well as on a control thread. Cost: a pass reads ~70 parameters unless one moved.
 
     struct MxPkItem { int value; int group; const char* text; };   // group > 0: an arrow into that group
     static constexpr int kMxPkMax = 40;                              // the most items one picker list shows
-    std::string mxL1_[mmx::kRowsShown], mxL2_[mmx::kRowsShown], pkTitle_, pkRowText_[kMxPkRows];
 
     // the texts of the MATRIX mirrors and picker (formatValue; f = index - kMx0). False: not a shared MATRIX field.
     bool mxText(int f, int v, std::string& out)
@@ -43,14 +45,31 @@
                 case rShp: out = mmx::shaperName(v); return true;
                 case rDir: out = v ? "Bipolar" : "Unipolar"; return true;
                 case rAmt: case rMin: case rMax: case rVamt: case rSamt: out = std::to_string(v); return true;
-                case rLine1: { std::lock_guard<std::mutex> l(mxTextMutex()); out = mxL1_[r]; return true; }
-                case rLine2: case rTgtStep: { std::lock_guard<std::mutex> l(mxTextMutex()); out = mxL2_[r]; return true; }
+                case rLine1: case rLine2: case rTgtStep:
+                {
+                    std::string l1, l2;
+                    if (!mxTarget(rowOfShown(r), l1, l2)) { l1.clear(); l2 = "None"; }
+                    out = k == rLine1 ? l1 : l2;
+                    return true;
+                }
                 default: return false;
             }
         }
-        std::lock_guard<std::mutex> l(mxTextMutex());
-        if (f == mxPkTitle) { out = pkTitle_; return true; }
-        if (f >= mxPkRow0 && f < mxPkRow0 + kMxPkRows) { out = pkRowText_[f - mxPkRow0]; return true; }
+        const int kind = pkKindA_.load(std::memory_order_relaxed), group = pkGroupA_.load(std::memory_order_relaxed);
+        if (f == mxPkTitle)
+        {
+            static const char* kinds[4] = {"", "SOURCE", "VIA SOURCE", "SHAPER"};
+            out = kind && group ? std::string(mxSrcGroupTitle(group))
+                                : "MOD " + std::to_string(pkRowA_.load(std::memory_order_relaxed) + 1) + " " + kinds[kind & 3];
+            return true;
+        }
+        if (f >= mxPkRow0 && f < mxPkRow0 + kMxPkRows)
+        {
+            MxPkItem it[kMxPkMax];
+            const int n = pkItemsOf(kind, group, it), e = pkScrollA_.load(std::memory_order_relaxed) + f - mxPkRow0;
+            out = kind && e >= 0 && e < n ? it[e].text : "";
+            return true;
+        }
         return false;
     }
 
@@ -68,12 +87,8 @@
         echo(mxr(r, rVia), c.via); echo(mxr(r, rVamt), (float)std::lround(c.vamt * 100.0f));
         echo(mxr(r, rShp), c.shp); echo(mxr(r, rSamt), (float)std::lround(c.samt * 100.0f));
         echoNorm(mxr(r, rTgtStep), 0.5f);
-        std::string l1, l2;
-        const bool on = mxTarget(j, l1, l2);
-        setDisp(mxr(r, rTgtOn), on ? 1.0f : 0.0f);
-        setText(mxL1_[r], on ? l1 : std::string(), mxr(r, rLine1));
-        setText(mxL2_[r], on ? l2 : std::string("None"), mxr(r, rLine2));
-        textNotify(mxr(r, rTgtStep));
+        setDisp(mxr(r, rTgtOn), mxTargetOn(j) ? 1.0f : 0.0f);
+        textNotify(mxr(r, rLine1)); textNotify(mxr(r, rLine2)); textNotify(mxr(r, rTgtStep));
     }
     // a mirror turned / touched: the row takes it
     void rowFromMirrors(int r)
@@ -129,13 +144,15 @@
 
     // ---- the SOURCE / VIA SOURCE / SHAPER picker (as the MPC's side panel; a finger list) ----
     int pkRow_ = 0, pkKind_ = 0, pkGroup_ = 0;   // kind 1 SOURCE, 2 VIA SOURCE, 3 SHAPER; group 0 the top
+    std::atomic<int> pkRowA_{0}, pkKindA_{0}, pkGroupA_{0}, pkScrollA_{0};   // their copies for the texts (formatValue)
     bool pkDirty_ = false;
     flist::List pkL_;
-    int pkItems(MxPkItem* it)
+    int pkItemsOf(int kind, int group, MxPkItem* it)
     {
-        if (pkKind_ == 3) { int n = 0; for (int v = 0; v < mmx::kShapers; ++v) it[n++] = {v, 0, mmx::shaperName(v)}; return n; }
-        return mxSrcItems(pkGroup_, it, kMxPkMax);
+        if (kind == 3) { int n = 0; for (int v = 0; v < mmx::kShapers; ++v) it[n++] = {v, 0, mmx::shaperName(v)}; return n; }
+        return mxSrcItems(group, it, kMxPkMax);
     }
+    int pkItems(MxPkItem* it) { return pkItemsOf(pkKind_, pkGroup_, it); }
     int pkValue()
     {
         const mmx::RowCfg c = mxCfg(pkRow_);
@@ -188,15 +205,15 @@
         pkDirty_ = false;
         MxPkItem it[kMxPkMax];
         const int n = pkItems(it), v = pkValue(), g = pkGroupOf(v);
-        static const char* kinds[4] = {"", "SOURCE", "VIA SOURCE", "SHAPER"};
-        setText(pkTitle_, pkGroup_ ? std::string(mxSrcGroupTitle(pkGroup_)) : "MOD " + std::to_string(pkRow_ + 1) + " " + kinds[pkKind_],
-                mx(mxPkTitle));
+        pkRowA_.store(pkRow_, std::memory_order_relaxed); pkKindA_.store(pkKind_, std::memory_order_relaxed);
+        pkGroupA_.store(pkGroup_, std::memory_order_relaxed); pkScrollA_.store(pkL_.scroll, std::memory_order_relaxed);
+        textNotify(mx(mxPkTitle));
         setDisp(mx(mxPkBackOn), pkGroup_ ? 1.0f : 0.0f);
         for (int r = 0; r < kMxPkRows; ++r)
         {
             const int e = pkL_.scroll + r;
             const bool has = e < n;
-            setText(pkRowText_[r], has ? it[e].text : "", mx(mxPkRow0 + r));
+            textNotify(mx(mxPkRow0 + r));
             const bool cur = has && ((it[e].group == 0 && it[e].value == v) || (it[e].group > 0 && it[e].group == g));
             setDisp(mx(mxPkSel0 + r), cur ? 1.0f : 0.0f);
             setDisp(mx(mxPkArrow0 + r), has && it[e].group > 0 ? 1.0f : 0.0f);

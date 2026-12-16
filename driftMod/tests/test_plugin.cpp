@@ -53,6 +53,7 @@ static int f_pname3(int id, char* o, int ol, int*, int*)
 }
 static PbApi g_api = {3, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_pname3};
 
+static std::string mxt(DriftMod& p, int i) { std::string s; p.formatValue(i, p.get(i), s); return s; }
 static void ticks(DriftMod& p, int n) { static int t = 0; for (int k = 0; k < n; ++k) p.ctlTick(++t); }
 // MATRIX (user 2026-12-16/17): a double tap on shown row r's TARGET cell toggles its open parameter
 static void openRow(DriftMod& p, int r) { p.set(mxr(r, rOpenTgt), p.getBool(mxr(r, rOpenTgt)) ? 0.0f : 1.0f); ticks(p, 1); }
@@ -334,7 +335,7 @@ int main()
     CHECK(s.line1 == "1 percSeq" && s.line2 == "Max Steps", "row target text lines");
     CHECK(p.getBool(up(uCentreOn)), "a target: CENTRE shown");
     ticks(p, 1);
-    CHECK(p.mxL1_[0] == "1 percSeq" && p.mxL2_[0] == "Max Steps" && p.getBool(mxr(0, rTgtOn)), "(4) the TARGET cell shows the two lines");
+    CHECK(mxt(p, mxr(0, rLine1)) == "1 percSeq" && mxt(p, mxr(0, rLine2)) == "Max Steps" && p.getBool(mxr(0, rTgtOn)), "(4) the TARGET cell shows the two lines");
     p.set(up(uAsOpen), 0); ticks(p, 1);
     p.set(mxr(0, rSrc), 1 + kEnv + 2); p.set(mxr(0, rAmt), 50); ticks(p, 1);   // SOURCE LFO 3 (0 None, MSEG 1-8, ENV 1-4, LFO 1-4)
     CHECK(p.slotOf(0).c.src == 1 + kEnv + 2 && near(p.slotOf(0).c.amt, 0.5), "(4) the mirrors write row 1");
@@ -524,16 +525,16 @@ int main()
         t.setNormalised(mxr(0, rTgtStep), 0.4f); ticks(t, 1);
         CHECK(t.slotOf(0).t.id == 4096, "(5) Q-Link 15 down: back to Swing");
         t.set(mxr(0, rOpenSrc), 1); ticks(t, 1);
-        CHECK(t.getInt(mx(mxPkOpen)) == 1 && t.pkTitle_ == "MOD 1 SOURCE" && t.pkRowText_[1] == "MSEGs" && t.getBool(mx(mxPkArrow0 + 1)) && t.getBool(mx(mxPkTick0)),
+        CHECK(t.getInt(mx(mxPkOpen)) == 1 && mxt(t, mx(mxPkTitle)) == "MOD 1 SOURCE" && mxt(t, mx(mxPkRow0 + 1)) == "MSEGs" && t.getBool(mx(mxPkArrow0 + 1)) && t.getBool(mx(mxPkTick0)),
               "(4) SOURCE picker: MOD 1 SOURCE, groups with arrows, the tick on None");
         const float PH = flist::padHeight(kMxPkRows, kMxPkPitch);
         auto pkY = [&](int r) { return 1.0f - (r * kMxPkPitch + 20) / PH; };
         touchAbs(t, mx(mxPkTX), mx(mxPkTY), {{0.5f, pkY(3)}, {0.0f, 0.0f}});   // LFOs
-        CHECK(t.pkTitle_ == "LFOS" && t.getBool(mx(mxPkBackOn)) && t.pkRowText_[1] == "LFO 2", "(4) the LFOs group, a back arrow");
+        CHECK(mxt(t, mx(mxPkTitle)) == "LFOS" && t.getBool(mx(mxPkBackOn)) && mxt(t, mx(mxPkRow0 + 1)) == "LFO 2", "(4) the LFOs group, a back arrow");
         touchAbs(t, mx(mxPkTX), mx(mxPkTY), {{0.5f, pkY(1)}, {0.0f, 0.0f}});   // LFO 2
         CHECK(t.slotOf(0).c.src == 1 + kEnv + 1 && t.getInt(mx(mxPkOpen)) == 0, "(4) a pick sets SOURCE = LFO 2 and closes the picker");
         t.set(mxr(0, rOpenShp), 1); ticks(t, 1);
-        CHECK(t.pkRowText_[5] == "Square Root" && t.pkRowText_[0] == "Linear", "(4) SHAPER picker: 6 rows from Linear");
+        CHECK(mxt(t, mx(mxPkRow0 + 5)) == "Square Root" && mxt(t, mx(mxPkRow0)) == "Linear", "(4) SHAPER picker: 6 rows from Linear");
         touchAbs(t, mx(mxPkTX), mx(mxPkTY), {{0.5f, pkY(4)}, {0.0f, 0.0f}});   // Inv Cubic
         CHECK(t.slotOf(0).c.shp == dmx::kInvCubic, "(4) SHAPER picker: Inv Cubic");
     }
