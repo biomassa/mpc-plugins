@@ -5,14 +5,32 @@
     {
       "name": "CV",
       "controls": [
-        "empty", "empty", "empty", "empty",
-        "empty", "empty", "empty", "empty",
         "empty",
-        { "param": "Base Note", "widget": "fader" },
-        { "param": "Bend Range", "widget": "fader" },
         "empty",
-        "empty", "empty", "empty", "empty"
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Base Note",
+          "widget": "fader"
+        },
+        {
+          "param": "Bend Range",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
       ]
     }
-  ]
+  ],
+  "style": {
+    "muted": "ffb8b8bc"
+  }
 }

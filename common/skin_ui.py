@@ -27,6 +27,7 @@ ON_C, OFF_C, DARK_C, PANEL_C = (0xd9, 0xa6, 0x4d), (0x3a, 0x3a, 0x3c), (0x1e, 0x
 NAME_PX, VALUE_PX = 34, 38               # names (grey) and values (white) of faders, switches, lists, step controls
 HEAD_Y, HEAD_H = 4, 44                   # the name / value line at the top of a slot
 BODY_Y = 52                              # the control under it (fader strip, pads, field, < value >)
+FADER_H = 36                             # the generated fader strip's thickness (set by short_fader_definition)
 PAD_PX, PAD2_PX = 26, 22                 # captions of 1-row and 2-row list pads (pictures)
 OPT_PX, TITLE_PX = 28, 34                # pop-up list options (pictures) and the pop-up title
 ARROW_PX = 34                            # < and > of the step controls (pictures)
@@ -104,7 +105,7 @@ def _header(prefix, pidx, k, value=True, title=None):
     x, y = slot_xy(k)
     nh = f"WithName[{title}]/Parameter {pidx}" if title else f"Parameter {pidx}"
     # 1.2 sizes: name 34, value 38, each in a full-width box (name left, value right), so nothing is clipped
-    out = [_label(f"{prefix}_name", nh, "Name", f"{x + 15} {y + HEAD_Y} 248 {HEAD_H}", NAME_PX, "ff6a6a6c",
+    out = [_label(f"{prefix}_name", nh, "Name", f"{x + 15} {y + HEAD_Y} 248 {HEAD_H}", NAME_PX, "ffb8b8bc",
                   "left verticallyCentred")]
     if value:
         out.append(_label(f"{prefix}_value", f"Parameter {pidx}", "Value", f"{x + 15} {y + HEAD_Y} 248 {HEAD_H}", VALUE_PX,
@@ -170,14 +171,16 @@ class Lists:
         w = (248 - gap * (per - 1)) // per
         h = 44 if rows == 1 else (TALL_PAD_H if tall else 26)
         out = _header(prefix, pidx, k, value=False, title=title)
+        # one caption size for the whole row (user 2026-12-16: no mixed sizes in a selector): the largest size at which
+        # every caption fits its pad (2026-11-28: a caption that is cut off shrinks, e.g. ASSIGN "Row Pad")
+        px = PAD_PX if rows == 1 else PAD2_PX
+        while px > 14 and any(_text_w(c, px) > w for c in choices):
+            px -= 1
         for i, c in enumerate(choices):
             r, col = divmod(i, per)
             lit = on_colours[i] if on_colours else ON_C
             tag = "" if lit == ON_C else "_%02x%02x%02x" % lit
             bx, by = x + 15 + col * (w + gap), (y + 50 + r * (h + 4)) if tall else (y + BODY_Y + r * (h + 2))
-            px = PAD_PX if rows == 1 else PAD2_PX
-            while px > 14 and _text_w(c, px) > w:   # 2026-11-28: shrink a caption that is cut off (ASSIGN "Row Pad")
-                px -= 1
             on = self._img(f"pad_{w}x{h}_{i}_{c}_on{tag}".replace("/", "-").replace(" ", "_"), w, h, c, lit, DARK_C, px)
             off = self._img(f"pad_{w}x{h}_{i}_{c}_off".replace("/", "-").replace(" ", "_"), w, h, c, OFF_C, (0xe4, 0xe4, 0xe6), px)
             out.append(_button(f"{prefix}_{i}", f"Parameter {pidx}", on, off, i, n, f"{bx} {by} {w} {h}"))
@@ -191,7 +194,7 @@ class Lists:
         box = self._img("field_box", 248, 44, "", PANEL_C, (0, 0, 0), border=(0x6a, 0x6a, 0x6c))
         clear = self._img("clear", 278, 107, "", None, (0, 0, 0))
         out = _header(prefix, pidx, k, value=False, title=title)
-        out.append(_entry(f"{prefix}_box", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": box},
+        out.append(_entry(f"{prefix}_box", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": (box or "Invalid")},
                           f"{x + 15} {y + BODY_Y} 248 44"))
         out.append(_label(f"{prefix}_choice", f"Parameter {pidx}", "Value", f"{x + 15} {y + BODY_Y} 248 44", VALUE_PX, "ffffffff",
                           "horizontallyCentred verticallyCentred"))
@@ -300,7 +303,11 @@ def enlarge_kit(head):
         j = text.find('"key": "', i + 10)
         return i, (j if j > 0 else len(text))
     def sub_label(seg, height, rect, new_h, new_rect, just=None):
-        pat = _re.compile(r'("height": )' + _re.escape(height) + r'(.*?"justification": ")([^"]*)(".*?"bounds": ")' + _re.escape(rect) + '"',
+        # rect: one bounds string, or a tuple of them (the SDK generator's positions differ by version: SDK 1.2 moved the
+        # fader name and value from y 8 to y 6)
+        rects = rect if isinstance(rect, tuple) else (rect,)
+        alt = "|".join(_re.escape(r) for r in rects)
+        pat = _re.compile(r'("height": )' + _re.escape(height) + r'(.*?"justification": ")([^"]*)(".*?"bounds": ")(?:' + alt + ')"',
                           _re.S)
         m = pat.search(seg)
         assert m, (height, rect)
@@ -311,8 +318,8 @@ def enlarge_kit(head):
             continue
         i, j = block(head, key)
         seg = head[i:j]
-        seg = sub_label(seg, "24.0", "15 8 135 34", f"{NAME_PX}.0", f"15 {HEAD_Y} 248 {HEAD_H}", "left verticallyCentred")
-        seg = sub_label(seg, "26.0", "150 8 113 34", f"{VALUE_PX}.0", f"15 {HEAD_Y} 248 {HEAD_H}", "right verticallyCentred")
+        seg = sub_label(seg, "24.0", ("15 8 135 34", "15 6 135 34"), f"{NAME_PX}.0", f"15 {HEAD_Y} 248 {HEAD_H}", "left verticallyCentred")
+        seg = sub_label(seg, "26.0", ("150 8 113 34", "150 6 113 34"), f"{VALUE_PX}.0", f"15 {HEAD_Y} 248 {HEAD_H}", "right verticallyCentred")
         head = head[:i] + seg + head[j:]
     if '"key": "toggle"' in head:
         i, j = block(head, "toggle")
@@ -397,8 +404,13 @@ def short_fader_definition(head, width):
         j += 1
     block = head[start:j + 1]
     short = block.replace(key, '"key": "faderUniShort"').replace('"fader_h_uni.png"', '"fader_h_uni_short.png"')
-    short = short.replace('"bounds": "15 54 248 36"', f'"bounds": "15 54 {width} 36"')
-    assert short.count("fader_h_uni_short.png") == 1 and short.count(f"15 54 {width} 36") == 1
+    # the strip's bounds as the SDK generator wrote them (1.1: 15 54 248 36; 1.2: 15 50 248 48); its thickness is kept
+    # in FADER_H for the short strip picture
+    m = re.search(r'("fader_h_uni_short\.png".*?"bounds": "15 \d+ )248 (\d+)"', short, re.S)
+    assert m and short.count("fader_h_uni_short.png") == 1
+    global FADER_H
+    FADER_H = int(m.group(2))
+    short = short[:m.start()] + m.group(1) + f'{width} {FADER_H}"' + short[m.end():]
     return head[:j + 1] + ",\n" + short + head[j + 1:]
 
 
@@ -407,7 +419,7 @@ def xypad(name, xh, yh, img, rect, visible_when=None):
 
 
 def finger_list(tag, header, rows_p, sel_p, tx_p, bar_p, x, y_head, y0, w, rows, none_img, bar_imgs, vis=None,
-                head_px=24, head_colour="ff8a8885"):
+                head_px=24, head_colour="ffb8b8bc"):
     """A finger-scrolled list (first built for percSeq's ASSIGN page; logic in common/finger_list.h).
     rows_p / sel_p: parameter index of row 0's text / picked flag (consecutive); tx_p: touch X (Y = tx_p + 1);
     bar_p: position bar piece 0 X (then Y, then piece 1 X ...). Rows are 52 px at a 56 px pitch, 34 px text; the
@@ -422,11 +434,11 @@ def finger_list(tag, header, rows_p, sel_p, tx_p, bar_p, x, y_head, y0, w, rows,
     for r in range(rows):
         y = y0 + r * PITCH
         sel = f"IndexedEnabling/1/2/Parameter {sel_p + r}"
-        out.append(_entry(f"{tag}_bg{r}", "Image", {"version": 2, "imageType": "Regular", "colour": "ff242426", "image": ""},
+        out.append(_entry(f"{tag}_bg{r}", "Image", {"version": 2, "imageType": "Regular", "colour": "ff242426", "image": "Invalid"},
                           f"{x} {y} {w} {ROWH}", V or None))
         out.append(_label(f"{tag}_row{r}", f"Parameter {rows_p + r}", "Value", f"{x + 10} {y} {w - 14} {ROWH}", 34, "ffffffff",
                           "left verticallyCentred", V or None))
-        out.append(_entry(f"{tag}_hi{r}", "Image", {"version": 2, "imageType": "Regular", "colour": "ffd9a64d", "image": ""},
+        out.append(_entry(f"{tag}_hi{r}", "Image", {"version": 2, "imageType": "Regular", "colour": "ffd9a64d", "image": "Invalid"},
                           f"{x} {y} {w} {ROWH}", V + [sel]))
         out.append(_label(f"{tag}_rowd{r}", f"Parameter {rows_p + r}", "Value", f"{x + 10} {y} {w - 14} {ROWH}", 34, "ff1e1d1e",
                           "left verticallyCentred", V + [sel]))

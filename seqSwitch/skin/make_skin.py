@@ -66,9 +66,12 @@ def main():
 
         e = []
         # header strip
-        e.append(skin_ui._label("timing_name", "Invalid", "Text", f"{X0} {HEAD_Y} 120 {HEAD_H}", 30, TEXT_GREY,
+        # a Text label needs a valid handle or it draws nothing (SDK 1.2 ui-reference 6.3; measured on the MPC
+        # 2026-12-15): Data, mapped to Parameter 0
+        e.append(skin_ui._label("timing_name", "Data", "Text", f"{X0} {HEAD_Y} 120 {HEAD_H}", 30, TEXT_GREY,
                                 "left verticallyCentred"))
         e[-1]["componentData"]["data"]["text"] = "TIMING"
+        e[-1]["handle remapping"]["map"] = [{"key": "Data", "value": "Parameter 0"}]
         for i, cap in enumerate(["AT ONCE", "NEXT BAR"]):
             on = img(f"t{i}_on", TB_W, HEAD_H, cap, AMBER, DARK, skin_ui.PAD_PX)
             off = img(f"t{i}_off", TB_W, HEAD_H, cap, GREY, LIGHT, skin_ui.PAD_PX)

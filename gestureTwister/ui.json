@@ -1,8 +1,17 @@
 {
   "kit": "mpc-red",
   "pages": [
-    { "name": "KNOBS", "controls": [] },
-    { "name": "SETUP", "controls": [] }
+    {
+      "name": "KNOBS",
+      "controls": []
+    },
+    {
+      "name": "SETUP",
+      "controls": []
+    }
   ],
-  "style": { "background": "ff1e1d1e" }
+  "style": {
+    "background": "ff1e1d1e",
+    "muted": "ffb8b8bc"
+  }
 }

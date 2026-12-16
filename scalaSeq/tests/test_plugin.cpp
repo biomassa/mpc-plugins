@@ -3,6 +3,7 @@
 #define SCALASEQ_TEST 1
 #define private public   // 3.2.0: the SCALE list tests read the list state
 #define SEQBUS_NAME "/blackdingus-seqbus-test-ssq"
+#include <thread>
 #include "../src/ScalaSeq.cpp"
 #undef private
 
@@ -86,8 +87,20 @@ static int f_name(int id, char* o, int n, int* lo, int* hi)
     if (id == 514) { std::snprintf(o, n, "Filter Cutoff"); return 0; }
     if (id == 513) { std::snprintf(o, n, "Tuning"); return 0; }
     if (id == 1417) { std::snprintf(o, n, "CV Out 1"); return 0; }
+    if (id == 1096) { std::snprintf(o, n, "Velocity to Start"); return 0; }   // 2026-12-16: an instrument parameter off the table
+    if (id >= 3001 && id <= 3008) { std::snprintf(o, n, "Layer %d Play Offset", id - 3000); return 0; }   // a second layer family
     return -1;
 }
+// API 6 (user 2026-12-16): the flags of the small registry: pad table ids listed + instrument, layer ids instrument + layer
+static int f_flags(int id)
+{
+    if (id == 513 || id == 514 || id == 518 || id == 1096) return PB_PF_LISTED | PB_PF_INSTRUMENT;
+    if (id == 1417) return PB_PF_LISTED;
+    char nm[64];
+    if (f_name(id, nm, sizeof nm, nullptr, nullptr) == 0 && std::strncmp(nm, "Layer ", 6) == 0) return PB_PF_INSTRUMENT | PB_PF_LAYER;
+    return -1;
+}
+
 static int learnT = 0, learnI = 0, learnId = 0;   // 2026-11-29: if set, the next LEARN returns this move
 static int f_pcount(int t) { return t == 2 ? 3 : -1; }
 static int f_pname(int t, int i, char* o, int n) { if (t != 2) return -1; std::snprintf(o, n, "P%d", i); return 0; }
@@ -116,7 +129,12 @@ static int f_wpoll(int* t, int* in, int* id, float* v)
 }
 static void f_wend() {}
 static int f_pauto(int, int) { return -1; }   // API 4: unknown (the list shows every parameter, as before)
-static const PbApi api = {PB_API_VERSION, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_name, f_pauto};
+static int f_tget(double* b) { *b = 120.0; return 0; }   // API 5 (not used by percSeq)
+static int f_tset(float) { return 1; }
+static int f_seq() { return 0; }
+static int f_stempo(int, float* b) { *b = 120.0f; return 0; }
+static const PbApi api = {PB_API_VERSION, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_name, f_pauto,
+                          f_tget, f_tset, f_seq, f_stempo, f_flags};
 }
 
 static Target fixedT(int track, int inst, int id) { Target t; t.mode = 1; t.track = (int8_t)track; t.inst = (int16_t)inst; t.id = (int16_t)id; return t; }
@@ -732,6 +750,144 @@ int main()
         CHECK((int)std::lround(q.get(kSequence)) == 2, "the Sequence knob shows 2");
         seqbus::unmap(b);
     }
+    // ---- BITS page (user 2026-12-15): bar-line switch from a bit button / the Bit knob, the display, PASTE / CLEAR
+    {
+        shm_unlink(SEQBUS_NAME);
+        ScalaSeq q;
+        q.internalSetSampleRate(48000); q.internalSetBlockSize(64); q.internalResume();
+        seqbus::Bus* b = nullptr;
+        for (int i = 0; i < 100 && !b; ++i) { waitWorker(); b = seqbus::open(); }
+        bool joined = false;
+        for (int i = 0; i < 50 && !joined; ++i) { block(q, {}); waitWorker(); joined = seqbus::count(b, seqbus::nowNs(), 1000000000LL) == 1; }
+        const double spq = 120.0 / 60.0 / 48000.0;
+        double ppq = 0;
+        auto playTo = [&](double end) { while (ppq < end - 1e-9) { block(q, {}, ppq); ppq += 64 * spq; } };
+        auto stopQ = [&]() { block(q, {}); block(q, {}); ppq = 0; };
+        auto pick = [&](int n) { q.set(kBitPick, (float)n); };
+        auto firstOf = [&](int seq) { for (auto& t : q.testSteps_) if (t.seq == seq) return t; return ScalaSeq::TestStep{-1, -1, -1}; };
+        { Sequence& s1 = q.testModel().seqs[1]; s1.rStart = 2; Sequence& s0 = q.testModel().seqs[0]; s0.steps = 6; s0.rEnd = 5; q.internalResume(); }   // bit 1 loops 1.5 quarters: its loop end is not a bar line
+        // a bit button while playing: edited at once; plays from the next bar line (ppq 4) at its Range Start
+        q.testSteps_.clear();
+        playTo(1.0);
+        pick(2);
+        playTo(1.5);
+        CHECK(q.getInt(kSequence) == 2, "BITS: the Bit knob shows the tapped bit (%d)", q.getInt(kSequence));
+        CHECK(q.testEdSeq() == 1 && q.testEngSeq() == 0 && q.getInt(kBitCur) == 0 && q.getInt(kBitWait) == 2 && q.getInt(kBitPick) == 0,
+              "BITS: a bit button edits bit 2 at once; bit 1 amber, bit 2 blue: %d %d %d", q.testEdSeq(), q.getInt(kBitCur), q.getInt(kBitWait));
+        playTo(4.5);
+        {
+            const int64_t base = q.testSteps_.empty() ? 0 : q.testSteps_[0].sample;
+            const ScalaSeq::TestStep t = firstOf(1);
+            CHECK(t.sample - base == 96000 && t.step == 2 && q.getInt(kBitCur) == 1 && q.getInt(kBitWait) == 0,
+                  "BITS: bit 2 starts at the bar line (sample %lld) at its Range Start (step %d)", (long long)(t.sample - base), t.step + 1);
+        }
+        stopQ();
+        // the Bit knob: the same (was: at the loop end)
+        { Sequence& s1 = q.testModel().seqs[1]; s1.steps = 6; s1.rEnd = 5; q.internalResume(); }   // bit 2 loops 1.5 quarters
+        q.testSteps_.clear();
+        playTo(1.0);
+        q.set(kSequence, 1);
+        playTo(4.5);
+        {
+            const int64_t base = q.testSteps_.empty() ? 0 : q.testSteps_[0].sample;
+            const ScalaSeq::TestStep t = firstOf(0);
+            CHECK(t.sample - base == 96000, "the Bit knob: bit 1 starts at the bar line (sample %lld)", (long long)(t.sample - base));
+        }
+        stopQ();
+        pick(1); block(q, {}); block(q, {});
+        CHECK(q.testEdSeq() == 0 && q.testEngSeq() == 0 && q.getInt(kBitCur) == 0 && q.getInt(kBitWait) == 0, "BITS: stopped, a bit button switches at once");
+        // a seqSwitch command that waits for its time shows blue
+        seqbus::Cmd c; c.writer = 7; c.kind = seqbus::kAt; c.seq = 2; c.ppq = 4.0; seqbus::post(b, c);
+        playTo(1.0);
+        CHECK(q.getInt(kBitWait) == 3 && q.getInt(kBitCur) == 0, "BITS: a seqSwitch command that waits: bit 3 blue: %d", q.getInt(kBitWait));
+        playTo(4.2);
+        CHECK(q.testEngSeq() == 2 && q.getInt(kBitCur) == 2 && q.getInt(kBitWait) == 0, "BITS: the seqSwitch command at its time: bit 3 amber");
+        stopQ();
+        pick(1); block(q, {}); block(q, {});
+        // PASTE mode while playing: the tapped bit gets the copy, no switch, nothing waits
+        { Sequence& s0 = q.testModel().seqs[0]; s0.count = 1; s0.notes[0] = Note(); s0.notes[0].st = 1; s0.steps = 4; s0.rEnd = 3; q.internalResume(); }
+        q.set(kSeqCopy, 1); block(q, {}); block(q, {});
+        { Sequence& s0 = q.testModel().seqs[0]; s0.steps = 16; s0.rEnd = 15; q.internalResume(); }
+        q.set(kSeqPaste, 1); block(q, {});
+        playTo(1.0);
+        pick(2);
+        playTo(4.5);
+        CHECK(q.testEngSeq() == 0 && q.testEdSeq() == 0 && q.getInt(kBitWait) == 0 && q.testModel().seqs[1].count == 1 && q.testModel().seqs[1].steps == 4,
+              "PASTE mode: bit 2 has the copy of bit 1, no switch");
+        stopQ();
+        // PASTE mode: the playing bit gets the copy (4 steps) and plays it at once
+        q.testSteps_.clear();
+        playTo(1.0);
+        pick(1);
+        const size_t n0 = q.testSteps_.size();
+        playTo(3.9);
+        int maxStep = -1;
+        for (size_t i = n0; i < q.testSteps_.size(); ++i) maxStep = std::max(maxStep, q.testSteps_[i].step);
+        CHECK(q.testEngSeq() == 0 && maxStep >= 0 && maxStep <= 3, "PASTE mode: the playing bit plays the copy (4 steps) at once: max step %d", maxStep + 1);
+        stopQ();
+        // PASTE mode on the playing bit while another bit waits: the playing bit changes at once, bit 2 still waits
+        { Sequence& s0 = q.testModel().seqs[0]; s0.steps = 16; s0.rEnd = 15; q.internalResume(); }
+        q.set(kSeqPaste, 0); block(q, {});
+        playTo(1.0);
+        pick(2);
+        playTo(1.25);
+        q.set(kSeqPaste, 1);
+        playTo(1.5);
+        pick(1);
+        const size_t n1 = q.testSteps_.size();
+        playTo(3.9);
+        int maxStep1 = -1;
+        for (size_t i = n1; i < q.testSteps_.size(); ++i) if (q.testSteps_[i].seq == 0) maxStep1 = std::max(maxStep1, q.testSteps_[i].step);
+        CHECK(q.testEngSeq() == 0 && q.testEdSeq() == 1 && q.getInt(kBitWait) == 2 && maxStep1 >= 0 && maxStep1 <= 3,
+              "PASTE mode on the amber bit while bit 2 waits: bit 1 plays the copy at once (max step %d), bit 2 still waits", maxStep1 + 1);
+        playTo(4.5);
+        CHECK(q.testEngSeq() == 1, "then bit 2 starts at the bar line");
+        stopQ();
+        q.set(kSeqPaste, 0); block(q, {}); pick(1); block(q, {}); block(q, {}); q.set(kSeqPaste, 1); block(q, {});
+        // CLEAR mode: switches PASTE mode off; the tapped bit becomes a new one, no switch
+        q.set(kSeqClear, 1); block(q, {}); block(q, {});
+        CHECK(q.getBool(kSeqClear) && !q.getBool(kSeqPaste), "CLEAR mode on switches PASTE mode off");
+        pick(2); block(q, {}); block(q, {});
+        CHECK(q.testModel().seqs[1].count == 0 && q.testModel().seqs[1].steps == 16 && q.testEdSeq() == 0, "CLEAR mode: bit 2 is new, no switch");
+        q.set(kSeqPaste, 1); block(q, {}); block(q, {});
+        CHECK(q.getBool(kSeqPaste) && !q.getBool(kSeqClear), "PASTE mode on switches CLEAR mode off");
+        {   // paste / clear feedback (user 2026-12-16): the tapped tile flashes for 1 s (Bit Flash: bit / bit + 32)
+            const auto ms = [&](int n) { for (int i = 0; i < n * 48 / 64 + 1; ++i) block(q, {}); };   // the plugin's clock is audio time
+            const bool modeP = q.getBool(kSeqPaste);
+            q.set(kSeqPaste, 0); block(q, {}); q.set(kSeqClear, 0); block(q, {});
+            ms(1200);   // an earlier tap's flash is over
+            CHECK(q.getInt(kBitFlash) == 0, "flash: none before the test (%d)", q.getInt(kBitFlash));
+            { std::lock_guard<std::mutex> l(g_clipMutex); g_clipHas = false; }   // an empty clipboard
+            q.set(kSeqPaste, 1); block(q, {});
+            q.set(kBitPick, 8); block(q, {}); block(q, {});
+            CHECK(q.getInt(kBitFlash) == 0, "flash: a PASTE with an empty clipboard does not flash (%d)", q.getInt(kBitFlash));
+            q.set(kSeqCopy, 1); block(q, {}); block(q, {});
+            q.set(kBitPick, 8); block(q, {}); block(q, {});
+            CHECK(q.getInt(kBitFlash) == 8, "flash: PASTE into bit 8 flashes lime (8): %d", q.getInt(kBitFlash));
+            ms(700); block(q, {});
+            CHECK(q.getInt(kBitFlash) == 8, "flash: still on after 0.7 s");
+            ms(500); block(q, {});
+            CHECK(q.getInt(kBitFlash) == 0, "flash: off after 1 s (%d)", q.getInt(kBitFlash));
+            q.set(kSeqClear, 1); block(q, {});
+            q.set(kBitPick, 9); block(q, {}); block(q, {});
+            CHECK(q.getInt(kBitFlash) == 9 + kSeqs, "flash: CLEAR of bit 9 flashes red (41): %d", q.getInt(kBitFlash));
+            q.set(kSeqClear, 0); block(q, {}); ms(1200); block(q, {});
+            CHECK(q.getInt(kBitFlash) == 0, "flash: the red flash is off after 1 s");
+            q.set(kBitFlash, 7); block(q, {});   // as a project saved during a flash brings it back
+            ms(500); block(q, {});
+            CHECK(q.getInt(kBitFlash) == 7, "flash: a flash from a project stays on at first");
+            ms(700); block(q, {});
+            CHECK(q.getInt(kBitFlash) == 0, "flash: ... and goes off 1 s after it was first seen");
+            q.set(kSeqPaste, modeP ? 1 : 0); block(q, {}); block(q, {});
+        }
+        // the modes come back as saved after a project load
+        const std::vector<uint8_t> st = q.internalSaveState();
+        q.set(kSeqPaste, 0); block(q, {});
+        q.internalLoadState(st.data(), st.size());
+        block(q, {}); block(q, {});
+        CHECK(q.getBool(kSeqPaste) && !q.getBool(kSeqClear), "after a load PASTE mode is on again, as saved");
+        seqbus::unmap(b);
+    }
     // ---- 2.5: an older project with Pad 1 Note in 45-91 moves it to 92
     {
         ScalaSeq q;
@@ -849,7 +1005,7 @@ int main()
         }
     }
 
-    // ---- COPY / PASTE / CLEAR of the edited sequence (PASTE and CLEAR: two touches), clipboard shared by instances
+    // ---- COPY of the edited sequence; PASTE / CLEAR modes + a bit button (user 2026-12-15), clipboard shared by instances
     {
         ScalaSeq u;
         u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
@@ -861,22 +1017,137 @@ int main()
         tap(u, kSeqCopy);
         CHECK(u.get(kSeqCopy) == 0, "COPY is set back to off");
         u.set(kSequence, 3); block(u, {}); block(u, {});
+        auto pick = [&](ScalaSeq& x, int n) { x.set(kBitPick, (float)n); block(x, {}); block(x, {}); };
         tap(u, kSeqPaste);
-        CHECK(u.testModel().seqs[2].count == 0, "PASTE: one touch only arms");
-        tap(u, kSeqPaste);
+        CHECK(u.testModel().seqs[2].count == 0 && u.getBool(kSeqPaste), "PASTE: a touch only switches PASTE mode on");
+        pick(u, 3);
         CHECK(u.testModel().seqs[2].count == 1 && u.testModel().seqs[2].lane[0].tgt.id == 40 && u.testModel().seqs[2].mode == 1,
               "PASTE: the sequence with all its data");
         ScalaSeq w;
         w.internalSetSampleRate(48000); w.internalSetBlockSize(64); w.internalResume();
         waitWorker(); block(w, {});
         w.set(kSequence, 5); block(w, {}); block(w, {});
-        tap(w, kSeqPaste); tap(w, kSeqPaste);
+        tap(w, kSeqPaste); pick(w, 5);
         CHECK(w.testModel().seqs[4].count == 1 && w.testModel().seqs[4].lane[0].tgt.id == 40, "PASTE in another instance");
-        tap(u, kSeqClear); tap(u, kSeqClear);
+        u.set(kSeqPaste, 0); block(u, {}); block(u, {});
+        pick(u, 3);   // no mode: edits bit 3
+        tap(u, kSeqCopy); tap(u, kSeqPaste); pick(u, 4); u.set(kSeqPaste, 0); block(u, {}); block(u, {});
+        CHECK(u.testModel().seqs[3].count == 1, "PASTE into bit 4 (setup for CLEAR)");
+        tap(u, kSeqClear); pick(u, 4);
+        CHECK(u.testModel().seqs[3].count == 0 && u.testModel().seqs[2].count == 1, "CLEAR mode: bit 4 is new, bit 3 is kept");
+        pick(u, 3);
         CHECK(u.testModel().seqs[2].count == 0 && !u.testModel().seqs[2].lane[0].tgt.on() && u.testModel().seqs[2].mode == 0
               && u.testModel().seqs[0].count == 1, "CLEAR: only the edited sequence, back to a new one");
     }
 
+
+    // ---- user 2026-12-16: LAYER lists (API 6 param_flags), the PARAM search, TRACK 4 rows
+    {
+        ScalaSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        u.testSetPb(&fakepb::api);
+        auto knob = [&](int i, float v) { u.set(i, v); block(u, {}); block(u, {}); };
+        auto settle = [&]() { for (int k = 0; k < 4; ++k) { waitWorker(); block(u, {}); } };
+        auto rowTxt = [&](int r) { std::string t; u.formatValue(prRowIdxT(r), 0, t); return t; };
+        auto vOf = [](float yTop, int rows) { const float ph = rows * 56.0f - 4 + 16; return (ph - yTop - 1) / (ph - 2); };
+        auto touchList = [&](int px, int rows, float yA)
+        {
+            u.set(px, 0.5f); u.set(px + 1, vOf(yA, rows)); block(u, {});
+            u.set(px, 0); block(u, {}); u.set(px + 1, 0); block(u, {}); block(u, {});
+        };
+        auto typeKey = [&](char c)   // a tap on the search keyboard's key for c (letters only)
+        {
+            const int i = (int)(std::strchr("QWERTYUIOPASDFGHJKLZXCVBNM", c) - "QWERTYUIOPASDFGHJKLZXCVBNM");
+            const skbd::KeyBox b = skbd::keyBox(i);
+            u.set(kKbdX, (b.x + b.w / 2.0f - skbd::kPadX) / skbd::kPadW);
+            u.set(kKbdY, 1.0f - (b.y + b.h / 2.0f - skbd::kPadY) / skbd::kPadH); block(u, {});
+            u.set(kKbdX, 0); block(u, {}); u.set(kKbdY, 0); block(u, {});
+        };
+        std::string txt;
+        knob(kAsPopulate, 1);
+        for (int k = 0; k < 40; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); u.formatValue(kAsTrack, 2, txt); if (txt == "2 drum") break; }
+        const Sequence& q = u.testModel().seqs[0];
+        knob(kAsSlot, 4);     // Lock 1
+        knob(kAsTarget, 5);   // A06
+        touchList(kLtTX, kTrRowsShown, 56 + 20);   // track 2 (drum)
+        settle();
+        // the lists by LAYER
+        CHECK(u.get(kLayerOn) == 1 && rowTxt(1) == "Tuning" && rowTxt(3) == "Level" && rowTxt(4) == "Velocity to Start",
+              "LAYER Pad: the pad list + the instrument parameters (%s, %s)", rowTxt(3).c_str(), rowTxt(4).c_str());
+        knob(kAsLayer, 2); settle();
+        u.formatValue(kAsLayer, u.get(kAsLayer), txt);
+        CHECK(txt == "Layer 2" && rowTxt(1) == "Level" && rowTxt(2) == "Play Offset" && rowTxt(3) == "", "LAYER 2: the layer families, names without \"Layer n\" (%s, %s)",
+              rowTxt(1).c_str(), rowTxt(2).c_str());
+        touchList(kLpTX, kPrRowsV, 2 * 56 + 20);   // Play Offset
+        settle();
+        u.formatValue(kLockName0, 0, txt);
+        CHECK(q.lockTgt[0].on() && q.lockTgt[0].inst == 5 && q.lockTgt[0].id == 3002 && txt == "2 drum A06: Layer 2 Play Offset",
+              "a Layer 2 pick: the layer-2 id (%d, %s)", q.lockTgt[0].id, txt.c_str());
+        knob(kAsLayer, 9); settle();
+        CHECK(q.lockTgt[0].id == (3001 | 0x4000) && rowTxt(2) == "Play Offset" && u.get(kPrSel0 + 2) == 1, "LAYER All Layers: the slot moves, its row amber (%d)", q.lockTgt[0].id);
+        knob(kAsTarget, 128); settle();
+        CHECK(u.get(kLayerOn) == 0, "TARGET Prog hides LAYER");
+        knob(kAsTarget, 5); knob(kAsLayer, 0); settle();
+        // the search: type L E V, then X (no match)
+        knob(kSrOpen, 1);
+        typeKey('L'); typeKey('E'); typeKey('V'); settle();
+        u.formatValue(kSrText, 0, txt);
+        CHECK(txt == "LEV" && u.get(kSrEmpty) == 0 && rowTxt(0) == "[none]" && rowTxt(1) == "Level" && rowTxt(2) == "",
+              "typing LEV keeps the names that contain it, any case (%s: %s / %s)", txt.c_str(), rowTxt(1).c_str(), rowTxt(2).c_str());
+        CHECK(u.get(kSrNoMatch) == 0, "a match: no \"no match\"");
+        typeKey('X'); settle(); block(u, {});
+        CHECK(rowTxt(1) == "" && u.get(kSrNoMatch) == 1, "LEVX matches nothing: an empty list and \"no match\" (%s)", rowTxt(1).c_str());
+        // closing the panel forgets the search
+        knob(kLockAs0 + 1, 1);
+        CHECK(u.get(kAsOpen) == 1, "the LOCK ASSIGN button opens the panel");
+        knob(kSrOpen, 1); typeKey('L'); typeKey('E'); typeKey('V'); typeKey('X'); settle();   // typed in the open panel
+        CHECK(u.get(kSrNoMatch) == 1, "the panel's search filters too");
+        knob(kAsOpen, 0); settle(); block(u, {});
+        u.formatValue(kSrText, 0, txt);
+        CHECK(txt.empty() && u.get(kSrEmpty) == 1 && u.get(kSrOpen) == 0 && u.get(kSrNoMatch) == 0 && rowTxt(1) == "Tuning",
+              "closing the panel clears the search and closes the keyboard (%s)", rowTxt(1).c_str());
+        // a PARAM touch before the worker rebuilt the list for a new browse picks nothing (bug found 2026-12-16)
+        knob(kAsSlot, 5);   // Lock 2, empty
+        touchList(kLtTX, kTrRowsShown, 2 * 56 + 20); settle();   // track 3 (plugin): its list is built
+        u.set(kAsTrack, 2); block(u, {});   // drum track; the list is still the plugin's
+        u.set(kLpTX, 0.5f); u.set(kLpTX + 1, vOf(56 + 20, kPrRowsV)); block(u, {});
+        u.set(kLpTX, 0); block(u, {}); u.set(kLpTX + 1, 0); block(u, {});
+        CHECK(!q.lockTgt[1].on(), "a touch on a list built for the last browse picks nothing (%d %d %d)", q.lockTgt[1].track, q.lockTgt[1].inst, q.lockTgt[1].id);
+        settle();
+        // opening a panel starts with an empty search (user 2026-12-16)
+        knob(kSrOpen, 1); typeKey('T'); settle();
+        knob(kLockAs0 + 2, 1); settle();
+        u.formatValue(kSrText, 0, txt);
+        CHECK(u.get(kAsOpen) == 1 && txt.empty() && u.get(kSrOpen) == 0 && rowTxt(1) == "Tuning" && rowTxt(2) == "Filter Cutoff", "a panel opens with an empty search (Pad list, unfiltered) (%s; open %g, kbd %g, rows %s / %s, layer %g)", txt.c_str(), u.get(kAsOpen), u.get(kSrOpen), rowTxt(1).c_str(), rowTxt(2).c_str(), u.get(kAsLayer));
+        knob(kAsOpen, 0);
+        // after a load (reset() on the next block, as the framework does) the keyboard is closed with no text
+        knob(kSrOpen, 1); typeKey('L'); knob(kKbdDig, 1);
+        {
+            const std::vector<uint8_t> st = u.internalSaveState();
+            ScalaSeq v;
+            v.internalSetSampleRate(48000); v.internalSetBlockSize(64); v.internalResume();
+            waitWorker(); block(v, {});
+            v.internalLoadState(st.data(), st.size()); v.reset(); block(v, {});
+            v.formatValue(kSrText, 0, txt);
+            CHECK(v.get(kSrOpen) == 0 && v.get(kSrEmpty) == 1 && v.get(kKbdDig) == 0 && txt.empty(),
+                  "after a load: keyboard closed, no text, SEARCH shown (%g %g %g '%s')", v.get(kSrOpen), v.get(kSrEmpty), v.get(kKbdDig), txt.c_str());
+        }
+        knob(kSrOpen, 0);
+        {   // a load into the same instance, then typing hides SEARCH (bug found 2026-12-16: a stale display cache)
+            knob(kSrOpen, 1); typeKey('L');
+            const std::vector<uint8_t> st = u.internalSaveState();
+            u.internalLoadState(st.data(), st.size()); u.reset(); block(u, {}); block(u, {});
+            knob(kSrOpen, 1); typeKey('E');
+            u.formatValue(kSrText, 0, txt);
+            CHECK(txt == "E" && u.get(kSrEmpty) == 0, "after a load, typing hides SEARCH ('%s', Search Empty %g)", txt.c_str(), u.get(kSrEmpty));
+            knob(kSrOpen, 0);
+        }
+        // TRACK shows 4 rows: 5 tracks scroll by one Q-Link step
+        u.set(kTrQS, 0.5f + 1.0f / 128); block(u, {}); block(u, {});
+        u.formatValue(kTrRow0, 0, txt);
+        CHECK(txt == "2 drum", "TRACK: 4 rows, so 5 tracks scroll (%s)", txt.c_str());
+    }
 
     // ---- direct-params: ASSIGN (fake paramBridge): knobs, LEARN, Off
     {
@@ -906,7 +1177,7 @@ int main()
         const Sequence& q = u.testModel().seqs[0];
         knob(kAsSlot, 11);    // Lock 8
         knob(kAsTarget, 5);   // A06
-        touchList(kLtTX, kTrRowsV, 56 + 20, 56 + 20);   // track 2 (drum)
+        touchList(kLtTX, kTrRowsShown, 56 + 20, 56 + 20);   // track 2 (drum)
         settle();
         CHECK((int)std::lround(u.get(kAsTrack)) == 2 && !q.lockTgt[7].on(), "a TRACK touch only browses");
         CHECK(rowTxt(0) == "[none]" && rowTxt(1) == "Tuning" && rowTxt(3) == "Level", "PARAM: [none] on top, then the pad parameters");
@@ -918,13 +1189,13 @@ int main()
         u.formatValue(kLockName0 + 7, 0, txt);
         CHECK(u.get(kLockOn0 + 7) == 1 && txt == "2 drum A06: Filter Cutoff", "an assigned lock: amber ASSIGN and its name (%s)", txt.c_str());
         CHECK(u.get(kPrSel0 + 2) == 1 && u.get(kPrSel0) == 0 && u.get(kTrSel0 + 1) == 1, "the assigned parameter and the track are amber");
-        touchList(kLtTX, kTrRowsV, 2 * 56 + 20, 2 * 56 + 20);   // track 3 (plugin)
+        touchList(kLtTX, kTrRowsShown, 2 * 56 + 20, 2 * 56 + 20);   // track 3 (plugin)
         settle();
         CHECK((int)std::lround(u.get(kAsTarget)) == 129 && q.lockTgt[7].on() && u.get(kPrSel0) == 1, "browsing a plugin track: Target Plug, the slot kept, [none] amber");
         CHECK(u.get(kTgtOn) == 0, "user 2026-11-29: a plugin track hides Target (Target On %f)", u.get(kTgtOn));
         knob(kAsTarget, 5); settle();
         CHECK((int)std::lround(u.get(kAsTarget)) == 129 && u.get(kTgtOn) == 0, "on a plugin track a Target turn goes back to Plug (%f)", u.get(kAsTarget));
-        touchList(kLtTX, kTrRowsV, 56 + 20, 56 + 20);
+        touchList(kLtTX, kTrRowsShown, 56 + 20, 56 + 20);
         settle();
         CHECK((int)std::lround(u.get(kAsTarget)) == 5 && u.get(kPrSel0 + 2) == 1, "back on the drum track: the last pad target, the parameter amber again");
         CHECK(u.get(kTgtOn) == 1, "a drum track shows Target again");
@@ -943,7 +1214,7 @@ int main()
         CHECK(u.get(kLaneMark0 + 2) == 1 && u.get(kLaneMark0 + 3) == 0, "an assigned lane: its pad mark");
         knob(kAsMode, 0);
         CHECK(!q.lane[2].tgt.on(), "Mode Off clears the slot");
-        {   // 2026-11-29 (user): keygroup LEARN and the layer Target (Program / Keygroup / Layer 1-8 / All Layers)
+        {   // keygroup LEARN; TARGET = KG n and LAYER = the layer (user 2026-12-16; was the layer Target of 2026-11-29)
             std::string nt;
             fakepb::learnT = 4; fakepb::learnI = 0; fakepb::learnId = 1047;   // track 4 keygroup, KG 1, Layer 2 Level
             knob(kAsSlot, 1); knob(kLaneSel, 2);
@@ -952,45 +1223,56 @@ int main()
             settle();
             CHECK(q.lane[1].tgt.mode == 1 && q.lane[1].tgt.track == 4 && q.lane[1].tgt.inst == 0 && q.lane[1].tgt.id == 1047,
                   "keygroup LEARN: lane 2 = track 4, KG 1, Layer 2 Level (%d %d %d)", q.lane[1].tgt.track, q.lane[1].tgt.inst, q.lane[1].tgt.id);
+            std::string lt;
             u.formatValue(kAsTarget, u.get(kAsTarget), nt);
-            CHECK((int)std::lround(u.get(kAsTarget)) == 3 && nt == "Layer 2" && u.get(kTgtOn) == 1, "Target shows Layer 2 (%s)", nt.c_str());
+            u.formatValue(kAsLayer, u.get(kAsLayer), lt);
+            CHECK((int)std::lround(u.get(kAsTarget)) == 0 && nt == "KG 1" && (int)std::lround(u.get(kAsLayer)) == 2 && lt == "Layer 2"
+                  && u.get(kTgtOn) == 1 && u.get(kLayerOn) == 1, "TARGET shows KG 1, LAYER Layer 2 (%s, %s)", nt.c_str(), lt.c_str());
             u.formatValue(kLaneName, 0, nt);
             CHECK(nt == "4 keygroup KG 1: Layer 2 Level", "the lane's target name (%s)", nt.c_str());
             u.formatValue(kAsText, 0, nt);
             CHECK(nt == "4 keygroup KG 1: Layer 2 Level", "user 2026-11-29: the status line shows the same name (%s)", nt.c_str());
             settle();
-            CHECK(rowTxt(0) == "KG 1: Layer 2 Level" && u.get(kPrSel0) == 1, "keygroup PARAM row: the assigned parameter, amber (%s)", rowTxt(0).c_str());
-            knob(kAsTarget, 10); settle();
+            CHECK(rowTxt(0) == "[none]" && rowTxt(1) == "Level" && rowTxt(2) == "Play Offset" && u.get(kPrSel0 + 1) == 1,
+                  "keygroup PARAM: the Layer 2 list, the assigned parameter amber (%s / %s)", rowTxt(1).c_str(), rowTxt(2).c_str());
+            knob(kAsLayer, 9); settle();
             u.formatValue(kLaneName, 0, nt);
-            CHECK(q.lane[1].tgt.id == (1039 | 0x4000) && nt == "4 keygroup KG 1: All Layers Level", "Target All Layers (%d, %s)", q.lane[1].tgt.id, nt.c_str());
+            CHECK(q.lane[1].tgt.id == (1039 | 0x4000) && nt == "4 keygroup KG 1: All Layers Level", "LAYER All Layers moves the slot (%d, %s)", q.lane[1].tgt.id, nt.c_str());
             fakepb::setLog.clear();
             u.testPbSend(4, 0, q.lane[1].tgt.id, 500);
             bool eight = fakepb::setLog.size() == 8;
             for (auto& e : fakepb::setLog) eight = eight && e[0] == 4 && e[1] == 0;
             CHECK(eight && fakepb::setLog[0][2] == 1039 && fakepb::setLog[4][2] == 2001 && fakepb::setLog[7][2] == 2004,
                   "All Layers writes the 8 layers' Level (%zu sets)", fakepb::setLog.size());
-            knob(kAsTarget, 0); settle();
-            CHECK((int)std::lround(u.get(kAsTarget)) == 2 && q.lane[1].tgt.id == 1039, "a layer parameter can't go below Layer 1 (%f, %d)", u.get(kAsTarget), q.lane[1].tgt.id);
-            knob(kAsTarget, 6); settle();
+            knob(kAsLayer, 0); settle();
+            u.formatValue(kAsLayer, u.get(kAsLayer), lt);
+            CHECK(q.lane[1].tgt.id == (1039 | 0x4000) && lt == "Keygroup" && rowTxt(1) == "Tuning",
+                  "LAYER 0: the slot stays on its layer parameter, the list shows the keygroup's own (%d, %s, %s)", q.lane[1].tgt.id, lt.c_str(), rowTxt(1).c_str());
+            knob(kAsLayer, 5); settle();
             CHECK(q.lane[1].tgt.id == 2001, "Layer 5 = the family's layer-5 id (%d)", q.lane[1].tgt.id);
-            fakepb::learnT = 4; fakepb::learnI = 2; fakepb::learnId = 518;   // KG 3 Level: not a layer parameter
+            // a keygroup parameter that is not a layer parameter: LAYER does not move it
+            fakepb::learnT = 4; fakepb::learnI = 2; fakepb::learnId = 518;   // KG 3 Level
             knob(kAsLearn, 1);
             for (int k = 0; k < 40 && q.lane[1].tgt.id != 518; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
             settle();
-            knob(kAsTarget, 7); settle();
+            knob(kAsLayer, 7); settle();
             u.formatValue(kLaneName, 0, nt);
-            CHECK((int)std::lround(u.get(kAsTarget)) == 1 && q.lane[1].tgt.id == 518 && nt == "4 keygroup KG 3: Level", "non-layer: Keygroup step only (%f, %s)", u.get(kAsTarget), nt.c_str());
-            fakepb::learnT = 5; fakepb::learnI = 257; fakepb::learnId = 1417;   // CV Out 1
+            u.formatValue(kAsTarget, u.get(kAsTarget), lt);
+            CHECK(q.lane[1].tgt.id == 518 && nt == "4 keygroup KG 3: Level" && lt == "KG 3", "non-layer: LAYER does not move it (%d, %s, %s)", q.lane[1].tgt.id, nt.c_str(), lt.c_str());
+            // CV: always program-level, Target hidden
+            fakepb::learnT = 5; fakepb::learnI = 257; fakepb::learnId = 1417;
             knob(kAsLearn, 1);
             for (int k = 0; k < 40 && q.lane[1].tgt.id != 1417; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
             settle();
             u.formatValue(kLaneName, 0, nt);
             CHECK(q.lane[1].tgt.track == 5 && q.lane[1].tgt.inst == 257 && u.get(kTgtOn) == 0 && (int)std::lround(u.get(kAsTarget)) == 128 && nt == "5 cv Prog: CV Out 1",
                   "CV LEARN: Prog, Target hidden (%s)", nt.c_str());
+            CHECK(u.get(kLayerOn) == 0, "a CV track hides LAYER");
             settle();
             CHECK(rowTxt(0) == "CV Out 1" && u.get(kPrSel0) == 1, "CV PARAM row: the parameter, amber (%s)", rowTxt(0).c_str());
             knob(kAsTrack, 4); settle();
-            CHECK(rowTxt(0) == "use LEARN" && u.get(kPrSel0) == 0, "a keygroup track without this slot's target: use LEARN (%s)", rowTxt(0).c_str());
+            CHECK(rowTxt(0) == "[none]" && u.get(kPrSel0) == 1 && (int)std::lround(u.get(kAsTarget)) == 128 && u.get(kLayerOn) == 0,
+                  "a keygroup track at Prog (from the CV slot): [none] amber, LAYER hidden (%s)", rowTxt(0).c_str());
             knob(kLaneSel, 0); knob(kAsSlot, 2);
         }
         // a plugin without names: 256 entries after [none]
@@ -1010,17 +1292,17 @@ int main()
         u.formatValue(kAsTitle, 0, txt);
         CHECK((int)std::lround(u.get(kAsSlot)) == 8 && u.get(kAsOpen) == 1 && txt == "ASSIGN LOCK 5", "LOCK ASSIGN 5 opens the panel for Lock 5 (%s)", txt.c_str());
         u.formatValue(kAsHint, 0, txt);
-        CHECK(txt == "Q-Link 15: scroll, Q-Link 14: page, Q-Link 11: Target", "the LOCK panel hint (%s)", txt.c_str());
+        CHECK(txt == "Q-Link 15: scroll, Q-Link 14: page, Q-Link 11: Target, Q-Link 12: Layer", "the LOCK panel hint (%s)", txt.c_str());
         knob(kAsOpen, 0);
         CHECK((int)std::lround(u.get(kAsSlot)) == 12, "closing the panel: the sub-page edits PARAM again");
         knob(kLaneSel, 3); knob(kLaneAs, 1);
         u.formatValue(kAsTitle, 0, txt);
         CHECK((int)std::lround(u.get(kAsSlot)) == 2 && u.get(kAsOpen) == 1 && txt == "ASSIGN L3", "LANE ASSIGN opens the panel for L3 (%s)", txt.c_str());
         u.formatValue(kAsHint, 0, txt);
-        CHECK(txt == "Q-Link 14: scroll, Q-Link 13: page, Q-Link 3: Target", "the LANE panel hint (%s)", txt.c_str());
+        CHECK(txt == "Q-Link 14: scroll, Q-Link 13: page, Q-Link 3: Target, Q-Link 6: Layer", "the LANE panel hint (%s)", txt.c_str());
         knob(kAsOpen, 0);
         u.formatValue(kAsHint, 0, txt);
-        CHECK(txt == "Q-Link 5: TRACK, Q-Link 9: PARAM, Q-Link 10: PAGE", "the sub-page hint (%s)", txt.c_str());
+        CHECK(txt == "Q-Link 5: TRACK, Q-Link 9: PARAM, Q-Link 10: PAGE, Q-Link 7: Layer", "the sub-page hint (%s)", txt.c_str());
         knob(kAsOp, 1);
         CHECK((int)std::lround(u.get(kAsSlot)) == 13, "the P MAX pad: the sub-page edits P MAX");
         knob(kParRest, 20);

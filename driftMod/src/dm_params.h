@@ -56,7 +56,7 @@ constexpr int kBandW = 160;   // CENTRE fader: bar width in pixels (skin/make_sk
 constexpr int kLCols = 62, kLLevels = 41;     // LFO picture: columns, levels per column
 constexpr int kECols = 150, kELevels = 80;    // envelope canvas: columns, levels
 constexpr int kPts = 16;
-constexpr int kTrRows = 9, kPrRows = 9, kBar = 10;   // ASSIGN panel lists, position bar pieces
+constexpr int kTrRows = 4, kPrRows = 9, kBar = 10;   // TRACK 4 rows: LAYER sits under it (user 2026-12-16)   // ASSIGN panel lists, position bar pieces
 constexpr int kOvSlots = kMods * 2;           // OVERVIEW slot texts (16 modulators x 2)
 enum UiField {
     uLSel = 0, uESel, uMSel,         // the LFO (1-4), ENV (1-4) and MSEG (1-8) shown
@@ -106,7 +106,7 @@ constexpr int eRunP(int i) { return kX0 + kL + i; }
 constexpr int eGateP(int i) { return kX0 + kL + kEnv + i; }
 // SESSIONS (user 2026-12-12): Session 1-32 (automatable; seqSwitch, the knob and the buttons switch), then the SESSION
 // page's display parameters: the playing session 0..31, the waiting one (0 none, 1..32), a button touch (0 none,
-// 1..32), COPY, PASTE, CLEAR (PASTE / CLEAR armed by the first touch, done by a second within 3 s)
+// 1..32), COPY (one touch), PASTE and CLEAR (modes: on while lit; a bit button pastes into / clears its bit without switching; user 2026-12-15)
 constexpr int kSessions = 32;
 constexpr int kSesP = kX0 + kL + 2 * kEnv;
 constexpr int kSesCur = kSesP + 1, kSesWait = kSesP + 2, kSesPick = kSesP + 3, kSesCopy = kSesP + 4, kSesPaste = kSesP + 5,
@@ -125,7 +125,16 @@ enum MsField {
     kMsFields = msQ0 + 4
 };
 constexpr int ms(int f) { return kMs0 + f; }
-constexpr int kNumParams = kMs0 + kMsFields;
+// paste / clear feedback (user 2026-12-16): 0 none, 1-32 bit n got the copy (lime), 33-64 bit n - 32 cleared (red), 1 s
+constexpr int kBitFlash = kMs0 + kMsFields;
+// search in the ASSIGN panel's PARAM list (user 2026-12-16, common/search_kbd.h): the keyboard is shown, its touch
+// pad X / Y, the lit key (0 none, k + 1), the top row shows digits, the search text, the text is empty, nothing matches
+constexpr int kSrOpen = kBitFlash + 1, kKbdX = kSrOpen + 1, kKbdY = kSrOpen + 2, kKbdLit = kSrOpen + 3,
+              kKbdDig = kSrOpen + 4, kSrText = kSrOpen + 5, kSrEmpty = kSrOpen + 6, kSrNoMatch = kSrOpen + 7;
+// LAYER (user 2026-12-16): on drum / keygroup tracks, under the TRACK list: 0 Pad / Keygroup, 1-8 Layer n, 9 All Layers;
+// shown while TARGET is a pad / keygroup (not Prog)
+constexpr int kAsLayer = kSrNoMatch + 1, kLayerOn = kSrNoMatch + 2;
+constexpr int kNumParams = kLayerOn + 1;
 // the parameters a session holds: all LFO, envelope and MSEG settings except the pad notes, and RUN / GATE
 inline bool inSession(int i)
 {

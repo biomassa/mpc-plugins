@@ -66,6 +66,7 @@ public:
         p_.Init(bufs_, rev_.data());          // Configure(Digital, stereo) with a full clear: zero bytes
         cleanByte_ = 0;
         reverb_.Init(rev_.data(), 44100.0f);
+        primeReverb();
         preLim_.Init(1.0f / (44100.0f * 4.0f), 0.9f);
         outLim_.Init(1.0f / (44100.0f * 6.0f), 0.9f);
         static const double rates[3] = {24000.0, 32000.0, 48000.0};
@@ -244,17 +245,31 @@ private:
     // Beads' reverb settings at 44.1 kHz; it runs while Reverb > 0 and until its tail is below -90 dB for 0.5 s
     void runReverb(const BeadsSettings& s, int bm, int n)
     {
-        if (s.reverb <= 0.0f && !revOn_) return;
+        if (s.reverb <= 0.0f && !revOn_) { revPrev_ = 0.0f; revPrimed_ = true; return; }   // off: the next start ramps up from 0
         revOn_ = true;
         const bool caveman = bm != beads::Processor::MEDIA_DIGITAL;
-        const float r = s.reverb;
-        reverb_.set_mix(r * r * 0.9f);
-        reverb_.set_time(caveman ? (0.45f + 0.5f * r * r * r) : (0.3f + 0.6f * r * r * r));
         reverb_.set_lp(caveman ? 0.4f : (bm == beads::Processor::MEDIA_VINTAGE_DIGITAL ? 0.75f : 0.6f));
-        if (s.reverb > 0.0f) { reverb_.Process(fr_, (size_t)n); revQuiet_ = 0; return; }
+        // Reverb moves from the last block's amount across the block: the reverb runs in 8-frame pieces, each with
+        // its own mix and time (user 2026-12-16: no steps; Beads' reverb takes its settings per call)
+        const float r1 = s.reverb, r0 = revPrimed_ ? revPrev_ : r1;
+        revPrev_ = r1; revPrimed_ = true;
+        auto settings = [&](float r) {
+            reverb_.set_mix(r * r * 0.9f);
+            reverb_.set_time(caveman ? (0.45f + 0.5f * r * r * r) : (0.3f + 0.6f * r * r * r));
+        };
+        auto run = [&]() {
+            if (r0 == r1) { settings(r1); reverb_.Process(fr_, (size_t)n); return; }
+            for (int o = 0; o < n; o += 8)
+            {
+                const int k = std::min(8, n - o);
+                settings(r0 + (r1 - r0) * (float)(o + k) / (float)n);
+                reverb_.Process(fr_ + o, (size_t)k);
+            }
+        };
+        if (s.reverb > 0.0f) { run(); revQuiet_ = 0; return; }
         float before[2 * kMaxIn];
         for (int i = 0; i < n; ++i) { before[2 * i] = fr_[i].l; before[2 * i + 1] = fr_[i].r; }
-        reverb_.Process(fr_, (size_t)n);
+        run();
         float pk = 0.0f;
         for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(fr_[i].l - before[2 * i]), std::fabs(fr_[i].r - before[2 * i + 1])));
         revQuiet_ = pk < 3e-5f ? revQuiet_ + n : 0;
@@ -266,11 +281,22 @@ private:
         revOn_ = false; revQuiet_ = 0;
         reverb_.Clear();               // 64 KB
         reverb_.Reset(44100.0f);
+        primeReverb();
+    }
+    // Beads' Reset() sets the reverb's dry gain to 0, and the next Process() fades the dry back in within that
+    // call: a dip (a click) each time the reverb starts. One silent frame at mix 0 sets dry 1, wet send 0 first.
+    void primeReverb()
+    {
+        beads::FloatFrame f{0.0f, 0.0f};
+        reverb_.set_mix(0.0f);
+        reverb_.set_time(0.3f);
+        reverb_.Process(&f, 1);
     }
 
     static constexpr int kFifo = 4096;
     beads::Processor p_;
     beads::Reverb reverb_;
+    float revPrev_ = 0.0f; bool revPrimed_ = false;   // Reverb ramp
     beads::Limiter preLim_, outLim_;
     Resampler down_[3], up_[3];
     std::vector<uint8_t> mem_;

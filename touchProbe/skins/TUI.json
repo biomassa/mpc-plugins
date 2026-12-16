@@ -216,7 +216,7 @@
                                                 "style": "Regular",
                                                 "height": 26.0
                                             },
-                                            "colour": "ff6a6a6c",
+                                            "colour": "ffb8b8bc",
                                             "justification": "left",
                                             "case": "Original"
                                         },
@@ -508,18 +508,23 @@
                                 "style": "Regular",
                                 "height": 18.0
                             },
-                            "colour": "ff8a8885",
+                            "colour": "ffb8b8bc",
                             "justification": "left verticallyCentred",
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "STATE"
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -583,18 +588,23 @@
                                 "style": "Regular",
                                 "height": 18.0
                             },
-                            "colour": "ff8a8885",
+                            "colour": "ffb8b8bc",
                             "justification": "left verticallyCentred",
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "PRESS"
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -658,18 +668,23 @@
                                 "style": "Regular",
                                 "height": 18.0
                             },
-                            "colour": "ff8a8885",
+                            "colour": "ffb8b8bc",
                             "justification": "left verticallyCentred",
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "UP"
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -733,18 +748,23 @@
                                 "style": "Regular",
                                 "height": 18.0
                             },
-                            "colour": "ff8a8885",
+                            "colour": "ffb8b8bc",
                             "justification": "left verticallyCentred",
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "MOVES"
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -808,18 +828,23 @@
                                 "style": "Regular",
                                 "height": 18.0
                             },
-                            "colour": "ff8a8885",
+                            "colour": "ffb8b8bc",
                             "justification": "left verticallyCentred",
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "RATE"
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -883,18 +908,23 @@
                                 "style": "Regular",
                                 "height": 18.0
                             },
-                            "colour": "ff8a8885",
+                            "colour": "ffb8b8bc",
                             "justification": "left verticallyCentred",
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "X"
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -958,18 +988,23 @@
                                 "style": "Regular",
                                 "height": 18.0
                             },
-                            "colour": "ff8a8885",
+                            "colour": "ffb8b8bc",
                             "justification": "left verticallyCentred",
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "AREA 2"
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -1033,18 +1068,23 @@
                                 "style": "Regular",
                                 "height": 18.0
                             },
-                            "colour": "ff8a8885",
+                            "colour": "ffb8b8bc",
                             "justification": "left verticallyCentred",
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "PRESS"
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -1113,13 +1153,18 @@
                             "case": "Original"
                         },
                         "type": "Text",
-                        "handleName": "Invalid",
+                        "handleName": "Data",
                         "text": "Left box: press, drag, lift (bar = press point to finger). Right box: touch it at the same time."
                     }
                 },
                 "handle remapping": {
                     "version": 1,
-                    "map": []
+                    "map": [
+                        {
+                            "key": "Data",
+                            "value": "Parameter 0"
+                        }
+                    ]
                 },
                 "bounds": {
                     "version": 1,
@@ -1140,7 +1185,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff2a2a2a",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1166,7 +1211,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff2a2f35",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1218,7 +1263,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1244,7 +1289,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1270,7 +1315,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1296,7 +1341,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1322,7 +1367,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1348,7 +1393,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1374,7 +1419,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1400,7 +1445,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1426,7 +1471,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1452,7 +1497,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1478,7 +1523,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff555555",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1816,7 +1861,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff1e1d1e",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1842,7 +1887,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff1e1d1e",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1948,7 +1993,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff1a1a1a",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -1974,7 +2019,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2000,7 +2045,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2026,7 +2071,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2052,7 +2097,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2078,7 +2123,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2104,7 +2149,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2130,7 +2175,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2156,7 +2201,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2182,7 +2227,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2208,7 +2253,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2234,7 +2279,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2260,7 +2305,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2286,7 +2331,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2312,7 +2357,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2338,7 +2383,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2364,7 +2409,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2390,7 +2435,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2416,7 +2461,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2442,7 +2487,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2468,7 +2513,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2494,7 +2539,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2520,7 +2565,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2546,7 +2591,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2572,7 +2617,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2598,7 +2643,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2624,7 +2669,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2650,7 +2695,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2676,7 +2721,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2702,7 +2747,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2728,7 +2773,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2871,7 +2916,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff1a1a1a",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2897,7 +2942,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {
@@ -2923,7 +2968,7 @@
                         "version": 2,
                         "imageType": "Regular",
                         "colour": "ff8a8885",
-                        "image": ""
+                        "image": "Invalid"
                     }
                 },
                 "handle remapping": {

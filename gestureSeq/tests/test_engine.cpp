@@ -4,6 +4,7 @@
 #include "../src/GestureSeq.cpp"
 
 #include <cstdio>
+#include <thread>
 #include <cstdlib>
 
 static int g_fail = 0;
@@ -496,7 +497,8 @@ int main()
         CHECK(cut == 1 && cont == 1, "jump in DUB: cut %d continued %d", cut, cont);
     }
 
-    // --- 17. the Sequence knob during DUB: DUB punches out at the loop end, then the sequence changes --------------
+    // --- 17. the Sequence knob during DUB: DUB punches out at the next bar line (song step 16 = ppq 4), then the
+    //         sequence changes (user 2026-12-15; was: at the loop end) --------------------------------------------------
     {
         Rig r;
         double noteAt;
@@ -504,11 +506,11 @@ int main()
         r.press(GestureSeq::kTestDub);
         r.runTo(recStart + 8 * kStep + 64);
         r.set(GestureSeq::kTestSequence, 2);
-        r.runTo(recStart + 11 * kStep);
-        CHECK(r.p.testRecMode() == gs::kDub && r.p.testEng() == 0, "still dubbing sequence 1 before the loop end");
-        r.runTo(recStart + 12 * kStep + 64);
+        r.runTo(15.5 * kStep);   // past the loop end at song step 13 (the old switch point)
+        CHECK(r.p.testRecMode() == gs::kDub && r.p.testEng() == 0, "still dubbing sequence 1 before the bar line");
+        r.runTo(16 * kStep + 64);
         for (int i = 0; i < 3; ++i) r.ctl();
-        CHECK(r.p.testRecMode() == 0 && r.p.testEng() == 1, "loop end: DUB punched out (%d), sequence 2 plays (%d)", r.p.testRecMode(), r.p.testEng());
+        CHECK(r.p.testRecMode() == 0 && r.p.testEng() == 1, "bar line: DUB punched out (%d), sequence 2 plays (%d)", r.p.testRecMode(), r.p.testEng());
         CHECK(r.p.getInt(GestureSeq::kTestDub) == 0, "Dub button off");
         CHECK(r.p.getInt(GestureSeq::kTestSteps) == gs::kDefSteps, "Steps shows sequence 2 (%d)", r.p.getInt(GestureSeq::kTestSteps));
     }
@@ -655,6 +657,170 @@ int main()
         CHECK(near(at1, noteAt + L * kStep, 40), "trim replay at %llu, want %.0f", (unsigned long long)at1, noteAt + L * kStep);
         const uint64_t at2 = firstOn(r.p.testOut_, 60, at1 + 100);
         CHECK(near(at2, noteAt + 2 * L * kStep, 40), "trim 2nd replay at %llu, want %.0f", (unsigned long long)at2, noteAt + 2 * L * kStep);
+    }
+
+    // --- 25. BITS page (user 2026-12-15): PASTE mode into another bit (no switch); a bit button switches at the next
+    //         bar line, the new bit at its step 1; blue / amber; stopped: at once ----------------------------------------
+    {
+        using G = GestureSeq;
+        Rig r;
+        double noteAt;
+        recordOne(r, noteAt);                                      // bit 1: note 60, 1000 samples into its 4-step loop
+        auto ctl3 = [&] { r.block(); for (int i = 0; i < 3; ++i) r.ctl(); r.block(); r.ctl(); };   // the display follows one control step after the audio block
+        r.press(G::kTestSeqCopy); ctl3();
+        r.press(G::kTestSeqPaste); ctl3();
+        r.set(G::kTestBitPick, 2); ctl3();
+        CHECK(r.p.testSeq(1)->notes.size() == 1 && r.p.testEng() == 0 && r.p.getInt(G::kTestSequence) == 1 && r.p.getInt(G::kTestBitWait) == 0
+              && r.p.getInt(G::kTestBitPick) == 0, "PASTE mode: bit 2 has the copy; no switch (eng %d)", r.p.testEng());
+        r.press(G::kTestSeqPaste); ctl3();
+        CHECK(!r.p.getBool(G::kTestSeqPaste), "PASTE mode off");
+        r.runTo(18 * kStep);
+        r.set(G::kTestBitPick, 2); ctl3();
+        CHECK(r.p.getInt(G::kTestSequence) == 2 && r.p.testEng() == 0 && r.p.getInt(G::kTestBitWait) == 2 && r.p.getInt(G::kTestBitCur) == 0,
+              "a bit button: bit 2 edited, waits (blue %d), bit 1 plays (amber %d)", r.p.getInt(G::kTestBitWait), r.p.getInt(G::kTestBitCur));
+        r.runTo(31 * kStep);
+        CHECK(r.p.testEng() == 0, "bit 1 plays until the bar line (no switch at its loop end)");
+        r.runTo(32 * kStep + 2000); ctl3();
+        CHECK(r.p.testEng() == 1 && r.p.getInt(G::kTestBitCur) == 1 && r.p.getInt(G::kTestBitWait) == 0, "bar line: bit 2 plays (amber), nothing waits");
+        CHECK(near(firstOn(r.p.testOut_, 60, (uint64_t)(32 * kStep) - 64), 32 * kStep + 1000, 40), "bit 2 starts at the bar line at step 1: note at %llu, want %.0f",
+              (unsigned long long)firstOn(r.p.testOut_, 60, (uint64_t)(32 * kStep) - 64), 32 * kStep + 1000);
+        r.playing = false; ctl3();
+        r.set(G::kTestBitPick, 1); ctl3();
+        CHECK(r.p.testEng() == 0 && r.p.getInt(G::kTestBitCur) == 0 && r.p.getInt(G::kTestBitWait) == 0, "stopped: a bit button switches at once");
+        // CLEAR mode on the playing bit while another bit waits: the playing bit is empty at once, bit 2 still waits
+        r.play(0);
+        const double s0 = (double)r.now();
+        r.runTo(s0 + 4 * kStep);
+        r.set(G::kTestBitPick, 2); ctl3();
+        r.press(G::kTestSeqClear); ctl3();
+        r.set(G::kTestBitPick, 1); ctl3();
+        const uint64_t tc = r.now();
+        r.runTo(s0 + 15.9 * kStep);
+        CHECK(r.p.testEng() == 0 && r.p.getInt(G::kTestSequence) == 2 && r.p.getInt(G::kTestBitWait) == 2 && r.p.testSeq(0)->notes.empty()
+              && countOn(r.p.testOut_, 60, tc + 64, (uint64_t)(s0 + 15.9 * kStep)) == 0,
+              "CLEAR mode on the amber bit while bit 2 waits: bit 1 empty at once, bit 2 still waits");
+        r.runTo(s0 + 16 * kStep + 2000);
+        CHECK(r.p.testEng() == 1, "then bit 2 starts at the bar line");
+        r.press(G::kTestSeqClear); ctl3();
+    }
+
+    // --- 26. BITS page: a seqSwitch command that waits for its time shows blue -------------------------------------
+    {
+        using G = GestureSeq;
+        shm_unlink(SEQBUS_NAME);
+        Rig r;
+        double noteAt;
+        recordOne(r, noteAt);
+        seqbus::Bus* b = seqbus::open();
+        bool joined = false;
+        for (int i = 0; i < 2000 && b && !joined; ++i) { r.block(); joined = seqbus::count(b, seqbus::nowNs(), 1000000000LL) >= 1; }
+        seqbus::Cmd c; c.writer = 7; c.kind = seqbus::kAt; c.seq = 2; c.ppq = std::ceil(r.ppq) + 4.0;
+        const double atSmp = c.ppq / (r.bpm / 60.0 / kSr);
+        if (b) seqbus::post(b, c);
+        r.block(); for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.getInt(G::kTestBitWait) == 3 && r.p.getInt(G::kTestBitCur) == 0, "a seqSwitch command that waits: bit 3 blue (%d)", r.p.getInt(G::kTestBitWait));
+        r.runTo(atSmp + 200); for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testEng() == 2 && r.p.getInt(G::kTestBitCur) == 2 && r.p.getInt(G::kTestBitWait) == 0, "the seqSwitch command at its time: bit 3 amber");
+        seqbus::unmap(b);
+    }
+
+    // --- 27. PASTE / CLEAR modes: the playing bit changes at once; the modes exclude each other; CLEAR keeps the
+    //         bit's Steps; the modes come back as saved ----------------------------------------------------------------
+    {
+        using G = GestureSeq;
+        Rig r;
+        double noteAt;
+        recordOne(r, noteAt);
+        auto ctl3 = [&] { r.block(); for (int i = 0; i < 3; ++i) r.ctl(); r.block(); r.ctl(); };   // the display follows one control step after the audio block
+        r.press(G::kTestSeqCopy); ctl3();
+        r.press(G::kTestSeqClear); ctl3();
+        r.set(G::kTestBitPick, 1); ctl3();
+        const uint64_t t0 = r.now();
+        r.runTo(t0 + 8 * kStep);
+        CHECK(r.p.testSeq(0)->notes.empty() && r.p.testSeq(0)->steps == 4 && countOn(r.p.testOut_, 60, t0 + 64, t0 + 8 * kStep) == 0,
+              "CLEAR mode: the playing bit is empty at once, its 4 Steps kept (%d)", r.p.testSeq(0)->steps);
+        r.press(G::kTestSeqPaste); ctl3();
+        CHECK(r.p.getBool(G::kTestSeqPaste) && !r.p.getBool(G::kTestSeqClear), "PASTE mode on switches CLEAR mode off");
+        r.set(G::kTestBitPick, 1); ctl3();
+        const uint64_t t1 = r.now();
+        r.runTo(t1 + 4 * kStep + 2000);
+        CHECK(countOn(r.p.testOut_, 60, t1, t1 + 4 * kStep + 2000) >= 1 && r.p.testEng() == 0, "PASTE mode: the playing bit plays the copy at once");
+        r.press(G::kTestSeqClear); ctl3();
+        CHECK(r.p.getBool(G::kTestSeqClear) && !r.p.getBool(G::kTestSeqPaste), "CLEAR mode on switches PASTE mode off");
+        {   // paste / clear feedback (user 2026-12-16): the tapped tile flashes for 1 s (Bit Flash: bit / bit + 32)
+            const auto ms = [&](int n) { for (int i = 0; i < n / 10 + 1; ++i) r.ctl(); };   // the plugin's clock: 10 ms control ticks
+            auto flash = [&] { return r.p.getInt(G::kTestBitFlash); };
+            ms(1200); ctl3();   // the earlier taps' flashes are over
+            r.set(G::kTestBitPick, 5); ctl3();
+            CHECK(flash() == 5 + gs::kSeqs, "flash: CLEAR of bit 5 flashes red (37): %d", flash());
+            ms(700); ctl3();
+            CHECK(flash() == 5 + gs::kSeqs, "flash: still on after 0.7 s");
+            ms(500); ctl3();
+            CHECK(flash() == 0, "flash: off after 1 s (%d)", flash());
+            r.press(G::kTestSeqPaste); ctl3();
+            r.set(G::kTestBitPick, 6); ctl3();
+            CHECK(flash() == 6, "flash: PASTE into bit 6 flashes lime (6): %d", flash());
+            ms(1200); ctl3();
+            { std::lock_guard<std::mutex> l(g_gsClipMutex); g_gsSeqClip = nullptr; }   // an empty clipboard
+            r.set(G::kTestBitPick, 7); ctl3();
+            CHECK(flash() == 0, "flash: a PASTE with an empty clipboard does not flash (%d)", flash());
+            r.set(G::kTestBitFlash, 7); ctl3();   // as a project saved during a flash brings it back
+            ms(500); ctl3();
+            CHECK(flash() == 7, "flash: a flash from a project stays on at first");
+            ms(700); ctl3();
+            CHECK(flash() == 0, "flash: ... and goes off 1 s after it was first seen");
+            r.press(G::kTestSeqClear); ctl3();   // back to CLEAR mode, as before this block
+        }
+        const std::vector<uint8_t> st = r.p.internalSaveState();
+        r.press(G::kTestSeqClear); ctl3();
+        r.p.internalLoadState(st.data(), st.size());
+        ctl3(); ctl3();
+        CHECK(r.p.getBool(G::kTestSeqClear) && !r.p.getBool(G::kTestSeqPaste), "after a load CLEAR mode is on again, as saved");
+    }
+
+    // --- 28. DUB and a bar-line switch: the take stays in the old bit; a mode tap on the bit that DUB records into
+    //         does nothing ---------------------------------------------------------------------------------------------
+    {
+        using G = GestureSeq;
+        Rig r;
+        double noteAt;
+        recordOne(r, noteAt);
+        auto ctl3 = [&] { r.block(); for (int i = 0; i < 3; ++i) r.ctl(); r.block(); r.ctl(); };   // the display follows one control step after the audio block
+        r.press(G::kTestDub);
+        r.runTo(8 * kStep);
+        r.press(G::kTestSeqClear); ctl3();
+        r.set(G::kTestBitPick, 1); ctl3();
+        CHECK(r.p.testRecMode() == gs::kDub && r.p.testSeq(0)->notes.size() == 1 && r.p.getInt(G::kTestBitFlash) == 0,
+              "CLEAR mode tap on the dubbed bit: nothing happens, no flash");
+        r.press(G::kTestSeqClear); ctl3();
+        r.directAt(0x93, 64, 100, 9.2 * kStep);
+        r.directAt(0x83, 64, 0, 9.6 * kStep);
+        r.set(G::kTestSequence, 2);
+        r.runTo(16 * kStep + 64); for (int i = 0; i < 5; ++i) r.ctl();
+        int in1 = 0;
+        for (const gs::Note& n : r.p.testSeq(0)->notes) if (n.key == 64) ++in1;
+        CHECK(r.p.testRecMode() == 0 && r.p.testEng() == 1 && in1 == 1 && r.p.testSeq(1)->notes.empty(),
+              "bar-line switch in DUB: punched out, the take (%d) stays in bit 1, bit 2 empty", in1);
+    }
+
+    // --- 29. the bar-line switch when the loop is on the song grid (its end falls on the bar line), with block sizes
+    //         that do (36) and do not (32) put the bar line on a block start ----------------------------------------
+    for (int fr : {32, 36})
+    {
+        using G = GestureSeq;
+        Rig r;
+        r.frames = fr;
+        double noteAt;
+        recordOne(r, noteAt);                                      // a 4-step (1 quarter) loop
+        r.playing = false; r.block(); r.block();
+        r.play(0);                                                 // MPC Jump Reset: the loop on the song grid
+        const double s0 = (double)r.now();                         // the sample of ppq 0 (the counter runs on)
+        r.runTo(s0 + 6 * kStep);
+        r.set(G::kTestSequence, 2);
+        r.runTo(s0 + 15.9 * kStep);
+        CHECK(r.p.testEng() == 0, "loop on the grid, %d frames: bit 1 plays until the bar line", fr);
+        r.runTo(s0 + 16 * kStep + 2000);
+        CHECK(r.p.testEng() == 1, "loop on the grid, %d frames: the switch at the bar line (ppq 4) (eng %d)", fr, r.p.testEng());
     }
 
     if (g_fail) { std::printf("%d FAILED\n", g_fail); return 1; }

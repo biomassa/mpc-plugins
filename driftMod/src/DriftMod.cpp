@@ -30,6 +30,7 @@
 #endif
 
 #include "../../common/finger_list.h"
+#include "../../common/search_kbd.h"     // the ASSIGN panel search (user 2026-12-16)
 #include "../../common/param_bridge_api.h"
 #include "../../common/rt_util.h"
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
@@ -282,6 +283,18 @@ public:
         addDisp(mpc::boolParam("msedit", "Ms Edit", false));
         static const char* const qn[4] = {"Time / Value", "Mode / Shape", "Sync / Position", "Sus / Mark"};   // bank-1 Q-Link helpers (msQPass)
         for (int q = 0; q < 4; ++q) addDisp(mpc::floatParam(("msq" + std::to_string(q + 1)).c_str(), qn[q], 0, 1, 0, "", 3));
+        addDisp(mpc::intParam("bitflash", "Bit Flash", 0, 2 * kSessions, 0));   // paste / clear feedback (user 2026-12-16)
+        // the PARAM list search (user 2026-12-16)
+        addDisp(mpc::boolParam("sropen", "Search Open", false));
+        addDisp(mpc::floatParam("kbdx", "Kbd X", 0, 1, 0));
+        addDisp(mpc::floatParam("kbdy", "Kbd Y", 0, 1, 0));
+        addDisp(mpc::intParam("kbdlit", "Kbd Lit", 0, skbd::keyCount(), 0));
+        addDisp(mpc::boolParam("kbddig", "Kbd Digits", false));
+        addDisp(mpc::floatParam("srtext", "Search Text", 0, 1, 0));
+        addDisp(mpc::boolParam("srempty", "Search Empty", true));
+        addDisp(mpc::boolParam("srnone", "Search No Match", false));
+        addDisp(mpc::intParam("aslayer", "Layer", 0, 9, 0));          // LAYER (user 2026-12-16)
+        addDisp(mpc::boolParam("layeron", "Layer On", false));
         // the pad-note settings of the LFOs and envelopes are setup, not automation targets (user 2026-12-12)
         for (mpc::Param& p : params_)
         {
@@ -425,6 +438,8 @@ public:
     bool formatValue(int index, float plain, std::string& out) override
     {
         if (index == kSeen) { seenAt_.store(nowMs(), std::memory_order_relaxed); out = " "; return true; }
+        if (index == kSrText) { std::lock_guard<std::mutex> l(textM_); out = srText_; return true; }
+        if (index == kAsLayer) { std::lock_guard<std::mutex> l(textM_); out = layerText_; return true; }
         if (index >= kMs0 && editor_.text(index, out)) return true;   // the MSEG editor's texts (user 2026-12-13)
         if (index >= ms(msQ0) && index < ms(msQ0) + 4)   // a bank-1 helper: the text of the control it turns now
         {

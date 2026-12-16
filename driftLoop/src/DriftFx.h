@@ -38,6 +38,18 @@ inline float sinTurn(float t)
     return -(y * (1.0f - y2 * (1.0f / 6.0f - y2 * (1.0f / 120.0f - y2 * (1.0f / 5040.0f)))));
 }
 
+// A value that the host (automation, Q-Links) or driftLoop's MOD changes once per block: it moves linearly from
+// the last block's value to the new one across the block, so a change makes no step (user 2026-12-16).
+// at(i) depends only on the frame index, so a stage that skips frames stays right.
+struct BlockRamp
+{
+    float prev = 0.0f, tgt = 0.0f, step = 0.0f;
+    bool primed = false;
+    void begin(float t, int n) { if (!primed) { prev = t; primed = true; } tgt = t; step = (t - prev) / (float)n; }
+    float at(int i) const { return prev + step * (float)(i + 1); }
+    void end() { prev = tgt; }
+};
+
 // one voice's settings, read once per block (plain values)
 struct Settings
 {
@@ -94,7 +106,9 @@ public:
     {
         const float fsr = (float)sr;
         const float rstep = 1.0f / (0.010f * fsr);   // On / Off and voice-off fades: 10 ms
-        if (!init_) { init_ = true; cut_ = std::log(std::max(20.0f, s.cutoff)); kSm_ = kOf(s.reso); tSm_ = s.dTime; }
+        if (!init_) { init_ = true; cut_ = std::log(std::max(20.0f, s.cutoff)); kSm_ = kOf(s.reso); tSm_ = s.dTime; wowSm_ = s.wow; flutSm_ = s.flutter; }
+        rMaster_.begin(master, n);
+        struct EndRamps { Voice& v; ~EndRamps() { v.endRamps(); } } endRamps{*this};   // every return: the ramps reach their targets
 
         // the delay line is being cleared (after a reset): a few pieces per block, the delay waits meanwhile
         if (clearPos_ < len_)
@@ -121,8 +135,9 @@ public:
             if (!active) { if (live_) { resetChain(); live_ = false; } return; }
             for (int i = 0; i < n; ++i)
             {
-                outL[i] += srcL[i] * gL[i] * master;
-                if (outR) outR[i] += srcR[i] * gR[i] * master;
+                const float mg = rMaster_.at(i);
+                outL[i] += srcL[i] * gL[i] * mg;
+                if (outR) outR[i] += srcR[i] * gR[i] * mg;
             }
             return;
         }
@@ -136,36 +151,40 @@ public:
             reso_.process(exc_, resL_, resR_, n, s.rs);
         }
         const int nch = (stereo || resoRun) ? 2 : 1;
-        const float resoMix = s.resoMix;
+        rResoMix_.begin(s.resoMix, n);
         // filter
         const float cutT = std::log(std::min(std::max(20.0f, s.cutoff), 0.45f * fsr));
         const float kT = kOf(s.reso);
         const float sm16 = 1.0f - std::exp(-16.0f / (0.005f * fsr));   // control smoothing, 5 ms (every 16 frames)
-        const float fd = s.fdrive, dg = 1.0f + 7.0f * fd, dgInv = 1.0f / std::sqrt(dg), fdw = std::min(1.0f, fd * 10.0f);
-        const float m = s.morph;
+        rFd_.begin(s.fdrive, n);
+        rMorph_.begin(s.morph, n);
         // drive: gain 1-40x, tilt around 1 kHz (highs +T/2 dB, lows -T/2 dB, T = +-12 dB)
-        const float G = std::pow(40.0f, s.drive);
+        rG_.begin(std::pow(40.0f, s.drive), n);
         const float tA = 1.0f - std::exp(-2.0f * kPi * 1000.0f / fsr);
         const float tdb = s.dtone * 12.0f;
-        const float gHi = std::pow(10.0f, tdb / 40.0f), gLo = 1.0f / gHi;
+        rGHi_.begin(std::pow(10.0f, tdb / 40.0f), n); rGLo_.begin(std::pow(10.0f, -tdb / 40.0f), n);
         // crush: 16 -> 1 bit, continuous; dither TPDF 0-1 LSB
         const float bits = 16.0f - 15.0f * s.crush;
-        const float q = std::exp2(1.0f - bits), qInv = 1.0f / q;
+        rQ_.begin(std::exp2(1.0f - bits), n);
         // SRR: hold rate, jitter = each hold length x (1 +- jitter)
         const double srrInc = std::min(1.0, (double)s.srr / sr);
         // AM
         const double amInc = std::min((double)s.amRate, 20000.0) / sr;
-        const float dirtMix = s.dirtMix;
+        rDirt_.begin(s.dirtMix, n);
+        rAmD_.begin(s.amDepth, n);
         const bool dirtOn = s.on[kDrv] || s.on[kCrush] || s.on[kSrr] || s.on[kAm] || ramp_[kDrv] > 0 || ramp_[kCrush] > 0 || ramp_[kSrr] > 0 || ramp_[kAm] > 0;
         // delay
         const float glide = 1.0f - std::exp(-1.0f / (0.1f * fsr));    // Dly Time follows in ~0.3 s (tape glide)
         float toneA = 0.0f; int toneMode = 0;
         if (s.dTone < -0.001f) { toneMode = -1; const float fc = 18000.0f * std::pow(1000.0f / 18000.0f, -s.dTone); toneA = 1.0f - std::exp(-2.0f * kPi * fc / fsr); }
         else if (s.dTone > 0.001f) { toneMode = 1; const float fc = 20.0f * std::pow(1000.0f / 20.0f, s.dTone); toneA = 1.0f - std::exp(-2.0f * kPi * fc / fsr); }
+        rToneA_.begin(toneA, n);   // the coefficient glides; the LP / HP switch at the middle stays a switch
         const float dcA = 2.0f * kPi * 5.0f / fsr;
-        const float satDr = 0.5f + 2.5f * s.sat, satInv = 1.0f / satDr;
-        const float fbOn = s.dFb, fbOff = std::min(s.dFb, 0.9f);
-        const float mix = s.dMix;
+        rSat_.begin(0.5f + 2.5f * s.sat, n); rSatInv_.begin(1.0f / (0.5f + 2.5f * s.sat), n);
+        rFbOn_.begin(s.dFb, n); rFbOff_.begin(std::min(s.dFb, 0.9f), n);
+        rMix_.begin(s.dMix, n);
+        rWidth_.begin(s.dWidth, n);
+        const float wfA = 1.0f - std::exp(-1.0f / (0.050f * fsr));   // Wow / Flutter depth: 50 ms (user 2026-12-16)
         const float sideA = 1.0f - std::exp(-1.0f / (0.010f * fsr));   // ping-pong start side follows the pan (10 ms)
 
         float peakW = 0.0f;
@@ -185,7 +204,7 @@ public:
             dsend_[i] = ramp_[kDly];
             if (resoRun)
             {
-                const float r = ramp_[kReso];
+                const float r = ramp_[kReso], resoMix = rResoMix_.at(i);
                 y[0] += ((y[0] * (1.0f - resoMix) + resL_[i] * resoMix) - y[0]) * r;
                 y[1] += ((y[1] * (1.0f - resoMix) + resR_[i] * resoMix) - y[1]) * r;
             }
@@ -214,8 +233,12 @@ public:
                     const float ph = (float)amPh_;
                     amU = s.amShape == 0 ? 0.5f + 0.5f * sinTurn(ph) : s.amShape == 1 ? (ph < 0.5f ? 1.0f : 0.0f) : amRnd_;
                 }
-                const float amG = 1.0f - s.amDepth + s.amDepth * amU;
+                const float amD = rAmD_.at(i), amG = 1.0f - amD + amD * amU;
+                const float q = rQ_.at(i), qInv = 1.0f / q;   // the inverse from the same step (separate ramps would change the level)
                 const float dth = s.dither * q;
+                const float G = rG_.at(i), gHi = rGHi_.at(i), gLo = rGLo_.at(i), dirtMix = rDirt_.at(i), m = rMorph_.at(i);
+                float dg = 1.0f, dgInv = 1.0f, fdw = 0.0f;
+                if (ramp_[kFilt] > 0.0f) { const float fd = rFd_.at(i); dg = 1.0f + 7.0f * fd; dgInv = 1.0f / std::sqrt(dg); fdw = std::min(1.0f, fd * 10.0f); }
                 const float d1 = (dth > 0.0f && ramp_[kCrush] > 0.0f) ? (rnd() + rnd() - 1.0f) * dth : 0.0f;   // same dither on both channels
                 for (int c = 0; c < nch; ++c)
                 {
@@ -271,12 +294,14 @@ public:
             if (dlyRun)
             {
                 tSm_ += (s.dTime - tSm_) * glide;
+                wowSm_ += (s.wow - wowSm_) * wfA; flutSm_ += (s.flutter - flutSm_) * wfA;
+                const float toneA = rToneA_.at(i), satDr = rSat_.at(i), satInv = rSatInv_.at(i), mix = rMix_.at(i);
                 // wow (0.4-0.9 Hz) and flutter (5-9 Hz): rates drift to new random targets
                 if (--drift_ <= 0) { drift_ = (int)(fsr * (0.4f + 0.6f * rnd())); wowT_ = 0.4f + 0.5f * rnd(); flutT_ = 5.0f + 4.0f * rnd(); }
                 wowR_ += (wowT_ - wowR_) * 2e-5f; flutR_ += (flutT_ - flutR_) * 2e-5f;
                 wowPh_ += wowR_ / fsr; if (wowPh_ >= 1.0f) wowPh_ -= 1.0f;
                 flutPh_ += flutR_ / fsr; if (flutPh_ >= 1.0f) flutPh_ -= 1.0f;
-                const float dly = tSm_ * 0.001f * fsr + (s.wow * kWowS * sinTurn(wowPh_) + s.flutter * kFlutS * sinTurn(flutPh_)) * fsr;
+                const float dly = tSm_ * 0.001f * fsr + (wowSm_ * kWowS * sinTurn(wowPh_) + flutSm_ * kFlutS * sinTurn(flutPh_)) * fsr;
                 float rd[2];
                 for (int c = 0; c < 2; ++c)
                 {
@@ -287,6 +312,7 @@ public:
                     rd[c] = r - ddc_[c];
                 }
                 const float send = dsend_[i];
+                const float fbOn = rFbOn_.at(i), fbOff = rFbOff_.at(i);
                 const float fb = fbOff + (fbOn - fbOff) * send;
                 float inL, inR;
                 if (s.ping)
@@ -304,12 +330,13 @@ public:
                 peakW = std::max(peakW, std::max(std::fabs(wL), std::fabs(wR)));
                 const float dry = 1.0f - mix * send;
                 // Dly Width: mid / side of the echoes, 0 = mono, 1 = as they are
-                const float mid = 0.5f * (rd[0] + rd[1]), sd = 0.5f * (rd[0] - rd[1]) * s.dWidth;
+                const float mid = 0.5f * (rd[0] + rd[1]), sd = 0.5f * (rd[0] - rd[1]) * rWidth_.at(i);
                 oL = yl * dry + (mid + sd) * mix;
                 oR = yr * dry + (mid - sd) * mix;
             }
-            outL[i] += oL * master;
-            if (outR) outR[i] += oR * master;
+            const float mg = rMaster_.at(i);
+            outL[i] += oL * mg;
+            if (outR) outR[i] += oR * mg;
         };
         if (!beadsCall)
             for (int i = 0; i < n; ++i) { float y[2]; pre(i, y); post(i, y[0], y[1]); }
@@ -329,6 +356,12 @@ public:
         }
     }
 
+    // the ramps reach their targets at the end of every block (also when a stage did not run)
+    void endRamps()
+    {
+        for (BlockRamp* r : {&rMaster_, &rResoMix_, &rFd_, &rMorph_, &rG_, &rGHi_, &rGLo_, &rQ_, &rDirt_, &rAmD_,
+                             &rToneA_, &rSat_, &rSatInv_, &rFbOn_, &rFbOff_, &rMix_, &rWidth_}) r->end();
+    }
 private:
     static float kOf(float reso)   // damping: 2 (no resonance) .. slightly negative near the top (self-oscillation)
     {
@@ -390,6 +423,10 @@ private:
     bool running_ = false, dirty_ = false;
     float tSm_ = 350.0f, dlp_[2] = {}, ddc_[2] = {}, side_ = 0.0f;
     float wowPh_ = 0.0f, flutPh_ = 0.0f, wowR_ = 0.6f, flutR_ = 7.0f, wowT_ = 0.6f, flutT_ = 7.0f;
+    float wowSm_ = 0.15f, flutSm_ = 0.1f;   // Wow / Flutter depth after the 50 ms smoothing
+    // per-block ramps (see BlockRamp)
+    BlockRamp rMaster_, rResoMix_, rFd_, rMorph_, rG_, rGHi_, rGLo_, rQ_, rDirt_, rAmD_,
+              rToneA_, rSat_, rSatInv_, rFbOn_, rFbOff_, rMix_, rWidth_;
 };
 
 } // namespace dfx

@@ -229,6 +229,7 @@ private:
             }
         if (changed(up(uAsOpen)) && !getBool(up(uAsOpen)))   // closed: LEARN off, the AMOUNT knobs show the amounts again
         {
+            searchReset();   // X forgets the search (user 2026-12-16)
             learnArmed_ = false;
             echo(up(uAsLearn), 0);
             allMirrors();
@@ -250,8 +251,7 @@ private:
     std::array<Session, kSessions> sessions_;
     int cur_ = 0;
     std::atomic<int> reqSes_{-1}, applySes_{-1}, busWait_{0};
-    bool pasteArmed_ = false, clearArmed_ = false;
-    double pasteT_ = 0, clearT_ = 0;
+    double bitFlashMs_ = -1;   // when the paste / clear flash was set or first seen (control thread); -1 none
     static const std::vector<int>& sesIdx()
     {
         static const std::vector<int> v = [] { std::vector<int> r; for (int i = 0; i < kNumParams; ++i) if (inSession(i)) r.push_back(i); return r; }();
@@ -307,13 +307,44 @@ private:
     }
     void sessionPass()
     {
-        if (changed(kSesPick) && getInt(kSesPick) > 0)   // a session button
+        // PASTE and CLEAR are modes (user 2026-12-15): a touch switches one on (lit) and the other off, another touch ends it
+        if (changed(kSesPaste) && getBool(kSesPaste)) echo(kSesClear, 0);
+        if (changed(kSesClear) && getBool(kSesClear)) echo(kSesPaste, 0);
+        if (changed(kSesPick) && getInt(kSesPick) > 0)   // a bit button
         {
             const int k = getInt(kSesPick) - 1;
             echo(kSesPick, 0);
-            echo(kSesP, (float)(k + 1));
-            reqSes_.store(k, std::memory_order_release);
+            const bool paste = getBool(kSesPaste), clear = getBool(kSesClear);
+            if (paste || clear)   // a mode: the tapped bit gets the copy / the defaults, no switch (the playback goes on)
+            {
+                Session c; bool ok = true;
+                if (paste) { std::lock_guard<std::mutex> l(sesCopyM()); ok = sesCopyValid(); if (ok) c = sesCopy(); }
+                else c = defaultSession();
+                if (ok)
+                {
+                    {
+                        std::lock_guard<std::mutex> l(sesM_);
+                        if (k == cur_) restore(c);   // the playing bit: its settings change at once
+                        sessions_[(size_t)k] = c;
+                    }
+                    echo(kBitFlash, (float)(paste ? k + 1 : k + 1 + kSessions));   // the tile flashes (user 2026-12-16)
+                    bitFlashMs_ = nowMs();
+                }
+            }
+            else
+            {
+                echo(kSesP, (float)(k + 1));
+                reqSes_.store(k, std::memory_order_release);
+            }
         }
+        // the flash goes out 1 s after it was set or first seen (also one that came back with a project)
+        if (getInt(kBitFlash) != 0)
+        {
+            const double t = nowMs();
+            if (bitFlashMs_ < 0) bitFlashMs_ = t;
+            else if (t - bitFlashMs_ >= 1000.0) { echo(kBitFlash, 0); bitFlashMs_ = -1; }
+        }
+        else bitFlashMs_ = -1;
         if (changed(kSesP)) reqSes_.store(getInt(kSesP) - 1, std::memory_order_release);   // the knob or automation
         const int a = applySes_.exchange(-1, std::memory_order_acq_rel);
         if (a >= 0 && a < kSessions)
@@ -326,8 +357,7 @@ private:
         setDisp(kSesCur, (float)curNow);
         const int r = reqSes_.load(std::memory_order_acquire), bw = busWait_.load(std::memory_order_acquire);
         setDisp(kSesWait, r >= 0 && r != curNow ? (float)(r + 1) : (float)bw);
-        // COPY (one touch), PASTE and CLEAR (a second touch within 3 s) on the playing session
-        const double now = nowMs();
+        // COPY: one touch (the playing bit)
         if (changed(kSesCopy) && getBool(kSesCopy))
         {
             echo(kSesCopy, 0);
@@ -335,26 +365,6 @@ private:
             std::lock_guard<std::mutex> l(sesCopyM());
             sesCopy() = c; sesCopyValid() = true;
         }
-        auto twice = [&](int prm, bool& armed, double& t0, auto action)
-        {
-            if (changed(prm))
-            {
-                if (getBool(prm)) { armed = true; t0 = now; }
-                else if (armed && now - t0 <= 3000.0) { armed = false; action(); }
-                else armed = false;
-            }
-            if (armed && now - t0 > 3000.0) { armed = false; echo(prm, 0); }
-        };
-        twice(kSesPaste, pasteArmed_, pasteT_, [&] {
-            Session c; bool ok;
-            { std::lock_guard<std::mutex> l(sesCopyM()); ok = sesCopyValid(); if (ok) c = sesCopy(); }
-            if (ok) { std::lock_guard<std::mutex> l(sesM_); restore(c); sessions_[(size_t)cur_] = c; }
-        });
-        twice(kSesClear, clearArmed_, clearT_, [&] {
-            const Session d = defaultSession();
-            std::lock_guard<std::mutex> l(sesM_);
-            restore(d); sessions_[(size_t)cur_] = d;
-        });
     }
     // the copied session, shared by all driftMod instances (lost when the MPC app restarts)
     static std::mutex& sesCopyM() { static std::mutex m; return m; }
@@ -749,8 +759,12 @@ private:
         const std::string& ty = typeOf(brTrack_);
         int k = getInt(up(uAsTarget));
         if (ty == "plugin") k = 129;
-        else if (ty == "keygroup") k = s.t.on() && s.t.track == brTrack_ ? kgKnobOf(s.t) : 1;
-        else if (ty == "drum") k = s.t.on() && s.t.track == brTrack_ ? knobOfInst(s.t.inst) : (k >= 129 ? 128 : k);
+        else if (ty == "drum" || ty == "keygroup")
+        {
+            const bool here = s.t.on() && s.t.track == brTrack_;
+            k = here ? knobOfInst(s.t.inst) : (k >= 129 ? 128 : k);
+            if (here) echo(kAsLayer, (float)layerStepOf(s.t));
+        }
         echo(up(uAsTarget), (float)k);
         echo(up(uTargetOn), ty == "drum" || ty == "keygroup" ? 1.0f : 0.0f);
         targetText();
@@ -761,13 +775,42 @@ private:
         const int k = getInt(up(uAsTarget));
         std::string t;
         if (ty == "plugin") t = "Plug";
-        else if (ty == "keygroup") t = kgStepName(k);
         else if (k >= 128) t = "Prog";
+        else if (ty == "keygroup") t = "KG " + std::to_string(k + 1);
         else { char b[8]; std::snprintf(b, sizeof b, "%c%02d", 'A' + k / 16, k % 16 + 1); t = b; }
         setText(targetKnobText_, t, up(uAsTarget));
+        layerShow();
+    }
+    // ---- the PARAM list search (user 2026-12-16; common/search_kbd.h) ----
+    skbd::Keyboard kbd_;
+    std::string srText_;
+    void searchShow()
+    {
+        setText(srText_, kbd_.text, kSrText);
+        setDisp(kSrEmpty, kbd_.text.empty() ? 1.0f : 0.0f);
+        setDisp(kKbdDig, kbd_.digits ? 1.0f : 0.0f);
+    }
+    void searchReset()
+    {
+        const bool had = !kbd_.text.empty();
+        kbd_.reset();
+        echo(kSrOpen, 0);
+        setDisp(kKbdLit, 0);
+        searchShow();
+        if (had) { listsDirty_ = true; prShowSlot_ = true; }
+    }
+    void searchPass()
+    {
+        changed(kSrOpen);   // the field and DONE toggle it; nothing else to do
+        bool lit = false;
+        const std::string before = kbd_.text;
+        if (kbd_.touch(getNormalised(kKbdX), getNormalised(kKbdY), &lit)) searchShow();
+        if (lit) setDisp(kKbdLit, (float)(kbd_.lit + 1));
+        if (kbd_.text != before) { listsDirty_ = true; prL_.scroll = 0; }
     }
     void panelPass()
     {
+        searchPass();
         // TRACK list: a touch browses that track; the knob scrolls
         bool scroll = false;
         const int tp = trL_.touch(getNormalised(up(uTrTX)), getNormalised(up(uTrTY)), &scroll);
@@ -779,6 +822,7 @@ private:
         if (changed(up(uTrQS))) { if (trL_.knob(getNormalised(up(uTrQS)))) { echoNorm(up(uTrQS), 0.5f); listsDirty_ = true; } }
         if (changed(up(uPrQS))) { if (prL_.knob(getNormalised(up(uPrQS)))) { echoNorm(up(uPrQS), 0.5f); listsDirty_ = true; } }
         if (changed(up(uAsTarget))) targetEdit();
+        if (changed(kAsLayer)) layerEdit();
         if (changed(up(uAsLearn)))
         {
             learnArmed_ = getBool(up(uAsLearn)) && pb_ != nullptr;
@@ -804,7 +848,6 @@ private:
         const std::string& ty = typeOf(brTrack_);
         int k = getInt(up(uAsTarget));
         if (ty == "plugin") { echo(up(uAsTarget), 129); return; }
-        if (ty == "keygroup") { kgTargetEdit(k); return; }
         if (k > 128) echo(up(uAsTarget), 128);
         targetText();
         listsDirty_ = true;
@@ -817,7 +860,7 @@ private:
         if (r - 1 >= (int)prEntries_.size()) return;
         const PrEntry e = prEntries_[(size_t)r - 1];
         if (e.id < 0) return;   // a hint row ("use LEARN")
-        assign({brTrack_, e.inst, e.id}, trackLine(brTrack_, e.inst), e.name);
+        assign({brTrack_, e.inst, e.id}, trackLine(brTrack_, e.inst), slotName(e.id, e.name));
     }
     std::string trackLine(int track, int inst) const
     {
@@ -925,7 +968,7 @@ private:
         prShowSlot_ = true;
     }
     // the PARAM list entries for the browsed track and TARGET
-    void buildEntries(std::vector<PrEntry>& e) const
+    void buildEntries(std::vector<PrEntry>& e)
     {
         e.clear();
         const std::string& ty = typeOf(brTrack_);
@@ -937,9 +980,40 @@ private:
             for (int k = 0; k < (int)plugNames_[ti].size(); ++k)
                 if (k >= (int)plugAuto_[ti].size() || plugAuto_[ti][k]) e.push_back({PB_INST_PLUG, PB_PLUG_ID_BASE + k, plugNames_[ti][k]});
             if (e.empty() && !plugNames_[ti].empty()) e.push_back({-1, -1, "no targets"});   // user 2026-12-11: none automatable
+            searchFilter(e);
             return;
         }
-        if (ty == "drum" && pb_)
+        if ((ty == "drum" || ty == "keygroup") && pb_ && pb_->version >= 6 && instOfKnob(getInt(up(uAsTarget))) != PB_INST_PROG)
+        {
+            // a pad / keygroup: LAYER 0 its own parameters, 1-8 one layer's, 9 all layers at once (user 2026-12-16)
+            buildLayers();
+            const int inst = instOfKnob(getInt(up(uAsTarget)));
+            const int L = getInt(kAsLayer);
+            if (L == 0)
+            {
+                for (int id = 0; id < 4096; ++id)
+                {
+                    const int f = pb_->param_flags(id);
+                    if (f < 0) continue;
+                    const bool padList = (f & PB_PF_LISTED) && id >= 512 && id <= 553;   // today's pad list (drums)
+                    if (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER))) continue;
+                    char nm[96] = {0};
+                    pb_->param_name(id, nm, sizeof nm, nullptr, nullptr);
+                    std::string s = nm[0] ? nm : "id " + std::to_string(id);
+                    if (s.find('%') != std::string::npos) s = "id " + std::to_string(id);
+                    e.push_back({inst, id, s});
+                }
+            }
+            else
+                for (size_t f = 0; f < fams_.size(); ++f)
+                {
+                    const int id = L == 9 ? fams_[f][0] : fams_[f][L - 1];
+                    if (id) e.push_back({inst, L == 9 ? (id | kAllLayers) : id, famNames_[f]});
+                }
+            searchFilter(e);
+            return;
+        }
+        if ((ty == "drum" || ty == "keygroup") && pb_)
         {
             const int inst = instOfKnob(getInt(up(uAsTarget)));
             for (int i = 0; i < pb_->param_table_count(); ++i)
@@ -952,12 +1026,25 @@ private:
                 if (s.find('%') != std::string::npos) s = "id " + std::to_string(id);   // an unnamed MPC parameter
                 e.push_back({inst, id, s});
             }
+            searchFilter(e);
             return;
         }
         // keygroup, CV, MIDI, audio: LEARN only (as the seqs); the slot's learned parameter if it is on this track
         const Slot s = const_cast<DriftMod*>(this)->slotOf(slotIndex());
         if (s.t.on() && s.t.track == brTrack_) e.push_back({s.t.inst, s.t.id, s.line2});
         else e.push_back({-1, -1, "use LEARN"});
+    }
+    // the search keeps the entries whose name contains the text (any case); none: the list is empty and the dim
+    // "no match" label shows (user 2026-12-16)
+    bool noMatch_ = false;
+    void searchFilter(std::vector<PrEntry>& e)
+    {
+        noMatch_ = false;
+        if (kbd_.text.empty()) return;
+        std::vector<PrEntry> k;
+        for (const PrEntry& x : e) if (x.id >= 0 && skbd::matches(x.name, kbd_.text)) k.push_back(x);
+        noMatch_ = k.empty();
+        e.swap(k);
     }
     void listsPass()
     {
@@ -980,7 +1067,9 @@ private:
         trL_.bar(bx, by);
         for (int p = 0; p < kBar; ++p) { setDispN(up(uTrBar0 + 2 * p), bx[p]); setDispN(up(uTrBar0 + 2 * p + 1), by[p]); }
         // PARAM: [none] + entries
+        noMatch_ = false;
         buildEntries(prEntries_);
+        setDisp(kSrNoMatch, noMatch_ ? 1.0f : 0.0f);
         const Slot s = slotOf(slotIndex());
         int hi = s.t.on() ? -1 : 0;
         for (int k = 0; k < (int)prEntries_.size() && s.t.on(); ++k)
@@ -1029,7 +1118,8 @@ private:
         std::string name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : "id " + std::to_string(pid));
         if (tr >= 1 && tr <= 64 && trackType_[tr - 1].empty()) { trackType_[tr - 1] = ty; trackName_[tr - 1] = pn[0] ? pn : ty; }
         brTrack_ = tr;
-        assign({tr, in, pid}, trackLine(tr, in), name);
+        if (in >= 0 && in < 128 && layerOfId(pid) > 0) { const size_t sp = name.find(' ', 6); if (sp != std::string::npos) name = name.substr(sp + 1); }
+        assign({tr, in, pid}, trackLine(tr, in), slotName(pid, name));
         learnArmed_ = false;
         echo(up(uAsLearn), 0);
         pb_->watch_end(); watching_ = false;
@@ -1037,12 +1127,52 @@ private:
         prShowSlot_ = true;
     }
 
-    // ---- keygroup layers (as percSeq, user 2026-11-29): Target 0 Program, 1 Keygroup, 2..9 Layer 1..8, 10 All Layers ----
-    static constexpr int kKgAll = 10;
+    // ---- layers: the "Layer n ..." families (one id per layer); LAYER picks one (user 2026-12-16) ----
     std::array<int8_t, 4096> layerOf_{};
     std::array<int16_t, 4096> famOf_{};
     std::vector<std::array<int16_t, 8>> fams_;
+    std::vector<std::string> famNames_;   // a family's name without "Layer n " (the LAYER lists, user 2026-12-16)
     bool layersReady_ = false;
+    // LAYER (user 2026-12-16): the step of a target: 0 pad / keygroup (or Prog), 1-8 layer n, 9 all layers
+    int layerStepOf(const dme::Target& t) const
+    {
+        if (t.inst == PB_INST_PROG) return 0;
+        if (t.id & kAllLayers) return 9;
+        return layerOfId(t.id);
+    }
+    // the slot's second line: "L1 Start", "All Layers Start", or the plain name
+    std::string slotName(int id, const std::string& name) const
+    {
+        if (id & kAllLayers) return "All Layers " + name;
+        const int n = layerOfId(id);
+        return n ? "L" + std::to_string(n) + " " + name : name;
+    }
+    std::string layerText_ = "-";
+    void layerShow()
+    {
+        const std::string& ty = typeOf(brTrack_);
+        const bool on = (ty == "drum" || ty == "keygroup") && instOfKnob(getInt(up(uAsTarget))) != PB_INST_PROG;
+        setDisp(kLayerOn, on ? 1.0f : 0.0f);
+        const int L = getInt(kAsLayer);
+        setText(layerText_, L == 0 ? (ty == "keygroup" ? "Keygroup" : "Pad") : L == 9 ? "All Layers" : "Layer " + std::to_string(L), kAsLayer);
+    }
+    // LAYER turned: the list follows; a slot on a layer parameter of this pad / keygroup moves to that layer (as the
+    // keygroup Target did; user 2026-11-29)
+    void layerEdit()
+    {
+        layerShow();
+        listsDirty_ = true;
+        prL_.scroll = 0;
+        const Slot s = slotOf(slotIndex());
+        const int L = getInt(kAsLayer);
+        const int inst = instOfKnob(getInt(up(uAsTarget)));
+        if (!s.t.on() || s.t.track != brTrack_ || s.t.inst != inst || layerOfId(s.t.id) == 0 || L == 0) return;
+        const int base = s.t.id & (kAllLayers - 1);
+        dme::Target t = s.t;
+        t.id = L == 9 ? (layerId(base, 1) | kAllLayers) : layerId(base, L);
+        const int fam = famOf_[base];
+        assign(t, s.line1, slotName(t.id, fam >= 0 ? famNames_[(size_t)fam] : s.line2));
+    }
     void buildLayers()
     {
         if (layersReady_ || !pb_ || pb_->version < 3) return;
@@ -1057,7 +1187,7 @@ private:
             const std::string key = nm + pos;
             int f = -1;
             for (int k = 0; k < (int)keys.size(); ++k) if (keys[k] == key) { f = k; break; }
-            if (f < 0) { f = (int)keys.size(); keys.push_back(key); fams_.push_back({}); }
+            if (f < 0) { f = (int)keys.size(); keys.push_back(key); fams_.push_back({}); famNames_.push_back(key); }
             if (fams_[f][n - 1] == 0) fams_[f][n - 1] = (int16_t)id;
             layerOf_[id] = (int8_t)n;
             famOf_[id] = (int16_t)f;
@@ -1072,42 +1202,6 @@ private:
         const int r = fams_[famOf_[id]][layer - 1];
         return r ? r : id;
     }
-    static std::string kgStepName(int v)
-    {
-        if (v <= 0) return "Program";
-        if (v == 1) return "Keygroup";
-        if (v >= kKgAll) return "All Layers";
-        return "Layer " + std::to_string(v - 1);
-    }
-    int kgKnobOf(const dme::Target& t) const
-    {
-        if (t.inst == PB_INST_PROG) return 0;
-        if (t.id & kAllLayers) return kKgAll;
-        const int n = layerOfId(t.id);
-        return n ? 1 + n : 1;
-    }
-    void kgTargetEdit(int v)
-    {
-        const Slot s = slotOf(slotIndex());
-        if (!s.t.on() || s.t.track != brTrack_ || layerOfId(s.t.id) == 0 || v < 2)   // only a layer parameter has layers
-        {
-            echo(up(uAsTarget), s.t.on() && s.t.track == brTrack_ ? (float)kgKnobOf(s.t) : 1.0f);
-            targetText();
-            return;
-        }
-        v = std::min(kKgAll, v);
-        const int base = s.t.id & (kAllLayers - 1);
-        dme::Target t = s.t;
-        t.id = v == kKgAll ? (layerId(base, 1) | kAllLayers) : layerId(base, v - 1);
-        std::string l2 = s.line2;
-        int ln = 0, pos = 0;
-        if (std::sscanf(l2.c_str(), "Layer %d %n", &ln, &pos) == 1 && pos > 0) l2 = l2.substr((size_t)pos);
-        else if (l2.rfind("All Layers ", 0) == 0) l2 = l2.substr(11);
-        l2 = (v == kKgAll ? "All Layers " : "Layer " + std::to_string(v - 1) + " ") + l2;
-        assign(t, s.line1, l2);
-        targetText();
-    }
-
     // ===== mix and send (every 10 ms, only changes; user 2026-12-09) ==============================================
     float lastVal_[kSlotsAll];
     dme::Target lastKey_[kSlotsAll];

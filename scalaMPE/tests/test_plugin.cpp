@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <set>
 #include <cstdlib>
 
 static int g_fail = 0;
@@ -75,6 +76,48 @@ static int f_wp(int* t, int* in, int* id, float* v)
 static void f_we() {}
 static int f_pn(int, char* o, int l, int*, int*) { std::snprintf(o, (size_t)l, "x"); return 0; }
 static const PbApi g_fake = {3, f_set, f_get, f_count, f_info, f_ppc, f_ppn, f_ptc, f_pte, f_disp, f_wb, f_wp, f_we, f_pn};
+// API 6 (user 2026-12-16): drum voice tracks, the pad table + a program parameter, two layer families (as percSeq's fake)
+static std::vector<std::array<int, 3>> g_sets6;   // track, inst, id
+static int f6_set(int t, int in, int id, float) { g_sets6.push_back({t, in, id}); return 1; }
+static int f6_info(int, char* ty, int tl, char* pn, int pl) { std::snprintf(ty, (size_t)tl, "drum"); if (pl > 0) pn[0] = 0; return 0; }
+static int f6_ppc(int) { return -1; }
+static int f6_ptc() { return 4; }
+static int f6_pte(int i, int* id, const char** nm, int* lo, int* hi)
+{
+    static const int ids[4] = {513, 514, 518, 700};
+    static const char* nms[4] = {"Tuning", "Filter Cutoff", "Level", "Master"};
+    if (i < 0 || i > 3) return -1;
+    if (id) *id = ids[i];
+    if (nm) *nm = nms[i];
+    if (lo) *lo = 0;
+    if (hi) *hi = 100;
+    return 0;
+}
+static int f6_pn(int id, char* o, int n, int*, int*)
+{
+    static const int lv[8] = {1039, 1047, 1055, 1063, 2001, 2002, 2003, 2004};
+    for (int k = 0; k < 8; ++k) if (id == lv[k]) { std::snprintf(o, (size_t)n, "Layer %d Level", k + 1); return 0; }
+    if (id >= 3001 && id <= 3008) { std::snprintf(o, (size_t)n, "Layer %d Play Offset", id - 3000); return 0; }
+    const char* nm = id == 513 ? "Tuning" : id == 514 ? "Filter Cutoff" : id == 518 ? "Level" : id == 700 ? "Master" : id == 1096 ? "Velocity to Start" : nullptr;
+    if (!nm) return -1;
+    std::snprintf(o, (size_t)n, "%s", nm);
+    return 0;
+}
+static int f6_flags(int id)
+{
+    if (id == 513 || id == 514 || id == 518 || id == 1096) return PB_PF_LISTED | PB_PF_INSTRUMENT;
+    if (id == 700) return PB_PF_LISTED;
+    char nm[64];
+    if (f6_pn(id, nm, sizeof nm, nullptr, nullptr) == 0 && std::strncmp(nm, "Layer ", 6) == 0) return PB_PF_INSTRUMENT | PB_PF_LAYER;
+    return -1;
+}
+static int f6_auto(int, int) { return 1; }
+static int f6_tget(double* b) { *b = 120.0; return 0; }
+static int f6_tset(float) { return 1; }
+static int f6_seq() { return 0; }
+static int f6_stempo(int, float* b) { *b = 120.0f; return 0; }
+static const PbApi g_fake6 = {6, f6_set, f_get, f_count, f6_info, f6_ppc, f_ppn, f6_ptc, f6_pte, f_disp, f_wb, f_wp, f_we, f6_pn, f6_auto,
+                              f6_tget, f6_tset, f6_seq, f6_stempo, f6_flags};
 
 // touch the pad of a list: press at row r (from the top), then lift (MPC resets X, then Y)
 static void tap(ScalaMPE& p, int tx, int rows, int r, int& tick)
@@ -374,6 +417,81 @@ int main()
         run(q, {cc(0, 123, 0)});
     }
 
+    // --- 7b. TARGET / LAYER / search (user 2026-12-16; paramBridge API 6, drum voice tracks) ------------------------
+    {
+        ScalaMPE p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&g_fake6);
+        auto row = [&](int r) { return p.testText(ScalaMPE::kTestPrRow0 + r); };
+        auto knob = [&](int i, float v) { p.setNormalised(i, p.param(i).toNormalised(v)); for (int k = 0; k < 2; ++k) p.ctlTick(++tick); };
+        auto typeKey = [&](char c)
+        {
+            const int i = (int)(std::strchr("QWERTYUIOPASDFGHJKLZXCVBNM", c) - "QWERTYUIOPASDFGHJKLZXCVBNM");
+            const skbd::KeyBox b = skbd::keyBox(i);
+            p.setNormalised(ScalaMPE::kTestKbdX, (b.x + b.w / 2.0f - skbd::kPadX) / skbd::kPadW);
+            p.setNormalised(ScalaMPE::kTestKbdX + 1, 1.0f - (b.y + b.h / 2.0f - skbd::kPadY) / skbd::kPadH); p.ctlTick(++tick);
+            p.setNormalised(ScalaMPE::kTestKbdX, 0); p.ctlTick(++tick);
+            p.setNormalised(ScalaMPE::kTestKbdX + 1, 0); p.ctlTick(++tick);
+        };
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);   // names fetched (track 2 = voice 1, a drum track)
+        p.setNormalised(ScalaMPE::kTestAsBtn0 + 2, 1.0f);   // Y1
+        for (int k = 0; k < 2; ++k) p.ctlTick(++tick);
+        // (1) TARGET Prog: today's list; a pad: LAYER lists
+        CHECK(p.testText(ScalaMPE::kTestAsTarget) == "Prog" && p.getInt(ScalaMPE::kTestTgtOn) == 1 && p.getInt(ScalaMPE::kTestLayerOn) == 0
+              && row(1) == "Master" && row(2) == "", "TARGET Prog: the program parameters, LAYER hidden ('%s', '%s')", p.testText(ScalaMPE::kTestAsTarget).c_str(), row(1).c_str());
+        knob(ScalaMPE::kTestAsTarget, 5);
+        CHECK(p.testText(ScalaMPE::kTestAsTarget) == "A06" && p.getInt(ScalaMPE::kTestLayerOn) == 1 && row(1) == "Tuning" && row(4) == "Velocity to Start",
+              "TARGET A06, LAYER Pad: the pad list + the instrument parameters ('%s', '%s')", row(1).c_str(), row(4).c_str());
+        knob(ScalaMPE::kTestAsLayer, 2);
+        CHECK(p.testText(ScalaMPE::kTestAsLayer) == "Layer 2" && row(1) == "Level" && row(2) == "Play Offset" && row(3) == "",
+              "LAYER 2: the layer families ('%s', '%s')", row(1).c_str(), row(2).c_str());
+        tap(p, ScalaMPE::kTestPrTX, 9, 2, tick);   // Play Offset
+        p.ctlTick(++tick);
+        CHECK(p.testText(ScalaMPE::kTestAsName0 + 2) == "L2 Play Offset", "a pick: pad A06, layer 2 ('%s')", p.testText(ScalaMPE::kTestAsName0 + 2).c_str());
+        // (3) LAYER moves the assigned layer parameter; (2) All Layers writes the 8 layers on every playing voice track
+        knob(ScalaMPE::kTestAsLayer, 9);
+        CHECK(p.testText(ScalaMPE::kTestAsName0 + 2) == "All Layers Play Offset", "LAYER All Layers moves it ('%s')", p.testText(ScalaMPE::kTestAsName0 + 2).c_str());
+        g_sets6.clear();
+        run(p, {on(2, 60), cc(2, 74, 127), on(3, 64), cc(3, 74, 127)});
+        p.ctlTick(++tick);
+        {
+            std::set<int> tracks, ids;
+            bool pad = true;
+            for (auto& e : g_sets6) { tracks.insert(e[0]); ids.insert(e[2]); pad = pad && e[1] == 5; }
+            CHECK(g_sets6.size() == 16 && tracks.size() == 2 && ids.size() == 8 && *ids.begin() == 3001 && *ids.rbegin() == 3008 && pad,
+                  "All Layers: 8 layer ids on each of 2 voice tracks, pad A06 (%zu sets, %zu tracks)", g_sets6.size(), tracks.size());
+        }
+        run(p, {cc(0, 123, 0)});
+        // (4) the search
+        knob(ScalaMPE::kTestAsLayer, 0);
+        p.setNormalised(ScalaMPE::kTestSrOpen, 1.0f); p.ctlTick(++tick);
+        typeKey('L'); typeKey('E'); typeKey('V'); p.ctlTick(++tick);
+        CHECK(p.testText(ScalaMPE::kTestSrText) == "LEV" && p.getInt(ScalaMPE::kTestSrEmpty) == 0 && row(1) == "Level" && row(2) == "" && p.getInt(ScalaMPE::kTestSrNoMatch) == 0,
+              "typing LEV keeps the names that contain it ('%s', '%s')", row(1).c_str(), row(2).c_str());
+        typeKey('X'); p.ctlTick(++tick);
+        CHECK(row(1) == "" && p.getInt(ScalaMPE::kTestSrNoMatch) == 1, "LEVX: nothing, \"no match\" ('%s')", row(1).c_str());
+        // (5) closing and opening the panel forget the search
+        p.setNormalised(ScalaMPE::kTestAsOpen, 0.0f); p.ctlTick(++tick); p.ctlTick(++tick);
+        CHECK(p.testText(ScalaMPE::kTestSrText).empty() && p.getInt(ScalaMPE::kTestSrOpen) == 0 && p.getInt(ScalaMPE::kTestSrNoMatch) == 0,
+              "closing the panel clears the search ('%s')", p.testText(ScalaMPE::kTestSrText).c_str());
+        p.setNormalised(ScalaMPE::kTestSrOpen, 1.0f); p.ctlTick(++tick);
+        typeKey('T'); p.ctlTick(++tick);
+        p.setNormalised(ScalaMPE::kTestAsBtn0 + 3, 1.0f);   // Y2: the panel opens for another slot
+        for (int k = 0; k < 2; ++k) p.ctlTick(++tick);
+        CHECK(p.getInt(ScalaMPE::kTestAsOpen) == 1 && p.testText(ScalaMPE::kTestSrText).empty() && p.getInt(ScalaMPE::kTestSrOpen) == 0,
+              "a panel opens with an empty search ('%s')", p.testText(ScalaMPE::kTestSrText).c_str());
+        // (6) after a load the keyboard is closed with no text
+        p.setNormalised(ScalaMPE::kTestSrOpen, 1.0f); p.ctlTick(++tick);
+        typeKey('L'); p.setNormalised(ScalaMPE::kTestKbdDig, 1.0f);
+        std::vector<uint8_t> st;
+        p.saveExtraState(st);
+        p.loadExtraState(st.data(), st.size());
+        for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
+        CHECK(p.getInt(ScalaMPE::kTestSrOpen) == 0 && p.getInt(ScalaMPE::kTestSrEmpty) == 1 && p.getInt(ScalaMPE::kTestKbdDig) == 0 && p.testText(ScalaMPE::kTestSrText).empty(),
+              "after a load: keyboard closed, no text, SEARCH shown");
+    }
+
     // --- 8. LEARN: a move on a voice track is taken, a move on another track is not ---------------------------------
     {
         ScalaMPE p;
@@ -561,7 +679,7 @@ int main()
         // the R parameters exist with the right names and ranges
         CHECK(p.param(ScalaMPE::kTestRMin0).name == std::string("R1 Min") && p.param(ScalaMPE::kTestRMax0 + 1).name == std::string("R2 Max"),
               "R names '%s' '%s'", p.param(ScalaMPE::kTestRMin0).name.c_str(), p.param(ScalaMPE::kTestRMax0 + 1).name.c_str());
-        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("mpname"), "last id '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());   // 0.3.0
+        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("layeron"), "last id (Layer On, user 2026-12-16) '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());
         run(p, {cc(0, 123, 0)});
     }
 

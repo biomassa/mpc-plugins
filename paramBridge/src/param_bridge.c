@@ -1,8 +1,8 @@
-// paramBridge 0.4.1: control MPC parameters directly, without MIDI Learn.
+// paramBridge 0.6.0: control MPC parameters directly, without MIDI Learn.
 //
 // MIT licence, see LICENSE in the repository root.
 //
-// A library for the MPC app (MPC OS 3.10.1.12, Gen 2 / aarch64 only). Our plugins load it with dlopen (see
+// A library for the MPC app (MPC OS 3.11.0.12, Gen 2 / aarch64 only; 0.5.0 and older: 3.10.1.12). Our plugins load it with dlopen (see
 // param_bridge_api.h); LD_PRELOAD also works. It gives plugins an in-process API and serves a text protocol on the
 // Unix socket /run/paramBridge.sock (commands HELLO, TRACKS, PARAMS, GET, SET, RAMP, STOP, WATCH, LATENCY, TEMPO; see README.md).
 //
@@ -18,6 +18,10 @@
 //      juce::VSTPluginInstance), +0x148 holds its AEffect, so paramBridge can ask the plugin for parameter names
 //      and display text. No hooks: nothing of paramBridge runs on the audio thread.
 // The offsets are for one MPC build. The library arms only if the app's GNU build ID matches.
+// 0.6.0 (port to 3.11.0.12, 2026-12-15, offline from the 3.11.0 update image): every offset, vtable slot and the
+// parameter registry are the same as in 3.10.1.12 (same code at every place that uses them); only the two tempo
+// functions moved (RVA_SET_TEMPO, RVA_PROP_SET) and one word of the property setter's code check changed.
+// Evidence: notes/mpc-plugins/parambridge-3.11-port.md.
 //
 // Threads: one server thread does the socket, the queue and the ramps. Every call into the MPC app is made under
 // g_work (server thread, or a plugin's non-audio thread through the API). The server sleeps in poll() with no
@@ -53,13 +57,14 @@
 
 typedef struct AEffect AEffect;
 
-#define PB_VERSION      "0.5.0"
-#define PB_MPC_VERSION  "3.10.1.12"
+#define PB_VERSION      "0.7.0"
+#define PB_MPC_VERSION  "3.11.0.12"
 #define PB_DEFAULT_SOCK "/run/paramBridge.sock"
 #define PB_DISABLE_FILE "/data/mpc-addins/paramBridge/disabled"
 
-static const unsigned char pb_build_id[20] = { 0x8b, 0x28, 0x17, 0x9d, 0x89, 0x27, 0x7a, 0x5f, 0x73, 0xc3,
-                                               0x0b, 0xe9, 0x07, 0x40, 0x76, 0x6e, 0x61, 0x66, 0xb8, 0x37 };
+// GNU build ID of /usr/bin/MPC 3.11.0.12 (3.10.1.12 was 8b28179d89277a5f73c30be90740766e6166b837)
+static const unsigned char pb_build_id[20] = { 0x85, 0x90, 0xa2, 0x35, 0x11, 0xe3, 0x1d, 0x5d, 0x0b, 0xa2,
+                                               0x68, 0xab, 0x0e, 0xd2, 0xa0, 0xcd, 0xdb, 0xf2, 0x7c, 0x44 };
 
 #define OFF_TRACK_PROG  0xc08
 #define OFF_APS         7056
@@ -1062,11 +1067,12 @@ static void cmd_watch(Out* o, char** tok, int nt)
 // Part 7a: tempo (0.4.0)
 // =====================================================================================================
 //
-// Measured / read on MPC 3.10.1.12 (notes/mpc-plugins/tempo-automation-research.md):
+// Measured / read on MPC 3.10.1.12 (notes/mpc-plugins/tempo-automation-research.md); the same code in 3.11.0.12 at the
+// addresses below (notes/mpc-plugins/parambridge-3.11-port.md):
 // - One object of class CommandFactory: +0x08 ThreadQueues*, +0x28 Project*, +0x58 SequencerTime*.
 // - SequencerTime+0x208: the running tempo (double, BPM).
 // - The MPC's tempo setter (the one the tempo field on the screen uses): void setTempo(CommandFactory*, float bpm) at
-//   load base + 0x1fddbe0. It sets the master tempo when master tempo is on, else the sequence tempo, through an
+//   load base + 0x2022f68 (3.10.1.12: 0x1fddbe0). It sets the master tempo when master tempo is on, else the sequence tempo, through an
 //   undoable command. It is not virtual, so paramBridge calls it by address (valid for this build only).
 // - The Q-Link tempo knob does not call it directly: it posts a job to the LockingQueueEnqueuer at ThreadQueues+0x30
 //   (vtable slot 2 = post(job, tag)). paramBridge posts the same kind of job, so the setter runs on the same thread.
@@ -1078,7 +1084,7 @@ static void cmd_watch(Out* o, char** tok, int nt)
 #define OFF_CF_SEQTIME  0x58
 #define OFF_ST_BPM      0x208
 #define OFF_TQ_ENQUEUER 0x30
-#define RVA_SET_TEMPO   0x1fddbe0
+#define RVA_SET_TEMPO   0x2022f68   // 3.10.1.12: 0x1fddbe0
 #define SLOT_POST       2
 // "direct" (no undo step): Project+0x1c8 = the current Sequence. Sequence+0x138 = its tempo property (a float property:
 // value at +0x50 = Sequence+0x188); Sequence+0x190 = a std::function that clamps the tempo (invoker at +0x1a8, range
@@ -1092,7 +1098,7 @@ static void cmd_watch(Out* o, char** tok, int nt)
 #define OFF_SQ_TEMPO    0x138
 #define OFF_SQ_CLAMP    0x190
 #define OFF_FN_INVOKER  0x18
-#define RVA_PROP_SET    0x14f70e0
+#define RVA_PROP_SET    0x150ba60   // 3.10.1.12: 0x14f70e0
 
 typedef void (*SetTempoFn)(void* factory, float bpm);
 typedef int (*PostFn)(void* enqueuer, void* job, uintptr_t tag);
@@ -1189,12 +1195,13 @@ static uintptr_t find_factory(void)
     return cf_obj;
 }
 
-// The setter's first instructions on 3.10.1.12 (bti c; ldr x1, [x0, #0x28]; ldrb w1, [x1, #0xa48]): a second check
+// The setter's first instructions (bti c; ldr x1, [x0, #0x28]; ldrb w1, [x1, #0xa48]; the same in 3.10.1.12 and 3.11.0.12): a second check
 // besides the build ID before paramBridge calls a fixed address.
 static const uint32_t set_tempo_code[3] = { 0xd503245f, 0xf9401401, 0x39692021 };
 
-// The property setter's first instructions on 3.10.1.12 (paciasp; sub sp, sp, #0x70; adrp x1, ...).
-static const uint32_t prop_set_code[3] = { 0xd503233f, 0xd101c3ff, 0x900352e1 };
+// The property setter's first instructions on 3.11.0.12 (paciasp; sub sp, sp, #0x70; adrp x1, ...; the adrp word
+// depends on the build: 3.10.1.12 had 0x900352e1).
+static const uint32_t prop_set_code[3] = { 0xd503233f, 0xd101c3ff, 0x90035cc1 };
 
 static const char* tempo_prop_setter(void)
 {
@@ -1553,6 +1560,22 @@ static int api_param_table_entry(int i, int* id, const char** name, int* lo, int
     return 0;
 }
 
+// 0.7.0 (API 6): the kind of a parameter id: PB_PF_LISTED, PB_PF_INSTRUMENT (per pad / keygroup: the PB_F_KG set,
+// layers included), PB_PF_LAYER ("Layer n ..."); -1 = unknown id.
+static int api_param_flags(int id)
+{
+    for (int i = 0; i < PB_NPARAMS; ++i)
+        if (pb_params[i].id == id) {
+            int f = 0;
+            if (pb_params[i].flags & PB_F_LISTED) f |= PB_PF_LISTED;
+            if (pb_params[i].flags & PB_F_KG) f |= PB_PF_INSTRUMENT;
+            const char* n = pb_params[i].name;
+            if (strncmp(n, "Layer ", 6) == 0 && n[6] >= '1' && n[6] <= '8' && n[7] == ' ') f |= PB_PF_LAYER;
+            return f;
+        }
+    return -1;
+}
+
 // 0.3.4 (API 3): name and display range of any MPC parameter id (the full registry). 0 = ok, -1 = unknown id.
 static int api_param_name(int id, char* out, int n, int* lo, int* hi)
 {
@@ -1749,12 +1772,12 @@ static const PbApi pb_api = {
     PB_API_VERSION, api_set, api_get, api_track_count, api_track_info, api_plug_param_count,
     api_plug_param_name, api_param_table_count, api_param_table_entry, api_display,
     api_watch_begin, api_watch_poll, api_watch_end, api_param_name, api_plug_param_automatable,
-    api_tempo_get, api_tempo_set, api_seq_current, api_seq_tempo,
+    api_tempo_get, api_tempo_set, api_seq_current, api_seq_tempo, api_param_flags,
 };
 
 __attribute__((visibility("default"))) const PbApi* paramBridge_api(int version)
 {
-    if (!armed || version < 2 || version > PB_API_VERSION) return NULL;   // 0.3.4: API 3 extends API 2; 0.4.1: API 4 extends 3; 5 extends 4
+    if (!armed || version < 2 || version > PB_API_VERSION) return NULL;   // 0.3.4: API 3 extends API 2; 0.4.1: API 4 extends 3; 5 extends 4; 6 extends 5
     return &pb_api;
 }
 

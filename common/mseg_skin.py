@@ -28,7 +28,7 @@ FIXED_Y = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncremen
 
 
 def _image(nm, colour, rect, vis=None, img=""):
-    return _entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": img}, rect, vis)
+    return _entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": (img or "Invalid")}, rect, vis)
 
 
 def _strip(nm, img, frames, handle, rect, vis=None):

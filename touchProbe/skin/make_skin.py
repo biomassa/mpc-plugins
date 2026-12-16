@@ -92,9 +92,11 @@ def text_style(h, colour, just="left verticallyCentred", style="Regular"):
             "colour": colour, "justification": just, "case": "Original"}
 
 
-def label_text(name, text, rect, h=20, colour="ff8a8885"):
+def label_text(name, text, rect, h=20, colour="ffb8b8bc"):
+    # a Text label needs a valid handle or it draws nothing (SDK 1.2 ui-reference 6.3; measured on the MPC
+    # 2026-12-15: the TOUCH headings were missing): Data, mapped to Parameter 0
     return entry(name, "Label", {"version": 1, "textStyle": text_style(h, colour), "type": "Text",
-                                  "handleName": "Invalid", "text": text}, rect)
+                                  "handleName": "Data", "text": text}, rect, remap=[{"key": "Data", "value": "Parameter 0"}])
 
 
 def label_value(name, p, rect, h=24, colour="ffffffff", just="left verticallyCentred"):
@@ -117,13 +119,13 @@ def touch_tab():
     c.append(label_value("v_p2", P_PRESS2, f"{BX + 360} 640 120 36", 28))
     c.append(label_text("hint", "Left box: press, drag, lift (bar = press point to finger). Right box: touch it at the same time.",
                         f"{AX} 100 {AW} 36", 20, "ffb4b2a9"))
-    c.append(entry("area", "Image", {"version": 2, "imageType": "Regular", "colour": "ff2a2a2a", "image": ""}, f"{AX} {AY} {AW} {AH}"))
-    c.append(entry("area2", "Image", {"version": 2, "imageType": "Regular", "colour": "ff2a2f35", "image": ""}, f"{BX} {AY} {BW} {AH}"))
+    c.append(entry("area", "Image", {"version": 2, "imageType": "Regular", "colour": "ff2a2a2a", "image": "Invalid"}, f"{AX} {AY} {AW} {AH}"))
+    c.append(entry("area2", "Image", {"version": 2, "imageType": "Regular", "colour": "ff2a2f35", "image": "Invalid"}, f"{BX} {AY} {BW} {AH}"))
     c.append(entry("dot2", "XYPad", {"version": 1, "xPositionHandle": f"Parameter {P_DOT2X}",
                                       "yPositionHandle": f"Parameter {P_DOT2Y}", "image": "tp_dot.png"}, f"{BX} {AY} {BW} {AH}"))
     # 10 px grid lines in the first 200 px, to judge pixel accuracy
     for i in range(11):
-        c.append(entry(f"tick{i}", "Image", {"version": 2, "imageType": "Regular", "colour": "ff555555", "image": ""},
+        c.append(entry(f"tick{i}", "Image", {"version": 2, "imageType": "Regular", "colour": "ff555555", "image": "Invalid"},
                        f"{AX + i * 20} {AY} 1 {AH}"))
     # the bar: 11 pieces of 1 .. 1024 px; pad width AW + w, so the left edge = value * AW
     for k in range(11):
@@ -135,10 +137,10 @@ def touch_tab():
     c.append(entry("dot", "XYPad", {"version": 1, "xPositionHandle": f"Parameter {P_DOTX}",
                                      "yPositionHandle": f"Parameter {P_DOTY}", "image": "tp_dot.png"}, f"{AX} {AY} {AW} {AH}"))
     # mask over the parking strip below the areas
-    c.append(entry("mask_strip", "Image", {"version": 2, "imageType": "Regular", "colour": BG, "image": ""},
+    c.append(entry("mask_strip", "Image", {"version": 2, "imageType": "Regular", "colour": BG, "image": "Invalid"},
                    f"0 {AY + AH + 1} 1280 {2 * STRIP + 4}"))
     # mask between the areas
-    c.append(entry("mask", "Image", {"version": 2, "imageType": "Regular", "colour": BG, "image": ""},
+    c.append(entry("mask", "Image", {"version": 2, "imageType": "Regular", "colour": BG, "image": "Invalid"},
                    f"{AX + AW} {AY - 2} {BX - AX - AW} {AH + 4}"))
     # the touch surface: values go back to 0 when the finger lifts
     c.append(entry("touch", "XYPad", {"version": 1, "xPositionHandle": f"ResetOnGestureEnd/Parameter {P_TX}",
@@ -160,7 +162,7 @@ def xypad(name, xh, yh, img, rect):
 
 
 def image(name, colour, rect):
-    return entry(name, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": ""}, rect)
+    return entry(name, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": "Invalid"}, rect)
 
 
 def tab(name, idx, c):

@@ -20,7 +20,7 @@
 
 #include <dlfcn.h>
 
-#define PB_API_VERSION 5
+#define PB_API_VERSION 6
 #define PB_INST_PLUG 256
 #define PB_INST_PROG 257
 #define PB_PLUG_ID_BASE 4096
@@ -70,7 +70,14 @@ typedef struct PbApi {
     // Version 5: the stored tempo (BPM) of sequence slot idx (0..127), also of a sequence that is not current;
     // 0 = ok, -1 = not found. May block (first call).
     int (*seq_tempo)(int idx, float* bpm);
+    // Version 6 (paramBridge 0.7.0): what kind of MPC parameter an id is (PB_PF_* bits), -1 = unknown id. The per-pad /
+    // per-keygroup parameters include the 8 layers' parameters ("Layer n ..."), which are not in param_table_*.
+    // Check version >= 6.
+    int (*param_flags)(int id);
 } PbApi;
+#define PB_PF_LISTED 1        // in param_table_count / param_table_entry (the first 260-id table)
+#define PB_PF_INSTRUMENT 2    // a parameter of a drum pad or a keygroup (inst = pad or keygroup index)
+#define PB_PF_LAYER 4         // a layer's parameter ("Layer 1 ..." to "Layer 8 ...")
 
 typedef const PbApi* (*PbGetApiFn)(int version);
 

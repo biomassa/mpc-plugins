@@ -1,6 +1,7 @@
 // Plugin tests with a fake paramBridge and a fake Twister port: live writes, loop writes (100 per s, changes only),
 // rings (50 per s), colours per state, LEARN, panel assign, state save / load, a second instance, reconnect, exit.
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -12,6 +13,7 @@
 
 static int fails = 0, checks = 0;
 #define CHECK(c, msg) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, msg); } } while (0)
+#define CHECKF(c, ...) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)   // with values (2026-12-16)
 static bool near(double a, double b, double e = 1e-3) { return std::fabs(a - b) <= e; }
 
 // ---- fake paramBridge: track 1 plugin "percSeq" (3 params), track 2 drum, track 3 plugin "gestureTwister" ----
@@ -49,6 +51,33 @@ static int f_auto(int t, int k) { return t == 1 ? (k == 1 ? 0 : 1) : 0; }   // p
 static PbApi g_api = {3, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_pname3};
 
 static PbApi g_api4 = {4, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_pname3, f_auto};
+
+// API 6 (user 2026-12-16): 6 tracks (2 = drum), a registry with two layer families and flags (as the seqs' fakes)
+static int f6_count() { return 6; }
+static int f6_pn(int id, char* o, int ol, int*, int*)
+{
+    static const int lv[8] = {1039, 1047, 1055, 1063, 2001, 2002, 2003, 2004};
+    for (int k = 0; k < 8; ++k) if (id == lv[k]) { std::snprintf(o, (size_t)ol, "Layer %d Level", k + 1); return 0; }
+    if (id >= 3001 && id <= 3008) { std::snprintf(o, (size_t)ol, "Layer %d Play Offset", id - 3000); return 0; }
+    const char* nm = id == 513 ? "Tuning" : id == 518 ? "Level" : id == 1100 ? "Filter Cutoff" : id == 1096 ? "Velocity to Start" : nullptr;
+    if (!nm) return -1;
+    std::snprintf(o, (size_t)ol, "%s", nm);
+    return 0;
+}
+static int f6_flags(int id)
+{
+    if (id == 513 || id == 518 || id == 1096) return PB_PF_LISTED | PB_PF_INSTRUMENT;
+    if (id == 1100) return PB_PF_LISTED;
+    char nm[64];
+    if (f6_pn(id, nm, sizeof nm, nullptr, nullptr) == 0 && std::strncmp(nm, "Layer ", 6) == 0) return PB_PF_INSTRUMENT | PB_PF_LAYER;
+    return -1;
+}
+static int f6_tget(double* b) { *b = 120.0; return 0; }
+static int f6_tset(float) { return 1; }
+static int f6_seq() { return 0; }
+static int f6_stempo(int, float* b) { *b = 120.0f; return 0; }
+static PbApi g_api6 = {6, f_set, f_get, f6_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f6_pn, f_auto,
+                       f6_tget, f6_tset, f6_seq, f6_stempo, f6_flags};
 
 static GestureTwister* make()
 {
@@ -244,6 +273,71 @@ int main()
     q.testExit();
     CHECK(q.testOut_.size() == 63 && std::all_of(q.testOut_.begin(), q.testOut_.end(), [](const GestureTwister::TwOut& o) { return o.value == 0; }), "exit: colour 0");
 
+    // ---- user 2026-12-16: PAD / KG, LAYER and the PARAM search (paramBridge API 6) ----
+    {
+        GestureTwister& r = *make();
+        r.testInit(&g_api6);
+        double t = 30.0;
+        auto step = [&]() { t += 0.02; run(r, t, t + 0.015); };
+        auto names = [&]() { std::string s; for (auto& e : r.prEntries_) s += e.name + "|"; return s; };
+        auto typeKey = [&](char c)
+        {
+            const int i = (int)(std::strchr("QWERTYUIOPASDFGHJKLZXCVBNM", c) - "QWERTYUIOPASDFGHJKLZXCVBNM");
+            const skbd::KeyBox b = skbd::keyBox(i);
+            r.setNormalised(kKbdX, (b.x + b.w / 2.0f - skbd::kPadX) / skbd::kPadW);
+            r.setNormalised(kKbdY, 1.0f - (b.y + b.h / 2.0f - skbd::kPadY) / skbd::kPadH); step();
+            r.setNormalised(kKbdX, 0); step();
+            r.setNormalised(kKbdY, 0); step();
+        };
+        r.populateReq_ = true; r.fetchPass();
+        r.openPanel(1); r.brTrack_ = 2; r.targetFromSlot(); r.listsDirty_ = true; step();
+        // (1) PAD / KG Prog: the program parameters without the old hint row; A06 + LAYER 2: the layer families
+        CHECKF(r.textOf(kAsTgt) == "Prog" && r.getBool(kTgtOn) && !r.getBool(kLayerOn) && names() == "Filter Cutoff|", "PAD / KG Prog: program list, no hint row (%s)", names().c_str());
+        r.set(kAsTgt, 5); step();
+        CHECKF(r.textOf(kAsTgt) == "A06" && r.getBool(kLayerOn) && names() == "Tuning|Level|Velocity to Start|", "A06, LAYER Pad: pad + instrument parameters (%s)", names().c_str());
+        r.set(kAsLayer, 2); step();
+        CHECKF(r.textOf(kAsLayer) == "Layer 2" && names() == "Level|Play Offset|", "LAYER 2: the layer families (%s)", names().c_str());
+        r.pickParam(2);   // [none], Level, Play Offset
+        CHECKF(r.slotOf(1).t.track == 2 && r.slotOf(1).t.inst == 5 && r.slotOf(1).t.id == 3002 && r.slotOf(1).line2 == "L2 Play Offset",
+              "a pick: track 2, pad A06, layer-2 id (%d, %s)", r.slotOf(1).t.id, r.slotOf(1).line2.c_str());
+        // (3) LAYER moves the target; (2) All Layers writes the 8 layers
+        r.set(kAsLayer, 9); step();
+        CHECKF(r.slotOf(1).t.id == (3001 | 0x4000) && r.slotOf(1).line2 == "All Layers Play Offset", "LAYER All Layers moves it (%s)", r.slotOf(1).line2.c_str());
+        g_sets.clear();
+        r.writeTarget(1, 0.5f);
+        {
+            bool ok = g_sets.size() == 8;
+            for (size_t k = 0; k < g_sets.size(); ++k) ok = ok && g_sets[k].track == 2 && g_sets[k].inst == 5 && g_sets[k].id == 3001 + (int)k;
+            CHECKF(ok, "All Layers: 8 writes, Play Offset of layers 1-8 (%zu)", g_sets.size());
+        }
+        // (4) the search
+        r.set(kAsLayer, 0); step();
+        r.set(kSrOpen, 1); step();
+        typeKey('L'); typeKey('E'); typeKey('V'); step();
+        CHECKF(r.textOf(kSrText) == "LEV" && !r.getBool(kSrEmpty) && names() == "Level|" && !r.getBool(kSrNoMatch), "typing LEV keeps Level (%s)", names().c_str());
+        typeKey('X'); step();
+        CHECKF(names().empty() && r.getBool(kSrNoMatch), "LEVX: nothing, \"no match\" (%s)", names().c_str());
+        // (5) closing / opening the panel forget the search
+        r.set(kAsOpen, 0); step(); step();
+        CHECKF(r.textOf(kSrText).empty() && !r.getBool(kSrOpen) && r.getBool(kSrEmpty), "closing clears the search ('%s')", r.textOf(kSrText).c_str());
+        r.openPanel(1); step();
+        r.set(kSrOpen, 1); step(); typeKey('T'); step();
+        r.openPanel(2); step();
+        CHECKF(r.textOf(kSrText).empty() && !r.getBool(kSrOpen), "a panel opens with an empty search ('%s')", r.textOf(kSrText).c_str());
+        // (6) after a load the keyboard is closed with no text
+        r.set(kSrOpen, 1); step(); typeKey('L'); r.set(kKbdDig, 1); step();
+        {
+            std::vector<uint8_t> st;
+            r.saveExtraState(st);
+            r.loadExtraState(st.data(), st.size());
+            step(); step();
+        }
+        CHECKF(!r.getBool(kSrOpen) && r.getBool(kSrEmpty) && !r.getBool(kKbdDig) && r.textOf(kSrText).empty(), "after a load: keyboard closed, no text");
+        // (7) TRACK shows 4 rows: 6 tracks scroll by one step
+        r.set(kAsOpen, 1); step();
+        r.setNormalised(kTrQS, 0.5f + 1.0f / 100); step();
+        CHECKF(r.trL_.rows == 4 && r.trL_.scroll == 1 && r.textOf(kTrRow0).rfind("2 ", 0) == 0, "TRACK: 4 rows, 6 tracks scroll ('%s')", r.textOf(kTrRow0).c_str());
+    }
     std::printf("plugin: %d checks, %d failed\n", checks, fails);
     std::fflush(stdout);
     std::_Exit(fails ? 1 : 0);   // skip the destructors (their threads would send exit colours to nothing)

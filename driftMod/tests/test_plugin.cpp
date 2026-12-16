@@ -1,4 +1,5 @@
 // Plugin tests with a fake paramBridge: mirrors, the ASSIGN panel, centres, sends, LEARN, the canvas, note LEARN, state.
+#include <thread>
 #include <cstdio>
 #include <initializer_list>
 #include <map>
@@ -53,6 +54,74 @@ static int f_pname3(int id, char* o, int ol, int*, int*)
 static PbApi g_api = {3, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_pname3};
 
 static void ticks(DriftMod& p, int n) { static int t = 0; for (int k = 0; k < n; ++k) p.ctlTick(++t); }
+
+// API 6 (paramBridge 0.7.0) for the LAYER lists (user 2026-12-16): a drum pad's own parameters (Tuning 513 in the pad
+// list, Mute Group 700 per pad), and two layer families: Play Offset (990 / 991) and Level (1039 / 1040)
+static int f_pname6(int id, char* o, int ol, int*, int*)
+{
+    const char* n = id == 513 ? "Tuning" : id == 700 ? "Mute Group" : id == 990 ? "Layer 1 Play Offset" : id == 991 ? "Layer 2 Play Offset"
+                  : id == 1039 ? "Layer 1 Level" : id == 1040 ? "Layer 2 Level" : nullptr;
+    if (!n) return -1;
+    std::snprintf(o, (size_t)ol, "%s", n);
+    return 0;
+}
+static int f_flags6(int id)
+{
+    if (id == 513) return PB_PF_LISTED | PB_PF_INSTRUMENT;
+    if (id == 700) return PB_PF_INSTRUMENT;
+    if (id == 990 || id == 991 || id == 1039 || id == 1040) return PB_PF_INSTRUMENT | PB_PF_LAYER;
+    return -1;
+}
+static int f_tcount6() { return 1; }
+static int f_tentry6(int, int* id, const char** nm, int* lo, int* hi) { *id = 513; if (nm) *nm = "Tuning"; if (lo) *lo = 0; if (hi) *hi = 1; return 0; }
+static int f_auto6(int, int) { return 1; }
+static int f_tget6(double* b) { *b = 120.0; return 0; }
+static int f_tset6(float) { return 1; }
+static int f_seq6() { return 0; }
+static int f_stempo6(int, float* b) { *b = 120.0f; return 0; }
+static PbApi g_api6 = {6, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount6, f_tentry6, f_display, f_wbegin, f_wpoll, f_wend,
+                       f_pname6, f_auto6, f_tget6, f_tset6, f_seq6, f_stempo6, f_flags6};
+
+static void touchSeq(DriftMod& p, int fx, int fy, std::initializer_list<std::pair<float, float>> pts);
+static void testLayerLists()
+{
+    DriftMod p;
+    p.testSetBridge(&g_api6);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    p.set(up(uLSel), 0); ticks(p, 1);
+    p.set(up(uLAssign1), 1); ticks(p, 1);
+    p.set(up(uAsPopulate), 1); ticks(p, 2);
+    p.brTrack_ = 2;   // the drum track
+    p.targetFromSlot();
+    p.set(up(uAsTarget), 0); ticks(p, 1);   // pad A01
+    p.listsDirty_ = true; ticks(p, 1);
+    CHECK(p.getBool(kLayerOn) && p.targetKnobText_ == "A01" && p.layerText_ == "Pad", "LAYER lists: a drum pad shows LAYER (Pad)");
+    CHECK(p.prRowText_[1] == "Tuning" && p.prRowText_[2] == "Mute Group" && p.prRowText_[3].empty(),
+          "LAYER Pad: the pad list (513) and the pad's own parameters, no layer parameters");
+    p.set(kAsLayer, 2); ticks(p, 2);
+    CHECK(p.layerText_ == "Layer 2" && p.prRowText_[1] == "Play Offset" && p.prRowText_[2] == "Level" && p.prRowText_[3].empty(),
+          "LAYER Layer 2: the layer parameters once, without 'Layer n'");
+    CHECK(p.prEntries_.size() == 2 && p.prEntries_[0].id == 991 && p.prEntries_[1].id == 1040, "LAYER Layer 2: the layer 2 ids");
+    p.set(kAsLayer, 9); ticks(p, 2);
+    const float H = flist::padHeight(kPrRows);
+    auto rowY = [&](int r) { return 1.0f - (r * flist::kPitch + 20) / H; };
+    touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(1)}, {0.0f, 0.0f}});   // Play Offset, all layers
+    const DriftMod::Slot s = p.slotOf(p.slotIndex());
+    CHECK(s.t.track == 2 && s.t.inst == 0 && (s.t.id & DriftMod::kAllLayers) && (s.t.id & (DriftMod::kAllLayers - 1)) == 990
+          && s.line1 == "2 drum A01" && s.line2 == "All Layers Play Offset", "LAYER All Layers: the pick moves all layers ('2 drum A01 All Layers Play Offset')");
+    p.set(kAsLayer, 1); ticks(p, 2);
+    p.set(kSrOpen, 1); ticks(p, 1);
+    auto kbdTap = [&](int i) {
+        const skbd::KeyBox b = skbd::keyBox(i);
+        const float x = (b.x + b.w * 0.5f - skbd::kPadX) / skbd::kPadW, y = 1.0f - (b.y + b.h * 0.5f - skbd::kPadY) / skbd::kPadH;
+        for (auto q : {std::make_pair(x, 0.0f), std::make_pair(x, y), std::make_pair(0.0f, y), std::make_pair(0.0f, 0.0f)})
+        { p.setNormalised(kKbdX, q.first); p.setNormalised(kKbdY, q.second); ticks(p, 1); }
+    };
+    kbdTap(8); kbdTap(13);   // O, F
+    CHECK(p.prRowText_[1] == "Play Offset" && p.prRowText_[2].empty(), "LAYER Layer 1 + search 'OF': only Play Offset");
+}
 static void block(DriftMod& p, std::vector<mpc::MidiEvent> ev = {})
 {
     float l[128] = {}, r[128] = {};
@@ -98,21 +167,55 @@ static void testSessions()
     CHECK(s.cur_ == 0 && s.getInt(kSesWait) == 3, "playing: session 3 waits (blue) for the bar line");
     blockT(s, true, 3.999); ticks(s, 1);
     CHECK(s.cur_ == 2 && s.getInt(kSesCur) == 2 && s.getInt(kSesWait) == 0, "the bar line: session 3 plays");
-    // (3) COPY / PASTE / CLEAR (the second touch within 3 s)
+    // (3) COPY (one touch), PASTE and CLEAR modes (user 2026-12-15): a bit button pastes into / clears its bit, no switch
     s.set(kSesP, 1); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
     s.set(kSesCopy, 1); ticks(s, 1);
     s.set(kSesP, 4); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
     CHECK(s.cur_ == 3 && near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def), "session 4 starts at the default settings");
     s.set(kSesPaste, 1); ticks(s, 1);
-    CHECK(!near(s.get(lp(0, lRate)), 3.0), "PASTE: one touch only arms it");
-    s.set(kSesPaste, 0); ticks(s, 1);
-    CHECK(near(s.get(lp(0, lRate)), 3.0) && s.envStore_[envOfE(0)].n == 2, "PASTE: a second touch puts the copy into the playing session");
+    CHECK(s.getBool(kSesPaste), "PASTE: a touch switches PASTE mode on");
+    s.set(kSesPick, 4); ticks(s, 1);
+    CHECK(s.cur_ == 3 && near(s.get(lp(0, lRate)), 3.0) && s.envStore_[envOfE(0)].n == 2, "PASTE mode, the playing bit tapped: the copy, at once");
+    s.set(kSesPick, 6); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
+    {
+        const std::vector<int>& ix = DriftMod::sesIdx();
+        size_t kr = 0;
+        while (kr < ix.size() && ix[kr] != lp(0, lRate)) ++kr;
+        std::lock_guard<std::mutex> l(s.sesM_);
+        CHECK(s.cur_ == 3 && kr < ix.size() && near(s.sessions_[5].v[kr], s.param(lp(0, lRate)).toNormalised(3.0f)),
+              "PASTE mode, bit 6 tapped: it gets the copy (LFO 1 Rate 3 Hz), no switch");
+    }
     s.set(kSesClear, 1); ticks(s, 1);
-    s.clearT_ -= 4000.0;   // the second touch comes too late
+    CHECK(s.getBool(kSesClear) && !s.getBool(kSesPaste), "CLEAR mode on switches PASTE mode off");
+    s.set(kSesPick, 4); ticks(s, 1);
+    CHECK(near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def) && s.envStore_[envOfE(0)].n == 3, "CLEAR mode, the playing bit tapped: default settings");
     s.set(kSesClear, 0); ticks(s, 1);
-    CHECK(near(s.get(lp(0, lRate)), 3.0), "CLEAR: a second touch after 3 s does nothing");
-    s.set(kSesClear, 1); ticks(s, 1); s.set(kSesClear, 0); ticks(s, 1);
-    CHECK(near(s.get(lp(0, lRate)), s.param(lp(0, lRate)).def) && s.envStore_[envOfE(0)].n == 3, "CLEAR: default settings in the playing session");
+    {   // paste / clear feedback (user 2026-12-16): the tapped tile flashes for 1 s (Bit Flash: bit / bit + 32)
+        const auto ms = [](int n) { std::this_thread::sleep_for(std::chrono::milliseconds(n)); };
+        ms(1200); ticks(s, 1);   // an earlier tap's flash is over
+        CHECK(s.getInt(kBitFlash) == 0, "flash: none before the test");
+        { std::lock_guard<std::mutex> l(DriftMod::sesCopyM()); DriftMod::sesCopyValid() = false; }   // an empty clipboard
+        s.set(kSesPaste, 1); ticks(s, 1);
+        s.set(kSesPick, 8); ticks(s, 1);
+        CHECK(s.getInt(kBitFlash) == 0, "flash: a PASTE with an empty clipboard does not flash");
+        s.set(kSesCopy, 1); ticks(s, 1);
+        s.set(kSesPick, 8); ticks(s, 1);
+        CHECK(s.getInt(kBitFlash) == 8, "flash: PASTE into bit 8 flashes lime (8)");
+        ms(700); ticks(s, 1);
+        CHECK(s.getInt(kBitFlash) == 8, "flash: still on after 0.7 s");
+        ms(500); ticks(s, 1);
+        CHECK(s.getInt(kBitFlash) == 0, "flash: off after 1 s");
+        s.set(kSesClear, 1); ticks(s, 1);
+        s.set(kSesPick, 9); ticks(s, 1);
+        CHECK(s.getInt(kBitFlash) == 9 + kSessions, "flash: CLEAR of bit 9 flashes red (41)");
+        s.set(kSesClear, 0); ms(1200); ticks(s, 1);
+        CHECK(s.getInt(kBitFlash) == 0, "flash: the red flash is off after 1 s");
+        s.set(kBitFlash, 7); ticks(s, 1);   // as a project saved during a flash brings it back
+        ms(500); ticks(s, 1);
+        CHECK(s.getInt(kBitFlash) == 7, "flash: a flash from a project stays on at first");
+        ms(700); ticks(s, 1);
+        CHECK(s.getInt(kBitFlash) == 0, "flash: ... and goes off 1 s after it was first seen");
+    }
     // (4) the saved state keeps all 32 sessions; an older project loads into session 1, 2-32 default
     s.set(kSesP, 1); ticks(s, 1); blockT(s, false, 0.0); ticks(s, 1);
     std::vector<uint8_t> st;
@@ -192,6 +295,31 @@ int main()
     CHECK(p.trRowText_[0] == "1 percSeq" && p.trRowText_[1] == "2 drum", "TRACK rows after POPULATE");
     if (p.trRowText_[0] != "1 percSeq") std::printf("  rows: '%s' '%s' count %d pop %d open %d\n", p.trRowText_[0].c_str(), p.trRowText_[1].c_str(), p.trackCount_, (int)p.populated_, (int)p.getBool(up(uAsOpen)));
     CHECK(p.prRowText_[0] == "[none]" && p.prRowText_[2] == "Max Steps", "PARAM rows of track 1");
+    // ---- the PARAM list search (user 2026-12-16): typing filters, no match, DONE keeps, X clears ----
+    {
+        auto kbdTap = [&](int i) {   // a tap in the middle of key i, as the MPC sends it (X, Y, then the lift)
+            const skbd::KeyBox b = skbd::keyBox(i);
+            const float x = (b.x + b.w * 0.5f - skbd::kPadX) / skbd::kPadW, y = 1.0f - (b.y + b.h * 0.5f - skbd::kPadY) / skbd::kPadH;
+            for (auto q : {std::make_pair(x, 0.0f), std::make_pair(x, y), std::make_pair(0.0f, y), std::make_pair(0.0f, 0.0f)})
+            { p.setNormalised(kKbdX, q.first); p.setNormalised(kKbdY, q.second); ticks(p, 1); }
+        };
+        CHECK(p.getBool(kSrEmpty) && p.srText_.empty(), "search: empty at the start");
+        p.set(kSrOpen, 1); ticks(p, 1);
+        kbdTap(11); kbdTap(4);   // S, T
+        CHECK(p.srText_ == "ST" && !p.getBool(kSrEmpty), "search: the field shows the typed text");
+        CHECK(p.prRowText_[0] == "[none]" && p.prRowText_[1] == "Max Steps" && p.prRowText_[2] == "Restart" && p.prRowText_[3].empty(),
+              "search: the PARAM list keeps the names that contain the text (any case)");
+        CHECK(!p.getBool(kSrNoMatch), "search: matches, no 'no match'");
+        kbdTap(0);   // Q: "STQ" matches nothing
+        CHECK(p.getBool(kSrNoMatch) && p.prRowText_[1].empty(), "search: nothing matches -> empty list and 'no match'");
+        kbdTap(26);  // DEL
+        p.set(kSrOpen, 0); ticks(p, 1);   // DONE
+        CHECK(!p.getBool(kSrOpen) && p.srText_ == "ST" && p.prRowText_[1] == "Max Steps", "search: DONE closes the keyboard and keeps the filter");
+        p.set(up(uAsOpen), 0); ticks(p, 1);   // X
+        CHECK(p.srText_.empty() && p.getBool(kSrEmpty) && !p.getBool(kSrOpen), "search: X forgets the text");
+        p.set(up(uLAssign1), 1); ticks(p, 1);
+        CHECK(p.getBool(up(uAsOpen)) && p.prRowText_[2] == "Max Steps", "search: the panel opens again with the whole list");
+    }
     // tap PARAM row 2 (Max Steps): y from the top of the pad
     const float H = flist::padHeight(kPrRows);
     auto rowY = [&](int r) { return 1.0f - (r * flist::kPitch + 20) / H; };
@@ -291,10 +419,14 @@ int main()
     g_wTr = 3; g_wIn = 0; g_wId = 2003; g_pollReady = 1;
     ticks(p, 10);
     CHECK(p.slotOf((kEnv + 2) * 2).t.id == 2003, "LEARN a layer parameter (Layer 4 Level)");
-    CHECK(p.getInt(up(uAsTarget)) == 5 && p.targetKnobText_ == "Layer 4", "TARGET shows Layer 4");
+    // LAYER (user 2026-12-16): TARGET shows the keygroup, LAYER the layer
+    CHECK(p.getInt(up(uAsTarget)) == 0 && p.targetKnobText_ == "KG 1" && p.getInt(kAsLayer) == 4 && p.layerText_ == "Layer 4",
+          "LEARN: TARGET shows KG 1, LAYER shows Layer 4");
+    CHECK(p.slotOf((kEnv + 2) * 2).line2 == "L4 Level", "LEARN: the slot text names the layer (L4 Level)");
+    CHECK(p.getBool(kLayerOn), "LAYER shown on a keygroup");
     g_sets.clear();
-    p.set(up(uAsTarget), 10); ticks(p, 1);
-    CHECK((p.slotOf((kEnv + 2) * 2).t.id & DriftMod::kAllLayers) != 0, "TARGET All Layers");
+    p.set(kAsLayer, 9); ticks(p, 1);
+    CHECK((p.slotOf((kEnv + 2) * 2).t.id & DriftMod::kAllLayers) != 0, "LAYER All Layers");
     CHECK(p.slotOf((kEnv + 2) * 2).line2 == "All Layers Level", "All Layers name");
     for (int k = 0; k < 4; ++k) block(p);
     ticks(p, 1);
@@ -303,8 +435,11 @@ int main()
     CHECK(layers == 8, "All Layers sends 8 parameters (the old Layer 4 target is covered: no restore)");
     CHECK(near(g_vals[{3, 0, 2003}], g_vals[{3, 0, 2000}]), "layer 4 keeps the All Layers value");
     if (layers != 8) for (auto& q : g_sets) std::printf("  set %d %d %d %.3f\n", q.track, q.inst, q.id, q.v);
-    p.set(up(uAsTarget), 3); ticks(p, 1);
-    CHECK(p.slotOf((kEnv + 2) * 2).t.id == 2001, "TARGET Layer 2");
+    p.set(kAsLayer, 2); ticks(p, 1);
+    CHECK(p.slotOf((kEnv + 2) * 2).t.id == 2001 && p.slotOf((kEnv + 2) * 2).line2 == "L2 Level", "LAYER Layer 2");
+    p.set(up(uAsTarget), 128); ticks(p, 1);
+    CHECK(!p.getBool(kLayerOn) && p.targetKnobText_ == "Prog", "TARGET Prog: LAYER hidden");
+    p.set(up(uAsTarget), 0); ticks(p, 1);
 
     // ---- envelope canvas: tap adds, drag moves, double tap removes ----
     p.set(up(uAsOpen), 0); ticks(p, 1);
@@ -339,7 +474,7 @@ int main()
     q.testSetBridge(&g_api);
     q.loadExtraState(st.data(), st.size());
     q.ctlTick(1);
-    CHECK(q.slotOf((kEnv + 2) * 2).t.id == 2001 && q.slotOf((kEnv + 2) * 2).line2 == "Layer 2 Level", "state: slot restored");
+    CHECK(q.slotOf((kEnv + 2) * 2).t.id == 2001 && q.slotOf((kEnv + 2) * 2).line2 == "L2 Level", "state: slot restored");
     CHECK(q.envStore_[envOfE(3)].n == 2, "state: envelope points restored");
 
     // ---- keygroup layers without POPULATE (a loaded project): All Layers sends 8 different ids ----
@@ -405,6 +540,7 @@ int main()
         r.ctlTick(1);
         CHECK(r.getInt(lRunP(0)) == 1 && r.getInt(eRunP(0)) == 1 && r.getInt(eGateP(0)) == 2, "first pass: a stored RUN PLAY / GATE ALWAYS stays");
     }
+    testLayerLists();
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;
 }

@@ -29,6 +29,7 @@
 #include "DriftFx.h"          // per-voice effects
 #include "DriftMod.h"         // MOD sources and destinations
 #include "../../common/mseg.h"   // MSEG 1-2: marks, their curve, the editor (user 2026-12-13)
+#include "../../common/seq_bus.h"   // seqSwitch: the bits follow its commands (user 2026-12-14)
 #include "DriftRec.h"         // live recording: input reader (driftLoop In), crossing fade, WAV writer
 
 #include <algorithm>
@@ -91,6 +92,7 @@ enum MsField { wOn = 0, wTime, wDiv, wMode, wSync, wPad, wDest0, wAmt0 = wDest0 
 // the shared MSEG editor of the MSEG 1 / MSEG 2 pages (display): the line, the markers, the selection, the touch pad,
 // the playhead, the mark controls (row 3 with EDIT on), DELETE, CLEAR, SNAP
 constexpr int kMsCols = 150, kMsLevels = 64, kMsMax = 16;   // common/mseg.h kCols, kLevels, kMax
+constexpr int kBits = 32;   // BITS (user 2026-12-14): as the seqs and driftMod, in step with seqSwitch
 enum MsEField { zHi0 = 0, zLo0 = zHi0 + kMsCols, zX0 = zLo0 + kMsCols, zY0 = zX0 + kMsMax, zS0 = zY0 + kMsMax,
                 zCount = zS0 + kMsMax, zSel, zSelX, zSelY, zTouchX, zTouchY, zHead, zValue, zShape, zPos, zMark, zDel, zClr,
                 zCountText, zSnap, zEdit,
@@ -230,7 +232,14 @@ enum ParamIndex
     // voice v source s at kRunV0 + v * 6 + s
     kRunM0 = kMsProbe0 + 2,
     kRunV0 = kRunM0 + 6,
-    kNumParams = kRunV0 + kVoices * 6
+    // BITS (user 2026-12-14, notes/mpc-plugins/driftloop-bits-decisions.md): the bit 1-32 (automatable; seqSwitch, the
+    // knob and the buttons switch), then the BITS page's display: the playing bit 0..31, the waiting one (0 none,
+    // 1..32), a button touch (0 none, 1..32), COPY (one touch), PASTE and CLEAR (modes: on while lit)
+    kBitP = kRunV0 + kVoices * 6,
+    kBitCur, kBitWait, kBitPick, kBitCopy, kBitPaste, kBitClear,
+    // paste / clear feedback (user 2026-12-16): 0 none, 1-32 bit n got the copy (lime), 33-64 bit n - 32 cleared (red), 1 s
+    kBitFlash,
+    kNumParams = kBitFlash + 1
 };
 // REC fields: the mirror block and each voice block (the voice block's cRec is unused: REC is not saved)
 enum RecField { cRec = 0, cMode, cSync, cFb, cIn, cBuf, cFade, kCF };
@@ -646,6 +655,15 @@ public:
                     addParam(mpc::choiceParam(("v" + std::to_string(v + 1) + "run" + std::to_string(s + 1)).c_str(),
                                               ("V" + std::to_string(v + 1) + " " + nm[s] + " Run").c_str(), {"FREE", "PLAY"}, 0));
         }
+        // BITS (user 2026-12-14)
+        addParam(mpc::intParam("bit", "Bit", 1, kBits, 1));
+        addDisp(mpc::intParam("bitcur", "Bit Cur", 0, kBits - 1, 0));
+        addDisp(mpc::intParam("bitwait", "Bit Wait", 0, kBits, 0));
+        addDisp(mpc::intParam("bitpick", "Bit Pick", 0, kBits, 0));
+        addDisp(mpc::boolParam("bitcopy", "Bit Copy", false));
+        addDisp(mpc::boolParam("bitpaste", "Bit Paste", false));
+        addDisp(mpc::boolParam("bitclear", "Bit Clear", false));
+        addDisp(mpc::intParam("bitflash", "Bit Flash", 0, 2 * kBits, 0));   // paste / clear feedback (user 2026-12-16)
         limitAutomation();
 #ifdef DL_MEASURE
         mCt_[1] = nowMs();   // parameters added
@@ -665,6 +683,7 @@ public:
         if (numParams() != kNumParams) std::abort();
         for (int v = 0; v < kVoices; ++v) for (int k = 0; k < 2; ++k) msStore_[v][k] = mseg::flat(false);   // Unipolar: 0
         msPublish();
+        for (Bit& b : bits_) b = defaultBit();   // BITS: all 32 start at the default settings (bit 1 = the parameters)
 
         for (int i = 0; i < kNumParams; ++i) seen_[i] = getNormalised(i);
         // a new instance: voices 1-4 get the plugin's samples 1-4 (constructor: file I/O allowed here)
@@ -700,6 +719,7 @@ public:
         { std::lock_guard<std::mutex> g(regM()); reg().erase(std::remove(reg().begin(), reg().end(), this), reg().end()); }
         quit_.store(true);
         if (worker_.joinable()) worker_.join();
+        seqBus_.close();   // after the worker (it ticks the bus)
         { std::lock_guard<std::mutex> l(saveM_); saveQuit_ = true; }
         saveCv_.notify_one();
         if (saver_.joinable()) saver_.join();   // a take's file is finished first
@@ -853,6 +873,16 @@ public:
         if (const int rg = restoreGates_.exchange(0); rg & 0x100)
             for (int v = 0; v < kVoices; ++v)
                 if ((rg >> v) & 1 && getInt(vp(v, fMode)) == 0 && !voices_[v].gate) { gateOn(v); voices_[v].gate = true; }
+        // a bit switch (user 2026-12-14): LATCH voices of the new bit start as from a pad hit, voices not in it stop;
+        // a HOLD voice never starts (it needs its held pad)
+        if (const int bg = bitGates_.exchange(0); bg & 0x100)
+            for (int v = 0; v < kVoices; ++v)
+            {
+                const bool on = (bg >> v) & 1;
+                if (on && getInt(vp(v, fMode)) == 0 && !voices_[v].gate) { gateOn(v); voices_[v].gate = true; }
+                else if (!on && voices_[v].gate) voices_[v].gate = false;
+            }
+        for (int v = 0; v < kVoices; ++v) gateNow_[v].store(voices_[v].gate, std::memory_order_relaxed);   // for the bits
         blocks_.fetch_add(1, std::memory_order_relaxed);
         const float master = get(kMaster) <= -59.9f ? 0.0f : mpc::dsp::dbToGain(get(kMaster));
         const SnapTable* snap = snap_.load(std::memory_order_acquire);
@@ -868,6 +898,29 @@ public:
             const double bpm = tr.tempoValid && tr.bpm > 1.0 ? tr.bpm : 120.0;
             const double barBeats = tr.timeSigDenominator > 0 ? tr.timeSigNumerator * 4.0 / tr.timeSigDenominator : 4.0;
             bpm_.store(bpm, std::memory_order_relaxed); barBeats_.store(barBeats, std::memory_order_relaxed);
+            {   // BITS (user 2026-12-14, as driftMod): a seqSwitch command at its time; the knob / buttons at the next bar
+                // line, at once while stopped; the worker applies the switch
+                const double qps = bpm / 60.0 / (sr_ > 0 ? sr_ : 44100.0);
+                int q = -1;
+                if (seqBus_.block(playing, tr.ppqPos, qps, n, q) >= 0 && q >= 0 && q < kBits)
+                {
+                    applyBit_.store(q, std::memory_order_release);
+                    reqBit_.store(-1, std::memory_order_release);
+                }
+                bitBusWait_.store(seqBus_.follow.waiting ? seqBus_.follow.seq + 1 : 0, std::memory_order_release);
+                int r = reqBit_.load(std::memory_order_acquire);
+                if (r >= 0)
+                {
+                    bool now = !playing || !tr.ppqValid;
+                    if (!now)
+                    {
+                        const double line = std::ceil(tr.ppqPos / barBeats - 1e-9) * barBeats;   // the next bar line (or this one)
+                        now = line < tr.ppqPos + qps * n;
+                    }
+                    const int want = r;
+                    if (now && reqBit_.compare_exchange_strong(r, -1)) applyBit_.store(want, std::memory_order_release);
+                }
+            }
             for (int v = 0; v < kVoices; ++v) computeMod(v, n, bpm, barBeats, resetEvt, playing);
         }
         {   // live recording: this block's input (read for all voices at once), then each voice's REC state
@@ -1248,7 +1301,11 @@ public:
         // gestures (playing ones; per voice: u16 count, u8 flags (1 = speed, 2 = time), then count x (u16 pan,
         // u16 level [, u16 speed] [, u16 time])). Version 3 = the same with flags 0 / 1 only.
         loadedAt_.store(nowMs());   // a save: the display stays still for a moment (the host may restore this state next)
-        out.push_back(9);
+        std::vector<Bit> bs;   // version 10: the bits, the playing one as it is now (taken before the other locks)
+        int bcur;
+        { std::lock_guard<std::mutex> lb(bitM_); bs = bits_; bcur = bitCur_; }
+        bs[(size_t)bcur] = captureBit();
+        out.push_back(10);
         {
             std::lock_guard<std::mutex> l(browseM_);
             for (int v = 0; v < kVoices; ++v)
@@ -1304,11 +1361,41 @@ public:
                     out.push_back((uint8_t)m.m[q].shape);
                 }
             }
+        // version 10 (user 2026-12-14): the bits: u8 count, u8 playing bit, u32 values per bit; then for each bit its
+        // values (f32), its MSEG marks (as version 9), u8 playing voices, and per voice its gesture: u8 play, u8 flags
+        // (1 speed, 2 time), u32 count, then count x (f32 pan, f32 level [, f32 speed] [, f32 time])
+        auto put32 = [&](uint32_t u) { for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(u >> (8 * b))); };
+        auto putF = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); put32(u); };
+        out.push_back((uint8_t)kBits);
+        out.push_back((uint8_t)bcur);
+        put32((uint32_t)bitIdx().size());
+        for (const Bit& b : bs)
+        {
+            for (size_t k = 0; k < bitIdx().size(); ++k) putF(k < b.v.size() ? b.v[k] : 0.0f);
+            for (int v = 0; v < kVoices; ++v)
+                for (int k = 0; k < 2; ++k)
+                {
+                    const mseg::Marks& m = b.ms[v][k];
+                    out.push_back((uint8_t)m.n);
+                    for (int q = 0; q < mseg::kMax; ++q) { putF(m.m[q].x); putF(m.m[q].y); out.push_back((uint8_t)m.m[q].shape); }
+                }
+            out.push_back(b.on);
+            for (int v = 0; v < kVoices; ++v)
+            {
+                const GestBit& g = b.g[v];
+                const size_t c = std::min(g.x.size(), (size_t)kGestMax);
+                const bool hs = g.hs && g.sp.size() == g.x.size(), ht = g.ht && g.tm.size() == g.x.size();
+                out.push_back(g.play ? 1 : 0);
+                out.push_back((uint8_t)((hs ? 1 : 0) | (ht ? 2 : 0)));
+                put32((uint32_t)c);
+                for (size_t i = 0; i < c; ++i) { putF(g.x[i]); putF(g.y[i]); if (hs) putF(g.sp[i]); if (ht) putF(g.tm[i]); }
+            }
+        }
     }
 
     void loadExtraState(const uint8_t* d, size_t n) override
     {
-        if (n < 1 || d[0] < 1 || d[0] > 9) return;
+        if (n < 1 || d[0] < 1 || d[0] > 10) return;
         restoredAt_.store(nowMs()); loadedAt_.store(nowMs());   // hold the worker from the start of the load (not after the parse)
         setNormalised(kRecClr, 0.0f); setNormalised(cm(cRec), 0.0f); setNormalised(kReload, 0.0f);
         setNormalised(kQClr0, 0.0f); setNormalised(kQClr0 + 1, 0.0f);   // taps, not settings (REC never starts from a project)
@@ -1402,6 +1489,7 @@ public:
                         }
                         msPublish();
                         msRedraw_.store(true);
+                        loadBits(d, n, q, d[0] >= 10);   // version 10: the bits (older: 32 default bits)
                     }
                 }
             }
@@ -1480,6 +1568,7 @@ private:
             "L# Exp Curve", "L# Shark", "L# Decay", "L# Steps",
             "ME# Time", "ME# Div", "ME# Sync", "ME# Amt #",
             "MS# Time", "MS# Div", "MS# Sync", "MS# Amt #",
+            "Bit",   // user 2026-12-14: BIT can be automated (as driftMod)
         };
         for (mpc::Param& p : params_)
         {
@@ -3145,7 +3234,14 @@ private:
             if (vpi == m) { if (getNormalised(m) != 0.0f) showN(m, 0.0f); seen_[m] = getNormalised(m); continue; }   // no partner: rests at 0
             const float mn = getNormalised(m), vn = getNormalised(vpi);
             // the knobs show the value with the modulation; a turn sets the centre (the voice's own value)
-            if (f != mirFocus_ || (k == fSpeed && modeChanged) || (k == kWidthPair && routChanged) || syncForced(k)) { showN(m, mirN(m, vpi, gdN(vpi))); seen_[vpi] = vn; continue; }
+            if (f != mirFocus_ || (k == fSpeed && modeChanged) || (k == kWidthPair && routChanged) || syncForced(k))
+            {
+                showN(m, mirN(m, vpi, gdN(vpi))); seen_[vpi] = vn;
+                // another voice: report the mirror also when its value is the same, so its text follows (the Sample name,
+                // a Length in seconds of another sample; user 2026-12-15: SAMPLE kept the first voice's name)
+                if (f != mirFocus_) dirty_[m] = true;
+                continue;
+            }
             // a reset glide on this value (the glide finishes first): the knob is put back
             const bool gl = (m == mp(fSpeed) && gliding(mode == 1 ? 1 : 0, f)) || (m == kFTime && gliding(2, f));
             if (gl) { const float t = mirN(m, vpi, vn); if (mn != t) showN(m, t); seen_[m] = getNormalised(m); seen_[vpi] = vn; continue; }
@@ -4395,6 +4491,230 @@ private:
         }
         msEditor_.head(msRun_[f][k].load(std::memory_order_relaxed), msPh_[f][k].load(std::memory_order_relaxed));
     }
+    // ===== BITS (user 2026-12-14, notes/mpc-plugins/driftloop-bits-decisions.md) =====================================
+    // 32 bits. A bit holds the voices' settings (bitIdx: not the Sample, SETUP, REC / MONITOR, the mirrors, the display),
+    // the MSEG marks, which voices play, and the gestures (their data, and whether they play). The parameters are the
+    // playing bit; the others are stored here. The audio thread decides the moment (a seqSwitch command at its time; the
+    // knob and the buttons at the next bar line, at once while stopped); the worker applies the switch.
+    struct GestBit { std::vector<float> x, y, sp, tm; bool hs = false, ht = false, play = false; };
+    struct Bit { std::vector<float> v; mseg::Marks ms[kVoices][2]; uint8_t on = 0; GestBit g[kVoices]; };
+    static const std::vector<int>& bitIdx()
+    {
+        static const std::vector<int> ix = [] {
+            std::vector<int> r;
+            auto add = [&](int a, int n) { for (int i = 0; i < n; ++i) r.push_back(a + i); };
+            for (int v = 0; v < kVoices; ++v)
+                for (int f = 0; f < kVF; ++f)
+                    if (f != fSample) r.push_back(vp(v, f));
+            for (int v = 0; v < kVoices; ++v) add(kEnv0 + v * kEnvBlock, 2 + 2 * kEnvPts);   // AMP ENV: count, rate, points
+            add(kEnvSync0, kVoices); add(kEnvTime0, kVoices);
+            add(kAtt0, kVoices); add(kRel0, kVoices);
+            for (int v = 0; v < kVoices; ++v) { const int b = kPEnv0 + v * kPEnvBlock; add(b, 2 + 2 * kEnvPts); add(b + kEnvBlock, 2); }   // PAN ENV + sync, time
+            add(kStr0, 3 * kVoices);
+            add(kFxV0, kVoices * kFXF); add(kResV0, kVoices * 11); add(kBdsV0, kVoices * kBF);
+            add(kModV0, kVoices * kModBlk);
+            add(kLfoPolV0, kVoices * 2); add(kQPolV0, kVoices * 2);
+            add(kSP0, kVoices * 2 * dmod::kSPs);
+            add(kMsV0, kVoices * 2 * kSF);
+            add(kRunV0, kVoices * 6);
+            return r;
+        }();
+        return ix;
+    }
+    seqbus::Client seqBus_;
+    std::mutex bitM_;                        // bits_, bitCur_ (state save on another thread)
+    std::vector<Bit> bits_ = std::vector<Bit>(kBits);
+    int bitCur_ = 0;
+    std::atomic<int> reqBit_{-1}, applyBit_{-1}, bitBusWait_{0};
+    double bitFlashMs_ = -1;   // when the paste / clear flash was set or first seen (worker thread); -1 none
+    std::atomic<int> bitGates_{0};           // 0x100 | the voices of the new bit: the audio thread starts / stops them
+    std::atomic<bool> gateNow_[kVoices] = {};   // each voice's gate after the last block (audio thread)
+    std::atomic<bool> bitsStaged_{false};    // a project load: the worker takes stagedBits_ / stagedBitCur_
+    std::vector<Bit> stagedBits_;
+    int stagedBitCur_ = 0;
+    Bit defaultBit() const
+    {
+        Bit b;
+        for (int i : bitIdx()) b.v.push_back(param(i).toNormalised(param(i).def));
+        for (auto& a : b.ms) for (auto& m : a) m = mseg::flat(false);   // the MSEGs start UNIPOLAR
+        return b;
+    }
+    Bit captureBit()   // the playing bit: the parameters, the MSEG marks, the playing voices, the gestures
+    {
+        Bit b;
+        for (int i : bitIdx()) b.v.push_back(getNormalised(i));
+        { std::lock_guard<std::mutex> l(msM_); for (int v = 0; v < kVoices; ++v) for (int k = 0; k < 2; ++k) b.ms[v][k] = msStore_[v][k]; }
+        for (int v = 0; v < kVoices; ++v) if (gateNow_[v].load(std::memory_order_relaxed)) b.on |= (uint8_t)(1u << v);   // the gate: also a voice that is silent now
+        std::lock_guard<std::mutex> l(gestM_);
+        for (int v = 0; v < kVoices; ++v)
+        {
+            const Gesture& g = gest_[v];
+            if (g.state == 0 || g.x.size() < 2) continue;   // a recording that is running counts as playing
+            GestBit& o = b.g[v];
+            o.x = g.x; o.y = g.y; o.sp = g.sp; o.tm = g.tm; o.hs = g.hasSpeed; o.ht = g.hasTime; o.play = true;
+        }
+        return b;
+    }
+    void restoreBit(const Bit& b)   // make a bit the playing one (as a project load: the mirrors show it again)
+    {
+        const std::vector<int>& ix = bitIdx();
+        for (size_t k = 0; k < ix.size() && k < b.v.size(); ++k)
+        {
+            const int i = ix[k];
+            if (getNormalised(i) != b.v[k]) { setNormalised(i, b.v[k]); dirty_[i] = true; }
+            seen_[i] = getNormalised(i);   // a restored value is no turn
+        }
+        { std::lock_guard<std::mutex> l(msM_); for (int v = 0; v < kVoices; ++v) for (int k = 0; k < 2; ++k) msStore_[v][k] = b.ms[v][k]; }
+        msPublish();
+        msRedraw_.store(true);
+        {
+            std::lock_guard<std::mutex> l(gestM_);
+            const double now = nowMs();
+            for (int v = 0; v < kVoices; ++v)
+            {
+                Gesture& g = gest_[v];
+                const GestBit& o = b.g[v];
+                if (o.play && o.x.size() >= 2)   // it played when the bit was stored: it plays again from its start
+                {
+                    g.x = o.x; g.y = o.y; g.sp = o.sp; g.tm = o.tm; g.hasSpeed = o.hs; g.hasTime = o.ht; g.state = 2; g.t0 = now;
+                }
+                else { g.state = 0; g.x.clear(); g.y.clear(); g.sp.clear(); g.tm.clear(); }
+            }
+        }
+        bitGates_.store(0x100 | b.on, std::memory_order_release);
+        mirFocus_ = -1;   // the mirrors show the focused voice's restored values
+    }
+    void switchBit(int a)
+    {
+        std::lock_guard<std::mutex> l(bitM_);
+        if (a == bitCur_) return;
+        bits_[(size_t)bitCur_] = captureBit();
+        restoreBit(bits_[(size_t)a]);
+        bitCur_ = a;
+    }
+    // a project's bits (version 10, see saveExtraState) from d[q]; older projects (has = false) or a short state: 32
+    // default bits, bit 1 playing. The worker applies them (bitPass).
+    void loadBits(const uint8_t* d, size_t n, size_t q, bool has)
+    {
+        std::vector<Bit> bs((size_t)kBits);
+        for (Bit& b : bs) b = defaultBit();
+        int cur = 0;
+        bool ok = has && q + 6 <= n;
+        auto get32 = [&]() -> uint32_t { if (q + 4 > n) { ok = false; return 0; } uint32_t u = 0; for (int b = 0; b < 4; ++b) u |= (uint32_t)d[q + b] << (8 * b); q += 4; return u; };
+        auto getF = [&]() { const uint32_t u = get32(); float f; std::memcpy(&f, &u, 4); return std::isfinite(f) ? f : 0.0f; };
+        auto get8 = [&]() -> int { if (q >= n) { ok = false; return 0; } return d[q++]; };
+        if (ok)
+        {
+            const int count = get8();
+            cur = get8();
+            const uint32_t nv = get32();
+            const size_t mine = bitIdx().size();
+            for (int bi = 0; bi < count && ok; ++bi)
+            {
+                Bit b = defaultBit();
+                for (uint32_t k = 0; k < nv && ok; ++k) { const float f = std::max(0.0f, std::min(1.0f, getF())); if (k < mine) b.v[k] = f; }
+                for (int v = 0; v < kVoices && ok; ++v)
+                    for (int k = 0; k < 2 && ok; ++k)
+                    {
+                        mseg::Marks& m = b.ms[v][k];
+                        m.n = get8();
+                        for (int i = 0; i < mseg::kMax && ok; ++i) { m.m[i].x = getF(); m.m[i].y = getF(); m.m[i].shape = get8(); }
+                        mseg::tidy(m);
+                    }
+                b.on = (uint8_t)get8();
+                for (int v = 0; v < kVoices && ok; ++v)
+                {
+                    GestBit& g = b.g[v];
+                    g.play = get8() != 0;
+                    const int fl = get8();
+                    g.hs = (fl & 1) != 0; g.ht = (fl & 2) != 0;
+                    const uint32_t c = get32();
+                    if (!ok || c > (uint32_t)kGestMax) { ok = false; break; }
+                    g.x.resize(c); g.y.resize(c); g.sp.assign(g.hs ? c : 0, 0.0f); g.tm.assign(g.ht ? c : 0, 0.0f);
+                    for (uint32_t i = 0; i < c && ok; ++i) { g.x[i] = getF(); g.y[i] = getF(); if (g.hs) g.sp[i] = getF(); if (g.ht) g.tm[i] = getF(); }
+                }
+                if (ok && bi < kBits) bs[(size_t)bi] = b;
+            }
+            if (!ok || cur < 0 || cur >= kBits) { for (Bit& b : bs) b = defaultBit(); cur = 0; }
+        }
+        std::lock_guard<std::mutex> l(bitM_);
+        stagedBits_ = bs;
+        stagedBitCur_ = cur;
+        bitsStaged_.store(true, std::memory_order_release);
+    }
+    bool bitChanged(int i) { const float v = getNormalised(i); if (v == seen_[i]) return false; seen_[i] = v; return true; }
+    void bitPass()
+    {
+        if (bitsStaged_.exchange(false, std::memory_order_acq_rel))   // a project load (the parameters are the playing bit)
+        {
+            std::lock_guard<std::mutex> l(bitM_);
+            bits_ = stagedBits_;
+            bitCur_ = stagedBitCur_;
+            show(kBitP, (float)(bitCur_ + 1));
+        }
+        // PASTE and CLEAR are modes (user 2026-12-15): a touch switches one on (lit) and the other off, another touch ends it
+        if (bitChanged(kBitPaste) && getInt(kBitPaste) == 1) show(kBitClear, 0.0f);
+        if (bitChanged(kBitClear) && getInt(kBitClear) == 1) show(kBitPaste, 0.0f);
+        if (bitChanged(kBitPick) && getInt(kBitPick) > 0)   // a bit button
+        {
+            const int k = getInt(kBitPick) - 1;
+            show(kBitPick, 0.0f);
+            const bool paste = getInt(kBitPaste) == 1, clear = getInt(kBitClear) == 1;
+            if (paste || clear)   // a mode: the tapped bit gets the copy / the defaults, no switch (the playback goes on)
+            {
+                Bit c; bool ok = true;
+                if (paste) { std::lock_guard<std::mutex> l(bitCopyM()); ok = bitCopyValid(); if (ok) c = bitCopy(); }
+                else c = defaultBit();
+                if (ok)
+                {
+                    {
+                        std::lock_guard<std::mutex> l(bitM_);
+                        if (k == bitCur_) restoreBit(c);   // the playing bit: its settings change at once
+                        bits_[(size_t)k] = c;
+                    }
+                    show(kBitFlash, (float)(paste ? k + 1 : k + 1 + kBits));   // the tile flashes (user 2026-12-16)
+                    bitFlashMs_ = nowMs();
+                }
+            }
+            else
+            {
+                show(kBitP, (float)(k + 1));
+                reqBit_.store(k, std::memory_order_release);
+            }
+        }
+        // the flash goes out 1 s after it was set or first seen (also one that came back with a project)
+        if (getInt(kBitFlash) != 0)
+        {
+            const double t = nowMs();
+            if (bitFlashMs_ < 0) bitFlashMs_ = t;
+            else if (t - bitFlashMs_ >= 1000.0) { show(kBitFlash, 0.0f); bitFlashMs_ = -1; }
+        }
+        else bitFlashMs_ = -1;
+        if (bitChanged(kBitP)) reqBit_.store(getInt(kBitP) - 1, std::memory_order_release);   // the knob or automation
+        const int a = applyBit_.exchange(-1, std::memory_order_acq_rel);
+        if (a >= 0 && a < kBits)
+        {
+            switchBit(a);
+            show(kBitP, (float)(a + 1));
+        }
+        int cur;
+        { std::lock_guard<std::mutex> l(bitM_); cur = bitCur_; }
+        show(kBitCur, (float)cur);
+        const int r = reqBit_.load(std::memory_order_acquire), bw = bitBusWait_.load(std::memory_order_acquire);
+        show(kBitWait, r >= 0 && r != cur ? (float)(r + 1) : (float)bw);
+        // COPY: one touch
+        if (bitChanged(kBitCopy) && getInt(kBitCopy) == 1)
+        {
+            show(kBitCopy, 0.0f);
+            Bit c = captureBit();
+            std::lock_guard<std::mutex> l(bitCopyM());
+            bitCopy() = c; bitCopyValid() = true;
+        }
+    }
+    // the copied bit, shared by all driftLoop instances (lost when the MPC app restarts; as driftMod)
+    static std::mutex& bitCopyM() { static std::mutex m; return m; }
+    static Bit& bitCopy() { static Bit b; return b; }
+    static bool& bitCopyValid() { static bool v = false; return v; }
     bool listWasOpen_ = false;
     std::string lastHdr_;
     bool statusShown_ = false;
@@ -4520,8 +4840,10 @@ private:
             }
             stagedPass();
             freeRetired();
+            seqBus_.tick();   // seqSwitch: the bus and this instance's time stamp (user 2026-12-14)
             touchPass();
-            msegPass(focus());   // the MSEG editor every 5 ms, as the other touch areas: a short tap is not lost (user 2026-12-13)
+            msegPass(focus());
+            bitPass();   // the MSEG editor every 5 ms, as the other touch areas: a short tap is not lost (user 2026-12-13)
             tuningPass();   // 0.4.0: the TUNING list (touches every 5 ms, as the other lists)
             gesturePass();
             glidePass();
@@ -4724,12 +5046,14 @@ private:
         double wAbs = 0;          // write head in unwrapped frames (ROLLING: wAbs mod the length = w)
         float g = 0, gStep = 0;   // write gain (the seam fades in at the start, out at the stop)
         float fb = 0.75f;         // FEEDBACK
+        float fbSm = 0.75f;       // FEEDBACK as written, after a 50 ms smoothing (user 2026-12-16): a change makes no step in the buffer
         float fadeF = 220;        // FADE in frames
         int in = 0;               // INPUT at the take start (0 IN 1, 1 IN 2, 2 STEREO)
         int maxLen = 0;           // BUF LEN in frames at the take start
         int done = 0, n = 0;      // frames of this block written / in this block
     };
     Rec rec_[kVoices];
+    static constexpr float kFbSmA = 4.5341e-4f;   // 1 - exp(-1 / (0.050 s x 44100)): Rec Feedback, 50 ms
     float inL_[kInMax] = {}, inR_[kInMax] = {};
     drec::Reader reader_;
     int chunkOff_ = 0;
@@ -4805,6 +5129,7 @@ private:
     {
         Rec& R = rec_[v];
         R.fb = get(cv(v, cFb)) * 0.01f;
+        R.fbSm = R.fb;
         R.fadeF = std::max(1.0f, get(cv(v, cFade)) * 44.1f);
         R.in = getInt(cv(v, cIn));
         R.maxLen = std::max(44100, std::min(kRecCap, (int)std::lround(get(cv(v, cBuf)) * 44100.0)));
@@ -4847,7 +5172,8 @@ private:
         const float il = R.in == 1 ? inR_[i] : inL_[i];
         const float ir = R.in == 2 ? inR_[i] : il;
         R.g = std::max(0.0f, std::min(1.0f, R.g + R.gStep));
-        const float keep = 1.0f - R.g + R.g * R.fb;   // g 0: the old audio stays; g 1: x FEEDBACK
+        R.fbSm += (R.fb - R.fbSm) * kFbSmA;
+        const float keep = 1.0f - R.g + R.g * R.fbSm;   // g 0: the old audio stays; g 1: x FEEDBACK
         const float nl = B.l[(size_t)k] * keep + il * R.g, nr = B.r[(size_t)k] * keep + ir * R.g;
         stf(&B.l[(size_t)k], nl); stf(&B.r[(size_t)k], nr);
         const size_t pb = (size_t)k / Sample::kPeakBlock;   // waveform: a peak block starts again when the write head enters it

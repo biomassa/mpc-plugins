@@ -58,7 +58,7 @@ def pic(name, w, h, text, bg, fg, size=24):
 
 
 def image(nm, colour, rect, vis=None, img=""):
-    return _entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": img}, rect, vis)
+    return _entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": (img or "Invalid")}, rect, vis)
 
 
 def strip(nm, img, frames, handle, rect, vis=None):
@@ -66,7 +66,7 @@ def strip(nm, img, frames, handle, rect, vis=None):
                                 "handleName": handle}, rect, vis)
 
 
-def name_label(nm, text, any_param, rect, px=34, colour="ff6a6a6c", just="left verticallyCentred", vis=None):
+def name_label(nm, text, any_param, rect, px=34, colour="ffb8b8bc", just="left verticallyCentred", vis=None):
     """A fixed text (Text labels do not draw on the G2: a Name label with WithName)."""
     return _label(nm, f"WithName[{text}]/{prm(any_param)}", "Name", rect, px, colour, just, vis)
 
@@ -344,7 +344,7 @@ def main():
         x += mode_names(head, marks, "Mark BPM", "Mark BPM", "Mark %")
         x += lists.pad_list("mshape", P["Mark Shape"], ["JUMP", "LIN", "EXP", "LOG"], 13, title="SHAPE")
         sx, sy = slot_xy(15)
-        x += [value_label("mcount", "Mark Count", f"{sx + 15} {sy + 4} 248 44", 34, "ff6a6a6c"),
+        x += [value_label("mcount", "Mark Count", f"{sx + 15} {sy + 4} 248 44", 34, "ffb8b8bc"),
               toggle("mdel", "Delete", "DELETE", f"{sx + 15} {sy + 52} 120 44"),
               toggle("mclr", "Clear", "CLEAR", f"{sx + 143} {sy + 52} 120 44")]
         x += seen()

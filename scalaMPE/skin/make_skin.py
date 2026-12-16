@@ -29,6 +29,7 @@ OUT = os.path.join(PROJECT, "skins")
 sys.path.insert(0, os.path.join(PROJECT, "..", "common"))
 sys.path.insert(0, os.path.join(SDK, "tools"))
 import skin_ui  # noqa: E402
+import search_skin  # noqa: E402  (user 2026-12-16: the PARAM list search)
 import make_ui_kit  # noqa: E402
 
 TAG = "smp"
@@ -41,7 +42,7 @@ LABEL_X, LABEL_W = 10, 48
 SLOT_X0 = (64, 630)        # the two slots of a row
 FADERS_Y = (40, 190, 340, 490)   # row tops (a fader is 107 px tall)
 EXPR_Y = FADERS_Y          # 0.2.0: four rows X, Y, Z, R (was 44, 244, 444 for three)
-GREY, WHITE, DARK = "ff8a8885", "ffffffff", "ff1e1d1e"
+GREY, WHITE, DARK = "ffb8b8bc", "ffffffff", "ff1e1d1e"
 
 
 def prm(name):
@@ -262,18 +263,82 @@ def assign_panel(lists, name, none, bars):
     base = [button(f"asp_bg_{name}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
             label(f"asp_title_{name}", prm("Assign Title"), "Value", "38 8 600 44", skin_ui.TITLE_PX, WHITE)]
     out = lists._container(f"{TAG}_aspanel_{name}", base, "0 0 1280 628", [op], hide_qlink=True)
+    # user 2026-12-16 (mockups/search_all/2): PARAM at x 641-957 (heading y 52, rows from 96 as before)
     top, under = skin_ui.finger_list(f"{TAG}_pr_{name}", "PARAM", P["Param Row 1"], P["Param Sel 1"], P["Param Touch X"],
-                                     P["Param Bar X0"], 337, 52, 96, 420, 9, none, bars, [op], head_px=34, head_colour=WHITE)
+                                     P["Param Bar X0"], PR_X, 52, 96, PR_W, 9, none, bars, [op], head_px=34, head_colour=WHITE)
     guard = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
              "displayString '' name '' value 0")
     out += under + [skin_ui.xypad(f"asp_guard_{name}", guard, guard, none, "0 0 1280 628", [op])] + top
     # right column (user 2026-12-01): LEARN, the status under it, UNLINK, POPULATE
     for pname, lab, k in (("Learn", "LEARN", 3), ("Unlink", "UNLINK", 11), ("Populate", "POPULATE", 15)):
         out += [vis(e, [op]) for e in lists.text_button(f"t{P[pname]}_{name}", P[pname], lab, k)]
-    out.append(label(f"asp_text_{name}", prm("Assign"), "Value", f"{skin_ui.SLOT_X[3] + 15} 156 248 176", 32, WHITE,
-                     "left top", [op]))
+    # user 2026-12-16: DONE (search) at 156-204 under LEARN, the status one line under it (the MPC draws one line)
+    out.append(label(f"asp_text_{name}", prm("Assign"), "Value", f"{skin_ui.SLOT_X[3] + 15} 212 248 40", 32, WHITE,
+                     "left verticallyCentred", [op]))
+    out += target_layer(name, op)
     out.append(button(f"asp_x_{name}", prm("Assign Open"), x_img, x_img, 0, 2, "1226 0 44 44", [op]))
     return out
+
+
+# ---- the PARAM list search, TARGET and LAYER of the assign panel (user 2026-12-16, mockups/search_all/2) ----
+PR_X, PR_W = 641, 316
+SEARCH_PICS = {}
+KNOB_DEF = None   # the kit's knobUni definition (no generated page uses a knob; main() takes it from a one-knob page)
+
+
+def knob(name, param, title, rect, hs):
+    e = skin_ui._entry(name, "knobUni", {"version": 1, "handleName": "Data"}, rect, hs)
+    e["handle remapping"]["map"] = [{"key": "Data", "value": f"WithName[{title}]/{prm(param)}"}]
+    e["bounds"]["acceptsHWFocus"] = "Yes"
+    return e
+
+
+def target_layer(name, op):
+    """TARGET and LAYER in the left column (hidden while the keyboard covers them), the search field right of the
+    PARAM heading, DONE in the right column under LEARN, "no match" in PARAM's second row."""
+    closed = f"IndexedEnabling/0/2/{prm('Search Open')}"
+    x = skin_ui.SLOT_X[0]
+    out = [knob(f"asp_tgt_{name}", "Target", "TARGET", f"{x} 60 {skin_ui.SLOT_W} {skin_ui.SLOT_H}",
+                [op, f"IndexedEnabling/1/2/{prm('Target On')}", closed]),
+           knob(f"asp_lay_{name}", "Layer", "LAYER", f"{x} 190 {skin_ui.SLOT_W} {skin_ui.SLOT_H}",
+                [op, f"IndexedEnabling/1/2/{prm('Layer On')}", closed])]
+    srch, pics = search_skin.search_entries(f"sr{name}", P, (760, 52, PR_X + PR_W - 760, 40), (skin_ui.SLOT_X[3] + 15, 160, 248, 40),
+                                            f"{TAG}_none.png", img=TAG)
+    SEARCH_PICS.update(pics)
+    srch.append(search_skin.no_match(f"sr{name}", P, f"{PR_X + 10} {96 + 56} {PR_W - 14} 52"))
+    for e in srch:
+        vis(e, [op])
+    return out + srch
+
+
+def knob_definition(params, tmp):
+    """The kit's knobUni definition and picture from a one-knob page (gen_ui writes a definition only for the widgets
+    a page uses)."""
+    ui = {"kit": "mono", "qlinkGroups": "rows", "style": {"muted": "ffb8b8bc"},
+          "pages": [{"name": "K", "controls": [{"param": "Target", "widget": "knob"}] + ["empty"] * 15}]}
+    d = os.path.join(tmp, "knob")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "ui.json"), "w") as f:
+        json.dump(ui, f)
+    subprocess.run([sys.executable, os.path.join(SDK, "tools", "gen_ui.py"), "--params", params, "--ui", os.path.join(d, "ui.json"),
+                    "--out", d, "--kit-cache", os.path.join(PROJECT, "build"), "--quiet"], check=True)
+    t = open(os.path.join(d, "TUI.json")).read()
+    s = t.rfind("{", 0, t.index('"key": "knobUni"'))
+    depth, j = 0, s
+    while True:
+        if t[j] == "{":
+            depth += 1
+        elif t[j] == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        elif t[j] == '"':
+            j += 1
+            while t[j] != '"':
+                j += 2 if t[j] == "\\" else 1
+        j += 1
+    shutil.copy(os.path.join(d, "knob_uni.png"), OUT)
+    return json.dumps(json.loads(t[s:j + 1]))
 
 
 def vis_(e, hs):
@@ -351,6 +416,10 @@ def main():
         assert head.count(rkey) == 1
         head = head.replace(rkey, rkey + "\n" + ",\n".join(json.dumps({"key": f"Parameter {P[n]}", "value": [str(i) for i in range(1, 65)]})
                                                          for n in ("Scale", "Mapping")) + ",", 1)
+        if '"key": "knobUni"' not in head:   # user 2026-12-16: TARGET / LAYER knobs
+            key = '"localComponentDefinitions": ['
+            assert head.count(key) == 1
+            head = head.replace(key, key + "\n" + knob_definition(params, tmp) + ",", 1)
         tui = skin_ui.add_definitions(head, lists) + json.dumps(tabs, indent=4) + tail
         tui = fine_by_default(tui)
         with open(os.path.join(OUT, "TUI.json"), "w") as f:
@@ -365,6 +434,7 @@ def main():
         skin_ui.text_png(os.path.join(OUT, f"{TAG}_asgn_off.png"), ASSIGN_W, ASSIGN_H, "ASSIGN", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 26)
         skin_ui.text_png(os.path.join(OUT, f"{TAG}_asgn_on.png"), ASSIGN_W, ASSIGN_H, "ASSIGN", skin_ui.ON_C, skin_ui.DARK_C, 26)
         lists.write_images()
+        search_skin.write_pictures(OUT, SEARCH_PICS, skin_ui.text_png)   # user 2026-12-16
         print(f"skin written to {OUT}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

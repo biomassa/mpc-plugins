@@ -24,6 +24,8 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "common"))
 import mseg_skin   # noqa: E402  the MSEG editor (user 2026-12-13)
 import skin_ui   # noqa: E402
+import search_skin   # noqa: E402  the PARAM list search (user 2026-12-16)
+FLASH_PASTE, FLASH_CLEAR = (0x8f, 0xd2, 0x1f), (0xd3, 0x11, 0x45)   # paste / clear feedback: kit lime, MPC red (user 2026-12-16)
 from skin_ui import _entry, _label, _button, xypad, slot_xy, text_png   # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,6 +50,7 @@ FIXED_Y = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncremen
            "displayString '' name '' value 0.5")
 P = {}
 PICS = {}   # file -> (w, h, text, bg, fg, size)
+SEARCH_PICS = {}   # the search keyboard's pictures (common/search_skin.py)
 
 
 def prm(name):
@@ -60,7 +63,7 @@ def pic(name, w, h, text, bg, fg, size=24):
 
 
 def image(nm, colour, rect, vis=None, img=""):
-    return _entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": img}, rect, vis)
+    return _entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": (img or "Invalid")}, rect, vis)
 
 
 def strip(nm, img, frames, handle, rect, vis=None):
@@ -68,7 +71,7 @@ def strip(nm, img, frames, handle, rect, vis=None):
                                 "handleName": handle}, rect, vis)
 
 
-def name_label(nm, text, any_param, rect, px=34, colour="ff6a6a6c", vis=None):
+def name_label(nm, text, any_param, rect, px=34, colour="ffb8b8bc", vis=None):
     """A fixed text (Text labels do not draw on the G2: a Name label with WithName)."""
     return _label(nm, f"WithName[{text}]/{prm(any_param)}", "Name", rect, px, colour, "left verticallyCentred", vis)
 
@@ -186,7 +189,7 @@ def dynamic_name(head, tab, param, text_param, comp="knobUni"):
     e = entry_of(tab, param)
     e["componentData"]["type"] = comp + "NoName"
     sx, sy = (float(v) for v in e["bounds"]["bounds"].split()[:2])
-    return [value_label(f"dn{P[param]}", text_param, f"{sx + 110:g} {sy + 12:g} 156 36", 26, "ff6a6a6c")]
+    return [value_label(f"dn{P[param]}", text_param, f"{sx + 110:g} {sy + 12:g} 156 36", 26, "ffb8b8bc")]
 
 
 def knob_entry(nm, param, k, comp="knobUni", title=None, vis=None):
@@ -249,8 +252,10 @@ def panel(tag, head, lists):
     kids.append(_button(f"{tag}ppop", prm("Populate"), pop_on, pop, 1, 1, f"{x0 + 15} {slot_xy(8)[1] + 30} 248 56"))
     tx, _ = slot_xy(1)
     px, _ = slot_xy(2)
+    # TRACK: 4 rows; the LAYER knob under it (user 2026-12-16, mockup layer/B), shown while TARGET is a pad / keygroup
     tl, tu = skin_ui.finger_list(f"{tag}tr", "TRACK", P["Track Row 1"], P["Track Sel 1"], P["Track X"], P["TBar X0"],
-                                 tx + 15, y0 + 4, y0 + 50, 240, 9, none, bars, [op], head_px=28)
+                                 tx + 15, y0 + 4, y0 + 50, 240, 4, none, bars, [op], head_px=28)
+    kids.append(knob_entry(f"{tag}play", "Layer", 13, title="LAYER", vis=[f"IndexedEnabling/1/2/{prm('Layer On')}"]))
     pl, pu = skin_ui.finger_list(f"{tag}pr", "PARAM", P["Param Row 1"], P["Param Sel 1"], P["Param X"], P["PBar X0"],
                                  px + 15, y0 + 4, y0 + 50, 545, 9, none, bars, [op], head_px=28)
     for e in kids:
@@ -258,10 +263,26 @@ def panel(tag, head, lists):
         b.setdefault("additionalInvalidatingHandles", [])
         b["version"] = 2
         b["additionalInvalidatingHandles"] = [op] + [h for h in b["additionalInvalidatingHandles"] if h != op]
+    # the PARAM list search (user 2026-12-16): the field and DONE right of the PARAM heading, the keyboard over the
+    # left part; LEARN, POPULATE, TARGET and the TRACK list hide while the keyboard is open
+    hx = px + 15
+    srch, spics = search_skin.search_entries(f"{tag}s", P, (hx + 130, y0 + 4, 320, 40), (hx + 458, y0 + 4, 86, 40), none,
+                                             img="dm")
+    SEARCH_PICS.update(spics)
+    nomatch = search_skin.no_match(f"{tag}s", P, f"{hx + 10} {y0 + 50 + 56} 520 52")
+    closed = f"IndexedEnabling/0/2/{prm('Search Open')}"
+    for e in tl + tu + kids[2:]:
+        b = e["bounds"]
+        b["version"] = 2
+        b["additionalInvalidatingHandles"] = b.get("additionalInvalidatingHandles", []) + [closed]
     # the touch guard covers the page under the panel; the panel's controls go ABOVE it, else the guard takes their
     # touches (user report 2026-12-10: LEARN / POPULATE did not light; percSeq's panel, measured 2026-11-26)
     parts = kids[:2] + tu + pu + [xypad(f"{tag}pguard", GUARD, GUARD, "dm_none.png", "0 0 1280 628", [op])] + tl + pl + \
-        kids[2:] + [_button(f"{tag}px", prm("Assign Open"), xim, xim, 0, 2, "1226 0 44 44", [op])]
+        [nomatch] + kids[2:] + srch + [_button(f"{tag}px", prm("Assign Open"), xim, xim, 0, 2, "1226 0 44 44", [op])]
+    for e in [nomatch] + srch:
+        b = e["bounds"]
+        b["version"] = 2
+        b["additionalInvalidatingHandles"] = [op] + [h for h in b.get("additionalInvalidatingHandles", []) if h != op]
     # one full-page layer that hides the page's Q-Link frame while it is shown (as percSeq's panel)
     return lists._container(f"dm_panel_{tag}", parts, "0 0 1280 628", [op], hide_qlink=True)
 
@@ -273,6 +294,7 @@ def seen():
 def pictures():
     for n, a in PICS.items():
         text_png(os.path.join(OUT, n), *a)
+    search_skin.write_pictures(OUT, SEARCH_PICS, text_png)
     Image.new("RGBA", (2, 2), (0, 0, 0, 0)).save(os.path.join(OUT, "dm_none.png"))
     im = Image.new("RGBA", (HANDLE, HANDLE), (0, 0, 0, 0))
     ImageDraw.Draw(im).ellipse([2, 2, HANDLE - 3, HANDLE - 3], fill=DARK + (255,), outline=AMBER + (255,), width=4)
@@ -383,7 +405,7 @@ def mseg_page(head, t, lists):
     hb = MS_HDR_H
     off, on = f"IndexedEnabling/0/2/{prm('Ms Edit')}", f"IndexedEnabling/1/2/{prm('Ms Edit')}"
     mode = prm("M Mode")
-    x = [value_label("mshdr", None, f"20 1 100 {hb}", 28, "ff8a8885", handle=f"WithPrefix[MSEG ]/{prm('MSEG Sel')}")]
+    x = [value_label("mshdr", None, f"20 1 100 {hb}", 28, "ffb8b8bc", handle=f"WithPrefix[MSEG ]/{prm('MSEG Sel')}")]
     x += selector("m", "MSEG Sel", LIME, 125, n=8, w=52, step=56, h=hb, y=1)
     x += [_button("msbip", prm("M Bipolar"), pic("dm_msbip_on.png", 130, hb, "BIPOLAR", LIME, DARK, 22),
                   pic("dm_msbip_off.png", 130, hb, "UNIPOLAR", GREYB, (0x8a, 0x88, 0x85), 22), 1, 1, f"580 1 130 {hb}"),
@@ -479,7 +501,7 @@ def main():
         rename(env, "Sus Point", "SUS POINT")
         rename(env, "Time", "TIME")
         x = []
-        x += [value_label("ehdr", None, "20 0 110 32", 28, "ff8a8885", handle=f"WithPrefix[ENV ]/{prm('ENV Sel')}")]
+        x += [value_label("ehdr", None, "20 0 110 32", 28, "ffb8b8bc", handle=f"WithPrefix[ENV ]/{prm('ENV Sel')}")]
         x += selector("e", "ENV Sel", AMBER, 140, n=4)
         x += [toggle("ebip", "E Bipolar", "BIPOLAR", "UNIPOLAR", "730 0 150 32"),
               toggle("eclr", "Clear", "CLEAR", "CLEAR", "890 0 110 32"),
@@ -500,7 +522,7 @@ def main():
         for nm, t in (("Rate", "RATE"), ("Phase", "PHASE"), ("Onset", "ONSET"), ("Release", "RELEASE"), ("Amount 1", "AMOUNT 1"),
                       ("Amount 2", "AMOUNT 2")):
             rename(lfo, nm, t)
-        x = [value_label("lhdr", None, "20 0 110 32", 28, "ff8a8885", handle=f"WithPrefix[LFO ]/{prm('LFO Sel')}")]
+        x = [value_label("lhdr", None, "20 0 110 32", 28, "ffb8b8bc", handle=f"WithPrefix[LFO ]/{prm('LFO Sel')}")]
         x += selector("l", "LFO Sel", CYAN, 140, n=4)
         x += [toggle("lrun", "Run", "RUN PLAY", "RUN FREE", "800 0 140 32", lit=CYAN),   # user 2026-12-12
               toggle("lrst", "Reset", "RESET", "RESET", "950 0 140 32", lit=CYAN),
@@ -518,9 +540,10 @@ def main():
         x += panel("l", head, lists) + seen()
         skin_ui.add_to_tab(lfo, x)
         q(2, 1, "Shape"); q(2, 4, "Sync"); q(2, 5, "Gate"); q(2, 6, "Restart"); q(2, 7, "Vel"); q(2, 12, "Target"); q(2, 14, "Param")
+        q(2, 8, "Layer")   # LAYER on Q-Link 5 (slot 8; user 2026-12-16: Q-Link 5 on ENV and LFO, 1 on MSEG)
         # ---- SESSION (function key 3, user 2026-12-12): 32 buttons (4 x 8) as seqSwitch: the playing session amber, a
-        # session waiting for the bar line blue, the others grey; header: SESSION n, COPY, PASTE, CLEAR (PASTE / CLEAR lit
-        # while armed: a second touch within 3 s); the SESSION knob on Q-Link 13 ----
+        # session waiting for the bar line blue, the others grey; header: SESSION n, COPY, PASTE, CLEAR (COPY one touch;
+        # PASTE and CLEAR modes, lit while on: a bit button pastes into / clears its bit; user 2026-12-15); the knob on Q-Link 13 ----
         BLUE = (0x4D, 0xB6, 0xD9)
         x = [value_label("seshdr", None, "20 0 400 44", 34, "ffe4e4e6", handle=f"WithPrefix[BIT ]/{prm('Bit')}"),
              toggle("sescopy", "Ses Copy", "COPY", "COPY", "880 4 120 40", size=24),
@@ -535,6 +558,11 @@ def main():
                         img=pic(f"dm_ses{k + 1}_w.png", 145, 125, str(k + 1), BLUE, DARK, 40)),
                   image(f"sesc{k}", "0", rect, vis=[f"IndexedEnabling/{k}/32/{prm('Ses Cur')}"],
                         img=pic(f"dm_ses{k + 1}_c.png", 145, 125, str(k + 1), AMBER, DARK, 40)),
+                  # paste / clear feedback (user 2026-12-16): lime / red for 1 s (Bit Flash 1-32 / 33-64)
+                  image(f"sesp{k}", "0", rect, vis=[f"IndexedEnabling/{k + 1}/65/{prm('Bit Flash')}"],
+                        img=pic(f"dm_ses{k + 1}_p.png", 145, 125, str(k + 1), FLASH_PASTE, DARK, 40)),
+                  image(f"sesx{k}", "0", rect, vis=[f"IndexedEnabling/{k + 33}/65/{prm('Bit Flash')}"],
+                        img=pic(f"dm_ses{k + 1}_x.png", 145, 125, str(k + 1), FLASH_CLEAR, DARK, 40)),
                   _button(f"sesb{k}", prm("Ses Pick"), sclear, sclear, k + 1, 33, rect)]
         x += seen()
         skin_ui.add_to_tab(ses, x)
@@ -566,7 +594,7 @@ def main():
         # ---- SETUP (function key 5): LEARN and the paramBridge status in the header ----
         x0, _ = slot_xy(0)
         skin_ui.add_to_tab(setup, [toggle("learn", "Learn", "LEARN", "LEARN", f"{x0 - 3} 0 130 32", size=24),
-                                   value_label("status", "Status", f"{x0 + 140} 0 600 32", 26, "ff8a8885")] + seen())
+                                   value_label("status", "Status", f"{x0 + 140} 0 600 32", 26, "ffb8b8bc")] + seen())
         # Q-Link frames: one full-width rectangle per bank row (the injected pads and SLOT fields are in the banks too)
         row = [f"13 {y - 10} 1258 127" for y in skin_ui.SLOT_Y]
         y2, y3 = skin_ui.SLOT_Y[2] - 10, skin_ui.SLOT_Y[3] - 10
@@ -584,6 +612,7 @@ def main():
         qmap[3]["Q-Link 9"], qmap[3]["Q-Link 10"] = P["M Vel"], P["M Run"]                          # bank 2
         for c, nm in enumerate(("Target", "M Amount 1", "Param", "M Amount 2")):                     # bank 3
             qmap[3][f"Q-Link {5 + c}"] = P[nm]
+        qmap[3]["Q-Link 1"] = P["Layer"]   # LAYER: Q-Link 1 (TARGET is Q-Link 5 here; user 2026-12-16)
         # replacement strings: discrete steps on the knobs / wheel
         rs = [{"key": prm("ENV Sel"), "value": [str(i) for i in range(1, 5)]},
               {"key": prm("LFO Sel"), "value": [str(i) for i in range(1, 5)]},
@@ -625,6 +654,7 @@ def main():
         for c in range(4):
             qmap[1][f"Q-Link {13 + c}"] = e[f"Q-Link {5 + c}"]
             qmap[1][f"Q-Link {9 + c}"] = e[f"Q-Link {1 + c}"]
+        qmap[1]["Q-Link 5"] = P["Layer"]   # LAYER on Q-Link 5 (user 2026-12-16)
         for m in ql["Screen Mode Q-Links"]["map"]:
             m["Q-Links"] = qmap[m["Tab"]]
         with open(os.path.join(OUT, "Q-Links.json"), "w") as f:

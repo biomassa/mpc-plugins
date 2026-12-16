@@ -30,6 +30,7 @@
 #include "../../common/finger_list.h"
 #include "../../common/param_bridge_api.h"
 #include "../../common/rt_util.h"
+#include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 #include "gt_engine.h"
 #include "gt_params.h"
 
@@ -142,6 +143,18 @@ public:
             addDisp(mpc::floatParam(("prby" + std::to_string(p)).c_str(), ("PBar Y" + std::to_string(p)).c_str(), 0, 1, 0, "", 4));
         }
         addDisp(mpc::floatParam("prpage", "Param Page", 0, 1, 0.5f, "", 2));
+        addDisp(mpc::boolParam("sropen", "Search Open", false));   // the PARAM list search (user 2026-12-16)
+        addDisp(mpc::floatParam("kbdx", "Kbd X", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("kbdy", "Kbd Y", 0, 1, 0, "", 4));
+        addDisp(mpc::intParam("kbdlit", "Kbd Lit", 0, skbd::keyCount(), 0));
+        addDisp(mpc::boolParam("kbddig", "Kbd Digits", false));
+        addDisp(mpc::floatParam("srtext", "Search Text", 0, 1, 0, "", 0));
+        addDisp(mpc::boolParam("srempty", "Search Empty", true));
+        addDisp(mpc::boolParam("srnone", "Search No Match", false));
+        addDisp(mpc::intParam("astgt", "Pad KG", 0, 128, 128));   // PAD / KG (user 2026-12-16: starts on Prog)
+        addDisp(mpc::boolParam("tgton", "Target On", false));
+        addDisp(mpc::intParam("aslayer", "Layer", 0, 9, 0));
+        addDisp(mpc::boolParam("layeron", "Layer On", false));
         if (numParams() != kNumParams) mpc::log("gestureTwister: parameter count %d != %d", numParams(), kNumParams);
     }
 
@@ -178,6 +191,9 @@ public:
             case kTgt2: out = tgt2Text_; return true;
             case kTrQS: out = trQsText_; return true;
             case kPrQS: case kPrPage: out = prQsText_; return true;
+            case kSrText: out = srText_; return true;   // user 2026-12-16 (textM_ is held)
+            case kAsTgt: out = tgtText_; return true;
+            case kAsLayer: out = layerText_; return true;
             default: return false;
         }
     }
@@ -371,7 +387,8 @@ private:
         const Target& t = slots_[(size_t)i].t;
         if (!pb_ || !t.on()) return;
         if (v01 == lastSent_[i]) return;   // only changes
-        pb_->set(t.track, t.inst, t.id, v01);
+        if (t.id & kAllLayers) { for (int n = 1; n <= 8; ++n) if (const int lid = layerId(t.id, n)) pb_->set(t.track, t.inst, lid, v01); }   // user 2026-12-16
+        else pb_->set(t.track, t.inst, t.id, v01);
         lastSent_[i] = v01;
     }
 
@@ -502,6 +519,7 @@ private:
             knobChanged(i);
         }
         resyncAfterLoad_ = true;
+        searchInit();   // user 2026-12-16
         if (getBool(kAsOpen)) panelShow();
         saveSnapshot();
     }
@@ -574,6 +592,7 @@ private:
     std::string cellLine1_[kCells], cellLine2_[kCells], cellTop_[kCells];
     std::string stTwister_ = "not found", stBridge_ = "not loaded", stLearn_ = "off", titleText_, tgt1Text_, tgt2Text_;
     std::string trRowText_[kTrRows], prRowText_[kPrRows], trQsText_, prQsText_;
+    std::string srText_, tgtText_ = "Prog", layerText_ = "Pad";   // user 2026-12-16
     bool statusDirty_ = true;
     void setText(std::string& s, const std::string& v, int idx)
     {
@@ -626,7 +645,7 @@ private:
         clearHold(now);
         if (getBool(kAsOpen)) panelPass(now, tr);
         else ignorePanelKnobs();
-        if (changed(kAsOpen) && !getBool(kAsOpen)) { if (getBool(kAsLearn)) echo(kAsLearn, 0); if (getInt(kListOpen)) echo(kListOpen, 0); }
+        if (changed(kAsOpen) && !getBool(kAsOpen)) { if (getBool(kAsLearn)) echo(kAsLearn, 0); if (getInt(kListOpen)) echo(kListOpen, 0); searchReset(); }   // user 2026-12-16: closing forgets the search
     }
     // CLEAR ALL LOOPS: a touch pad (finger down / up measured with ResetOnGestureEnd); 1 s held clears; lit while held
     void clearHold(double now)
@@ -695,12 +714,14 @@ private:
         char nm[64] = {0};
         if (in == PB_INST_PLUG) pb_->plug_param_name(tr, pid - PB_PLUG_ID_BASE, nm, sizeof nm);
         else if (pb_->version >= 3) pb_->param_name(pid, nm, sizeof nm, nullptr, nullptr);
-        const std::string name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : "id " + std::to_string(pid));
+        std::string name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : "id " + std::to_string(pid));
+        int ln = 0, lpos = 0;
+        if (in != PB_INST_PLUG && std::sscanf(name.c_str(), "Layer %d %n", &ln, &lpos) == 1 && lpos > 0) name = layerName(pid, name.substr((size_t)lpos));   // "L2 Level" (user 2026-12-16)
         if (tr >= 1 && tr <= 64 && trackType_[tr - 1].empty()) { trackType_[tr - 1] = ty; trackName_[tr - 1] = pn[0] ? pn : ty; }
         const int knob = panel ? asKnob_ : learnKnob_;
         assign(knob, {tr, in, pid}, trackLine(tr, in), name);
         pb_->watch_end(); watching_ = false;
-        if (panel) { echo(kAsLearn, 0); brTrack_ = tr; prShowSlot_ = true; listsDirty_ = true; }
+        if (panel) { echo(kAsLearn, 0); brTrack_ = tr; targetFromSlot(); prShowSlot_ = true; listsDirty_ = true; }
         else { colSent_[learnKnob_] = -1; learnKnob_ = -1; learnText(); }   // stays armed for the next knob
     }
 
@@ -721,6 +742,8 @@ private:
         if (slots_[(size_t)asKnob_].t.on()) brTrack_ = slots_[(size_t)asKnob_].t.track;
         if (getBool(kAsLearn)) echo(kAsLearn, 0);
         echo(kAsOpen, 1);
+        searchReset();   // user 2026-12-16: a panel opens with an empty search
+        targetFromSlot();
         panelShow();
         listsDirty_ = true;
         prShowSlot_ = true;
@@ -751,6 +774,8 @@ private:
         if (changed(kPrPage)) echoNorm(kPrPage, 0.5f);
         if (changed(kClearLoop) && getBool(kClearLoop)) echo(kClearLoop, 0);
         if (changed(kAsPop) && getBool(kAsPop)) echo(kAsPop, 0);
+        for (int i : {(int)kAsTgt, (int)kAsLayer})   // PAD / KG and LAYER (user 2026-12-16): Q-Links too, only while open
+            if (getNormalised(i) != lastSeen_[i]) echoNorm(i, lastSeen_[i]);
     }
     void panelPass(double now, const gte::Transport& tr)
     {
@@ -766,7 +791,10 @@ private:
         bool scroll = false;
         const int tp = trL_.touch(getNormalised(kTrTX), getNormalised(kTrTY), &scroll);
         if (scroll) listsDirty_ = true;
-        if (tp >= 0 && tp < trackCount_) { brTrack_ = tp + 1; listsDirty_ = true; prShowSlot_ = true; }
+        if (tp >= 0 && tp < trackCount_) { brTrack_ = tp + 1; targetFromSlot(); listsDirty_ = true; prShowSlot_ = true; }
+        searchPass();   // user 2026-12-16
+        if (changed(kAsTgt)) { listsDirty_ = true; prShowSlot_ = true; tgtShow(); }
+        if (changed(kAsLayer)) layerEdit();
         const int pp = prL_.touch(getNormalised(kPrTX), getNormalised(kPrTY), &scroll);
         if (scroll) listsDirty_ = true;
         if (pp >= 0) pickParam(pp);
@@ -800,7 +828,7 @@ private:
         if (r - 1 >= (int)prEntries_.size()) return;
         const PrEntry e = prEntries_[(size_t)r - 1];
         if (e.id < 0) return;   // a hint row
-        assign(asKnob_, {brTrack_, e.inst, e.id}, trackLine(brTrack_, e.inst), e.name);
+        assign(asKnob_, {brTrack_, e.inst, e.id}, trackLine(brTrack_, e.inst), layerName(e.id, e.name));   // "L2 Level" (user 2026-12-16)
         listsDirty_ = true;
     }
     std::string trackLine(int track, int inst) const
@@ -859,24 +887,47 @@ private:
         listsDirty_ = true;
         prShowSlot_ = true;
     }
-    // PARAM entries of the browsed track: plugin parameters; drum: Program parameters (pads by LEARN); others: LEARN
-    void buildEntries(std::vector<PrEntry>& e) const
+    // PARAM entries of the browsed track: plugin parameters; drum / keygroup: PAD / KG Prog = the program parameters, a
+    // pad / keygroup = LAYER 0 its own, 1-8 layer n's, 9 all layers (paramBridge API 6; user 2026-12-16); others: LEARN.
+    // The search keeps the entries whose name contains the text (any case).
+    bool noMatch_ = false;
+    void buildEntries(std::vector<PrEntry>& e)
     {
         e.clear();
+        noMatch_ = false;
         const int ti = brTrack_ - 1;
         const std::string ty = ti >= 0 && ti < 64 ? trackType_[ti] : std::string();
+        const int tgt = getInt(kAsTgt), L = getInt(kAsLayer);
         if (ty == "plugin")
         {
             if (trackName_[ti] == "(empty)") { e.push_back({-1, -1, "empty"}); return; }
             if (plugNoNames_[ti]) { e.push_back({-1, -1, "built-in: use LEARN"}); return; }
             for (int k = 0; k < (int)plugNames_[ti].size(); ++k)
                 if (k >= (int)plugAuto_[ti].size() || plugAuto_[ti][k]) e.push_back({PB_INST_PLUG, PB_PLUG_ID_BASE + k, plugNames_[ti][k]});
-            if (e.empty() && !plugNames_[ti].empty()) e.push_back({-1, -1, "no targets"});   // user 2026-12-11: none automatable
-            return;
+            if (e.empty() && !plugNames_[ti].empty()) { e.push_back({-1, -1, "no targets"}); return; }   // user 2026-12-11: none automatable
         }
-        if (ty == "drum" && pb_)
+        else if ((ty == "drum" || ty == "keygroup") && tgt < 128 && layersOk())
         {
-            e.push_back({-1, -1, "pads: use LEARN"});
+            buildLayers();
+            if (L <= 0)   // the pad's / keygroup's own parameters: the pad table ids + the instrument parameters
+                for (int id = 0; id < 4096; ++id)
+                {
+                    const int f = pb_->param_flags(id);
+                    if (f < 0) continue;
+                    const bool padList = (f & PB_PF_LISTED) && id >= 512 && id <= 553;
+                    if (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER))) continue;
+                    char nm[96] = {0};
+                    pb_->param_name(id, nm, sizeof nm, nullptr, nullptr);
+                    e.push_back({tgt, id, nm[0] && !std::strchr(nm, '%') ? std::string(nm) : "id " + std::to_string(id)});
+                }
+            else
+                for (size_t f = 0; f < fams_.size(); ++f)
+                {
+                    const int id = L >= 9 ? fams_[f][0] : fams_[f][std::min(8, L) - 1];
+                    if (id) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
+                }
+        }
+        else if (pb_ && (ty == "drum" || (ty == "keygroup" && layersOk())))   // Prog: the program parameters
             for (int i = 0; i < pb_->param_table_count(); ++i)
             {
                 int id = 0; const char* nm = nullptr;
@@ -886,20 +937,148 @@ private:
                 if (s.find('%') != std::string::npos) s = "id " + std::to_string(id);
                 e.push_back({PB_INST_PROG, id, s});
             }
+        else
+        {
+            const Slot& s = slots_[(size_t)asKnob_];
+            if (s.t.on() && s.t.track == brTrack_) e.push_back({s.t.inst, s.t.id, s.line2});
+            else e.push_back({-1, -1, "use LEARN"});
             return;
         }
+        std::string search;
+        { std::lock_guard<std::mutex> l(textM_); search = srText_; }
+        if (search.empty()) return;
+        std::vector<PrEntry> k;
+        for (const PrEntry& x : e) if (x.id >= 0 && skbd::matches(x.name, search)) k.push_back(x);
+        noMatch_ = k.empty();
+        e.swap(k);
+    }
+    // ---- PAD / KG and LAYER (user 2026-12-16; as driftMod) ----
+    static constexpr int kAllLayers = 0x4000;   // a target id | kAllLayers writes the parameter on all 8 layers
+    bool layersOk() const { return pb_ && pb_->version >= 6 && pb_->param_flags; }
+    void tgtShow()
+    {
+        const std::string ty = brTrack_ >= 1 && brTrack_ <= 64 ? trackType_[brTrack_ - 1] : std::string();
+        const bool dk = ty == "drum" || ty == "keygroup";
+        const int k = getInt(kAsTgt), L = getInt(kAsLayer);
+        setDisp(kTgtOn, dk ? 1.0f : 0.0f);
+        setDisp(kLayerOn, dk && k < 128 && layersOk() ? 1.0f : 0.0f);
+        std::string t;
+        if (k >= 128) t = "Prog";
+        else if (ty == "keygroup") t = "KG " + std::to_string(k + 1);
+        else { char b[8]; std::snprintf(b, sizeof b, "%c%02d", 'A' + k / 16, k % 16 + 1); t = b; }
+        setText(tgtText_, t, kAsTgt);
+        setText(layerText_, L <= 0 ? (ty == "keygroup" ? "Keygroup" : "Pad") : L >= 9 ? "All Layers" : "Layer " + std::to_string(L), kAsLayer);
+    }
+    // PAD / KG and LAYER follow the knob's target while its track is browsed
+    void targetFromSlot()
+    {
         const Slot& s = slots_[(size_t)asKnob_];
-        if (s.t.on() && s.t.track == brTrack_) e.push_back({s.t.inst, s.t.id, s.line2});
-        else e.push_back({-1, -1, "use LEARN"});
+        if (s.t.on() && s.t.track == brTrack_)
+        {
+            if (s.t.inst >= 0 && s.t.inst < 128) { echo(kAsTgt, (float)s.t.inst); echo(kAsLayer, (float)layerStepOf(s.t.id)); }
+            else if (s.t.inst == PB_INST_PROG) echo(kAsTgt, 128);
+        }
+        tgtShow();
+    }
+    // LAYER turned: the list follows; a target on a layer parameter of this pad / keygroup moves to that layer
+    void layerEdit()
+    {
+        tgtShow();
+        listsDirty_ = true; prShowSlot_ = true;
+        const Slot s = slots_[(size_t)asKnob_];
+        const int L = getInt(kAsLayer);
+        if (!s.t.on() || L == 0 || s.t.track != brTrack_ || s.t.inst != getInt(kAsTgt) || layerOfId(s.t.id) == 0) return;
+        const int base = s.t.id & (kAllLayers - 1);
+        const int nid = L == 9 ? (layerId(base, 1) ? (layerId(base, 1) | kAllLayers) : 0) : layerId(base, L);
+        if (nid == 0 || nid == s.t.id) return;
+        Target t = s.t;
+        t.id = nid;
+        const int f = famOf_[base];
+        assign(asKnob_, t, s.line1, layerName(nid, f >= 0 ? famNames_[(size_t)f] : s.line2));
+    }
+    std::array<int8_t, 4096> layerOf_{};
+    std::array<int16_t, 4096> famOf_{};
+    std::vector<std::array<int16_t, 8>> fams_;
+    std::vector<std::string> famNames_;   // a family's name without "Layer n "
+    bool layersReady_ = false;
+    int layerStepOf(int id) const { if (id & kAllLayers) return 9; return layerOfId(id); }
+    std::string layerName(int id, const std::string& name) const   // "L2 Level", "All Layers Level", or the plain name
+    {
+        if (id & kAllLayers) return "All Layers " + name;
+        const int n = layerOfId(id);
+        return n ? "L" + std::to_string(n) + " " + name : name;
+    }
+    void buildLayers()
+    {
+        if (layersReady_ || !pb_ || pb_->version < 3) return;
+        famOf_.fill(-1);
+        std::vector<std::string> keys;
+        for (int id = 0; id < 4096; ++id)
+        {
+            char nm[96] = {0};
+            int n = 0, pos = 0;
+            if (pb_->param_name(id, nm, sizeof nm, nullptr, nullptr) != 0) continue;
+            if (std::sscanf(nm, "Layer %d %n", &n, &pos) != 1 || n < 1 || n > 8 || pos <= 0) continue;
+            const std::string key = nm + pos;
+            int f = -1;
+            for (int k = 0; k < (int)keys.size(); ++k) if (keys[k] == key) { f = k; break; }
+            if (f < 0) { f = (int)keys.size(); keys.push_back(key); fams_.push_back({}); famNames_.push_back(key); }
+            if (fams_[f][n - 1] == 0) fams_[f][n - 1] = (int16_t)id;
+            layerOf_[id] = (int8_t)n;
+            famOf_[id] = (int16_t)f;
+        }
+        layersReady_ = true;
+    }
+    int layerOfId(int id) const { id &= kAllLayers - 1; return layersReady_ && id >= 0 && id < 4096 ? layerOf_[id] : 0; }
+    int layerId(int id, int layer) const
+    {
+        id &= kAllLayers - 1;
+        if (!layersReady_ || id < 0 || id >= 4096 || famOf_[id] < 0) return 0;
+        return fams_[famOf_[id]][layer - 1];
+    }
+    // ---- the PARAM list search (user 2026-12-16; common/search_kbd.h) ----
+    skbd::Keyboard kbd_;
+    void searchText()
+    {
+        setText(srText_, kbd_.text, kSrText);
+        setDisp(kSrEmpty, kbd_.text.empty() ? 1.0f : 0.0f);
+        prL_.scroll = 0;
+        listsDirty_ = true;
+    }
+    void searchReset()   // the panel opens or closes: the search is forgotten
+    {
+        const bool had = !kbd_.text.empty();
+        kbd_.reset();
+        echo(kSrOpen, 0);
+        setDisp(kKbdLit, 0); setDisp(kKbdDig, 0);
+        if (had) searchText();
+    }
+    void searchInit()   // after a load: the keyboard closed, no text; a saved pad position is not a touch
+    {
+        kbd_.reset();
+        kbd_.lastX = getNormalised(kKbdX); kbd_.lastY = getNormalised(kKbdY);
+        echo(kSrOpen, 0);
+        setDisp(kKbdLit, 0); setDisp(kKbdDig, 0); setDisp(kSrNoMatch, 0);
+        searchText();
+    }
+    void searchPass()
+    {
+        changed(kSrOpen);   // the field and DONE toggle it; nothing else to do
+        bool lit = false;
+        const size_t n0 = kbd_.text.size();   // every key that changes the text changes its length
+        const bool ch = kbd_.touch(getNormalised(kKbdX), getNormalised(kKbdY), &lit);
+        if (lit) setDisp(kKbdLit, (float)(kbd_.lit + 1));
+        if (ch) setDisp(kKbdDig, kbd_.digits ? 1.0f : 0.0f);
+        if (kbd_.text.size() != n0) searchText();
     }
     void listsPass()
     {
         if (!listsDirty_) return;
         listsDirty_ = false;
-        trL_.rows = kTrRows;
+        trL_.rows = kTrRowsShown;   // user 2026-12-16
         trL_.count = populated_ ? trackCount_ : 1;
         trL_.show(brTrack_ - 1);
-        for (int r = 0; r < kTrRows; ++r)
+        for (int r = 0; r < kTrRowsShown; ++r)
         {
             const int t = trL_.scroll + r;
             std::string s;
@@ -912,6 +1091,7 @@ private:
         trL_.bar(bx, by);
         for (int p = 0; p < kBar; ++p) { setDispN(kTrBar0 + 2 * p, bx[p]); setDispN(kTrBar0 + 2 * p + 1, by[p]); }
         buildEntries(prEntries_);
+        setDisp(kSrNoMatch, noMatch_ ? 1.0f : 0.0f);
         const Slot& s = slots_[(size_t)asKnob_];
         int hi = s.t.on() ? -1 : 0;
         for (int k = 0; k < (int)prEntries_.size() && s.t.on(); ++k)

@@ -125,3 +125,7 @@
 - Pad colours are not part of the SDK: driftLoop writes the MPC's own pad colour message to the panel (measured on the MPC One G2, OS 3.10.1). A firmware update can change or break this. Tested on the MPC One G2 only.
 - Pad colours: after driftLoop's window closes, the pads keep their last colours until the MPC repaints them. It takes up to about 1.2 s until another driftLoop's window takes over the pads.
 - Inserting driftLoop on a new track while another driftLoop is already loaded takes 10-15 s, and the audio of all tracks can stop for a few seconds. Measured on the MPC One G2: driftLoop's own start-up takes about 30 ms; the MPC app's main thread then works at 100 % for about 15 s, and the MPC did not call the plugins' audio for up to 3.8 s. The first driftLoop after an app start loads in about 0.5 s; percSeq (about 1,150 parameters) loads in about 1 s also when other percSeqs are loaded. Probable cause (not proven): the MPC's work for a new instance grows with the number of parameters of the instances of the same plugin (driftLoop has about 3,750). Insert all driftLoops before you perform.
+
+## Audio export
+
+- Not tested on the MPC: audio export at 48, 88.2 or 96 kHz. The MPC plays at 44.1 kHz, but for an export it prepares the plugins again at the export rate (MPC SDK, host behaviour). The BEADS section uses fixed values for 44.1 kHz (reverb, limiters, resamplers, timing), so its sound can be wrong in such an export. Export at 44.1 kHz until this is tested.

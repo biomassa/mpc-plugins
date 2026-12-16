@@ -5,10 +5,29 @@
     {
       "name": "INFO",
       "controls": [
-        {"param": "Volume", "widget": "knob"},
-        "empty", "empty", "empty", "empty", "empty", "empty", "empty",
-        "empty", "empty", "empty", "empty", "empty", "empty", "empty", "empty"
+        {
+          "param": "Volume",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
       ]
     }
-  ]
+  ],
+  "style": {
+    "muted": "ffb8b8bc"
+  }
 }

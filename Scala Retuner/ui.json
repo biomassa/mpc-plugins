@@ -5,26 +5,63 @@
     {
       "name": "RETUNE",
       "controls": [
-        { "param": "Scale",     "widget": "knob", "overlay": "menu" },
-        { "param": "Bend Up",   "widget": "knob" },
-        { "param": "First Ch",  "widget": "knob" },
+        {
+          "param": "Scale",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Bend Up",
+          "widget": "knob"
+        },
+        {
+          "param": "First Ch",
+          "widget": "knob"
+        },
         "empty",
-
-        { "param": "Mapping",   "widget": "knob", "overlay": "menu" },
-        { "param": "Bend Down", "widget": "knob" },
-        { "param": "Voices",    "widget": "knob" },
+        {
+          "param": "Mapping",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Bend Down",
+          "widget": "knob"
+        },
+        {
+          "param": "Voices",
+          "widget": "knob"
+        },
         "empty",
-
-        { "param": "Root",      "widget": "knob", "overlay": "menu" },
-        { "param": "Curve",     "widget": "switch" },
-        { "param": "Velocity",  "widget": "fader" },
+        {
+          "param": "Root",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Curve",
+          "widget": "switch"
+        },
+        {
+          "param": "Velocity",
+          "widget": "fader"
+        },
         "empty",
-
-        { "param": "Root Tune", "widget": "knob", "polarity": "bipolar" },
-        { "param": "In Bend",   "widget": "knob" },
+        {
+          "param": "Root Tune",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "In Bend",
+          "widget": "knob"
+        },
         "empty",
         "empty"
       ]
     }
-  ]
+  ],
+  "style": {
+    "muted": "ffb8b8bc"
+  }
 }

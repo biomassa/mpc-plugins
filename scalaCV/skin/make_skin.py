@@ -47,7 +47,7 @@ def readout(prefix, pidx, k):
     """A name (grey, as the other controls) and the plugin's text under it (white), no touch."""
     x, y = skin_ui.slot_xy(k)
     return [skin_ui._label(f"{prefix}_name", f"Parameter {pidx}", "Name", f"{x + 15} {y + skin_ui.HEAD_Y} 248 {skin_ui.HEAD_H}",
-                           skin_ui.NAME_PX, "ff6a6a6c", "left verticallyCentred"),
+                           skin_ui.NAME_PX, "ffb8b8bc", "left verticallyCentred"),
             skin_ui._label(f"{prefix}_value", f"Parameter {pidx}", "Value", f"{x + 15} {y + skin_ui.BODY_Y} 248 44",
                            skin_ui.VALUE_PX, "ffffffff", "left verticallyCentred")]
 
@@ -92,7 +92,7 @@ def main():
         ql["Program Mode Q-Links"] = dict(qmap)
         tui = skin_ui.add_definitions(head, lists) + json.dumps(tabs, indent=4) + tail
         # scalaCV's control names are white (the seqs keep the grey of skin_ui); the grey is used only for names
-        tui = tui.replace('"ff6a6a6c"', '"ffffffff"')
+        tui = tui.replace('"ffb8b8bc"', '"ffffffff"')   # (2026-12-16: the label grey is ffb8b8bc now; was ff6a6a6c)
         with open(os.path.join(OUT, "TUI.json"), "w") as f:
             f.write(tui)
         with open(os.path.join(OUT, "Q-Links.json"), "w") as f:

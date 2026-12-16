@@ -1,6 +1,7 @@
 // Tests for driftLoop: pads (Latch / Hold), focus, mirrors, speed / snap, directions, Rand Pos, re-entry,
 // touch gestures (field, waveform, list), the waveform display and the state.
 #define private public
+#define SEQBUS_NAME "/blackdingus-seqbus-dltest"   // a bus of its own (seqSwitch's tests do the same)
 #include "../src/DriftLoop.cpp"
 #undef private
 
@@ -184,7 +185,7 @@ static void recTests()
         std::this_thread::sleep_for(std::chrono::milliseconds(300)); waitWorker();
         CHECK(!p.recRun_[0].load() && p.sampleOf(0) && !p.sampleOf(0)->live && p.vpath_[0] == p.origPath_[0], "RELOAD: the take stops, the voice plays its original (%s; run %d, sample %d, live %d)", p.vpath_[0].c_str(), (int)p.recRun_[0].load(), (int)(p.sampleOf(0) != nullptr), p.sampleOf(0) ? (int)p.sampleOf(0)->live : -1);
         DriftLoop q; q.loadExtraState(st.data(), st.size());
-        CHECK(st[0] == 9 && q.origPath_[0] == p.origPath_[0], "the original is saved with the project (%s)", q.origPath_[0].c_str());
+        CHECK(st[0] == 10 && q.origPath_[0] == p.origPath_[0], "the original is saved with the project (%s)", q.origPath_[0].c_str());
         // RELOAD deletes the voice's take file (a finished take), but not while another voice plays it
         {
             run(1, 330, {on(93)}); waitWorker(); run(30, 330); run(1, 330, {on(93)}); run(10, 330);   // a take: saved
@@ -462,6 +463,163 @@ static void msegEditorTest()
     CHECK(std::fabs(p.getNormalised(mse(zValue)) - rest) < 1e-6f, "no mark selected: VALUE stays put (%.3f, was %.3f)", p.getNormalised(mse(zValue)), rest);
 }
 
+
+// BITS (user 2026-12-14, notes/mpc-plugins/driftloop-bits-decisions.md)
+static void blockT(DriftLoop& p, bool playing, double ppq, std::vector<mpc::MidiEvent> ev = {})
+{
+    static float l[512], r[512];
+    float* outs[2] = {l, r};
+    mpc::ProcessContext c;
+    c.outputs = outs; c.numOutputs = 2; c.numFrames = kFr; c.sampleRate = 44100;
+    c.midi = ev.data(); c.numMidiEvents = (int)ev.size();
+    c.transport.valid = true; c.transport.playing = playing; c.transport.ppqValid = true; c.transport.tempoValid = true;
+    c.transport.bpm = 120.0; c.transport.ppqPos = ppq; c.transport.timeSigNumerator = 4; c.transport.timeSigDenominator = 4;
+    p.process(c);
+}
+static int bitPos(int param) { const auto& ix = DriftLoop::bitIdx(); for (size_t k = 0; k < ix.size(); ++k) if (ix[k] == param) return (int)k; return -1; }
+static void bitsTest()
+{
+    shm_unlink(SEQBUS_NAME);
+    DriftLoop p;
+    p.prepare(44100, 512); p.reset(); waitWorker(); waitWorker();
+    const float lv0 = p.getNormalised(vp(0, fLevel));
+    // ---- (1) capture / restore: the voice settings, MOD (DEST too) and the MSEG marks change; SETUP, Sample, REC stay ----
+    p.setNormalised(vp(0, fLevel), 0.3f); p.set(lv(0, 0, lDest0), 7); p.set(kXfade, 50); p.set(kNote0, 60); p.set(cv(0, cMode), 1);
+    { std::lock_guard<std::mutex> l(p.msM_); p.msStore_[0][0].n = 3; p.msStore_[0][0].m[1] = {0.3f, 0.8f, mseg::kExp}; p.msStore_[0][0].m[2] = {0.6f, 0.2f, mseg::kLin}; }
+    const int smp = p.getInt(vp(0, fSample));
+    waitWorker();
+    p.set(kBitP, 2); waitWorker(); block(p); waitWorker();
+    CHECK(p.bitCur_ == 1 && p.getInt(kBitCur) == 1, "stopped: the BIT knob switches at once (bit 2 plays)");
+    CHECK(std::fabs(p.getNormalised(vp(0, fLevel)) - lv0) < 1e-6f && p.getInt(lv(0, 0, lDest0)) == 0, "bit 2: the default Level and DEST");
+    { std::lock_guard<std::mutex> l(p.msM_); CHECK(p.msStore_[0][0].n == 1, "bit 2: the default MSEG (one mark)"); }
+    CHECK(std::fabs(p.get(kXfade) - 50.0f) < 0.01f && p.getInt(kNote0) == 60 && p.getInt(vp(0, fSample)) == smp && p.getInt(cv(0, cMode)) == 1,
+          "SETUP (Crossfade, pad note), Sample and REC MODE stay the same in all bits");
+    CHECK(std::fabs(p.getNormalised(mp(fLevel)) - lv0) < 1e-4f, "the mirror shows the focused voice's restored Level (%.3f)", p.getNormalised(mp(fLevel)));
+    p.set(kBitP, 1); waitWorker(); block(p); waitWorker();
+    CHECK(p.bitCur_ == 0 && std::fabs(p.getNormalised(vp(0, fLevel)) - 0.3f) < 1e-6f && p.getInt(lv(0, 0, lDest0)) == 7, "back to bit 1: its Level and DEST");
+    { std::lock_guard<std::mutex> l(p.msM_); CHECK(p.msStore_[0][0].n == 3 && p.msStore_[0][0].m[1].shape == mseg::kExp, "back to bit 1: its MSEG marks"); }
+    // ---- (2) timing: playing, the knob waits for the bar line; a seqSwitch command at its time ----
+    blockT(p, true, 1.0); waitWorker();
+    p.set(kBitP, 3); waitWorker(); blockT(p, true, 1.1); waitWorker();
+    CHECK(p.bitCur_ == 0 && p.getInt(kBitWait) == 3, "playing: bit 3 waits (blue) for the bar line");
+    blockT(p, true, 3.999); waitWorker(); waitWorker();
+    CHECK(p.bitCur_ == 2 && p.getInt(kBitWait) == 0, "the bar line: bit 3 plays");
+    {
+        seqbus::Bus* b = seqbus::open();
+        CHECK(b != nullptr, "the test bus opens");
+        if (b)
+        {
+            seqbus::Cmd c; c.kind = seqbus::kNow; c.seq = 5;
+            seqbus::post(b, c);
+            blockT(p, true, 4.2); waitWorker(); waitWorker();
+            CHECK(p.bitCur_ == 5, "a seqSwitch command (NOW, bit 6) switches (%d)", p.bitCur_);
+        }
+    }
+    blockT(p, false, 0.0);
+    p.set(kBitP, 1); waitWorker(); block(p); waitWorker();
+    // ---- (3) voices and gestures ----
+    // a switch: the worker sees the knob, a block decides, the worker applies it, the next block applies the voices
+    auto sw = [&](int n) { p.set(kBitP, (float)n); waitWorker(); block(p); waitWorker(); block(p); waitWorker(); };
+    block(p);   // the switch to bit 1 has posted its voices: the audio thread applies them in this block
+    block(p, {on(60)}); waitWorker();   // bit 1: voice 1 on (LATCH; its pad note is 60 since part 1)
+    { std::lock_guard<std::mutex> l(p.gestM_);
+      DriftLoop::Gesture& g = p.gest_[0]; g.x.assign(10, 0.4f); g.y.assign(10, 0.3f); g.sp.clear(); g.tm.clear(); g.hasSpeed = g.hasTime = false; g.state = 2; g.t0 = nowMs() - 5000.0; }
+    block(p); waitWorker();
+    CHECK(p.voices_[0].gate, "bit 1: voice 1 plays (its gate is on)");
+    sw(2);
+    CHECK(!p.voices_[0].gate, "bit 2 (no voices): voice 1 stops");
+    { std::lock_guard<std::mutex> l(p.gestM_); CHECK(p.gest_[0].state == 0 && p.gest_[0].x.empty(), "bit 2: no gesture"); }
+    block(p, {on(74)}); waitWorker(); block(p); waitWorker();   // bit 2: voice 2 on
+    sw(1);
+    CHECK(p.voices_[0].gate && !p.voices_[1].gate, "back to bit 1: voice 1 starts, voice 2 stops");
+    { std::lock_guard<std::mutex> l(p.gestM_); CHECK(p.gest_[0].state == 2 && p.gest_[0].x.size() == 10 && nowMs() - p.gest_[0].t0 < 1000.0, "bit 1: its gesture plays again from its start"); }
+    // a HOLD voice of the new bit does not start
+    sw(3);
+    p.set(vp(2, fMode), 1); waitWorker();
+    block(p, {on(76)}); waitWorker(); block(p); waitWorker();   // held: voice 3 plays while the pad is held
+    const bool held = p.voices_[2].gate;
+    sw(1);
+    CHECK(held && !p.voices_[2].gate, "a switch stops the held HOLD voice");
+    sw(3);
+    CHECK(p.getInt(vp(2, fMode)) == 1 && !p.voices_[2].gate, "a switch never starts a HOLD voice");
+    sw(1);
+    // ---- (4) COPY / PASTE / CLEAR; all 32 bits come back after save / load ----
+    p.set(kBitCopy, 1); waitWorker();
+    p.set(kBitP, 4); waitWorker(); block(p); waitWorker();
+    // PASTE mode (user 2026-12-15): on with a touch; a bit button pastes into its bit without switching; off with a touch
+    p.set(kBitPaste, 1); waitWorker();
+    CHECK(p.getInt(kBitPaste) == 1, "PASTE: a touch switches PASTE mode on (it stays lit)");
+    p.set(kBitPick, 4); waitWorker(); block(p); waitWorker();
+    CHECK(p.bitCur_ == 3 && std::fabs(p.getNormalised(vp(0, fLevel)) - 0.3f) < 1e-6f, "PASTE mode, the playing bit tapped: the copy, at once");
+    {   // while playing: another bit gets the copy, no switch, nothing waits
+        blockT(p, true, 1.0); waitWorker();
+        p.set(kBitPick, 6); waitWorker(); blockT(p, true, 1.1); waitWorker();
+        const int lvk = bitPos(vp(0, fLevel));
+        {
+            std::lock_guard<std::mutex> l(p.bitM_);
+            CHECK(lvk >= 0 && std::fabs(p.bits_[5].v[(size_t)lvk] - 0.3f) < 1e-6f, "PASTE mode: bit 6 tapped gets the copy");
+        }
+        blockT(p, true, 3.999); waitWorker(); waitWorker();
+        CHECK(p.bitCur_ == 3 && p.getInt(kBitWait) == 0, "PASTE mode: no switch, no bit waits (the playback goes on)");
+        blockT(p, false, 0.0);
+    }
+    p.set(kBitPaste, 0); waitWorker();
+    p.set(kBitPick, 5); waitWorker(); block(p); waitWorker(); block(p); waitWorker();
+    CHECK(p.bitCur_ == 4, "PASTE off: a bit button switches again");
+    p.set(kBitP, 4); waitWorker(); block(p); waitWorker(); block(p); waitWorker();
+    // CLEAR mode (user 2026-12-15): as PASTE; the two modes exclude each other
+    p.set(kBitPaste, 1); waitWorker();
+    p.set(kBitClear, 1); waitWorker();
+    CHECK(p.getInt(kBitClear) == 1 && p.getInt(kBitPaste) == 0, "CLEAR mode on switches PASTE mode off");
+    p.set(kBitPick, 4); waitWorker(); block(p); waitWorker();
+    CHECK(p.bitCur_ == 3 && std::fabs(p.getNormalised(vp(0, fLevel)) - lv0) < 1e-6f, "CLEAR mode, the playing bit tapped: the defaults, at once");
+    p.set(kBitClear, 0); waitWorker();
+    {   // paste / clear feedback (user 2026-12-16): the tapped tile flashes for 1 s (Bit Flash: bit / bit + 32)
+        const auto ms = [](int n) { std::this_thread::sleep_for(std::chrono::milliseconds(n)); };
+        ms(1200); waitWorker();   // an earlier tap's flash is over
+        CHECK(p.getInt(kBitFlash) == 0, "flash: none before the test (%d)", p.getInt(kBitFlash));
+        { std::lock_guard<std::mutex> l(DriftLoop::bitCopyM()); DriftLoop::bitCopyValid() = false; }   // an empty clipboard
+        p.set(kBitPaste, 1); waitWorker();
+        p.set(kBitPick, 5); waitWorker();
+        CHECK(p.getInt(kBitFlash) == 0, "flash: a PASTE with an empty clipboard does not flash (%d)", p.getInt(kBitFlash));
+        p.set(kBitCopy, 1); waitWorker();
+        p.set(kBitPick, 5); waitWorker();
+        CHECK(p.getInt(kBitFlash) == 5, "flash: PASTE into bit 5 flashes lime (5): %d", p.getInt(kBitFlash));
+        ms(700); waitWorker();
+        CHECK(p.getInt(kBitFlash) == 5, "flash: still on after 0.7 s");
+        ms(500); waitWorker();
+        CHECK(p.getInt(kBitFlash) == 0, "flash: off after 1 s (%d)", p.getInt(kBitFlash));
+        p.set(kBitClear, 1); waitWorker();
+        p.set(kBitPick, 6); waitWorker();
+        CHECK(p.getInt(kBitFlash) == 6 + kBits, "flash: CLEAR of bit 6 flashes red (38): %d", p.getInt(kBitFlash));
+        p.set(kBitClear, 0); ms(1200); waitWorker();
+        CHECK(p.getInt(kBitFlash) == 0, "flash: the red flash is off after 1 s");
+        p.set(kBitFlash, 7); waitWorker();   // as a project saved during a flash brings it back
+        ms(500); waitWorker();
+        CHECK(p.getInt(kBitFlash) == 7, "flash: a flash from a project stays on at first");
+        ms(700); waitWorker();
+        CHECK(p.getInt(kBitFlash) == 0, "flash: ... and goes off 1 s after it was first seen");
+        p.set(kBitP, 4); waitWorker(); block(p); waitWorker(); block(p); waitWorker();
+    }
+    p.setNormalised(vp(0, fLevel), 0.6f); waitWorker();
+    std::vector<uint8_t> st;
+    p.saveExtraState(st);
+    CHECK(!st.empty() && st[0] == 10, "state version 10 (with the bits)");
+    DriftLoop q;
+    q.prepare(44100, 512); q.reset(); waitWorker();
+    q.loadExtraState(st.data(), st.size());
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    const int k = bitPos(vp(0, fLevel));
+    {
+        std::lock_guard<std::mutex> l(q.bitM_);
+        CHECK(q.bitCur_ == 3 && k >= 0, "load: bit 4 plays (%d)", q.bitCur_);
+        CHECK(k >= 0 && std::fabs(q.bits_[0].v[(size_t)k] - 0.3f) < 1e-6f && std::fabs(q.bits_[3].v[(size_t)k] - 0.6f) < 1e-6f,
+              "load: bit 1 (Level 0.3) and bit 4 (0.6) come back");
+        CHECK(q.bits_[0].ms[0][0].n == 3 && q.bits_[0].g[0].play && q.bits_[0].g[0].x.size() == 10, "load: bit 1's MSEG marks and gesture come back");
+    }
+    shm_unlink(SEQBUS_NAME);
+}
+
 int main()
 {
     if (std::getenv("DL_LIST_TEST")) return listScrollTest();
@@ -645,7 +803,7 @@ int main()
             std::vector<uint8_t> st;
             p.saveExtraState(st);
             std::string text = p.tnText_;
-            for (size_t i = st.size() - text.size() - 4 - 5 - kVoices * 2 * (1 + mseg::kMax * 9); i + 5 <= st.size(); ++i)   // rename it in the state: "22edo" -> "gone1" (the MSEG marks follow the tuning, version 9)
+            for (size_t i = 0; i + 5 <= st.size(); ++i)   // rename it in the state: "22edo" -> "gone1" (its first place is the tuning's name; the MSEG marks and the bits follow, versions 9-10)
                 if (std::memcmp(st.data() + i, "22edo", 5) == 0) { std::memcpy(st.data() + i, "gone1", 5); break; }
             DriftLoop q;
             q.prepare(44100, 512);
@@ -839,7 +997,7 @@ int main()
         // state: names are stored; a renamed / missing file shows "(missing)"
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        CHECK(st.size() > 8 && st[0] == 9, "extra state written (paths + gestures + playing voices + originals + tuning + MSEG marks, version 9)");
+        CHECK(st.size() > 8 && st[0] == 10, "extra state written (paths + gestures + playing voices + originals + tuning + MSEG marks + bits, version 10)");
         std::vector<uint8_t> bad = {1, 3, 'x', 'y', 'z', 0, 0, 0};   // a 0.1.0 project with a file that is gone
         p.loadExtraState(bad.data(), bad.size());
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
@@ -1420,7 +1578,7 @@ int main()
         p.saveExtraState(st);
         DriftLoop q;
         q.loadExtraState(st.data(), st.size());
-        CHECK(st[0] == 9 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
+        CHECK(st[0] == 10 && q.gest_[0].hasTime && q.gest_[0].tm.size() == p.gest_[0].x.size(), "gesture Time restored from the state");
     }
     {
         // ---- effects ----
@@ -1637,7 +1795,7 @@ int main()
         blocks(p, 5);
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        CHECK(st[0] == 9, "state version 9 (%d)", st[0]);   // the playing voices: checked by the load below
+        CHECK(st[0] == 10, "state version 10 (%d)", st[0]);   // the playing voices: checked by the load below
         DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker();
         q.set(vp(1, fMode), 1);
         q.loadExtraState(st.data(), st.size());
@@ -1848,7 +2006,7 @@ int main()
         auto idx = [&](const char* nm) { for (int i = 0; i < p.numParams(); ++i) if (p.param(i).name == nm) return i; return -1; };
         auto txt = [&](int i, float x) { std::string t; if (i >= 0) p.formatValue(i, x, t); return t; };
         auto pget = [&](int i) { return i >= 0 ? p.get(i) : -99.0f; };   // a missing parameter (before 0.5.0) fails, not crashes
-        CHECK(p.numParams() == 3253, "3253 parameters with MSEG 1-2 and RUN, without the per-voice envelope columns (%d)", p.numParams());
+        CHECK(p.numParams() == 3261, "3261 parameters with MSEG 1-2, RUN, BITS and Bit Flash, without the per-voice envelope columns (%d)", p.numParams());
         static const char* shapes[19] = {"Sine", "Triangle", "Saw", "Inv Saw", "Square", "Step Rnd", "Smooth Rnd", "Perlin", "Fractal", "Drift",
                                          "Lorenz", "Roessler", "Logistic", "Turing", "Henon", "Exp Ramp", "Shark", "Bounce", "Stepped"};
         { bool ok = true;
@@ -2230,6 +2388,7 @@ int main()
 #endif
     }
     msegEditorTest();
+    bitsTest();
     recTests();
     zipTest(false);
     speedStopTest();

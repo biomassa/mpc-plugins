@@ -142,9 +142,11 @@ void commit(std::shared_ptr<gs::Seq> s, bool step)
     viewDirty_ = true;
 }
 // the memory pool (all sequences together; the loader refuses more): does s fit in place of the edited sequence?
-bool fits(const gs::Seq& s)
+bool fits(const gs::Seq& s) { return fitsIn(s, edSeq_); }
+// ... in place of bit k
+bool fitsIn(const gs::Seq& s, int k)
 {
-    if ((uint64_t)storeUsed_.load(std::memory_order_relaxed) - edS().used() + s.used() <= gs::kPool) return true;
+    if ((uint64_t)storeUsed_.load(std::memory_order_relaxed) - master_[k]->used() + s.used() <= gs::kPool) return true;
     pageMsgMs_ = msNow();   // user: "Memory full: not pasted" in the status box for 3 s
     if (!pageMsg_.exchange(true)) textNotify(kSeqStatus);
     return false;
@@ -275,37 +277,68 @@ void seqButtons()
     if (btn(kPagePrev)) { echo(kPagePrev, 0); pageBy(-1); }
     if (btn(kPageNext)) { echo(kPageNext, 0); pageBy(1); }
     if (btn(kSeqCopy)) { echo(kSeqCopy, 0); std::lock_guard<std::mutex> l(g_gsClipMutex); g_gsSeqClip = master_[edSeq_]; }
-    if (btn(kSeqPaste))
+    // PASTE and CLEAR are modes (user 2026-12-15): a touch switches one on (lit) and the other off, another touch ends
+    // it; while one is on, a bit button (BITS page) puts the copy / an empty bit into its bit without a switch
+    if (changed(kSeqPaste) && getBool(kSeqPaste)) echo(kSeqClear, 0);
+    if (changed(kSeqClear) && getBool(kSeqClear)) echo(kSeqPaste, 0);
+    // the flash goes out 1 s after it was set or first seen (also one that came back with a project)
+    if (getInt(kBitFlash) != 0)
     {
-        echo(kSeqPaste, 0);
+        const double t = msNow();
+        if (bitFlashMs_ < 0) bitFlashMs_ = t;
+        else if (t - bitFlashMs_ >= 1000.0) { echo(kBitFlash, 0); bitFlashMs_ = -1; }
+    }
+    else bitFlashMs_ = -1;
+    if (changed(kBitPick))
+    {
+        const int k = getInt(kBitPick) - 1;
+        echo(kBitPick, 0);
+        if (k >= 0 && k < gs::kSeqs) bitButton(k);
+    }
+}
+// a bit button: in PASTE / CLEAR mode the bit gets the copy / an empty bit with its own Steps (user 2026-12-15); the
+// edited bit as before (an UNDO step), any other bit without UNDO; the bit that REC / DUB records into is left alone.
+// Otherwise the tap selects the bit as the Bit knob does (edited at once, playing from the next bar line).
+void bitButton(int k)
+{
+    const bool paste = getBool(kSeqPaste), clear = getBool(kSeqClear);
+    if (!paste && !clear)
+    {
+        setNormalised(kSequence, param(kSequence).toNormalised((float)(k + 1)));   // seen as a knob turn by both threads
+        notify_[kSequence].store(true, std::memory_order_release);
+        return;
+    }
+    if (recModeShown_.load(std::memory_order_relaxed) != 0 && engA_.load(std::memory_order_relaxed) == k) return;
+    std::shared_ptr<gs::Seq> s;
+    if (paste)
+    {
         gs::SeqPtr c;
         { std::lock_guard<std::mutex> l(g_gsClipMutex); c = g_gsSeqClip; }
-        if (c)
-        {
-            auto s = std::make_shared<gs::Seq>(*c);
-            for (gs::Note& n : s->notes) n.id = 0;
-            if (!fits(*s)) return;
-            commit(s, true);
-            sel_.clear();
-            echoNote();
-            stepsEchoReq_ = true;
-        }
+        if (!c) return;
+        s = std::make_shared<gs::Seq>(*c);
+        for (gs::Note& n : s->notes) n.id = 0;
+        if (!fitsIn(*s, k)) return;
     }
-    if (changed(kSeqClear))   // user: the first touch arms (lit), a second touch within 3 s clears; UNDO restores
+    else
     {
-        const bool on = getNormalised(kSeqClear) >= 0.5f;
-        if (on && clearArmMs_ < 0) clearArmMs_ = msNow();
-        else if (!on && clearArmMs_ >= 0)
-        {
-            auto s = std::make_shared<gs::Seq>();
-            s->steps = edS().steps;
-            commit(s, true);
-            sel_.clear();
-            echoNote();
-            clearArmMs_ = -1;
-        }
+        s = std::make_shared<gs::Seq>();
+        s->steps = master_[k]->steps;
     }
-    if (clearArmMs_ >= 0 && msNow() - clearArmMs_ > 3000) { clearArmMs_ = -1; echo(kSeqClear, 0); }
+    echo(kBitFlash, (float)(paste ? k + 1 : k + 1 + gs::kSeqs));   // the tile flashes (user 2026-12-16)
+    bitFlashMs_ = msNow();
+    if (k == edSeq_)
+    {
+        commit(s, true);
+        sel_.clear();
+        echoNote();
+        stepsEchoReq_ = true;
+        return;
+    }
+    giveIds(*s);
+    s->uid = ++uidCounter_;
+    std::lock_guard<std::mutex> l(storeMutex_);
+    master_[k] = s;
+    publish();
 }
 void pageBy(int d)
 {
@@ -794,9 +827,10 @@ void seqPagePass()
     if (seqBaseReq_.exchange(false))   // the first pass or a load: the values are a baseline, not touches
     {
         for (int i = kNoteSel; i <= kSeqClear; ++i) lastSeen_[i] = getNormalised(i);
-        pasteArmed_ = false; clearArmMs_ = -1;
+        pasteArmed_ = false;
         if (getNormalised(kPaste) != 0.0f) echo(kPaste, 0);
-        if (getNormalised(kSeqClear) != 0.0f) echo(kSeqClear, 0);
+        if (getNormalised(kBitPick) != 0.0f) echo(kBitPick, 0);   // the PASTE / CLEAR modes come back as saved (user 2026-12-15)
+        lastSeen_[kBitPick] = getNormalised(kBitPick);
         viewDirty_ = true;
     }
     if (edSeq_ != pageSeq_ || edS().uid != pageUid_)   // another sequence, or a change from outside (DUB, UNDO, Steps, load)
@@ -830,5 +864,7 @@ void seqPagePass()
         setDisp(kRecDim, rm != gs::kRec && ar == gs::kRec ? 1.0f : 0.0f);   // armed: about 40 % (user)
         setDisp(kDubDim, rm != gs::kDub && ar == gs::kDub ? 1.0f : 0.0f);
         setDisp(kStatusBox, statusCode_.load(std::memory_order_relaxed) != 0 || pageMsg_.load() ? 1.0f : 0.0f);
+        setDisp(kBitCur, param(kBitCur).toNormalised((float)engA_.load(std::memory_order_relaxed)));   // BITS page
+        setDisp(kBitWait, param(kBitWait).toNormalised((float)bitWaitA_.load(std::memory_order_relaxed)));
     }
 }

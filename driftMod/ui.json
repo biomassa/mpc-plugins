@@ -216,6 +216,7 @@
     }
   ],
   "style": {
-    "background": "ff1e1d1e"
+    "background": "ff1e1d1e",
+    "muted": "ffb8b8bc"
   }
 }

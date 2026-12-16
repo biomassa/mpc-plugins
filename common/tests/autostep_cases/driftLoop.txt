@@ -1,0 +1,64 @@
+# driftLoop: voice 1 plays a 210 Hz sine loop (sample 1 of the test folder), latched by its pad note (72).
+set V1 Level=0.8
+note 72
+warm 1.5
+# controls: Master is known unsmoothed (expect STEP), Level and Cutoff are smoothed (expect ok)
+case Master 0.6 0.9
+case V1 Level 0.3 0.9
+case V1 Pan 0.2 0.8
+set V1 Filter On=1
+case V1 Cutoff 0.3 0.8
+case V1 Morph 0.2 0.8
+case V1 Filt Drive 0.1 0.8
+set V1 Filter On=0
+set V1 Drive On=1
+case V1 Drive 0.1 0.8
+case V1 Drive Tone 0.2 0.8
+case V1 Dirt Mix 0.2 0.9
+case V1 Drive Type 0 0.5
+set V1 Drive On=0
+set V1 Crush On=1
+case V1 Crush 0.2 0.7
+set V1 Crush On=0
+set V1 AM On=1
+case V1 AM Depth 0.1 0.9
+case V1 AM Shape 0 0.5
+set V1 AM On=0
+set V1 Delay On=1
+set V1 Dly Mix=0.5
+case V1 Dly Feedback 0.1 0.8
+case V1 Dly Mix 0.2 0.8
+case V1 Saturation 0.1 0.9
+case V1 Dly Width 0.2 1
+case V1 Dly Tone 0.3 0.7
+case V1 Dly Tone 0.45 0.55
+case V1 Wow 0 0.8
+case V1 Flutter 0 0.8
+case V1 Dly Time 0.5 0.7
+set V1 Delay On=0
+set V1 Reso On=1
+case V1 Reso Width 0.2 1
+case V1 Reso Bal 0.2 0.8
+case V1 Reso Mix 0.2 1
+case V1 Reso Pitch 0.3 0.5
+set V1 Reso On=0
+set V1 Beads On=1
+case V1 Reverb 0 0.8
+case V1 Beads Mix 0.2 0.8
+set V1 Beads On=0
+# driftLoop's own modulation (user 2026-12-16): LFO 1 of voice 1 (sine, about 5 Hz) moves Dirt Mix (destination 22
+# of 0-80) by +-90 %, against the same settings with the LFO off. MOD offsets are computed once per block.
+# Master and Level back to their warm-up values (the cases above leave them at their 'from' value)
+set Master=0.909091
+set V1 Level=0.8
+set V1 Drive On=1
+set V1 Drive=0.8
+set V1 Dirt Mix=0.5
+measure Dirt Mix 50 %, LFO off
+set V1 L1 Rate=0.75
+set V1 L1 Dest 1=0.275
+set V1 L1 Amt 1=0.95
+set V1 L1 On=1
+measure Dirt Mix 50 %, LFO 1 on
+set V1 L1 On=0
+set V1 Drive On=0

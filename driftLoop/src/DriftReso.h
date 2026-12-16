@@ -117,10 +117,15 @@ public:
         // Rings' limiter on both outputs (Part::Process: limiter_.Process(out, aux, size, model_gains_[model_]))
         limiter_.Process(o_, a_, (size_t)n, gain);
         // output: odd / even -> stereo (Width) or mono (Balance), with the model-change fade
-        const float w = std::max(0.0f, std::min(1.0f, s.width));
-        const float go = std::min(1.0f, 2.0f * (1.0f - s.balance)), ge = std::min(1.0f, 2.0f * s.balance);
+        // Width and Balance move from the last block's values across the block (user 2026-12-16: no steps)
+        const float wT = std::max(0.0f, std::min(1.0f, s.width));
+        const float goT = std::min(1.0f, 2.0f * (1.0f - s.balance)), geT = std::min(1.0f, 2.0f * s.balance);
+        if (!outPrimed_) { wPrev_ = wT; goPrev_ = goT; gePrev_ = geT; outPrimed_ = true; }
+        const float inv = 1.0f / (float)n;
+        const float wS = (wT - wPrev_) * inv, goS = (goT - goPrev_) * inv, geS = (geT - gePrev_) * inv;
         for (int i = 0; i < n; ++i)
         {
+            const float w = wPrev_ + wS * (float)(i + 1), go = goPrev_ + goS * (float)(i + 1), ge = gePrev_ + geS * (float)(i + 1);
             if (pending_ >= 0) { gain_ -= step; if (gain_ <= 0.0f) { gain_ = 0.0f; } }
             else if (gain_ < 1.0f) gain_ = std::min(1.0f, gain_ + step);
             const float o = o_[i] * gain_, a = a_[i] * gain_;
@@ -133,6 +138,7 @@ public:
             }
         }
         if (pending_ >= 0 && gain_ <= 0.0f) { setModel(pending_); pending_ = -1; }
+        wPrev_ = wT; goPrev_ = goT; gePrev_ = geT;
     }
 
     // silence (voice off): the active model starts again from rest
@@ -180,6 +186,7 @@ private:
     rings::Limiter limiter_;
     int model_ = -1, pending_ = -1;
     float gain_ = 0.0f;
+    float wPrev_ = 1.0f, goPrev_ = 1.0f, gePrev_ = 1.0f; bool outPrimed_ = false;   // Width / Balance ramps
     float in_[kMaxN] = {}, o_[kMaxN] = {}, a_[kMaxN] = {};
 };
 

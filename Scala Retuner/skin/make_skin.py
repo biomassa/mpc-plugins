@@ -121,9 +121,12 @@ def roll_tab():
     roll = f"{ROLL_X} {ROLL_Y} {ROLL_W} {ROLL_H}"
     c = []
     # header: last note
-    c.append(entry("title", "Label", {"version": 1, "textStyle": text_style(26, "ff6a6a6c"),
-                                       "type": "Text", "handleName": "Invalid", "text": "LAST NOTE"},
+    # a Text label needs a valid handle or it draws nothing (SDK 1.2 ui-reference 6.3; measured on the MPC
+    # 2026-12-15): Data, mapped to Parameter 0
+    c.append(entry("title", "Label", {"version": 1, "textStyle": text_style(26, "ffb8b8bc"),
+                                       "type": "Text", "handleName": "Data", "text": "LAST NOTE"},
                    f"{ROLL_X} 20 200 50"))
+    c[-1]["handle remapping"]["map"] = [{"key": "Data", "value": "Parameter 0"}]
     for i, (p, x) in enumerate(((P_LASTDEG, 260), (P_LASTOCT, 520), (P_LASTCENTS, 780))):
         c.append(entry(f"last{i}", "Label", {"version": 1, "textStyle": text_style(40, "ffffffff", style="SemiBold"),
                                               "type": "Value", "handleName": f"Parameter {p}"},
@@ -131,7 +134,7 @@ def roll_tab():
     grid = f"{ROLL_X} {ROLL_Y} {ROLL_W} {ROLL_H}"
     pads = f"{ROLL_X} {ROLL_Y} {ROLL_W} {ROLL_H + PARK_H}"
     # roll area background
-    c.append(entry("rollbg", "Image", {"version": 2, "imageType": "Regular", "colour": "ff141414", "image": ""},
+    c.append(entry("rollbg", "Image", {"version": 2, "imageType": "Regular", "colour": "ff141414", "image": "Invalid"},
                    f"{ROLL_X} {ROLL_Y - 8} {ROLL_W} {ROLL_H + 14}"))
     # scale degree lines: XYPad pucks, x from Grid X, y from Grid n (position in the period)
     for g in range(N_GRID):
@@ -146,7 +149,7 @@ def roll_tab():
                 "yPositionHandle": f"Parameter {P_CELL0 + col * N_TRACE + v}",
                 "image": f"roll_note{v + 1}.png"}, pads))
     # mask over the parking strip: silent markers wait under it
-    c.append(entry("mask", "Image", {"version": 2, "imageType": "Regular", "colour": BG, "image": ""},
+    c.append(entry("mask", "Image", {"version": 2, "imageType": "Regular", "colour": BG, "image": "Invalid"},
                    f"{ROLL_X - 40} {ROLL_Y + ROLL_H + 6} {ROLL_W + 80} {PARK_H + 30}"))
     root = {"version": 2, "actions": [],
             "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": BG, "image": ""},

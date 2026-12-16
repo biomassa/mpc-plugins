@@ -23,6 +23,9 @@ import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "common"))
 import skin_ui   # noqa: E402
+import bits_skin   # noqa: E402  (user 2026-12-15: the BITS page of the seqs)
+import search_skin   # noqa: E402  (user 2026-12-16: the PARAM list search)
+BIT_NAMES = {"bit": "Bit", "copy": "Copy", "paste": "Paste", "clear": "Clear Bit"}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(HERE)
@@ -119,7 +122,7 @@ def text_style(h, colour, just="left verticallyCentred", style="Regular"):
             "colour": colour, "justification": just, "case": "Original"}
 
 
-def label_text(name, text, rect, h=20, colour="ff8a8885"):
+def label_text(name, text, rect, h=20, colour="ffb8b8bc"):
     return entry(name, "Label", {"version": 1, "textStyle": text_style(h, colour), "type": "Text",
                                   "handleName": "Invalid", "text": text}, rect)
 
@@ -151,7 +154,7 @@ def xpark_rect(base_x, w, y, h):
 
 
 def image(nm, colour, rect):
-    return entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": ""}, rect)
+    return entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": "Invalid"}, rect)
 
 
 SHORT = {"Degree": "Deg", "Period": "Per", "Length": "Len", "Entry Len": "Entry", "View Low": "Low",
@@ -181,7 +184,7 @@ def seq_tab(lists):
     # 2026-11-24: LAST PAD and PAD 1 moved to SETUP
     for label, pname, nw, vw in (("BIT", "Bit", 58, 46), ("NOTE", "Note", 74, 80), ("DEG", "Deg Text", 60, 100),
                                  ("VIEW", "View Text", 70, 90)):
-        c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ff8a8885"))
+        c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ffb8b8bc"))
         c.append(value_label(f"v_{label}", prm(pname), f"{x + nw} 2 {vw} 40", 30))
         x += nw + vw + 10
     # selection phase (user): ALL COPY PASTE DEL UNDO DUP where COPY and PASTE were (COPY, PASTE: the selection, or the
@@ -192,7 +195,7 @@ def seq_tab(lists):
         c.append(button("notecopy" if nm == "ncopy" else "notepaste" if nm == "npaste" else f"act_{nm}", prm(pname),
                         f"ssq_a{nm}on.png", f"ssq_a{nm}off.png", 1, 1, f"{bx} 2 {ACT_W} 40"))
     ex = ACT_X + 6 * ACT_W + 5 * ACT_GAP + 6   # 1134: "ENTRY" (was STEP ENTRY at the panel) and its value
-    c.append(name_label("h_entry", named("ENTRY", "Step Entry"), f"{ex} 2 86 40", 24, "ff8a8885"))
+    c.append(name_label("h_entry", named("ENTRY", "Step Entry"), f"{ex} 2 86 40", 24, "ffb8b8bc"))
     c.append(value_label("v_entry", prm("Step Entry"), f"{ex + 86} 2 {1276 - ex - 86} 40", 30, "ff5dcaa5"))
     # Q-Link panel: the 4 banks as columns (the MPC frames the active bank). The names are labels here;
     # the values are touch cells on top of the page (end of this function)
@@ -454,7 +457,7 @@ def pictures():
     # 2026-11-24: the short fader strip of the LOCK page (the kit's fader, LOCK_FADER_W px long)
     sys.path.insert(0, os.path.join(SDK, "tools"))
     import make_ui_kit
-    rows = make_ui_kit.render_fader(LOCK_FADER_W, 36, 127, make_ui_kit.make_theme(KIT_THEME), False, False)
+    rows = make_ui_kit.render_fader(LOCK_FADER_W, skin_ui.FADER_H, 127, make_ui_kit.make_theme(KIT_THEME), False, False)
     make_ui_kit.write_png(os.path.join(OUT, "fader_h_uni_short.png"), LOCK_FADER_W, rows)
     png_pixels(os.path.join(OUT, "ssq_rowline.png"), GW, 1, lambda x, y: hexc("303030"))
     png_pixels(os.path.join(OUT, "ssq_period.png"), GW, 2, lambda x, y: hexc("8a8885"))
@@ -538,7 +541,7 @@ def scale_field(lists, k):
     box = lists._img("field_box", 248, 44, "", skin_ui.PANEL_C, (0, 0, 0), border=(0x6a, 0x6a, 0x6c))
     clear = lists._img("clear", 278, 107, "", None, (0, 0, 0))
     out = skin_ui._header("l8", pidx, k, value=False)
-    out.append(skin_ui._entry("l8_box", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": box},
+    out.append(skin_ui._entry("l8_box", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": (box or "Invalid")},
                               f"{x + 15} {y + skin_ui.BODY_Y} 248 44"))
     out.append(skin_ui._label("l8_choice", f"Parameter {name_p}", "Value", f"{x + 15} {y + skin_ui.BODY_Y} 248 44",
                               skin_ui.VALUE_PX, "ffffffff", "horizontallyCentred verticallyCentred"))
@@ -655,7 +658,7 @@ def lane_controls(lists):
 # 2026-11-24 (user): the order of the function keys; a tuple = one key with sub-tabs (press the key again).
 # SUBTABS = False gives each page its own key in the same order (the fallback if sub-tabs fail on the MPC).
 SUBTABS = True
-TAB_ORDER = ["SEQ", "NOTE", ("CHANCE", "ASSIGN"), "LANE", "LOCK", "RATE", "SETUP", "OUTPUT", ("MASK", "MASK 2")]   # 2026-11-28 (user): ASSIGN under CHANCE
+TAB_ORDER = [("SEQ", "BITS"), "NOTE", ("CHANCE", "ASSIGN"), "LANE", "LOCK", "RATE", "SETUP", "OUTPUT", ("MASK", "MASK 2")]   # 2026-11-28 (user): ASSIGN under CHANCE
 # Program Mode Q-Links (knobs banked to the plugin), one column per set, top to bottom (user, 2026-11-24)
 PROGRAM_COLUMNS = [["Bit", "Range Start", "Range End", "Direction"], ["Rate", "Swing", "Ratio", "Fine"],
                    ["Prob 1", "Prob 2", "Prob 3", "Prob 4"], ["VEL", "RATCH", "GLIDE", "Nudge"]]
@@ -670,7 +673,7 @@ def chance_header(lists):
          button("hdr_next", prm("Note Next"), gt, gt, 1, 1, f"85 {HDR_Y} 56 {HDR_H}")]
     x = 160
     for label, pname, nw, vw in (("NOTE", "Note", 74, 80), ("DEG", "Deg Text", 60, 100)):
-        c.append(name_label(f"ch_{label}", named(label, pname), f"{x} {HDR_Y} {nw} {HDR_H}", 24, "ff8a8885"))
+        c.append(name_label(f"ch_{label}", named(label, pname), f"{x} {HDR_Y} {nw} {HDR_H}", 24, "ffb8b8bc"))
         c.append(value_label(f"cv_{label}", prm(pname), f"{x + nw} {HDR_Y} {vw} {HDR_H}", 26))
         x += nw + vw + 10
     return c
@@ -711,9 +714,10 @@ def assign_lists(tag="", vis=None):
     out, under = [], []
     TRW, PRW, ROWH, PITCH, PADB, PADL = 300, 300, 52, 56, 16, 16   # 34 px rows   # PITCH, PADB as kLstPitch, kLstPadB in the code
     tx, px, y0 = skin_ui.SLOT_X[1] - 6, skin_ui.SLOT_X[2] - 6, 52
-    out.append(vise(name_label(f"tr_hdr{tag}", named("TRACK", "Track"), f"{tx} 6 {TRW} 40", 24, "ff8a8885"), V))
-    out.append(vise(name_label(f"pr_hdr{tag}", named("PARAM", "Param"), f"{px} 6 {PRW} 40", 24, "ff8a8885"), V))
-    for kind, x, w, n, tp, bar in (("Track", tx, TRW, 10, "trk", "trbar"), ("Param", px, PRW, 10, "prm", "prbar")):
+    out.append(vise(name_label(f"tr_hdr{tag}", named("TRACK", "Track"), f"{tx} 6 {TRW} 40", 24, "ffb8b8bc"), V))
+    out.append(vise(name_label(f"pr_hdr{tag}", named("PARAM", "Param"), f"{px} 6 {PRW} 40", 24, "ffb8b8bc"), V))
+    # user 2026-12-16: TRACK 4 rows (LAYER under it; TRACK_ROWS as kTrRowsShown in the code)
+    for kind, x, w, n, tp, bar in (("Track", tx, TRW, TRACK_ROWS, "trk", "trbar"), ("Param", px, PRW, 10, "prm", "prbar")):
         for r in range(n):
             y = y0 + r * PITCH
             sel = f"IndexedEnabling/1/2/{prm(f'{kind} Sel {r + 1}')}"
@@ -732,13 +736,70 @@ def assign_lists(tag="", vis=None):
                                     f"{-30} {y0} {bx + 30 + 6} {h + (1 << k)}"), V))
     # column 4 (user 2026-11-28): the scroll hint, the target text and the paramBridge state, 28 px, up to 2 lines
     c4 = skin_ui.SLOT_X[3]
-    out.append(vise(value_label(f"as_hint{tag}", prm("Assign Hint"), f"{c4} 312 {skin_ui.SLOT_W} 60", 28, "ffb4b2a9"), V))
-    out.append(vise(value_label(f"as_text{tag}", prm("Assign"), f"{c4} 376 {skin_ui.SLOT_W} 60", 28), V))
-    out.append(vise(value_label(f"as_pb{tag}", prm("paramBridge"), f"{c4} 440 {skin_ui.SLOT_W} 34", 28, "ff8a8885"), V))
+    # user 2026-12-16: under DONE of the search (y 196, the empty space under POPULATE; REST stays at 497); the MPC
+    # draws a label on one line, so the hint is one line per Q-Link (fixed texts per page)
+    for i, line in enumerate(HINTS[tag]):
+        out.append(vise(name_label(f"as_hint{i}{tag}", f"WithName[{line}]/{prm('Assign Hint')}", f"{c4} {252 + 34 * i} {skin_ui.SLOT_W} 34",
+                                   28, "ffb4b2a9"), V))
+    out.append(vise(value_label(f"as_text{tag}", prm("Assign"), f"{c4} 400 {skin_ui.SLOT_W} 52", 28), V))
+    out.append(vise(value_label(f"as_pb{tag}", prm("paramBridge"), f"{c4} 456 {skin_ui.SLOT_W} 34", 28, "ffb8b8bc"), V))
     return out, under
 
 
 TGT_ON = None   # set in main() (needs the parameter indices)
+TRACK_ROWS = 4   # user 2026-12-16
+HINTS = {   # the MPC's Q-Link numbering (column x 4 + row); as the Assign Hint text in the code
+    "": ["Q-Link 5: TRACK", "Q-Link 9: PARAM", "Q-Link 10: PAGE", "Q-Link 7: Layer"],
+    "_LANE": ["Q-Link 14: scroll", "Q-Link 13: page", "Q-Link 3: Target", "Q-Link 6: Layer"],
+    "_LOCK": ["Q-Link 15: scroll", "Q-Link 14: page", "Q-Link 11: Target", "Q-Link 12: Layer"],
+}
+SEARCH_PICS = {}   # the search keyboard's pictures (common/search_skin.py)
+KB_COVER = (20, 52, 636, 418)   # user 2026-12-16: what the open keyboard (and its SEARCH heading) covers: x0 y0 x1 y1
+
+
+def add_vis(e, hs):
+    """Appends visibility handles to an entry (vise() replaces them)."""
+    b = e["bounds"]
+    b["version"] = 2
+    b["additionalInvalidatingHandles"] = list(b.get("additionalInvalidatingHandles", [])) + list(hs)
+    return e
+
+
+def hide_under_keyboard(entries, skip=()):
+    """user 2026-12-16: the controls under the open keyboard hide while it is open (not full-page backgrounds and
+    guards, not the search's own entries)."""
+    closed = f"IndexedEnabling/0/2/{prm('Search Open')}"
+    for e in entries:
+        nm = e["componentData"]["name"]
+        if any(nm.startswith(k) for k in tuple(skip) + ("prbar",)):   # PARAM's position bar stays (it is right of the keyboard)
+            continue
+        x, y, w, h = (float(v) for v in e["bounds"]["bounds"].split())
+        if w >= 1280:
+            continue
+        if x < KB_COVER[2] and x + w > KB_COVER[0] and y < KB_COVER[3] and y + h > KB_COVER[1]:
+            add_vis(e, [closed])
+    return entries
+
+
+def search_layer(tag, target_e, vis=()):
+    """user 2026-12-16 (mockups/search_all/1): LAYER under the TRACK list (as TARGET, shown while Layer On), the search
+    field right of the PARAM heading, DONE in column 4 under ALL ROWS, the keyboard, "no match" in PARAM's second row.
+    vis: the panel's visibility handles."""
+    import copy
+    lay = copy.deepcopy(target_e)
+    lay["componentData"]["name"] = f"Layer{tag}"
+    lay["handle remapping"]["map"] = [{"key": "Data", "value": f"DisableCoarseIncrement/{prm('Layer')}"}]
+    lay["bounds"]["bounds"] = f"{skin_ui.SLOT_X[1]} 284 {skin_ui.SLOT_W} {skin_ui.SLOT_H}"
+    lay["bounds"]["additionalInvalidatingHandles"] = []
+    add_vis(lay, list(vis) + [f"IndexedEnabling/1/2/{prm('Layer On')}"])
+    px = skin_ui.SLOT_X[2] - 6
+    srch, pics = search_skin.search_entries(f"sr{tag}", P, (745, 8, 212, 40), (skin_ui.SLOT_X[3] + 15, 200, 248, 40),
+                                            "ssq_none.png", img="ssq")
+    SEARCH_PICS.update(pics)
+    srch.append(search_skin.no_match(f"sr{tag}", P, f"{px + 10} {52 + 56} 286 52"))
+    for e in srch:
+        add_vis(e, vis)
+    return [lay], srch
 GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
          "displayString '' name '' value 0")
 
@@ -753,6 +814,7 @@ def assign_panel(lists, tab, target_e, learn_e, choices):
     x0, y0 = skin_ui.slot_xy(0)
     base = [button(f"asp_bg{tab}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
             value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffb4b2a9")]
+    add_vis(base[1], [f"IndexedEnabling/0/2/{prm('Search Open')}"])   # user 2026-12-16: the keyboard's SEARCH heading takes its place
     out = lists._container(f"ssq_aspanel_{tab}", base, "0 0 1280 628", [op], hide_qlink=True)
     lf, under = assign_lists(f"_{tab}", [op])
     out += under + [vise(xypad(f"asp_guard{tab}", GUARD, GUARD, "ssq_none.png", "0 0 1280 628"), [op])] + lf
@@ -763,6 +825,10 @@ def assign_panel(lists, tab, target_e, learn_e, choices):
         out.append(vise(c, [op] + ([TGT_ON] if nm == "Target" else [])))   # user 2026-11-29: no Target on plugin tracks
     for pname, label, k in (("Populate", "POPULATE", 3),):
         out += [vise(e, [op]) for e in lists.text_button(f"t{P[pname]}{tab}", P[pname], label, k)]
+    lay, srch = search_layer(f"_{tab}", target_e, [op])
+    out += lay
+    hide_under_keyboard(out, skip=(f"asp_guard{tab}",))
+    out += srch
     # 2026-11-28: X last, on top (the touch guard over the bar pieces covered it inside the panel layer)
     out.append(vise(button(f"asp_x{tab}", prm("Assign Open"), x_img, x_img, 0, 2, "1226 0 44 44"), [op]))
     return out
@@ -860,6 +926,7 @@ def main():
                 set_q(name, 7, P["Param Scroll"])
                 set_q(name, 3, P["Param Page"])   # user 2026-12-12: MPC Q-Link 13 pages the panel's PARAM
                 set_q(name, 8, P["Target"])   # 2026-11-29 (user, parity): MPC Q-Link 3 drives the panel's Target
+                set_q(name, 5, P["Layer"])    # user 2026-12-16: MPC Q-Link 6 drives the panel's LAYER
             if name == "ASSIGN":   # direct-params (user 2026-11-29): Track and Param as scrollable lists
                 lf, under = assign_lists()
                 fields += lf
@@ -872,6 +939,9 @@ def main():
                          "displayString '' name '' value 0")
                 t["componentDefinition"]["componentsData"][0:0] = under + [xypad("as_guard", guard, guard, "ssq_none.png", "0 0 1280 628")]
                 fields += lists.text_button(f"t{P['Populate']}", P["Populate"], "POPULATE", 3)
+                assign_lay, assign_srch = search_layer("", assign_src["Target"])   # user 2026-12-16
+                fields += assign_lay
+                set_q(name, 9, P["Layer"])   # user 2026-12-16: MPC Q-Link 7 (right of TARGET's 3)
                 set_q(name, 1, P["Track Scroll"])   # 2026-11-28 (user): Q-Links scroll, only a touch selects
                 set_q(name, 2, P["Param Scroll"])
                 set_q(name, 6, P["Param Page"])   # user 2026-12-12: MPC Q-Link 10 pages PARAM
@@ -890,11 +960,10 @@ def main():
                 set_q(name, 11, P["Param Scroll"])
                 set_q(name, 7, P["Param Page"])   # user 2026-12-12: MPC Q-Link 14 pages the panel's PARAM
                 set_q(name, 10, P["Target"])   # 2026-11-29 (user, parity): MPC Q-Link 11 drives the panel's Target
-            if name == "SETUP":   # COPY, PASTE, CLEAR of the edited sequence (PASTE, CLEAR: touch twice)
-                for k, pname, label in ((4, "Copy", "COPY"), (8, "Paste", "PASTE"), (12, "Clear Bit", "CLEAR")):
-                    fields += lists.text_button(f"t{P[pname]}", P[pname], label, k)
+                set_q(name, 14, P["Layer"])    # user 2026-12-16: MPC Q-Link 12 (under TARGET's 11) drives the panel's LAYER
+            if name == "SETUP":   # (user 2026-12-15: COPY, PASTE, CLEAR moved to the BITS page; slots 4, 8, 12 stay empty)
                 x, y = skin_ui.slot_xy(3)   # LAST PAD under the Pad 1 Note fader (moved from the SEQ header)
-                fields.append(name_label("lastpad_n", named("LAST PAD", "Last Note"), f"{x + 15} {y + 90} 110 18", 20, "ff8a8885"))
+                fields.append(name_label("lastpad_n", named("LAST PAD", "Last Note"), f"{x + 15} {y + 90} 110 18", 20, "ffb8b8bc"))
                 fields.append(value_label("lastpad_v", prm("Last Note"), f"{x + 125} {y + 90} 60 18", 20))
             if name == "NOTE":   # 2026-11-24: Delete as a text button (one touch; no Q-Link, a knob must not delete)
                 fields += lists.text_button(f"t{P['Delete']}", P["Delete"], "DELETE", 13)
@@ -904,6 +973,9 @@ def main():
                 skin_ui.add_to_tab(t, chance_header(lists) + panels)
             else:
                 skin_ui.add_to_tab(t, fields + panels)
+            if name == "ASSIGN":   # user 2026-12-16: the controls under the keyboard hide while it is open; the search on top
+                hide_under_keyboard(t["componentDefinition"]["componentsData"], skip=("as_guard",))
+                skin_ui.add_to_tab(t, assign_srch)
             if name in ("LANE", "LOCK"):
                 panel_tabs.append(t)
             if name == "CHANCE":
@@ -918,6 +990,8 @@ def main():
             skin_ui.add_to_tab(pt, assign_panel(lists, pt["tabName"], assign_src["Target"], assign_src["Learn"], CHOICES))
         by_name = {t["tabName"]: t for t in tabs}
         by_name["SEQ"] = seq_tab(lists)
+        by_name["BITS"] = bits_skin.bits_tab("ssq", P, BIT_NAMES, 0, 1)   # user 2026-12-15: SEQ key, second page
+        qmap["BITS"] = bits_skin.bits_qlinks(P, BIT_NAMES)
         seq_q = {f"Q-Link {n}": -1 for n in range(1, 17)}
         # one bank per column, top to bottom = Q-Link 13, 9, 5, 1 (column 1), 14, 10, 6, 2 (column 2) ...
         for b, (title, names) in enumerate(BANKS):
@@ -957,7 +1031,9 @@ def main():
             if n.lower().endswith(".png"):
                 shutil.copy(os.path.join(tmp, n), OUT)
         pictures()
+        bits_skin.bits_pictures(OUT, "ssq")
         lists.write_images()
+        search_skin.write_pictures(OUT, SEARCH_PICS, skin_ui.text_png)   # user 2026-12-16
         print(f"skin written to {OUT}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

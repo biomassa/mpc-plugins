@@ -43,7 +43,7 @@ LX, LY, LW = 300, 64, 680                  # list panel
 LIST_ROWS, LPITCH, LROWH = 10, 46, 42
 LROWS_Y = LY + 56
 VOICE_C = [(0xd9, 0xa6, 0x4d), (0x4d, 0xc8, 0xd9), (0xd9, 0x4d, 0xb8), (0x9c, 0xd9, 0x4d)]   # amber, cyan, magenta, lime
-GREY, WHITE = "ff8a8885", "ffffffff"
+GREY, WHITE = "ffb8b8bc", "ffffffff"
 FIXED_MID = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0.5 "
              "displayString '' name '' value 0.5")
 GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
@@ -84,7 +84,7 @@ def label(nm, kind, handle, rect, h, colour, just="left verticallyCentred", vis=
 
 
 def image(nm, colour, rect, vis=None, img=""):
-    return entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": img}, rect, vis)
+    return entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": (img or "Invalid")}, rect, vis)
 
 
 def xypad(nm, xh, yh, img, rect, vis=None):
@@ -597,6 +597,7 @@ def pictures():
     for n, w in enumerate(SNAPS):
         skin_ui.text_png(os.path.join(OUT, f"dl_m40_snap{n}.png"), 98, hb, f"SNAP {w}", off_c, light, 20)
     knob_pictures(OUT, MS_KNOB)
+    bits_pictures()
     for h, pre in ((32, "dl_run"), (MS_HDR_H, "dl_m40_run")):   # RUN FREE / PLAY (user 2026-12-13): PLAY amber, FREE grey
         skin_ui.text_png(os.path.join(OUT, f"{pre}_play.png"), 140, h, "RUN PLAY", on_c, dark, 22)
         skin_ui.text_png(os.path.join(OUT, f"{pre}_free.png"), 140, h, "RUN FREE", off_c, grey, 22)
@@ -1042,6 +1043,42 @@ def mseg_page(head, t, k, edit_tab, lists):
     mseg_compact(t, k)
 
 
+def bits_page(t):
+    """BITS (user 2026-12-14, as driftMod's BITS page): the header BIT n, COPY (one touch), PASTE and CLEAR
+    (modes, lit while on: a bit button pastes into / clears its bit without switching; user 2026-12-15); 32 buttons in 4 rows of 8: the playing bit amber, a bit that waits for the bar line blue, the others
+    grey. BIT on Q-Link 13."""
+    x = [label("bithdr", "Value", f"WithPrefix[BIT ]/{prm('Bit')}", "20 0 400 44", 34, "ffe4e4e6"),
+         button("bitcopy", prm("Bit Copy"), "dl_bitcopy_on.png", "dl_bitcopy_off.png", 1, 1, "880 4 120 40"),
+         button("bitpaste", prm("Bit Paste"), "dl_bitpaste_on.png", "dl_bitpaste_off.png", 1, 1, "1010 4 120 40"),
+         button("bitclear", prm("Bit Clear"), "dl_bitclear_on.png", "dl_bitclear_off.png", 1, 1, "1140 4 120 40")]
+    for k in range(32):
+        r, c = divmod(k, 8)
+        rect = f"{20 + c * 155} {60 + r * 140} 145 125"
+        x += [image(f"bitd{k}", "0", rect, img=f"dl_bit{k + 1}.png"),
+              image(f"bitw{k}", "0", rect, vis=[f"IndexedEnabling/{k + 1}/33/{prm('Bit Wait')}"], img=f"dl_bit{k + 1}_w.png"),
+              image(f"bitc{k}", "0", rect, vis=[f"IndexedEnabling/{k}/32/{prm('Bit Cur')}"], img=f"dl_bit{k + 1}_c.png"),
+              # paste / clear feedback (user 2026-12-16): lime / red for 1 s (Bit Flash 1-32 / 33-64)
+              image(f"bitp{k}", "0", rect, vis=[f"IndexedEnabling/{k + 1}/65/{prm('Bit Flash')}"], img=f"dl_bit{k + 1}_p.png"),
+              image(f"bitx{k}", "0", rect, vis=[f"IndexedEnabling/{k + 33}/65/{prm('Bit Flash')}"], img=f"dl_bit{k + 1}_x.png"),
+              button(f"bitb{k}", prm("Bit Pick"), "dl_bit_clear.png", "dl_bit_clear.png", k + 1, 33, rect)]
+    skin_ui.add_to_tab(t, x)
+    t["qlinkBoundsData"] = []
+
+
+def bits_pictures():
+    amber, blue, grey, dark, dim, light = (0xd9, 0xa6, 0x4d), (0x4D, 0xB6, 0xD9), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0x8a, 0x88, 0x85), (0xe4, 0xe4, 0xe6)
+    for nm, word in (("copy", "COPY"), ("paste", "PASTE"), ("clear", "CLEAR")):
+        skin_ui.text_png(os.path.join(OUT, f"dl_bit{nm}_on.png"), 120, 40, word, amber, dark, 24)
+        skin_ui.text_png(os.path.join(OUT, f"dl_bit{nm}_off.png"), 120, 40, word, grey, dim, 24)
+    for k in range(1, 33):
+        skin_ui.text_png(os.path.join(OUT, f"dl_bit{k}.png"), 145, 125, str(k), grey, light, 40)
+        skin_ui.text_png(os.path.join(OUT, f"dl_bit{k}_w.png"), 145, 125, str(k), blue, dark, 40)
+        skin_ui.text_png(os.path.join(OUT, f"dl_bit{k}_c.png"), 145, 125, str(k), amber, dark, 40)
+        skin_ui.text_png(os.path.join(OUT, f"dl_bit{k}_p.png"), 145, 125, str(k), (0x8f, 0xd2, 0x1f), dark, 40)   # paste: kit lime
+        skin_ui.text_png(os.path.join(OUT, f"dl_bit{k}_x.png"), 145, 125, str(k), (0xd3, 0x11, 0x45), dark, 40)   # clear: MPC red
+    skin_ui.text_png(os.path.join(OUT, "dl_bit_clear.png"), 145, 125, "", None, dark, 40)
+
+
 def fx1_header():
     """FX 1: RESO on/off above col 3 (x 706), a STEREO / MONO button above col 4 (reads STEREO amber in
     stereo, MONO grey in mono), and V1-V4 as 56 x 32 buttons between the DRIVE and RESO headers (x 464-700)."""
@@ -1128,7 +1165,7 @@ def main():
         # EFFECTS 4 (FX 1-4), SETUP 5 (SETUP / LEARN)
         keys = {"VOICE": (1, 0), "LFO 1": (3, 0), "LFO 2": (3, 1), "ENV 1": (3, 2), "ENV 2": (3, 3), "MSEG 1": (3, 4), "MSEG 2": (3, 5),
                 "MSEG EDIT": (9, 9),
-                "FX 1": (4, 0), "FX 2": (4, 1), "FX 3": (4, 2), "FX 4": (4, 3), "SETUP": (5, 0), "LEARN": (5, 1), "REC": (0, 1)}
+                "FX 1": (4, 0), "FX 2": (4, 1), "FX 3": (4, 2), "FX 4": (4, 3), "SETUP": (5, 0), "LEARN": (5, 1), "REC": (0, 1), "BITS": (0, 2)}
         edit_tab = next(t for t in gtabs if t["tabName"] == "MSEG EDIT")
         for t in gtabs:
             t["fnKeyIndex"], t["fnKeySubIndex"] = keys[t["tabName"]]
@@ -1162,6 +1199,8 @@ def main():
                               button(f"eclr{k}", prm(f"ME{k} Clear"), "dl_rclear.png", "dl_rclear.png", 1, 1, f"{x1 + 15 + 108 + 138} 1 140 32")]
                     extra += mod_env_canvas(k) + list_panel(f"e{k}")
                 skin_ui.add_to_tab(t, extra)
+            elif t["tabName"] == "BITS":   # PLAY key, third page (user 2026-12-14)
+                bits_page(t)
             elif t["tabName"] == "REC":   # PLAY key, second page
                 rec_labels(t)
                 # the three rows of controls go under the waveform (slot rows 1-3 of ui.json -> REC_ROW_Y); Q-Link groups
@@ -1211,7 +1250,7 @@ def main():
         # page probes: an invisible Value label per page; the MPC asks for its text when it shows the page (measured on the
         # G2), so the plugin knows the page shown (probe n = tab n in function key order)
         # (REC, added later, has probe 15: the plugin's page numbers of the other tabs stay)
-        for n, t in enumerate(sorted([t for t in tabs + gtabs if t["tabName"] not in ("REC", "MSEG 1", "MSEG 2")],   # MSEG: own probes
+        for n, t in enumerate(sorted([t for t in tabs + gtabs if t["tabName"] not in ("REC", "MSEG 1", "MSEG 2", "BITS")],   # MSEG: own probes; BITS none
                                      key=lambda t: (t["fnKeyIndex"], t["fnKeySubIndex"]))):
             skin_ui.add_to_tab(t, [label(f"probe{n}", "Value", prm(f"Page Probe {n + 1}"), "1240 616 30 12", 12, "00000000")])
         for t in tabs + gtabs:   # heartbeat: one hidden label bound to the same parameter on every page
@@ -1227,6 +1266,11 @@ def main():
             # SETUP 6 / 1-2
             gen = m["Tab"]
             if gen == 15:   # MSEG EDIT: not a page
+                continue
+            if gen == 16:   # BITS: PLAY key, third page; BIT on Q-Link 13 (user 2026-12-14)
+                m["Tab"], m["SubTab"] = 1, 3
+                m["Q-Links"] = {f"Q-Link {n}": -1 for n in range(1, 17)}
+                m["Q-Links"]["Q-Link 13"] = P["Bit"]
                 continue
             m["Tab"], m["SubTab"] = {1: (2, 1), 2: (5, 1), 3: (5, 2), 4: (5, 3), 5: (5, 4), 6: (4, 1), 7: (4, 2), 8: (4, 3), 9: (4, 4),
                                      10: (6, 1), 11: (6, 2), 12: (1, 2), 13: (4, 5), 14: (4, 6)}[gen]

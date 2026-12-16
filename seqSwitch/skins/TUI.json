@@ -338,13 +338,18 @@
                                 "case": "Original"
                             },
                             "type": "Text",
-                            "handleName": "Invalid",
+                            "handleName": "Data",
                             "text": "TIMING"
                         }
                     },
                     "handle remapping": {
                         "version": 1,
-                        "map": []
+                        "map": [
+                            {
+                                "key": "Data",
+                                "value": "Parameter 0"
+                            }
+                        ]
                     },
                     "bounds": {
                         "version": 1,

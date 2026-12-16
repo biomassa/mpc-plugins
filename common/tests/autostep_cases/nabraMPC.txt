@@ -1,0 +1,9 @@
+# nabraMPC: its default patch, one note held (note-on 60). Master and one volume of each module type.
+note 60
+warm 2
+case Master 0.3 0.9
+case Sine1 Vol 0.2 0.9
+case Sine2 Vol 0.2 0.9
+case Trang1 Vol 0.2 0.9
+case Wave1 Vol 0.2 0.9
+case Noise1 Vol 0.2 0.9

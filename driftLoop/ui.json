@@ -801,9 +801,31 @@
         "empty",
         "empty"
       ]
+    },
+    {
+      "name": "BITS",
+      "controls": [
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty",
+        "empty"
+      ]
     }
   ],
   "style": {
-    "background": "ff1e1d1e"
+    "background": "ff1e1d1e",
+    "muted": "ffb8b8bc"
   }
 }

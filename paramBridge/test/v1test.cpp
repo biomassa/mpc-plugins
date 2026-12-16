@@ -298,7 +298,7 @@ int main(int argc, char** argv)
     for (int i = 0; i < 50 && cmd("HELLO") == "NOCONNECT"; ++i) sleep_ms(50);
 
     std::string r = cmd("HELLO");
-    check(has(r, "OK version=0.4.1") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
+    check(has(r, "OK version=0.7.0") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
 
     r = cmd("TRACKS");
     check(has(r, "TRACK n=1 type=drum") && has(r, "TRACK n=2 type=plugin plugin=\"percSeq\"")
@@ -377,6 +377,15 @@ int main(int argc, char** argv)
               "0.3.4: param_name(1039) = Layer 1 Level 0..127", nm);
         check(api->param_name(1417, nm, sizeof nm, nullptr, nullptr) == 0 && !std::strcmp(nm, "CV Out 1"), "0.3.4: param_name(1417) = CV Out 1", nm);
         check(api->param_name(9999, nm, sizeof nm, nullptr, nullptr) == -1, "0.3.4: param_name of an unknown id = -1");
+        // 0.7.0 (API 6): param_flags. Layer 1 Play Offset is a per-pad / per-keygroup layer parameter (not listed);
+        // Velocity to Start is listed and per pad / keygroup; an unknown id = -1
+        if (api->version >= 6) {
+            check(api->param_flags(990) == (PB_PF_INSTRUMENT | PB_PF_LAYER), "0.7.0: param_flags(990 Layer 1 Play Offset) = instrument + layer",
+                  std::to_string(api->param_flags(990)));
+            check(api->param_flags(1096) == (PB_PF_LISTED | PB_PF_INSTRUMENT), "0.7.0: param_flags(1096 Velocity to Start) = listed + instrument",
+                  std::to_string(api->param_flags(1096)));
+            check(api->param_flags(9999) == -1, "0.7.0: param_flags of an unknown id = -1");
+        } else check(false, "0.7.0: the API is version 6", std::to_string(api->version));
         check(getapi(2) == api && getapi(3) == api && getapi(PB_API_VERSION + 1) == nullptr, "API 2 and 3 clients get the same table; a newer version is refused");
     }
     int burst = 0;

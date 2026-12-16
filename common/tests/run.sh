@@ -5,3 +5,5 @@ cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/common_tests"
 c++ -std=c++17 -O2 -Wall -Wextra -I../../framework -o "$OUT.scale_files" tests/test_scale_files.cpp -lpthread
 "$OUT.scale_files"
+c++ -std=c++17 -O2 -Wall -Wextra -o "$OUT.search_kbd" tests/test_search_kbd.cpp
+"$OUT.search_kbd"

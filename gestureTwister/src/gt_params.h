@@ -12,6 +12,7 @@ namespace gtp {
 
 constexpr int kCells = 16;
 constexpr int kTrRows = 9, kPrRows = 9, kBar = 10;   // panel lists, position bar pieces (common/finger_list.h)
+constexpr int kTrRowsShown = 4;   // user 2026-12-16: TRACK shows 4 rows (PAD / KG and LAYER under it); Track Row 5-9 stay, unused
 enum Field {
     kSeen = 0,          // harmless, hidden
     kView,              // the shown bank 0..3 (buttons 1-4)
@@ -28,6 +29,12 @@ enum Field {
     kTrRow0, kTrSel0 = kTrRow0 + kTrRows, kTrTX = kTrSel0 + kTrRows, kTrTY, kTrQS, kTrBar0,
     kPrRow0 = kTrBar0 + 2 * kBar, kPrSel0 = kPrRow0 + kPrRows, kPrTX = kPrSel0 + kPrRows, kPrTY, kPrQS, kPrBar0,
     kPrPage = kPrBar0 + 2 * kBar,     // PARAM scroll by a page (9 rows) per Q-Link step (user 2026-12-11)
+    // the PARAM list search (user 2026-12-16; common/search_kbd.h, common/search_skin.py): the keyboard open, its touch
+    // pad, the lit key (0 none, key + 1), the digits row, the text, text empty, nothing matches
+    kSrOpen, kKbdX, kKbdY, kKbdLit, kKbdDig, kSrText, kSrEmpty, kSrNoMatch,
+    // PAD / KG (0-127 pad / keygroup, 128 Prog) and LAYER (0 pad / keygroup, 1-8 layer n, 9 all layers), shown while the
+    // browsed track is a drum / keygroup track (user 2026-12-16)
+    kAsTgt, kTgtOn, kAsLayer, kLayerOn,
     kNumParams
 };
 

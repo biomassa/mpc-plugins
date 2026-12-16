@@ -31,6 +31,7 @@
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 #include "../../common/param_bridge_api.h"
 #include "../../common/seq_bus.h"
+#include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 
 #include <array>
 #include <atomic>
@@ -65,6 +66,7 @@ constexpr int kStepLines = 65, kSnapLines = 89, kGrpLines = 65, kNums = 64;
 
 constexpr int kTrRowsN = 9, kPrRowsN = 11, kBarPieces = 10;   // 2026-11-28 (user): list rows; position bar pieces
 constexpr int kTrRowsV = 7, kPrRowsV = 10;   // 2026-11-28 (user): rows on the page at 34 px (the parameters above stay)
+constexpr int kTrRowsShown = 4;   // user 2026-12-16: TRACK shows 4 rows (LAYER under it); Track Sel 5-7 stay, unused
 
 enum ParamIndex
 {
@@ -109,7 +111,7 @@ enum ParamIndex
     kLaneSel = kLockCC0 + 4, kLnCC, kLnSteps, kLnRate, kLnMode, kLnRatio, kLnFine, kLnDir, kLnRest,
     // 1.3: LANE display: the lane's current step (one marker per zoom size) and the bars of the page
     kLnPlayX0, kLnBarY0 = kLnPlayX0 + kZoomN,
-    // 1.3: SETUP: copy, paste and clear the edited sequence (PASTE and CLEAR: touch twice within 3 s)
+    // 1.3: copy, paste and clear (BITS page, user 2026-12-15: COPY one touch; PASTE and CLEAR modes)
     kSeqCopy = kLnBarY0 + kMaxSteps, kSeqPaste, kSeqClear,
     // 1.3: SEND buttons (one CC at value 64 for MIDI Learn): Lock CC 1-4, the shown lane, Rev CC, CC Num
     kSend0, kNumSends = 7,
@@ -155,6 +157,15 @@ enum ParamIndex
     kTool, kSelAll, kSelDel, kSelUndo, kSelDup, kSelText,
     kMarkX0, kBoxX0 = kMarkX0 + kShown,
     kPrPage = kBoxX0 + 8,   // user 2026-12-12: PARAM list scroll by a page
+    // BITS page (user 2026-12-15): the playing bit (0-31), the waiting bit (0 none, 1-32), a bit button (0 none, 1-32)
+    kBitCur, kBitWait, kBitPick,
+    // paste / clear feedback (user 2026-12-16): 0 none, 1-32 bit n got the copy (lime), 33-64 bit n - 32 cleared (red), 1 s
+    kBitFlash,
+    // the PARAM list search (user 2026-12-16; common/search_kbd.h, common/search_skin.py): the keyboard open, its touch
+    // pad, the lit key (0 none, key + 1), the digits row, the text, text empty, nothing matches
+    kSrOpen, kKbdX, kKbdY, kKbdLit, kKbdDig, kSrText, kSrEmpty, kSrNoMatch,
+    // LAYER (user 2026-12-16): 0 pad / keygroup, 1-8 layer n, 9 all layers; shown on drum and keygroup tracks
+    kAsLayer, kLayerOn,
     kNumParams
 };
 constexpr int kFirstEdit = kGroup, kLastEdit = kCCRest;
@@ -471,6 +482,20 @@ public:
         for (int k = 0; k < 2; ++k)
             for (const char* a : {"hx", "hy", "vx", "vy"}) disp("box" + std::to_string(k + 1) + a, "Box " + std::to_string(k + 1) + " " + a, 0);
         addParam(mpc::floatParam ("prpage",   "Param Page", 0, 1, 0.5f, "", 4));   // user 2026-12-12: one page per step
+        addParam(mpc::intParam   ("bitcur",   "Bit Cur",    0, kSeqs - 1, 0));   // BITS page (user 2026-12-15)
+        addParam(mpc::intParam   ("bitwait",  "Bit Wait",   0, kSeqs, 0));
+        addParam(mpc::intParam   ("bitpick",  "Bit Pick",   0, kSeqs, 0));
+        addParam(mpc::intParam   ("bitflash", "Bit Flash",  0, 2 * kSeqs, 0));   // paste / clear feedback (user 2026-12-16)
+        addParam(mpc::boolParam  ("sropen",   "Search Open", false));   // the PARAM list search (user 2026-12-16)
+        disp("kbdx", "Kbd X", 0);
+        disp("kbdy", "Kbd Y", 0);
+        addParam(mpc::intParam   ("kbdlit",   "Kbd Lit",    0, skbd::keyCount(), 0));
+        addParam(mpc::boolParam  ("kbddig",   "Kbd Digits", false));
+        disp("srtext", "Search Text", 0);
+        addParam(mpc::boolParam  ("srempty",  "Search Empty", true));
+        addParam(mpc::boolParam  ("srnone",   "Search No Match", false));
+        addParam(mpc::intParam   ("aslayer",  "Layer",      0, 9, 0));   // LAYER (user 2026-12-16)
+        addParam(mpc::boolParam  ("layeron",  "Layer On",   false));
         // automation targets: the Q-Link controls without navigation and note/hit editing (user 2026-12-12);
         // screen markers, touch pads, buttons and texts are not automatable
         keepauto::apply(params_, {
@@ -484,6 +509,7 @@ public:
         if (numParams() != kNumParams) std::abort();   // the index layout and the parameter list must match
         for (auto& f : notify_) f.store(false);
         for (int r = 0; r < kRows; ++r) for (int l = 0; l < kParamLanes; ++l) { lnN_[r][l] = kNoStep; lnIdx_[r][l] = -1; laneSent_[r][l] = -1; }
+        asSearch_.reserve(skbd::kMaxText + 8); kbd_.text.reserve(skbd::kMaxText + 8);   // the search: no allocation later
         pb_ = pb_load();   // direct-params: paramBridge, loaded by the plugin itself (NULL: lanes and locks set nothing)
         for (int i = 0; i < kNumParams; ++i) { lastSeen_[i] = getNormalised(i); computed_[i] = -1; }
         for (int& k : keyNote_) k = -1;
@@ -542,8 +568,10 @@ public:
         viewStart_ = std::max(0, std::min(kMaxSteps - 1, viewStart_));
         cursor_ = std::max(0.0f, std::min((float)kMaxSteps, get(kCursor)));
         echo(kListOpen, 0);
+        searchInit();   // the PARAM list search (user 2026-12-16)
         for (int i = kHitPrev; i <= kLenNext; ++i) echo(i, 0);   // momentary buttons start off
-        for (int i = kSeqCopy; i <= kSeqClear; ++i) echo(i, 0);
+        echo(kSeqCopy, 0);   // PASTE and CLEAR modes come back as saved (user 2026-12-15)
+        echo(kBitPick, 0);
         for (int i = kSelDel; i <= kSelDup; ++i) echo(i, 0);   // selection phase: momentary
         for (int i = kSend0; i < kSend0 + kNumSends; ++i) echo(i, 0);
         padNote_ = getInt(kPadNote);
@@ -564,7 +592,7 @@ public:
             trustRestored_ = true;
             // selection phase: a project saved with a selection or a box restores their marks; nothing is
             // selected after a load, so these are written as computed
-            for (int i = kMarkX0; i < kNumParams; ++i)   // the x values only: a parked x hides the picture
+            for (int i = kMarkX0; i < kSrOpen; ++i)   // the x values only: a parked x hides the picture (not the search / LAYER, 2026-12-16)
                 if (i != kPrPage && (i < kBoxX0 || (i - kBoxX0) % 2 == 0) && getNormalised(i) != computed_[i]) { setNormalised(i, computed_[i]); lastSeen_[i] = computed_[i]; textNotify(i); }
             for (int i : {(int)kSelAll, (int)kSelText})
                 if (getNormalised(i) != computed_[i]) { setNormalised(i, computed_[i]); lastSeen_[i] = computed_[i]; textNotify(i); }
@@ -771,6 +799,10 @@ public:
         }
         wasPlaying_ = playing;
         seqEvN_ = 0;
+        // BITS page (user 2026-12-15): amber = the playing bit; blue = the bit that waits for the bar line (the Bit
+        // knob or a bit button), else a seqSwitch command that waits (NEXT BAR)
+        echo(kBitCur, (float)engSeq_);
+        echo(kBitWait, pendSwitch_ ? (float)(edSeq_ + 1) : seqBus_.follow.waiting ? (float)(seqBus_.follow.seq + 1) : 0.0f);
         sampleCount_ += (uint64_t)std::max(0, ctx.numFrames);
         // 1.1: FOLLOW: the page follows the selected row's playhead
         if (playing && getBool(kFollow) && dispStep_[selRow_] >= 0 && dispStep_[selRow_] / (int)zoom() != page())
@@ -800,12 +832,15 @@ public:
         if (notifyPending_) sent = true;
         // copy for project saving: the edited sequence only (2026-11-25: the full copy after a load is made in
         // loadExtraState on the UI thread; savedAll_ is left for the tests)
-        if ((savedDirty_ || savedAll_) && savedMutex_.try_lock())
+        if ((savedDirty_ || savedAll_ || savedSeqs_) && savedMutex_.try_lock())
         {
             if (!stagingReady_.load())   // 2026-11-25: not while a load waits for reset() (saved_ has the loaded data)
             {
                 if (savedAll_) *saved_ = *model_;
                 else saved_->seqs[edSeq_] = model_->seqs[edSeq_];
+                for (int q = 0; q < kSeqs; ++q)   // bits that a PASTE / CLEAR mode changed (user 2026-12-15)
+                    if (savedSeqs_ & (1u << q)) saved_->seqs[q] = model_->seqs[q];
+                savedSeqs_ = 0;
                 for (int r = 0; r < kRows; ++r) saved_->pool[r] = model_->pool[r];
                 savedMutex_.unlock();
                 savedDirty_ = savedAll_ = false;
@@ -847,11 +882,13 @@ public:
             // direct-params: ASSIGN texts (cached by the worker thread; no paramBridge call here)
             case kAsTrack: { std::lock_guard<std::mutex> l(asMutex_); out = std::to_string(v) + " " + trackText_[std::max(1, std::min(64, v)) - 1]; return true; }
             case kAsTarget:
-                if (browsedKeygroup()) { out = kgStepName(v); return true; }   // user 2026-11-29: keygroup steps
                 if (v >= 128) out = v == 128 ? "Prog" : "Plug";
+                else if (browsedKeygroup()) out = "KG " + std::to_string(v + 1);   // user 2026-12-16: keygroups as pads
                 else { std::snprintf(b, sizeof b, "%c%02d", 'A' + v / 16, v % 16 + 1); out = b; }
                 return true;
-            case kAsParam: { std::lock_guard<std::mutex> l(asMutex_); out = paramText(v); return true; }
+            case kAsParam: { std::lock_guard<std::mutex> l(asMutex_); out = v >= 0 && v < (int)prList_.size() ? prList_[v].name : std::string(); return true; }
+            case kSrText: { std::lock_guard<std::mutex> l(asMutex_); out = asSearch_; return true; }
+            case kAsLayer: out = v <= 0 ? (browsedKeygroup() ? "Keygroup" : "Pad") : v >= 9 ? "All Layers" : "Layer " + std::to_string(v); return true;
             case kAsText: { std::lock_guard<std::mutex> l(asMutex_); out = asStatus_; return true; }
             case kAsTitle:   // user 2026-11-28: "ASSIGN L2", "ASSIGN LOCK 5"
             {
@@ -861,8 +898,10 @@ public:
                 return true;
             }
             case kAsHint:   // user 2026-11-28: the MPC's numbering (page x 4 + knob; LOCK 15 seen by the user)
-                if (choiceAt(kAsOpen) == 0) out = "Q-Link 5: TRACK, Q-Link 9: PARAM, Q-Link 10: PAGE";   // page: user 2026-12-12
-                else out = choiceAt(kAsSlot) < 4 ? "Q-Link 14: scroll, Q-Link 13: page, Q-Link 3: Target" : "Q-Link 15: scroll, Q-Link 14: page, Q-Link 11: Target";
+                // Layer: user 2026-12-16
+                if (choiceAt(kAsOpen) == 0) out = "Q-Link 5: TRACK, Q-Link 9: PARAM, Q-Link 10: PAGE, Q-Link 7: Layer";   // page: user 2026-12-12
+                else out = choiceAt(kAsSlot) < 4 ? "Q-Link 14: scroll, Q-Link 13: page, Q-Link 3: Target, Q-Link 6: Layer"
+                                                 : "Q-Link 15: scroll, Q-Link 14: page, Q-Link 11: Target, Q-Link 12: Layer";
                 return true;
             case kLaneName:
             {
@@ -1757,7 +1796,7 @@ private:
             viewDirty_ = true;
         }
         if (clearArmed_ && msNow() - clearArmMs_ > 3000) { clearArmed_ = false; echo(kClearAll, 0); }   // not confirmed: disarm
-        // 1.3: COPY, PASTE, CLEAR of the edited sequence
+        // COPY, PASTE, CLEAR (user 2026-12-15) and the bit buttons of the BITS page
         for (int i = kSeqCopy; i <= kSeqClear; ++i)
         {
             const float v = getNormalised(i);
@@ -1765,9 +1804,25 @@ private:
             lastSeen_[i] = v;
             seqButton(i, v >= 0.5f);
         }
-        for (int i = 0; i < 2; ++i)
-            if (seqArmed_[i] && msNow() - seqArmMs_[i] > 3000) { seqArmed_[i] = false; echo(kSeqPaste + i, 0); }
-        if (pastePending_) doPaste();
+        {
+            const float v = getNormalised(kBitPick);
+            if (v != lastSeen_[kBitPick])
+            {
+                lastSeen_[kBitPick] = v;
+                const int k = (int)std::lround(param(kBitPick).toPlain(v)) - 1;
+                if (k >= 0 && k < kSeqs) bitButton(k);
+                echo(kBitPick, 0);
+            }
+        }
+        if (pasteTo_ >= 0) doPaste();
+        // the flash goes out 1 s after it was set or first seen (also one that came back with a project)
+        if (getInt(kBitFlash) != 0)
+        {
+            const double t = msNow();
+            if (bitFlashMs_ < 0) bitFlashMs_ = t;
+            else if (t - bitFlashMs_ >= 1000.0) { echo(kBitFlash, 0); bitFlashMs_ = -1; }
+        }
+        else bitFlashMs_ = -1;
         // 1.3: SEND: on a touch the CC goes out at 64; the button stays lit for 150 ms
         for (int i = kSend0; i < kSend0 + kNumSends; ++i)
         {
@@ -1999,14 +2054,16 @@ private:
     }
     static int targetKnobOf(int inst) { return inst == 257 ? 128 : (inst == 256 ? 129 : std::max(0, std::min(127, inst))); }
     static int instOfKnob(int t) { return t == 128 ? 257 : (t == 129 ? 256 : std::max(0, std::min(127, t))); }
-    // ===== user 2026-11-29: keygroup LEARN, layer Target ==========================================================
-    // Keygroup tracks: Target steps 0 Program, 1 Keygroup, 2..9 Layer 1..8, 10 All Layers. A target with
-    // id | kAllLayers writes its parameter on all 8 layers. Layer families ("Layer n Level" for n = 1..8) come from
-    // paramBridge's full registry (API 3, param_name), built once on the worker thread.
-    static constexpr int kAllLayers = 0x4000, kKgAll = 10;
+    // ===== layers (user 2026-11-29; LAYER knob user 2026-12-16) =================================================
+    // Drum and keygroup tracks: TARGET picks the pad / keygroup (or Prog), LAYER the list: 0 the pad's / keygroup's own
+    // parameters, 1-8 layer n's, 9 all layers (a target id | kAllLayers writes its parameter on all 8 layers). Layer
+    // families ("Layer n Level" for n = 1..8) come from paramBridge's full registry (API 3, param_name), built once on
+    // the worker thread; the lists need API 6 (param_flags).
+    static constexpr int kAllLayers = 0x4000;
     std::array<int8_t, 4096> layerOf_{};                 // 0 = not a layer parameter, else its layer 1..8
     std::array<int16_t, 4096> famOf_{};                  // family index, -1 = none
     std::vector<std::array<int16_t, 8>> fams_;           // ids of a family for layers 1..8 (0 = missing)
+    std::vector<std::string> famNames_;                  // a family's name without "Layer n " (the LAYER lists)
     std::atomic<bool> layersReady_{false};
     void buildLayers()   // worker thread, once
     {
@@ -2022,7 +2079,7 @@ private:
             const std::string key = nm + pos;
             int f = -1;
             for (int k = 0; k < (int)keys.size(); ++k) if (keys[k] == key) { f = k; break; }
-            if (f < 0) { f = (int)keys.size(); keys.push_back(key); fams_.push_back({}); }
+            if (f < 0) { f = (int)keys.size(); keys.push_back(key); fams_.push_back({}); famNames_.push_back(key); }
             if (fams_[f][n - 1] == 0) fams_[f][n - 1] = (int16_t)id;   // a name the registry has twice: the first id
             layerOf_[id] = (int8_t)n;
             famOf_[id] = (int16_t)f;
@@ -2043,75 +2100,47 @@ private:
         if (pid & kAllLayers) { for (int n = 1; n <= 8; ++n) if (const int lid = layerId(pid, n)) pb_->set(pt, pi, lid, pv / (float)kValMax); }   // user 2026-11-29
         else pb_->set(pt, pi, pid, pv / (float)kValMax);
     }
-    static std::string kgStepName(int v)
-    {
-        if (v <= 0) return "Program";
-        if (v == 1) return "Keygroup";
-        if (v >= kKgAll) return "All Layers";
-        return "Layer " + std::to_string(v - 1);
-    }
     bool trackIs(int track, const char* ty) const   // under asMutex_ or from the audio thread with a copy: see callers
     {
         return trackType_[std::max(1, std::min(64, track)) - 1] == ty;
     }
     bool browsedKeygroup() const { std::lock_guard<std::mutex> l(asMutex_); return trackIs(asTrackKnob_, "keygroup"); }
-    int kgKnobOf(const Target& t) const
+    // the LAYER step of a target: 0 pad / keygroup (or Prog), 1-8 layer n, 9 all layers
+    int layerStepOf(const Target& t) const
     {
         if (t.inst == 257) return 0;
-        if (t.id & kAllLayers) return kKgAll;
-        const int n = layerOfId(t.id);
-        return n ? 1 + n : 1;
+        if (t.id & kAllLayers) return 9;
+        return layerOfId(t.id);
     }
-    // a Target turn on a keygroup track: switch the slot's layer (only between the steps its parameter allows)
-    void kgTargetEdit(int v)
+    bool layersOk() const { return pb_ && pb_->version >= 6 && pb_->param_flags; }
+    // LAYER shown on drum and keygroup tracks while TARGET is a pad / keygroup (audio thread)
+    void layerShow()
     {
+        bool on;
+        { std::lock_guard<std::mutex> l(asMutex_); const int tr = getInt(kAsTrack); on = trackIs(tr, "drum") || trackIs(tr, "keygroup"); }
+        on = on && layersOk() && getInt(kAsTarget) < 128;
+        setDisp(kLayerOn, on ? 1.0f : 0.0f);
+        textNotify(kAsLayer);
+    }
+    // LAYER turned (audio thread): the list follows; a slot on a layer parameter of the browsed pad / keygroup moves to
+    // that layer (as the keygroup Target did, user 2026-11-29); a Row Pad slot too while its drum track is browsed
+    // (user 2026-12-16: as Fixed)
+    void layerEdit()
+    {
+        textNotify(kAsLayer);
+        { std::lock_guard<std::mutex> l(asMutex_); asLayerKnob_ = getInt(kAsLayer); }
+        listsNotify();
         Target& t = slotTarget(row(), choiceAt(kAsSlot));
-        bool kg;
-        { std::lock_guard<std::mutex> l(asMutex_); kg = trackIs(getInt(kAsTrack), "keygroup"); }
-        if (!kg) return;
-        if (!t.on() || t.mode != 1 || t.track != getInt(kAsTrack)) { echo(kAsTarget, (float)std::max(0, std::min(kKgAll, v))); return; }
-        const int cur = kgKnobOf(t), lo = cur <= 1 ? cur : 2, hi = cur <= 1 ? cur : kKgAll;
-        const int nv = std::max(lo, std::min(hi, v));
-        if (nv != cur && nv >= 2)
-        {
-            const int base = layerId(t.id, 1) ? layerId(t.id, 1) : (t.id & (kAllLayers - 1));
-            t.id = (int16_t)(nv == kKgAll ? (base | kAllLayers) : layerId(t.id, nv - 1));
-            markRow(selRow_); savedDirty_ = true; rowsDirty_ = true;
-        }
-        echo(kAsTarget, (float)nv);
+        const int L = getInt(kAsLayer);
+        if (!t.on() || L == 0 || layerOfId(t.id) == 0) return;
+        if (t.mode == 1 && (t.track != getInt(kAsTrack) || t.inst != instOfKnob(getInt(kAsTarget)))) return;
+        if (t.mode == 2 && getInt(kAsTrack) != getInt(kDrumTrack)) return;
+        const int base = t.id & (kAllLayers - 1);
+        const int nid = L == 9 ? (layerId(base, 1) ? (layerId(base, 1) | kAllLayers) : 0) : layerId(base, L);
+        if (nid == 0 || nid == t.id) return;
+        t.id = (int16_t)nid;
+        markRow(selRow_); savedDirty_ = true; rowsDirty_ = true;
         assignStatus();
-    }
-    int tableIndexOf(int id) const
-    {
-        if (!pb_) return 0;
-        for (int i = 0; i < pb_->param_table_count(); ++i) { int pid = 0; pb_->param_table_entry(i, &pid, nullptr, nullptr, nullptr); if (pid == id) return i; }
-        return 0;
-    }
-    int idOfParamKnob(int inst, int k) const
-    {
-        if (inst == 256) return 4096 + std::max(0, std::min(4095, k));
-        if (!pb_) return 0;
-        int pid = 0;
-        if (pb_->param_table_entry(std::max(0, std::min(pb_->param_table_count() - 1, k)), &pid, nullptr, nullptr, nullptr) != 0) return 0;
-        return pid;
-    }
-    // the Param knob's text (under asMutex_): a table name, or a plugin parameter name from the cache
-    std::string paramText(int k) const
-    {
-        const int inst = instOfKnob(asTargetKnob_);
-        if (inst == 256)
-        {
-            const int ti = std::max(1, std::min(64, asTrackKnob_)) - 1;
-            if (ti < (int)plugNamesAll_.size() && k >= 0 && k < (int)plugNamesAll_[ti].size() && !plugNamesAll_[ti][k].empty())
-                return std::to_string(k) + " " + plugNamesAll_[ti][k];
-            return std::to_string(k);
-        }
-        if (!pb_) return std::to_string(k);
-        const char* nm = nullptr;
-        int pid = 0;
-        if (pb_->param_table_entry(k, &pid, &nm, nullptr, nullptr) != 0 || !nm) return std::to_string(k);
-        if (std::string(nm).find('%') != std::string::npos) return "id " + std::to_string(pid);   // an unnamed MPC parameter ("Parameter %03d")
-        return nm;
     }
     // user 2026-11-28: a target as text, "2 Warpline: Status" (under asMutex_; slotMirror_ holds the shown targets)
     std::string targetName(const Target& t) const
@@ -2151,43 +2180,85 @@ private:
     Target slotMirror_[14];   // the selected row's / edited sequence's slot targets, for the name texts (under asMutex_)
     int lastLaneSel_ = -1;
     // ===== direct-params: the Track and Param lists of the ASSIGN page (user, 2026-11-29) =========
-    static constexpr int kTrRows = kTrRowsV, kPrRows = kPrRowsV;   // 2026-11-28: rows on the page (34 px)
+    static constexpr int kTrRows = kTrRowsShown, kPrRows = kPrRowsV;   // 2026-11-28: rows on the page (34 px); TRACK 4 (2026-12-16)
     // the Param list's entries for the current Target (under asMutex_): table indices or plugin indices
     // 2026-11-28 (user): the picked track's type when it has no measured parameters (keygroup, MIDI, CV, audio)
     std::string unmeasuredType() const
     {
         const std::string& ty = trackType_[std::max(1, std::min(64, asTrackKnob_)) - 1];
+        if (ty == "keygroup" && layersOk()) return std::string();   // user 2026-12-16: keygroups get lists (API 6)
         return ty.empty() || ty == "drum" || ty == "plugin" ? std::string() : ty;
     }
-    // user 2026-12-11: a plugin with parameters, none of them automatable: '[none]' + a 'no targets' row (under asMutex_)
-    bool noTargets(const std::vector<int>& e) const
-    {
-        if (!e.empty() || instOfKnob(asTargetKnob_) != 256) return false;
-        const int ti = std::max(1, std::min(64, asTrackKnob_)) - 1;
-        return ti < (int)plugAutoAll_.size() && !plugAutoAll_[ti].empty();
-    }
-    void paramEntries(std::vector<int>& out) const
+    // the PARAM list (user 2026-12-16): built on the worker thread for the browsed track, TARGET, LAYER and search
+    // text, read under asMutex_ by the rows, a PARAM touch and the Param knob text. id < 0: a row that is not a target.
+    struct PrE { int id; std::string name; };
+    std::vector<PrE> prList_;                 // under asMutex_
+    int prKey_[4] = {-1, -1, -1, -1};         // under asMutex_: TARGET, track, LAYER, search count prList_ was built for
+    std::atomic<bool> prNoMatch_{false};      // the search matched nothing (the audio thread shows "no match")
+    void buildList(std::vector<PrE>& out, bool& noMatch, int* key)   // worker thread; key: what it was built for
     {
         out.clear();
-        if (!unmeasuredType().empty()) return;
-        const int inst = instOfKnob(asTargetKnob_);
+        noMatch = false;
+        int tgt, L;
+        std::string ty, search;
+        std::vector<std::string> pn;
+        std::vector<uint8_t> fl;
+        bool special;
+        {
+            std::lock_guard<std::mutex> l(asMutex_);
+            tgt = asTargetKnob_; L = asLayerKnob_; search = asSearch_;
+            key[0] = tgt; key[1] = asTrackKnob_; key[2] = L; key[3] = (int)searchGen_;
+            const int ti = std::max(1, std::min(64, asTrackKnob_)) - 1;
+            ty = trackType_[ti];
+            special = !unmeasuredType().empty();
+            if (ti < (int)plugNamesAll_.size()) pn = plugNamesAll_[ti];
+            if (ti < (int)plugAutoAll_.size()) fl = plugAutoAll_[ti];
+        }
+        if (special) return;
+        const int inst = instOfKnob(tgt);
         if (inst == 256)
         {
-            const int ti = std::max(1, std::min(64, asTrackKnob_)) - 1;
-            const int n = ti < (int)plugNamesAll_.size() && !plugNamesAll_[ti].empty() ? (int)plugNamesAll_[ti].size() : 256;
-            const std::vector<uint8_t>* fl = ti < (int)plugAutoAll_.size() ? &plugAutoAll_[ti] : nullptr;
+            const int n = !pn.empty() ? (int)pn.size() : 256;
             for (int i = 0; i < n; ++i)
-                if (!fl || i >= (int)fl->size() || (*fl)[i]) out.push_back(i);   // only automatable parameters (user 2026-12-11)
-            return;
+                if (fl.empty() || i >= (int)fl.size() || fl[i])   // only automatable parameters (user 2026-12-11)
+                    out.push_back({4096 + i, i < (int)pn.size() && !pn[i].empty() ? std::to_string(i) + " " + pn[i] : std::to_string(i)});
+            if (out.empty() && !fl.empty()) out.push_back({-1, "no targets"});   // user 2026-12-11: none automatable
         }
-        if (!pb_) return;
-        for (int i = 0; i < pb_->param_table_count(); ++i)
+        else if (pb_ && (ty == "drum" || ty == "keygroup") && inst < 128 && layersOk())
         {
-            int id = 0;
-            pb_->param_table_entry(i, &id, nullptr, nullptr, nullptr);
-            const bool padId = id >= 512 && id <= 553;
-            if (inst < 128 ? padId : !padId) out.push_back(i);
+            buildLayers();
+            if (L <= 0)   // the pad's / keygroup's own parameters: today's pad list + the instrument parameters
+                for (int id = 0; id < 4096; ++id)
+                {
+                    const int f = pb_->param_flags(id);
+                    if (f < 0) continue;
+                    const bool padList = (f & PB_PF_LISTED) && id >= 512 && id <= 553;
+                    if (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER))) continue;
+                    char nm[96] = {0};
+                    pb_->param_name(id, nm, sizeof nm, nullptr, nullptr);
+                    out.push_back({id, nm[0] && !std::strchr(nm, '%') ? std::string(nm) : "id " + std::to_string(id)});
+                }
+            else
+                for (size_t f = 0; f < fams_.size(); ++f)
+                {
+                    const int id = L >= 9 ? fams_[f][0] : fams_[f][std::min(8, L) - 1];
+                    if (id) out.push_back({L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
+                }
         }
+        else if (pb_)
+            for (int i = 0; i < pb_->param_table_count(); ++i)
+            {
+                int id = 0; const char* nm = nullptr;
+                pb_->param_table_entry(i, &id, &nm, nullptr, nullptr);
+                const bool padId = id >= 512 && id <= 553;
+                if (inst < 128 ? !padId : padId) continue;
+                out.push_back({id, nm && !std::strchr(nm, '%') ? std::string(nm) : "id " + std::to_string(id)});   // '%': an unnamed MPC parameter
+            }
+        if (search.empty()) return;   // the search keeps the targets whose name contains the text, any case
+        std::vector<PrE> k;
+        for (const PrE& x : out) if (x.id >= 0 && skbd::matches(x.name, search)) k.push_back(x);
+        noMatch = k.empty();
+        out.swap(k);
     }
     std::string trackRowText(int r) const
     {
@@ -2211,13 +2282,10 @@ private:
             return ut == "keygroup" && t.inst < 128 ? "KG " + std::to_string(t.inst + 1) + ": " + nm : nm;
         }
         if (!ut.empty()) return r == 0 ? (ut == "empty" ? "empty" : "TODO") : "";   // user 2026-11-28
-        std::vector<int> e;
-        paramEntries(e);
-        const int k = prScroll_.load() + r;   // shown entry: 0 = [none], k = e[k - 1]
+        const int k = prScroll_.load() + r;   // shown entry: 0 = [none], k = prList_[k - 1]
         if (k == 0) return "[none]";
-        if (k == 1 && noTargets(e)) return "no targets";
-        if (k - 1 >= (int)e.size()) return "";
-        return paramText(e[k - 1]);
+        if (k - 1 >= (int)prList_.size()) return "";
+        return prList_[k - 1].name;
     }
     void listsNotify()
     {
@@ -2339,13 +2407,14 @@ private:
         { std::lock_guard<std::mutex> l(asMutex_); const int tr = getInt(kAsTrack); plug = trackIs(tr, "plugin"); cv = trackIs(tr, "cv"); kg = trackIs(tr, "keygroup"); }
         if (plug && getInt(kAsTarget) != 129) echo(kAsTarget, 129);
         if (cv && getInt(kAsTarget) != 128) echo(kAsTarget, 128);    // user 2026-11-29: CV: always program-level, Target hidden
-        if (kg && getInt(kAsTarget) > kKgAll) echo(kAsTarget, kKgAll);
+        if (kg && getInt(kAsTarget) > 128) echo(kAsTarget, 128);   // user 2026-12-16: KG 1-128 or Prog
         setDisp(kTgtOn, plug || cv ? 0.0f : 1.0f);
+        layerShow();
     }
     void browseSync()
     {
         syncTarget();
-        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asParamKnob_ = getInt(kAsParam); }
+        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asLayerKnob_ = getInt(kAsLayer); }
         listsNotify();
     }
     // user 2026-11-28: a TRACK pick or a Q-Link change of Track sets Target: a plugin track -> Plug; a drum track
@@ -2356,20 +2425,28 @@ private:
         { std::lock_guard<std::mutex> l(asMutex_); ty = trackType_[std::max(0, std::min(63, t))]; }
         const int k = std::max(0, std::min(15, choiceAt(kAsSlot))), cur = getInt(kAsTarget);
         if (ty == "plugin" && cur != 129) { lastDrumTgt_[k] = cur; echo(kAsTarget, 129); }
-        else if (ty == "drum" && cur == 129) echo(kAsTarget, (float)lastDrumTgt_[k]);
+        else if ((ty == "drum" || ty == "keygroup") && cur == 129) echo(kAsTarget, (float)std::min(128, lastDrumTgt_[k]));
     }
     // user 2026-11-28: a PARAM touch assigns ([none] clears the slot; Mode Off becomes Fixed)
     void pickParam(int r)
     {
-        std::vector<int> e;
-        bool special;
-        { std::lock_guard<std::mutex> l(asMutex_); paramEntries(e); special = !unmeasuredType().empty(); }
-        if (special) return;
         const int k = prScroll_.load() + r;
+        bool special;
+        int id = -1;
+        {
+            std::lock_guard<std::mutex> l(asMutex_);
+            special = !unmeasuredType().empty();
+            // a list built for an earlier browse (the worker has not caught up): no pick
+            const bool fresh = prKey_[0] == asTargetKnob_ && prKey_[1] == asTrackKnob_ && prKey_[2] == asLayerKnob_ && prKey_[3] == (int)searchGen_;
+            if (fresh && k >= 1 && k - 1 < (int)prList_.size()) id = prList_[k - 1].id;
+        }
+        if (special) return;
         if (k == 0) { echo(kAsMode, 0); applyAssign(); return; }
-        if (k - 1 >= (int)e.size()) return;
-        echo(kAsParam, (float)e[k - 1]);
+        if (id < 0) return;   // past the end, or a row that is not a target ("no targets")
+        asPickId_ = id;
+        echo(kAsParam, (float)(k - 1));
         if (choiceAt(kAsMode) == 0) echo(kAsMode, 1);
+        else if (choiceAt(kAsMode) == 2 && instOfKnob(getInt(kAsTarget)) >= 128) echo(kAsMode, 1);   // user 2026-12-16: Row Pad needs a pad parameter; a plugin / Prog one makes the slot Fixed
         applyAssign();
     }
     // user 2026-11-28: Mode Off clears the slot; Fixed / Row Pad change only an assigned slot (an empty slot waits
@@ -2391,8 +2468,49 @@ private:
     }
     // 2026-11-28 round 3: the Q-Link scroll knobs, REV / CC, the assign panel (audio thread)
     bool asInit_ = false;
+    // ---- the PARAM list search (user 2026-12-16; common/search_kbd.h) -------------------------------------------
+    void searchText()   // the text changed (audio thread): copy it for the worker and the texts; the list goes to the top
+    {
+        { std::lock_guard<std::mutex> l(asMutex_); asSearch_ = kbd_.text; ++searchGen_; }   // capacity reserved: no allocation
+        setDisp(kSrEmpty, kbd_.text.empty() ? 1.0f : 0.0f);
+        textNotify(kSrText);
+        prScroll_.store(0);
+        listsNotify();
+        wake_.post();
+    }
+    void searchInit()   // after a load / reset: the keyboard closed, no text (the saved Search parameters are not kept)
+    {
+        kbd_.reset();
+        kbd_.lastX = getNormalised(kKbdX); kbd_.lastY = getNormalised(kKbdY);   // a saved pad position is not a touch (as lastSeen_ for the lists)
+        echo(kSrOpen, 0); echo(kSrEmpty, 1); echo(kKbdDig, 0); echo(kKbdLit, 0); echo(kSrNoMatch, 0);
+        for (int i : {(int)kSrEmpty, (int)kKbdDig, (int)kKbdLit, (int)kSrNoMatch}) computed_[i] = getNormalised(i);   // setDisp's cache in step (else a later change can be skipped)
+        prNoMatch_.store(false);
+        { std::lock_guard<std::mutex> l(asMutex_); if (!asSearch_.empty()) { asSearch_.clear(); ++searchGen_; } }
+    }
+    void searchReset()   // the panel closed: the search is forgotten
+    {
+        const bool had = !kbd_.text.empty();
+        kbd_.reset();
+        echo(kSrOpen, 0);
+        setDisp(kKbdLit, 0);
+        setDisp(kKbdDig, 0);
+        if (had) searchText();
+    }
+    void searchPass()
+    {
+        lastSeen_[kSrOpen] = getNormalised(kSrOpen);   // the field and DONE toggle it; nothing else to do
+        bool lit = false;
+        const size_t n0 = kbd_.text.size();   // every key that changes the text changes its length
+        const bool ch = kbd_.touch(getNormalised(kKbdX), getNormalised(kKbdY), &lit);
+        if (lit) setDisp(kKbdLit, param(kKbdLit).toNormalised((float)(kbd_.lit + 1)));
+        if (ch) setDisp(kKbdDig, kbd_.digits ? 1.0f : 0.0f);
+        if (kbd_.text.size() != n0) searchText();
+        setDisp(kSrNoMatch, prNoMatch_.load() ? 1.0f : 0.0f);
+        if (getNormalised(kAsLayer) != lastSeen_[kAsLayer]) { lastSeen_[kAsLayer] = getNormalised(kAsLayer); layerEdit(); }
+    }
     void panelPass()
     {
+        searchPass();
         if (popGenA_.load() != popGenSeen_) { popGenSeen_ = popGenA_.load(); browseSync(); }
         if (!asInit_)   // the CHANCE ASSIGN sub-page edits REV / CC; the panel starts closed
         {
@@ -2441,7 +2559,7 @@ private:
             else if (i == kAsOp) { echo(kAsSlot, (float)(12 + choiceAt(kAsOp))); echoAssign(); }
             else if (i == kAsOpen)
             {
-                if (choiceAt(kAsOpen) == 0) { echo(kAsSlot, (float)(12 + choiceAt(kAsOp))); echoAssign(); }
+                if (choiceAt(kAsOpen) == 0) { echo(kAsSlot, (float)(12 + choiceAt(kAsOp))); echoAssign(); searchReset(); }   // user 2026-12-16: closing forgets the search
                 textNotify(kAsTitle); textNotify(kAsHint);
             }
             else if (v >= 0.5f)   // Lane Assign, Lock Assign 1-8
@@ -2453,6 +2571,7 @@ private:
                 echo(kAsSlot, (float)slot);
                 echoAssign();
                 echo(kAsOpen, 1);
+                searchReset();   // user 2026-12-16: a panel opens with an empty search
                 textNotify(kAsTitle); textNotify(kAsHint);
             }
         }
@@ -2468,14 +2587,15 @@ private:
         if (t.on())
         {
             if (t.mode == 1) echo(kAsTrack, (float)std::max(1, (int)t.track));
-            bool kg;
-            { std::lock_guard<std::mutex> l(asMutex_); kg = t.mode == 1 && trackIs(t.track, "keygroup"); }
-            const int tk = t.mode == 2 ? 0 : (kg ? kgKnobOf(t) : targetKnobOf(t.inst));   // user 2026-11-29: keygroup steps
-            echo(kAsTarget, (float)tk);
-            echo(kAsParam, (float)(t.inst == 256 && t.mode == 1 ? t.id - 4096 : tableIndexOf(t.id)));
+            echo(kAsTarget, (float)(t.mode == 2 ? 0 : targetKnobOf(t.inst)));
+            echo(kAsLayer, (float)layerStepOf(t));   // user 2026-12-16
+            asPickId_ = t.id;
+            int pos = 0;
+            { std::lock_guard<std::mutex> l(asMutex_); for (int k2 = 0; k2 < (int)prList_.size(); ++k2) if (prList_[k2].id == t.id) { pos = k2; break; } }
+            echo(kAsParam, (float)pos);
         }
         syncTarget();
-        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asParamKnob_ = getInt(kAsParam); }
+        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asLayerKnob_ = getInt(kAsLayer); }
         listsNotify();
         assignStatus();
     }
@@ -2492,9 +2612,9 @@ private:
             t.mode = (uint8_t)mode;
             t.track = (int8_t)getInt(kAsTrack);
             t.inst = (int16_t)(mode == 2 ? 0 : inst);
-            t.id = (int16_t)idOfParamKnob(mode == 2 ? 0 : inst, getInt(kAsParam));
+            t.id = (int16_t)asPickId_;   // user 2026-12-16: the picked entry's id (a layer parameter, All Layers too)
         }
-        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asParamKnob_ = getInt(kAsParam); }
+        { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asLayerKnob_ = getInt(kAsLayer); }
         listsNotify();
         markRow(selRow_); savedDirty_ = true; rowsDirty_ = true;
         assignStatus();
@@ -2559,8 +2679,9 @@ private:
         return s.insert(moved);
     }
     // move the selected hit to row r (same start; length clipped to that row); false if it does not fit
-    // 1.3: COPY takes the edited sequence (all its data); PASTE (armed, then a 2nd touch within 3 s)
-    // puts the copy into the edited sequence; CLEAR (the same way) sets it back to a new sequence.
+    // COPY takes the edited sequence (all its data), one touch. PASTE and CLEAR are modes (user 2026-12-15): a touch
+    // switches one on (lit) and the other off, another touch ends it; while one is on, a bit button puts the copy / a
+    // new sequence into its bit without a switch (bitButton).
     void seqButton(int i, bool on)
     {
         if (i == kSeqCopy)
@@ -2570,25 +2691,43 @@ private:
             echo(kSeqCopy, 0);
             return;
         }
-        const int k = i - kSeqPaste;
-        if (on) { seqArmed_[k] = true; seqArmMs_[k] = msNow(); return; }   // armed: the button stays lit
-        if (!seqArmed_[k]) return;
-        seqArmed_[k] = false;
-        if (i == kSeqPaste) { pastePending_ = true; doPaste(); }
-        else { ed() = Sequence(); afterSeqChange(); }
+        if (on) echo(i == kSeqPaste ? kSeqClear : kSeqPaste, 0);
+    }
+    // a bit button: in PASTE / CLEAR mode the bit gets the copy / a new sequence (no switch, the playback goes on);
+    // otherwise it selects the bit as the Bit knob does (edited at once, playing from the next bar line)
+    void bitButton(int k)
+    {
+        if (getBool(kSeqPaste)) { pasteTo_ = k; doPaste(); }
+        else if (getBool(kSeqClear)) { putSeq(k, Sequence()); flash(k, false); }
+        else selectSequence(k);
+    }
+    void doPaste()
+    {
+        if (!g_clipMutex.try_lock()) return;   // another instance is copying: try again in the next block
+        const int k = pasteTo_;
+        pasteTo_ = -1;
+        if (!g_clipHas || k < 0 || k >= kSeqs) { g_clipMutex.unlock(); return; }
+        Sequence c = g_clip;
+        g_clipMutex.unlock();
+        putSeq(k, c);
+        flash(k, true);
+    }
+    // the tapped tile flashes (user 2026-12-16): lime after a paste, red after a clear, for 1 s
+    void flash(int k, bool paste) { echo(kBitFlash, (float)(paste ? k + 1 : k + 1 + kSeqs)); bitFlashMs_ = msNow(); }
+    // bit k gets new data: the edited bit as a paste did before (selection and UNDO end); the playing bit sounds
+    // at once; any other bit only keeps the data (and is saved with the project)
+    void putSeq(int k, const Sequence& c)
+    {
+        model_->seqs[k] = c;
+        savedSeqs_ |= 1u << k;
+        if (k == edSeq_) afterSeqChange();
+        else if (k == engSeq_)
+            for (int r = 0; r < kRows; ++r) buildTables(model_->seqs[engSeq_].rows[r], tab(tIdx_, r), model_->seqs[engSeq_].maxSteps);
     }
     // direct-params: the SEND buttons of 1.3 (MIDI Learn helpers) do nothing; the parameters stay for old projects
     void sendLearn(int k) { echo(kSend0 + k, 0); }
     void tickBurst() {}
     void stopBurst(bool) {}
-    void doPaste()
-    {
-        if (!g_clipMutex.try_lock()) return;   // another instance is copying: try again in the next block
-        if (g_clipHas) ed() = g_clip;
-        g_clipMutex.unlock();
-        pastePending_ = false;
-        afterSeqChange();
-    }
     void afterSeqChange()
     {
         clearSel();   // selection phase: a sequence paste or clear ends the selection and the UNDO history
@@ -2772,7 +2911,7 @@ private:
                 echo(kAsPopulate, 0);
                 break;
             case kAsTrack: targetForTrack(iv - 1); browseSync(); break;   // user 2026-11-28: browse only
-            case kAsTarget: kgTargetEdit(iv); browseSync(); break;   // user 2026-11-29: a keygroup slot switches its layer
+            case kAsTarget: browseSync(); break;   // user 2026-12-16: keygroups as pads; LAYER moves a slot's layer
             case kAsParam: browseSync(); break;
             case kAsMode: applyMode(iv); break;
             case kAsLearn:
@@ -4119,24 +4258,34 @@ private:
     // 2026-11-28 (worker thread): the entry counts, the highlighted PARAM entry and the scroll of the lists
     // (user round 3: after a browse change PARAM shows the slot's parameter at the top if it is on that track,
     // else the top of the list). Works only when something changed.
-    int lwTgt_ = -1, lwTrk_ = -1, lwPop_ = -1;
-    unsigned lwGen_ = ~0u, lwSig_ = ~0u, populateGen_ = 0;
+    int lwTgt_ = -1, lwTrk_ = -1, lwPop_ = -1, lwLayer_ = -1;
+    unsigned lwGen_ = ~0u, lwSig_ = ~0u, lwSearch_ = ~0u, populateGen_ = 0;
     std::atomic<int> sigOn_{0}, sigMode_{0}, sigTrack_{0}, sigInst_{0}, sigId_{0}, prHi_{-1};
     std::atomic<unsigned> sigGen_{0};
     void listWork()
     {
-        int tgt, trk, pop;
-        unsigned gen;
-        { std::lock_guard<std::mutex> l(asMutex_); tgt = asTargetKnob_; trk = asTrackKnob_; pop = populatedTracks_; gen = populateGen_; }
+        int tgt, trk, pop, lay;
+        unsigned gen, sgen;
+        { std::lock_guard<std::mutex> l(asMutex_); tgt = asTargetKnob_; trk = asTrackKnob_; pop = populatedTracks_; gen = populateGen_; lay = asLayerKnob_; sgen = searchGen_; }
         const unsigned sg = sigGen_.load();
-        if (tgt == lwTgt_ && trk == lwTrk_ && pop == lwPop_ && gen == lwGen_ && sg == lwSig_) return;
-        const bool browsed = tgt != lwTgt_ || trk != lwTrk_ || pop != lwPop_ || gen != lwGen_;
-        lwTgt_ = tgt; lwTrk_ = trk; lwPop_ = pop; lwGen_ = gen; lwSig_ = sg;
-        std::vector<int> e;
+        if (tgt == lwTgt_ && trk == lwTrk_ && pop == lwPop_ && gen == lwGen_ && sg == lwSig_ && lay == lwLayer_ && sgen == lwSearch_) return;
+        const bool browsed = tgt != lwTgt_ || trk != lwTrk_ || pop != lwPop_ || gen != lwGen_ || lay != lwLayer_;
+        const bool searched = sgen != lwSearch_;
+        const bool rebuild = browsed || searched;
+        lwTgt_ = tgt; lwTrk_ = trk; lwPop_ = pop; lwGen_ = gen; lwSig_ = sg; lwLayer_ = lay; lwSearch_ = sgen;
+        if (rebuild)   // the list: only when what it shows changed (user 2026-12-16)
+        {
+            std::vector<PrE> e;
+            bool nm = false;
+            int key[4];
+            buildList(e, nm, key);
+            { std::lock_guard<std::mutex> l(asMutex_); prList_.swap(e); for (int k = 0; k < 4; ++k) prKey_[k] = key[k]; }
+            prNoMatch_.store(nm);
+        }
         bool special;
-        bool noTg;
-        { std::lock_guard<std::mutex> l(asMutex_); paramEntries(e); special = !unmeasuredType().empty(); noTg = noTargets(e); }
-        const int count = special ? 1 : (int)e.size() + 1 + (noTg ? 1 : 0);   // + [none] (+ the 'no targets' row)
+        int n;
+        { std::lock_guard<std::mutex> l(asMutex_); special = !unmeasuredType().empty(); n = (int)prList_.size(); }
+        const int count = special ? 1 : n + 1;   // + [none]
         int hi = special ? -1 : 0;
         if (special && sigOn_.load() && sigMode_.load() == 1 && sigTrack_.load() == trk)   // user 2026-11-29: the LEARN-only row amber
         {
@@ -4147,16 +4296,15 @@ private:
         const int inst = instOfKnob(tgt), sInst = sigInst_.load(), sMode = sigMode_.load();
         const bool instOk = sMode == 2 ? inst < 128 : inst == sInst;
         if (!special && sigOn_.load() && sigTrack_.load() == trk && instOk)
-            for (int k = 0; k < (int)e.size(); ++k)
-            {
-                int id = 4096 + e[k];
-                if (inst != 256 && pb_) pb_->param_table_entry(e[k], &id, nullptr, nullptr, nullptr);
-                if (id == sigId_.load()) { hi = k + 1; break; }
-            }
+        {
+            std::lock_guard<std::mutex> l(asMutex_);
+            for (int k = 0; k < (int)prList_.size(); ++k) if (prList_[k].id == sigId_.load()) { hi = k + 1; break; }
+        }
         trCount_.store(pop); prCount_.store(count); prHi_.store(hi);
         auto clampS = [](int s, int rows, int n) { return std::max(0, std::min(std::max(0, n - rows), s)); };
         int ps = prScroll_.load();
-        if (browsed) ps = hi > 0 ? hi : 0;   // the slot's parameter at the top, or the top of the list
+        if (searched) ps = 0;   // user 2026-12-16: a search shows the top of what matches
+        else if (browsed) ps = hi > 0 ? hi : 0;   // the slot's parameter at the top, or the top of the list
         else if (hi >= 0) { if (hi < ps) ps = hi; else if (hi >= ps + kPrRows) ps = hi - kPrRows + 1; }
         prScroll_.store(clampS(ps, kPrRows, count));
         int ts = trScroll_.load(), t = trk - 1;
@@ -4357,8 +4505,9 @@ private:
     std::atomic<int> tChOp_[kLanes] = {}, tChProb_[kLanes] = {}, tChAmt_[kLanes] = {};
     std::atomic<int> tRowNote_[kRows] = {};
     bool clearArmed_ = false;
-    bool seqArmed_[2] = {false, false}, pastePending_ = false;   // 1.3: PASTE, CLEAR armed
-    double seqArmMs_[2] = {0, 0};
+    int pasteTo_ = -1;          // PASTE mode: the bit that waits for the copy (the clipboard was busy)
+    uint32_t savedSeqs_ = 0;    // bits (other than the edited one) to copy for project saving
+    double bitFlashMs_ = -1;   // when the paste / clear flash was set or first seen; -1 none
     int burstSend_ = -1;   // direct-params: SEND is inert (always -1)
     double clearArmMs_ = 0;
     std::atomic<bool> notify_[kNumParams];
@@ -4437,7 +4586,11 @@ private:
     std::vector<std::vector<uint8_t>> plugAutoAll_;         // per track: 1 = automatable (POPULATE, API 4); empty = show all
     std::atomic<bool> populateReq_{false};
     std::string asStatus_;
-    int asTargetKnob_ = 0, asTrackKnob_ = 1, asParamKnob_ = 0, populatedTracks_ = 0;
+    int asTargetKnob_ = 0, asTrackKnob_ = 1, asLayerKnob_ = 0, populatedTracks_ = 0;
+    int asPickId_ = 0;            // the PARAM entry a touch picked (audio thread; applyAssign)
+    std::string asSearch_;        // the search text (under asMutex_; reserved, no allocation on the audio thread)
+    unsigned searchGen_ = 0;      // under asMutex_: counts search text changes
+    skbd::Keyboard kbd_;          // the search keyboard (audio thread)
     std::atomic<int> trScroll_{0}, prScroll_{0};
     std::atomic<bool> asArmed_{false}, learnReady_{false};
     std::atomic<int> learnTrack_{0}, learnInst_{0}, learnId_{0};

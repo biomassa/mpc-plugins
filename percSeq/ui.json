@@ -323,5 +323,8 @@
         "empty"
       ]
     }
-  ]
+  ],
+  "style": {
+    "muted": "ffb8b8bc"
+  }
 }

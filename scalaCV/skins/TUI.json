@@ -292,7 +292,7 @@
                                     "showWhenDataModelInvalid": "Show",
                                     "whenVisible": "Always",
                                     "boundsType": "Absolute",
-                                    "bounds": "15 54 248 36"
+                                    "bounds": "15 50 248 48"
                                 }
                             }
                         ]
