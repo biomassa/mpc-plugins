@@ -54,6 +54,8 @@ static int f_pname3(int id, char* o, int ol, int*, int*)
 static PbApi g_api = {3, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tcount, f_tentry, f_display, f_wbegin, f_wpoll, f_wend, f_pname3};
 
 static void ticks(DriftMod& p, int n) { static int t = 0; for (int k = 0; k < n; ++k) p.ctlTick(++t); }
+// MATRIX (user 2026-12-16/17): a double tap on shown row r's TARGET cell toggles its open parameter
+static void openRow(DriftMod& p, int r) { p.set(mxr(r, rOpenTgt), p.getBool(mxr(r, rOpenTgt)) ? 0.0f : 1.0f); ticks(p, 1); }
 
 // API 6 (paramBridge 0.7.0) for the LAYER lists (user 2026-12-16): a drum pad's own parameters (Tuning 513 in the pad
 // list, Mute Group 700 per pad), and two layer families: Play Offset (990 / 991) and Level (1039 / 1040)
@@ -90,8 +92,7 @@ static void testLayerLists()
     p.prepare(44100, 128);
     p.reset();
     ticks(p, 2);
-    p.set(up(uLSel), 0); ticks(p, 1);
-    p.set(up(uLAssign1), 1); ticks(p, 1);
+    openRow(p, 0);
     p.set(up(uAsPopulate), 1); ticks(p, 2);
     p.brTrack_ = 2;   // the drum track
     p.targetFromSlot();
@@ -133,6 +134,12 @@ static void block(DriftMod& p, std::vector<mpc::MidiEvent> ev = {})
 static void touchSeq(DriftMod& p, int fx, int fy, std::initializer_list<std::pair<float, float>> pts)
 {
     for (auto& q : pts) { p.setNormalised(up(fx), q.first); p.setNormalised(up(fy), q.second); ticks(p, 1); }
+}
+
+// the same for a touch pad given by its parameter index (the MATRIX picker)
+static void touchAbs(DriftMod& p, int ix, int iy, std::initializer_list<std::pair<float, float>> pts)
+{
+    for (auto& q : pts) { p.setNormalised(ix, q.first); p.setNormalised(iy, q.second); ticks(p, 1); }
 }
 
 static void blockT(DriftMod& p, bool playing, double ppq)
@@ -250,9 +257,6 @@ int main()
 
     // ---- mirrors: the LFO page edits the selected LFO ----
     p.set(up(uLSel), 2); ticks(p, 1);
-    p.setNormalised(up(uMLAmt1), 0.75f); ticks(p, 1);
-    CHECK(near(p.get(lp(2, lAmt1)), 50.0), "mirror AMOUNT 1 -> L3 Amt 1");
-    CHECK(near(p.get(lp(0, lAmt1)), 0.0), "L1 untouched");
     p.set(up(uMShape), mshape::kLorenz); ticks(p, 1);
     CHECK(p.getInt(lp(2, lShape)) == mshape::kLorenz, "mirror SHAPE -> L3 Shape");
     CHECK(near(p.getNormalised(up(uMSP)), 0.53, 1e-3), "SHAPE PARAM mirror shows Lorenz's value (53 %)");
@@ -278,16 +282,15 @@ int main()
     p.set(up(uMSync), 1); ticks(p, 1);
     p.set(up(uMShape), mshape::kLorenz); ticks(p, 1);
     // automation of the real parameter moves the mirror
-    p.set(lp(2, lAmt2), -40); ticks(p, 1);
-    CHECK(near(p.get(up(uMLAmt2)), -40.0), "real L3 Amt 2 -> mirror");
-    // selection change shows the other LFO
+    p.set(lp(2, lPhase), 45); ticks(p, 1);
+    CHECK(near(p.get(up(uMPhase)), 45.0), "real L3 Phase -> mirror");
     p.set(up(uLSel), 0); ticks(p, 1);
-    CHECK(near(p.get(up(uMLAmt1)), 0.0), "LFO 1 shown");
+    CHECK(near(p.get(up(uMPhase)), 0.0), "LFO 1 shown");
 
     // ---- ASSIGN: POPULATE, browse, pick a plugin parameter ----
     p.set(up(uLSel), 2); ticks(p, 1);
-    p.set(up(uLAssign1), 1); ticks(p, 1);
-    CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "ASSIGN L3 SLOT 1", "panel opens with title");
+    openRow(p, 0);
+    CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MOD 1 TARGET", "(5) the TARGET cell opens the panel: MOD 1 TARGET");
     CHECK(p.trRowText_[0] == "touch POPULATE", "TRACK list asks for POPULATE");
     CHECK(!p.getBool(up(uCentreOn)), "no target: CENTRE hidden (user 2026-12-10)");
     p.set(up(uAsPopulate), 1); ticks(p, 2);
@@ -317,7 +320,7 @@ int main()
         CHECK(!p.getBool(kSrOpen) && p.srText_ == "ST" && p.prRowText_[1] == "Max Steps", "search: DONE closes the keyboard and keeps the filter");
         p.set(up(uAsOpen), 0); ticks(p, 1);   // X
         CHECK(p.srText_.empty() && p.getBool(kSrEmpty) && !p.getBool(kSrOpen), "search: X forgets the text");
-        p.set(up(uLAssign1), 1); ticks(p, 1);
+        openRow(p, 0);
         CHECK(p.getBool(up(uAsOpen)) && p.prRowText_[2] == "Max Steps", "search: the panel opens again with the whole list");
     }
     // tap PARAM row 2 (Max Steps): y from the top of the pad
@@ -325,12 +328,19 @@ int main()
     auto rowY = [&](int r) { return 1.0f - (r * flist::kPitch + 20) / H; };
     g_vals[{1, 256, 4097}] = 0.3f;
     touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
-    DriftMod::Slot s = p.slotOf((kEnv + 2) * 2 + 0);
-    CHECK(s.t.track == 1 && s.t.inst == 256 && s.t.id == 4097, "slot L3/1 -> 1 plug 4097");
+    DriftMod::Slot s = p.slotOf(0);
+    CHECK(s.t.track == 1 && s.t.inst == 256 && s.t.id == 4097, "(5) row 1 -> 1 plug 4097");
     CHECK(near(s.centre, 0.3), "centre captured from the target");
-    CHECK(s.line1 == "1 percSeq" && s.line2 == "Max Steps", "slot text lines");
-    CHECK(p.lSlotText_[0] == "1 percSeq Max Steps" && p.lSlotText_[1] == "", "LFO page slot text: one line (user 2026-12-12)");
+    CHECK(s.line1 == "1 percSeq" && s.line2 == "Max Steps", "row target text lines");
     CHECK(p.getBool(up(uCentreOn)), "a target: CENTRE shown");
+    ticks(p, 1);
+    CHECK(p.mxL1_[0] == "1 percSeq" && p.mxL2_[0] == "Max Steps" && p.getBool(mxr(0, rTgtOn)), "(4) the TARGET cell shows the two lines");
+    p.set(up(uAsOpen), 0); ticks(p, 1);
+    p.set(mxr(0, rSrc), 1 + kEnv + 2); p.set(mxr(0, rAmt), 50); ticks(p, 1);   // SOURCE LFO 3 (0 None, MSEG 1-8, ENV 1-4, LFO 1-4)
+    CHECK(p.slotOf(0).c.src == 1 + kEnv + 2 && near(p.slotOf(0).c.amt, 0.5), "(4) the mirrors write row 1");
+    ticks(p, 1);
+    CHECK(p.mxLineText_[0] == "1 Max Steps", "(7) the LFO page's MATRIX line: '1 Max Steps'");
+    CHECK(p.mxLineText_[1] == "no rows", "(7) a modulator without rows: 'no rows'");
     // ---- sends: the LFO moves the target around the centre ----
     p.set(lp(2, lGate), 2);   // ALWAYS
     p.set(lp(2, lOnset), 0);
@@ -338,42 +348,41 @@ int main()
     g_sets.clear();
     for (int k = 0; k < 4; ++k) block(p);
     ticks(p, 1);
-    CHECK(!g_sets.empty() && near(g_sets.back().v, 0.3 + 0.5 * 0.5, 0.02), "square +1 at 50 % -> centre + 0.25 (BIPOLAR: 100 % = half the range)");
+    CHECK(!g_sets.empty() && near(g_sets.back().v, 0.3 + 0.5, 0.02), "(3) BIPOLAR square at +1 enters as 1; AMT 50 -> centre + 0.5");
     const size_t n0 = g_sets.size();
     ticks(p, 3);
     CHECK(g_sets.size() == n0, "no send while the value stays the same");
     // ---- a second slot on the same target shares the centre ----
     p.set(up(uAsOpen), 0); ticks(p, 1);
-    p.set(up(uESel), 0); ticks(p, 1);
-    p.set(up(uEAssign1), 1); ticks(p, 1);
+    openRow(p, 1);
     touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
-    CHECK(near(p.slotOf(envOfE(0) * 2).centre, 0.3), "shared target takes the existing centre");
+    CHECK(near(p.slotOf(1).centre, 0.3), "shared target takes the existing centre");
     p.setNormalised(up(uAsCentre), 0.6f); ticks(p, 1);
-    CHECK(near(p.slotOf(envOfE(0) * 2).centre, 0.6) && near(p.slotOf((kEnv + 2) * 2).centre, 0.6), "CENTRE changes all slots of the target");
+    CHECK(near(p.slotOf(1).centre, 0.6) && near(p.slotOf(0).centre, 0.6), "CENTRE changes all rows of the target");
     CHECK(p.centreText_ == "D0.60", "CENTRE shows the target's own value text");
-    // ---- CENTRE faders in the SLOT fields (user 2026-12-12) ----
-    ticks(p, 1);
-    CHECK(near(p.slotOf(envOfE(0) * 2).centre, 0.6), "a newly shown target keeps its centre (the fader's old value is no touch)");
-    CHECK(p.getBool(up(uECtrOn0)) && near(p.getNormalised(up(uECtr0)), 0.6), "the E slot 1 fader follows a centre changed elsewhere");
-    CHECK(!p.getBool(up(uECtrOn0 + 1)), "the E slot 2 fader is hidden without a target");
-    p.setNormalised(up(uECtr0), 0.25f); ticks(p, 1);
-    CHECK(near(p.slotOf(envOfE(0) * 2).centre, 0.25) && near(p.slotOf((kEnv + 2) * 2).centre, 0.25), "a touch on the fader sets the centre of every slot on the target");
-    CHECK(near(p.getNormalised(up(uLCtr0)), 0.25), "the LFO page fader of the same target follows");
-    auto band = [&](int lo, int hi) { return p.getInt(up(uEBand0)) == lo && p.getInt(up(uEBand0 + 1)) == hi; };
-    p.set(ep(envOfE(0), eBipolar), 0); p.set(ep(envOfE(0), eAmt1), 40); ticks(p, 1);
-    CHECK(band(40, 104), "band UNIPOLAR +40 %: centre 0.25 to 0.65");
-    p.set(ep(envOfE(0), eAmt1), -40); ticks(p, 1);
-    CHECK(band(0, 40), "band UNIPOLAR -40 %: clipped at 0, up to the centre");
-    p.set(ep(envOfE(0), eBipolar), 1); p.set(ep(envOfE(0), eAmt1), 10); ticks(p, 1);
-    CHECK(band(32, 48), "band BIPOLAR 10 %: centre +- 0.05 (half the range per 100 %)");
-    p.setNormalised(up(uECtr0), 0.9f); p.set(ep(envOfE(0), eAmt1), 40); ticks(p, 1);
-    CHECK(band(112, 160), "band BIPOLAR 40 % at centre 0.9: 0.7 to 1 (clipped)");
-    p.set(ep(envOfE(0), eAmt1), 0); p.setNormalised(up(uECtr0), 0.6f); ticks(p, 1);
+    // ---- (2) two rows on one target add up; the sum is clamped (user 2026-12-17: the MPC's maths) ----
+    {
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        p.set(mxr(1, rSrc), 1 + kEnv + 2); p.set(mxr(1, rAmt), 30); ticks(p, 1);   // row 2: LFO 3 too, AMT 30
+        g_sets.clear();
+        for (int k = 0; k < 4; ++k) block(p);
+        ticks(p, 1);
+        // the square LFO alternates: the expected value from its output now (0..1 as a source)
+        auto xNow = [&]() { return dmx::srcValue(p.out_[kEnv + 2].load(), true); };
+        auto clamp01 = [](double v) { return v < 0 ? 0.0 : (v > 1 ? 1.0 : v); };
+        CHECK(near(g_vals[{1, 256, 4097}], clamp01(0.6 + 0.5 * xNow() + 0.3 * xNow()), 0.02), "(2) two rows on one target add up (clamped)");
+        p.set(mxr(1, rAmt), -100); ticks(p, 1);
+        for (int k = 0; k < 4; ++k) block(p);
+        ticks(p, 1);
+        CHECK(near(g_vals[{1, 256, 4097}], clamp01(0.6 + 0.5 * xNow() - 1.0 * xNow()), 0.02) && near(g_vals[{1, 256, 4097}], 0.1, 0.02), "(2) AMT -100 on row 2 subtracts (LFO at +1: 0.1)");
+        p.set(mxr(1, rSrc), 0); ticks(p, 1);
+        openRow(p, 1);
+    }
     // [none] clears; when the last slot leaves, the centre is sent once
     touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});
-    CHECK(!p.slotOf(envOfE(0) * 2).t.on(), "[none] clears the slot");
+    CHECK(!p.slotOf(1).t.on(), "[none] clears the row's target");
     p.set(up(uAsOpen), 0); ticks(p, 1);
-    p.set(up(uLAssign1), 1); ticks(p, 1);
+    openRow(p, 0);
     g_sets.clear();
     touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});
     ticks(p, 1);
@@ -381,17 +390,13 @@ int main()
     for (auto& q : g_sets) if (q.track == 1 && q.id == 4097 && near(q.v, 0.6)) restored = true;
     CHECK(restored, "the target gets its centre back when its last slot is cleared");
 
-    // ---- panel open: row-4 AMOUNT 1 turns TRACK, AMOUNT 2 rests; the amounts keep their values ----
+    // ---- panel open: the row's Q-Links drive the panel (user 2026-12-17: 13 TRACK, 14 PARAM, 15 TARGET, 16 LAYER) ----
     {
-        const float a1 = p.getNormalised(lp(2, lAmt1)), c0 = p.getNormalised(up(uAsCentre));
+        const int src0 = p.slotOf(0).c.src;
         const int s0 = p.trL_.scroll;
-        CHECK(near(p.getNormalised(up(uMLAmt1)), 0.5) && near(p.getNormalised(up(uMLAmt2)), 0.5), "panel open: the row-4 knobs rest in the middle");
-        p.setNormalised(up(uMLAmt1), 0.51f); p.setNormalised(up(uMLAmt2), 0.6f);
-        p.set(up(uMPhase), 90); ticks(p, 1);
-        CHECK(near(p.getNormalised(lp(2, lAmt1)), a1), "AMOUNT 1 unchanged while the panel is open");
-        CHECK(p.trL_.scroll == s0 + 1 || p.trL_.maxScroll() == 0, "AMOUNT 1 knob scrolls TRACK");
-        CHECK(near(p.getNormalised(up(uAsCentre)), c0), "AMOUNT 2 knob rests: CENTRE is a fader on the page (user 2026-12-12)");
-        CHECK(near(p.get(lp(2, lPhase)), 90), "a page knob in the same tick still works");
+        p.setNormalised(mxr(0, rSrc), p.getNormalised(mxr(0, rSrc)) + 1.0f / 16); ticks(p, 1);
+        CHECK(p.slotOf(0).c.src == src0 && p.getInt(mxr(0, rSrc)) == src0, "panel open: Q-Link 13 leaves the row's SOURCE alone");
+        CHECK(p.trL_.scroll == s0 + 1 || p.trL_.maxScroll() == 0, "panel open: Q-Link 13 scrolls TRACK");
     }
     // ---- drum: TARGET = pad, PARAM = pad parameters ----
     touchSeq(p, uTrTX, uTrTY, {{0.5f, 1.0f - (1 * flist::kPitch + 20) / flist::padHeight(kTrRows)}, {0.0f, 0.0f}});
@@ -405,29 +410,29 @@ int main()
     p.set(up(uAsLearn), 1); ticks(p, 10);
     g_wTr = 3; g_wIn = 0; g_wId = 2002; g_pollReady = 1;   // noise in the first 0.3 s: ignored
     ticks(p, 10);
-    CHECK(!p.slotOf((kEnv + 2) * 2).t.on(), "LEARN ignores a change in the first 0.3 s");
+    CHECK(!p.slotOf(0).t.on(), "LEARN ignores a change in the first 0.3 s");
     std::this_thread::sleep_for(std::chrono::milliseconds(320));
     g_pollReady = 1;
     ticks(p, 10);
-    CHECK(!p.slotOf((kEnv + 2) * 2).t.on(), "the same parameter stays ignored");
+    CHECK(!p.slotOf(0).t.on(), "the same parameter stays ignored");
     g_wTr = 3; g_wIn = 0; g_wId = 1100; g_pollReady = 1;
     ticks(p, 10);
     // 1100 is not a layer parameter: a Keygroup target
-    CHECK(p.slotOf((kEnv + 2) * 2).t.id == 1100 && p.slotOf((kEnv + 2) * 2).t.track == 3, "LEARN assigns keygroup KG 1 Filter Cutoff");
+    CHECK(p.slotOf(0).t.id == 1100 && p.slotOf(0).t.track == 3, "LEARN assigns keygroup KG 1 Filter Cutoff");
     p.set(up(uAsLearn), 1); ticks(p, 10);
     std::this_thread::sleep_for(std::chrono::milliseconds(320));
     g_wTr = 3; g_wIn = 0; g_wId = 2003; g_pollReady = 1;
     ticks(p, 10);
-    CHECK(p.slotOf((kEnv + 2) * 2).t.id == 2003, "LEARN a layer parameter (Layer 4 Level)");
+    CHECK(p.slotOf(0).t.id == 2003, "LEARN a layer parameter (Layer 4 Level)");
     // LAYER (user 2026-12-16): TARGET shows the keygroup, LAYER the layer
     CHECK(p.getInt(up(uAsTarget)) == 0 && p.targetKnobText_ == "KG 1" && p.getInt(kAsLayer) == 4 && p.layerText_ == "Layer 4",
           "LEARN: TARGET shows KG 1, LAYER shows Layer 4");
-    CHECK(p.slotOf((kEnv + 2) * 2).line2 == "L4 Level", "LEARN: the slot text names the layer (L4 Level)");
+    CHECK(p.slotOf(0).line2 == "L4 Level", "LEARN: the slot text names the layer (L4 Level)");
     CHECK(p.getBool(kLayerOn), "LAYER shown on a keygroup");
     g_sets.clear();
     p.set(kAsLayer, 9); ticks(p, 1);
-    CHECK((p.slotOf((kEnv + 2) * 2).t.id & DriftMod::kAllLayers) != 0, "LAYER All Layers");
-    CHECK(p.slotOf((kEnv + 2) * 2).line2 == "All Layers Level", "All Layers name");
+    CHECK((p.slotOf(0).t.id & DriftMod::kAllLayers) != 0, "LAYER All Layers");
+    CHECK(p.slotOf(0).line2 == "All Layers Level", "All Layers name");
     for (int k = 0; k < 4; ++k) block(p);
     ticks(p, 1);
     int layers = 0;
@@ -436,7 +441,7 @@ int main()
     CHECK(near(g_vals[{3, 0, 2003}], g_vals[{3, 0, 2000}]), "layer 4 keeps the All Layers value");
     if (layers != 8) for (auto& q : g_sets) std::printf("  set %d %d %d %.3f\n", q.track, q.inst, q.id, q.v);
     p.set(kAsLayer, 2); ticks(p, 1);
-    CHECK(p.slotOf((kEnv + 2) * 2).t.id == 2001 && p.slotOf((kEnv + 2) * 2).line2 == "L2 Level", "LAYER Layer 2");
+    CHECK(p.slotOf(0).t.id == 2001 && p.slotOf(0).line2 == "L2 Level", "LAYER Layer 2");
     p.set(up(uAsTarget), 128); ticks(p, 1);
     CHECK(!p.getBool(kLayerOn) && p.targetKnobText_ == "Prog", "TARGET Prog: LAYER hidden");
     p.set(up(uAsTarget), 0); ticks(p, 1);
@@ -474,7 +479,8 @@ int main()
     q.testSetBridge(&g_api);
     q.loadExtraState(st.data(), st.size());
     q.ctlTick(1);
-    CHECK(q.slotOf((kEnv + 2) * 2).t.id == 2001 && q.slotOf((kEnv + 2) * 2).line2 == "L2 Level", "state: slot restored");
+    CHECK(q.slotOf(0).t.id == 2001 && q.slotOf(0).line2 == "L2 Level", "state: row target restored");
+    CHECK(q.slotOf(0).c.src == 1 + kEnv + 2 && near(q.slotOf(0).c.amt, 0.5), "(6) state: the row settings restored");
     CHECK(q.envStore_[envOfE(3)].n == 2, "state: envelope points restored");
 
     // ---- keygroup layers without POPULATE (a loaded project): All Layers sends 8 different ids ----
@@ -483,7 +489,8 @@ int main()
         r.testSetBridge(&g_api);
         r.loadExtraState(st.data(), st.size());
         r.ctlTick(1);
-        { std::lock_guard<std::mutex> l(r.slotM_); r.slots_[(kEnv + 2) * 2].t.id = 2001 | DriftMod::kAllLayers; }
+        { std::lock_guard<std::mutex> l(r.slotM_); r.slots_[0].t.id = 2001 | DriftMod::kAllLayers; }
+        r.rowsChanged();
         g_sets.clear();
         r.ctlTick(2);
         std::vector<int> ids;
@@ -491,23 +498,44 @@ int main()
         std::sort(ids.begin(), ids.end());
         CHECK(ids.size() == 8 && std::unique(ids.begin(), ids.end()) == ids.end(), "All Layers after a project load: 8 different layers");
     }
-    // ---- row 4 at the end of the AMOUNT range still turns TRACK; AMOUNT 2 rests ----
+    // ---- (4) pages: page 2 shows rows 5-8; edits land in its rows; page 1 again shows row 1 ----
     {
-        p.set(up(uLSel), 2); ticks(p, 1);
-        p.set(up(uMLAmt1), 100); p.set(up(uMLAmt2), 100); ticks(p, 1);
-        p.set(up(uLAssign2), 1); ticks(p, 1);
-        const float c0 = p.getNormalised(up(uAsCentre));
-        p.trL_.scroll = 0;
-        p.setNormalised(up(uMLAmt1), p.getNormalised(up(uMLAmt1)) + 0.01f);
-        p.setNormalised(up(uMLAmt2), p.getNormalised(up(uMLAmt2)) + 0.05f);
-        ticks(p, 1);
-        CHECK(near(p.getNormalised(up(uAsCentre)), c0), "AMOUNT 2 at +100 %: the knob rests, CENTRE unchanged");
-        const float c1 = p.getNormalised(up(uAsCentre));
-        p.setNormalised(up(uMLAmt2), p.getNormalised(up(uMLAmt2)) + 0.05f); ticks(p, 1);
-        CHECK(near(p.getNormalised(up(uAsCentre)), c1), "a second turn up: CENTRE still unchanged");
-        CHECK(near(p.get(lp(2, lAmt1)), 100) && near(p.get(lp(2, lAmt2)), 100), "the amounts keep +100 %");
         p.set(up(uAsOpen), 0); ticks(p, 1);
-        CHECK(near(p.get(up(uMLAmt1)), 100) && near(p.get(up(uMLAmt2)), 100), "closed: the AMOUNT knobs show the amounts again");
+        p.set(mx(mxPage), 1); ticks(p, 1);
+        CHECK(p.getInt(mxr(0, rSrc)) == p.slotOf(4).c.src && p.getInt(mxr(0, rAmt)) == 100, "(4) page 2: the first shown row is row 5 (defaults)");
+        p.set(mxr(2, rMin), 25); p.set(mxr(2, rShp), dmx::kSine); ticks(p, 1);
+        CHECK(near(p.slotOf(6).c.mn, 0.25) && p.slotOf(6).c.shp == dmx::kSine && near(p.slotOf(2).c.mn, 0.0), "(4) an edit on page 2 row 3 lands in row 7");
+        p.set(mx(mxPage), 0); ticks(p, 1);
+        CHECK(p.getInt(mxr(0, rSrc)) == p.slotOf(0).c.src && p.getInt(mxr(0, rAmt)) == (int)std::lround(p.slotOf(0).c.amt * 100), "(4) page 1 again: row 1's values");
+    }
+    // ---- (5) Q-Link 15 steps the row's target through its PARAM list; (4) the pickers ----
+    {
+        DriftMod t;
+        t.testSetBridge(&g_api);
+        ticks(t, 2);
+        openRow(t, 0);
+        t.set(up(uAsPopulate), 1); ticks(t, 2);
+        t.set(up(uAsOpen), 0); ticks(t, 1);
+        t.asRow_ = 0;
+        t.assign({1, 256, 4096}, "1 percSeq", "Swing");
+        ticks(t, 1);
+        t.setNormalised(mxr(0, rTgtStep), 0.6f); ticks(t, 1);
+        CHECK(t.slotOf(0).t.id == 4097 && t.slotOf(0).line2 == "Max Steps" && near(t.getNormalised(mxr(0, rTgtStep)), 0.5), "(5) Q-Link 15 up: the next parameter (Max Steps), the knob rests");
+        t.setNormalised(mxr(0, rTgtStep), 0.4f); ticks(t, 1);
+        CHECK(t.slotOf(0).t.id == 4096, "(5) Q-Link 15 down: back to Swing");
+        t.set(mxr(0, rOpenSrc), 1); ticks(t, 1);
+        CHECK(t.getInt(mx(mxPkOpen)) == 1 && t.pkTitle_ == "MOD 1 SOURCE" && t.pkRowText_[1] == "MSEGs" && t.getBool(mx(mxPkArrow0 + 1)) && t.getBool(mx(mxPkTick0)),
+              "(4) SOURCE picker: MOD 1 SOURCE, groups with arrows, the tick on None");
+        const float PH = flist::padHeight(kMxPkRows, kMxPkPitch);
+        auto pkY = [&](int r) { return 1.0f - (r * kMxPkPitch + 20) / PH; };
+        touchAbs(t, mx(mxPkTX), mx(mxPkTY), {{0.5f, pkY(3)}, {0.0f, 0.0f}});   // LFOs
+        CHECK(t.pkTitle_ == "LFOS" && t.getBool(mx(mxPkBackOn)) && t.pkRowText_[1] == "LFO 2", "(4) the LFOs group, a back arrow");
+        touchAbs(t, mx(mxPkTX), mx(mxPkTY), {{0.5f, pkY(1)}, {0.0f, 0.0f}});   // LFO 2
+        CHECK(t.slotOf(0).c.src == 1 + kEnv + 1 && t.getInt(mx(mxPkOpen)) == 0, "(4) a pick sets SOURCE = LFO 2 and closes the picker");
+        t.set(mxr(0, rOpenShp), 1); ticks(t, 1);
+        CHECK(t.pkRowText_[5] == "Square Root" && t.pkRowText_[0] == "Linear", "(4) SHAPER picker: 6 rows from Linear");
+        touchAbs(t, mx(mxPkTX), mx(mxPkTY), {{0.5f, pkY(4)}, {0.0f, 0.0f}});   // Inv Cubic
+        CHECK(t.slotOf(0).c.shp == dmx::kInvCubic, "(4) SHAPER picker: Inv Cubic");
     }
     // ---- RUN / GATE mirrors (user 2026-12-12): follow the selected LFO / envelope and write its setting ----
     {

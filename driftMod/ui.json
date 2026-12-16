@@ -24,17 +24,9 @@
           "widget": "knob"
         },
         "empty",
-        {
-          "param": "E Amount 1",
-          "widget": "knob",
-          "polarity": "bipolar"
-        },
         "empty",
-        {
-          "param": "E Amount 2",
-          "widget": "knob",
-          "polarity": "bipolar"
-        }
+        "empty",
+        "empty"
       ]
     },
     {
@@ -69,17 +61,9 @@
         "empty",
         "empty",
         "empty",
-        {
-          "param": "Amount 1",
-          "widget": "knob",
-          "polarity": "bipolar"
-        },
         "empty",
-        {
-          "param": "Amount 2",
-          "widget": "knob",
-          "polarity": "bipolar"
-        }
+        "empty",
+        "empty"
       ]
     },
     {
@@ -125,7 +109,7 @@
       ]
     },
     {
-      "name": "OVERVIEW",
+      "name": "MATRIX",
       "controls": [
         "empty",
         "empty",

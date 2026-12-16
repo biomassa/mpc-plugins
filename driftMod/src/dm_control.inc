@@ -11,6 +11,7 @@ public:
         dme::Target t;
         float centre = 0.5f;
         std::string line1 = "-", line2;   // the target as text: "2 percSeq" / "Max Steps"
+        dmx::RowCfg c;                    // the MATRIX row settings (user 2026-12-16/17; dm_matrix.h)
     };
     static double nowMs()
     {
@@ -106,6 +107,7 @@ private:
         }
         publishEnvs();
         for (float& v : lastVal_) v = -1.0f;
+        rowsChanged();
         // SESSIONS: the project's sessions, or (an older project) session 1 = its settings, 2-32 default
         {
             std::lock_guard<std::mutex> l(sesM_);
@@ -163,21 +165,19 @@ private:
         echoNorm(up(uMSP), sl >= 0 ? getNormalised(lp(i, lSP0 + sl)) : 0.0f);
         textNotify(up(uMSPName));
         static const int pairs[][2] = {{uMPhase, lPhase}, {uMGate, lGate}, {uMRestart, lRestart}, {uMReset, lReset}, {uMVel, lVel},
-                                       {uMOnset, lOnset}, {uMRelease, lRelease}, {uMLAmt1, lAmt1}, {uMLAmt2, lAmt2}, {uMLBipolar, lBipolar}};
+                                       {uMOnset, lOnset}, {uMRelease, lRelease}, {uMLBipolar, lBipolar}};
         for (auto& p : pairs) echoNorm(up(p[0]), getNormalised(lp(i, p[1])));
         for (int f = 0; f < kLS; ++f) lastSeen_[lp(i, f)] = getNormalised(lp(i, f));
-        if (getBool(up(uAsOpen))) parkRow4();
     }
     void mirrorsFromEnv(const EnvUi& u, int i)
     {
         const bool sync = getBool(ep(i, eSync));
         echo(up(u.sync), sync ? 1.0f : 0.0f);
         echoNorm(up(u.time), sync ? (float)getInt(ep(i, eDiv)) / (mshape::kDivs - 1) : getNormalised(ep(i, eTime)));
-        const int pairs[][2] = {{u.mode, eMode}, {u.sus, eSus}, {u.bip, eBipolar}, {u.vel, eVel}, {u.amt1, eAmt1}, {u.amt2, eAmt2}};
+        const int pairs[][2] = {{u.mode, eMode}, {u.sus, eSus}, {u.bip, eBipolar}, {u.vel, eVel}};
         for (auto& p : pairs) echoNorm(up(p[0]), getNormalised(ep(i, p[1])));
         for (int f = 0; f < kES; ++f) lastSeen_[ep(i, f)] = getNormalised(ep(i, f));
         if (u.env) pointsToMirrors(i);
-        if (getBool(up(uAsOpen))) parkRow4();
     }
     void allMirrors() { mirrorsFromLfo(lsel()); mirrorsFromEnv(kEnvUi, esel()); mirrorsFromEnv(kMsUi, msel()); }
     void pointsToMirrors(int i)
@@ -199,15 +199,6 @@ private:
     // ===== UI pass ==================================================================================================
     void uiPass()
     {
-        // OVERVIEW: a touch on a modulator selects it on its page
-        if (changed(up(uOvPick)) && getInt(up(uOvPick)) > 0)
-        {
-            const int m = getInt(up(uOvPick)) - 1;
-            echo(up(uOvPick), 0);
-            if (m < kM) echo(up(uMSel), (float)m);
-            else if (m < kEnv) echo(up(uESel), (float)(m - kM));
-            else echo(up(uLSel), (float)(m - kEnv));
-        }
         const int li = lsel(), ei = esel(), mi = msel();
         if (li != shownL_) { shownL_ = li; mirrorsFromLfo(li); picDirty_ = slotTextDirty_ = true; lastSeen_[up(uLSel)] = getNormalised(up(uLSel)); }
         if (ei != shownE_) { shownE_ = ei; mirrorsFromEnv(kEnvUi, ei); canvasDirty_ = slotTextDirty_ = true; lastSeen_[up(uESel)] = getNormalised(up(uESel)); }
@@ -215,24 +206,14 @@ private:
         lfoMirrorPass(li);
         envMirrorPass(kEnvUi, ei);
         envMirrorPass(kMsUi, mi);
-        centrePass(li, ei, mi);
         runGatePass(li, ei, mi);
         sessionPass();
-        // ASSIGN buttons: LFO, ENV, MSEG page, slot 1 / 2
-        const int btn[6] = {uLAssign1, uLAssign2, uEAssign1, uEAssign2, uSAssign1, uSAssign2};
-        const int mod[3] = {modOfL(li), ei, mi};
-        for (int b = 0; b < 6; ++b)
-            if (changed(up(btn[b])) && getBool(up(btn[b])))
-            {
-                echo(up(btn[b]), 0);
-                openPanel(mod[b / 2], b % 2);
-            }
-        if (changed(up(uAsOpen)) && !getBool(up(uAsOpen)))   // closed: LEARN off, the AMOUNT knobs show the amounts again
+        mxPass();   // the MATRIX page (user 2026-12-16/17; dm_matrix_ui.inc)
+        if (changed(up(uAsOpen)) && !getBool(up(uAsOpen)))   // closed: LEARN off, the row's Q-Links are its own again
         {
             searchReset();   // X forgets the search (user 2026-12-16)
             learnArmed_ = false;
             echo(up(uAsLearn), 0);
-            allMirrors();
         }
         if (getBool(up(uAsOpen))) panelPass();
         // SETUP LEARN: starts at E1
@@ -731,18 +712,18 @@ private:
     struct PrEntry { int inst = -1, id = -1; std::string name; };
     std::vector<PrEntry> prEntries_;           // the PARAM list without [none]
     bool listsDirty_ = true;
-    int slotIndex() const { return asMod_ * dme::kSlots + asSlot_; }
+    int asRow_ = 0;   // the row the panel edits (0-31)
+    int slotIndex() const { return asRow_; }
 
-    void openPanel(int m, int k)
+    void openPanel(int row)
     {
-        asMod_ = m; asSlot_ = k;
-        setText(titleText_, "ASSIGN " + modName(m) + " SLOT " + std::to_string(k + 1), up(uAsTitle));
+        asRow_ = std::max(0, std::min(kSlotsAll - 1, row));
+        setText(titleText_, "MOD " + std::to_string(asRow_ + 1) + " TARGET", up(uAsTitle));   // as the MPC (user 2026-12-17)
         const Slot s = slotOf(slotIndex());
         if (s.t.on()) brTrack_ = s.t.track;
         learnArmed_ = false;
         echo(up(uAsLearn), 0);
         echo(up(uAsOpen), 1);
-        parkRow4();
         targetFromSlot();
         centreShow();
         listsDirty_ = true;
@@ -839,6 +820,7 @@ private:
                 const dme::Target t = slots_[slotIndex()].t;
                 if (t.on()) for (Slot& s : slots_) if (s.t.same(t)) s.centre = c;
             }
+            rowsChanged();
             centreText();
         }
     }
@@ -904,7 +886,7 @@ private:
             }
         }
         lastVal_[slotIndex()] = -1.0f;
-        slotTextDirty_ = true;
+        rowsChanged();
         listsDirty_ = true;
         centreShow();
     }
@@ -1210,43 +1192,64 @@ private:
         if (t.id & kAllLayers) { for (int n = 1; n <= 8; ++n) pb_->set(t.track, t.inst, layerId(t.id, n), v); }
         else pb_->set(t.track, t.inst, t.id, v);
     }
-    void sendPass()
+    // the rows in a compact form for the 10 ms pass, rebuilt when a row changed (rowsGen_): no locks, no strings, no
+    // allocation per tick. lead[j]: the first row on the same target (its value is sent); next[j]: the next one on it.
+    struct RowRt { dme::Target t; float centre = 0.5f; dmx::RowCfg c; int8_t lead = -1, next = -1; };
+    std::array<RowRt, kSlotsAll> rt_;
+    unsigned rtGen_ = 0;
+    void rebuildRt()
     {
-        std::array<Slot, kSlotsAll> sl;
-        std::vector<std::pair<dme::Target, float>> rest;
         {
             std::lock_guard<std::mutex> l(slotM_);
-            sl = slots_;
-            rest.swap(restore_);
+            for (int j = 0; j < kSlotsAll; ++j) { rt_[(size_t)j].t = slots_[(size_t)j].t; rt_[(size_t)j].centre = slots_[(size_t)j].centre; rt_[(size_t)j].c = slots_[(size_t)j].c; }
         }
-        dme::Target t[kSlotsAll];
-        float amt[kSlotsAll], centre[kSlotsAll], out[kMods], vals[kSlotsAll];
+        for (int j = 0; j < kSlotsAll; ++j) { rt_[(size_t)j].lead = -1; rt_[(size_t)j].next = -1; }
         for (int j = 0; j < kSlotsAll; ++j)
         {
-            t[j] = sl[j].t; centre[j] = sl[j].centre;
-            const int m = j / dme::kSlots, k = j % dme::kSlots;
-            const int idx = m < kEnv ? ep(m, k ? eAmt2 : eAmt1) : lp(m - kEnv, k ? lAmt2 : lAmt1);
-            // Amount 100 % (user 2026-12-13, as driftLoop): a UNIPOLAR modulator (0..+1) moves the target over its full
-            // range; a BIPOLAR one (-1..+1) over half the range each way (the full range around the centre)
-            const bool bip = m < kEnv ? getBool(ep(m, eBipolar)) : getBool(lp(m - kEnv, lBipolar));
-            amt[j] = get(idx) / 100.0f * (bip ? 0.5f : 1.0f);
+            RowRt& r = rt_[(size_t)j];
+            if (!r.t.on() || r.lead >= 0) continue;
+            r.lead = (int8_t)j;
+            int last = j;
+            for (int k = j + 1; k < kSlotsAll; ++k)
+                if (rt_[(size_t)k].t.on() && rt_[(size_t)k].t.same(r.t)) { rt_[(size_t)k].lead = (int8_t)j; rt_[(size_t)last].next = (int8_t)k; last = k; }
         }
-        for (int m = 0; m < kMods; ++m) out[m] = out_[m].load(std::memory_order_relaxed);
-        dme::mix(t, out, amt, centre, vals);
-        // first: a target without slots gets its centre once (not when an All Layers slot still covers it)
+        rtGen_ = rowsGen_;
+    }
+    void sendPass()
+    {
+        if (rtGen_ != rowsGen_) rebuildRt();
+        std::vector<std::pair<dme::Target, float>> rest;
+        { std::lock_guard<std::mutex> l(slotM_); if (!restore_.empty()) rest.swap(restore_); }
+        // the sources as 0..1 (a BIPOLAR modulator enters as 0..1, user 2026-12-17)
+        float x[kMods + 1];
+        x[0] = 0.0f;
+        for (int m = 0; m < kMods; ++m)
+        {
+            const bool bip = m < kEnv ? getBool(ep(m, eBipolar)) : getBool(lp(m - kEnv, lBipolar));
+            x[m + 1] = dmx::srcValue(out_[m].load(std::memory_order_relaxed), bip);
+        }
+        // first: a target without rows gets its centre once (not when an All Layers row still covers it)
         for (auto& r : rest)
         {
             bool used = false;
-            for (int j = 0; j < kSlotsAll; ++j) if (t[j].on() && covers(t[j], r.first)) used = true;
+            for (int j = 0; j < kSlotsAll; ++j) if (rt_[(size_t)j].t.on() && covers(rt_[(size_t)j].t, r.first)) used = true;
             if (!used) pbSend(r.first, r.second);
         }
         for (int j = 0; j < kSlotsAll; ++j)
         {
-            if (vals[j] < 0.0f) continue;
-            if (!lastKey_[j].same(t[j])) { lastKey_[j] = t[j]; lastVal_[j] = -1.0f; }
-            if (vals[j] == lastVal_[j]) continue;
-            pbSend(t[j], vals[j]);
-            lastVal_[j] = vals[j];
+            const RowRt& lead = rt_[(size_t)j];
+            if (lead.lead != j) continue;   // no target, or not the first row on it
+            float v = lead.centre;
+            for (int k = j; k >= 0; k = rt_[(size_t)k].next)
+            {
+                const dmx::RowCfg& c = rt_[(size_t)k].c;
+                if (c.src) v += dmx::rowOut(c, x[c.src], x[c.via]);
+            }
+            v = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+            if (!lastKey_[j].same(lead.t)) { lastKey_[j] = lead.t; lastVal_[j] = -1.0f; }
+            if (v == lastVal_[j]) continue;
+            pbSend(lead.t, v);
+            lastVal_[j] = v;
         }
     }
     // does slot target a write parameter r? (the same target, or an All Layers target of r's family)
@@ -1324,13 +1327,7 @@ private:
             const int mi = msel();   // the MSEG editor's playhead: the shown MSEG while it runs
             editor_.head(envRun_[mi].load(), envPh_[mi].load());
         }
-        // OVERVIEW: lit while an envelope or MSEG runs / an LFO gate is open (changes only)
-        for (int m = 0; m < kMods; ++m)
-        {
-            const bool on = m < kEnv ? envRun_[m].load() : lfoOpen_[m - kEnv].load();
-            setDisp(up(uOvLit0 + m), on ? 1.0f : 0.0f);
-        }
-        if (slotTextDirty_) slotTexts();
+        if (slotTextDirty_) { slotTextDirty_ = false; matrixLines(); }
     }
     std::atomic<float> tempoGuess_{120.0f};
     void slotTexts()

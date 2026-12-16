@@ -256,6 +256,8 @@ def panel(tag, head, lists):
     tl, tu = skin_ui.finger_list(f"{tag}tr", "TRACK", P["Track Row 1"], P["Track Sel 1"], P["Track X"], P["TBar X0"],
                                  tx + 15, y0 + 4, y0 + 50, 240, 4, none, bars, [op], head_px=28)
     kids.append(knob_entry(f"{tag}play", "Layer", 13, title="LAYER", vis=[f"IndexedEnabling/1/2/{prm('Layer On')}"]))
+    # CENTRE (the target's base value; it left the pages with the SLOT fields, user 2026-12-16: it stays in this panel)
+    kids.append(knob_entry(f"{tag}pctr", "Centre", 12, title="CENTRE", vis=[f"IndexedEnabling/1/2/{prm('Centre On')}"]))
     pl, pu = skin_ui.finger_list(f"{tag}pr", "PARAM", P["Param Row 1"], P["Param Sel 1"], P["Param X"], P["PBar X0"],
                                  px + 15, y0 + 4, y0 + 50, 545, 9, none, bars, [op], head_px=28)
     for e in kids:
@@ -348,7 +350,13 @@ def compact_def(head, name):
     cname = name + "C"
     if cname in DEFS:
         return cname
-    d = json.loads(json.dumps(block(head, name)))
+    if f'"key": "{name}"' in head:
+        d = json.loads(json.dumps(block(head, name)))
+    else:   # knobBi: ui.json has no bipolar knob since the MATRIX (2026-12-17); the unipolar one with the bipolar strip
+        d = json.loads(json.dumps(block(head, "knobUni")))
+        for e in d["componentsData"]:
+            if e["componentData"]["type"] == "Knob":
+                e["componentData"]["data"]["filmStrip"] = "knob_bi.png"
     for e in d["componentsData"]:
         cd, b = e["componentData"], e["bounds"]
         if cd["type"] == "Focus":
@@ -435,19 +443,240 @@ def mseg_page(head, t, lists):
     x += seg("msshape", "Ms Shape", ["JUMP", "LIN", "EXP", "LOG"], "SHAPE", ax[1], ROW_A, vis=[on])
     x += [knob_c(head, "mspos", "Position", "POSITION", ax[2], ROW_A, vis=[on]),
           knob_c(head, "msmark", "Mark", "MARK", ax[3], ROW_A, vis=[on])]
-    # row B: SLOT 1, AMOUNT 1, SLOT 2, AMOUNT 2
-    bx = [B_X + c * B_STEP for c in range(4)]
-    x += slot_field_c("mss1", 1, bx[0], ROW_B) + slot_field_c("mss2", 2, bx[2], ROW_B)
-    for c, n in ((1, 1), (3, 2)):
-        e = knob_c(head, f"msamt{n}", f"M Amount {n}", f"AMOUNT {n}", bx[c], ROW_B, comp="knobBi")
-        e["bounds"]["bounds"] = f"{bx[c]} {ROW_B} {B_W} {ROW_H}"
-        x.append(e)
-    x += panel("s", head, lists) + seen()
+    # row B: the MATRIX line (user 2026-12-17; the SLOT fields, AMOUNT 1 / 2 and the TARGET panel moved to MATRIX)
+    x += matrix_line("ms", "mxlinem", LIME, ROW_B + 20) + seen()
     skin_ui.add_to_tab(t, x)
     g = 2   # frame margin: the cells are 4 px apart
     t["qlinkBoundsData"] = [f"{ax[0] - g} {ROW_A - g} {ax[3] + A_W + 2 * g - ax[0]} {ROW_H + 2 * g}",   # bank 1: cells 1-4 of row A
-                            f"{ax[4] - g} {ROW_A - g} {ax[5] + A_W + 2 * g - ax[4]} {ROW_H + 2 * g}",   # bank 2: VEL, RUN
-                            f"{bx[0] - g} {ROW_B - g} {bx[3] + B_W + 2 * g - bx[0]} {ROW_H + 2 * g - 1}"]   # bank 3: the slots row (ends at the hidden labels, y 616)
+                            f"{ax[4] - g} {ROW_A - g} {ax[5] + A_W + 2 * g - ax[4]} {ROW_H + 2 * g}"]   # bank 2: VEL, RUN
+
+
+# ---- MATRIX (user 2026-12-16/17): a copy of the MPC's Track Edit > MOD MATRIX page (measured on the MPC One G2, MPC OS
+# 3.11; notes/mpc-plugins/mockups/modmatrix/mpc-reference), moved up by 110 px into the plugin's page area ----
+MX_RED, MX_FOCUS = (0xd3, 0x11, 0x45), "ffe81f40"
+MX_ROW_Y, MX_ROW_H, MX_ROW_P = 160, 112, 116
+MX_TAB_Y, MX_TAB_H = 8, 68
+# (header, cell x0, cell x1, light box x0 or None (a knob cell), kind); the boxes as measured
+MX_COLS = [("SOURCE", 8, 168, 8, "src"), ("AMT", 170, 299, None, "amt"), ("TARGET", 301, 460, 301, "tgt"),
+           ("DIR", 462, 534, 471, "dir"), ("MIN", 536, 608, 545, "min"), ("MAX", 610, 682, 619, "max"),
+           ("VIA SOURCE", 684, 852, 693, "via"), ("AMT", 854, 981, None, "vamt"), ("SHAPER", 983, 1142, 983, "shp"),
+           ("AMT", 1144, 1271, None, "samt")]
+MX_KNOB = 64
+# font heights: the plugin's labels draw at about 2/3 of the MPC's own text at the same height (measured 2026-12-17:
+# "None" 11 px high at 26 against the MPC's 17 px), so these are scaled to look as the MPC's page
+MX_VAL_PX, MX_HDR_PX, MX_L1_PX, MX_L2_PX, MX_PKT_PX, MX_PKR_PX = 40, 32, 32, 36, 48, 36
+MX_PK_W, MX_PK_TITLE, MX_PK_ROWS, MX_PK_PITCH = 426, 110, 6, 80   # the picker (src/dm_params.h kMxPkRows / kMxPkPitch)
+MX_PARAM = {"src": "Source", "amt": "Amt", "dir": "Dir", "min": "Min", "max": "Max", "via": "Via", "vamt": "Via Amt",
+            "shp": "Shaper", "samt": "Shp Amt", "tgt": "Target"}
+MX_OPEN = {"src": "osrc", "tgt": "otgt", "via": "ovia", "shp": "oshp"}
+
+
+MX_FIELDS = ["Source", "Amt", "Dir", "Min", "Max", "Via", "Via Amt", "Shaper", "Shp Amt", "Target", "osrc", "otgt", "ovia",
+             "oshp", "Line 1", "Line 2", "Tgt On"]   # src/dm_params.h MxRowField (the order is fixed)
+
+
+def mxp(name):
+    """'Mx2 Amt' -> 'Parameter N' of shown row 2's AMT mirror, by position (the mirrors share their names)."""
+    r, f = name.split(" ", 1)
+    return f"Parameter {P['Mx Page'] + 1 + (int(r[2:]) - 1) * len(MX_FIELDS) + MX_FIELDS.index(f)}"
+
+
+def mx_def(name, actions, children):
+    DEFS[name] = {"version": 2, "actions": actions,
+                  "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""},
+                                     "unfocussed": {"version": 1, "colour": "00000000", "image": ""}},
+                  "ignoreMousePresses": False, "disableCoarseDataWheel": False, "componentsData": children}
+    return name
+
+
+def act(on, handler, handle, extra=""):
+    return {"version": 1, "onAction": on, "handler": handler, "handleName": handle, "additionalData": extra}
+
+
+def mx_focus(w, h):
+    e = _entry("focus", "Focus", {"version": 1, "backgroundColour": "0dffffff", "outlineColour": MX_FOCUS,
+                                  "backgroundInset": 4.0, "outlineThickness": 1.0}, f"0 0 {w} {h}")
+    e["bounds"]["whenVisible"] = "WhenFocussed"
+    return e
+
+
+def mx_cell(r, kind, x, y, w, h):
+    """One cell of shown row r: a component with the focus ring; a touch moves the Q frame to the row (user 2026-12-17:
+    as our pages, not as the MPC); a double tap / Enter opens the picker / TARGET panel (SOURCE, TARGET, VIA, SHAPER) or
+    the knob overlay (MIN, MAX, the AMT knobs; the MPC opens the same overlay, measured 2026-12-17)."""
+    row = f"Mx{r + 1} "
+    data = mxp(row + MX_PARAM[kind])
+    acts = [act("Mouse Down", "Q-Link", mxp(row + "Source"))]
+    if kind in MX_OPEN:
+        acts += [act("Double Click", "Toggle Switch", mxp(row + MX_OPEN[kind])), act("Enter Pressed", "Toggle Switch", mxp(row + MX_OPEN[kind]))]
+    elif kind == "dir":
+        acts += [act("Mouse Down", "Toggle Switch", "Data")]
+    else:
+        acts += [act("Double Click", "Show Overlay", "Data", "knob overlay"), act("Enter Pressed", "Show Overlay", "Data", "knob overlay")]
+    kids = [mx_focus(w, h)]
+    if kind in ("src", "via", "shp", "min", "max"):
+        kids.append(_label("value", "Data", "Value", f"0 0 {w} {h}", MX_VAL_PX, "ffffffff", "horizontallyCentred verticallyCentred"))
+    elif kind == "tgt":   # two lines while the row has a target (white, user 2026-12-17), else "None" in the middle
+        on, off = f"IndexedEnabling/1/2/{mxp(row + 'Tgt On')}", f"IndexedEnabling/0/2/{mxp(row + 'Tgt On')}"
+        kids += [_label("l1", mxp(row + "Line 1"), "Value", f"4 12 {w - 8} 42", MX_L1_PX, "ffffffff", "horizontallyCentred verticallyCentred", [on]),
+                 _label("l2", mxp(row + "Line 2"), "Value", f"4 54 {w - 8} 46", MX_L2_PX, "ffffffff", "horizontallyCentred verticallyCentred", [on]),
+                 _label("l0", mxp(row + "Line 2"), "Value", f"0 0 {w} {h}", MX_VAL_PX, "ffffffff", "horizontallyCentred verticallyCentred", [off])]
+    elif kind == "dir":
+        for k, img in ((0, "dm_mxdir_uni.png"), (1, "dm_mxdir_bi.png")):
+            kids.append(image(f"d{k}", "0", f"{(w - 64) // 2} {(h - 40) // 2} 64 40", vis=[f"IndexedEnabling/{k}/2/{data}"], img=img))
+    else:   # a knob: the MPC's ring with the red arc, the value under it
+        strip_ = "dm_mxknob_bi.png" if kind == "amt" else "dm_mxknob_uni.png"
+        kids += [_entry("knob", "Knob", {"version": 2, "knobType": "FilmStrip", "filmStrip": strip_, "numFrames": 201 if kind == "amt" else 101,
+                                         "invert": False, "handleName": "Data"}, f"{(w - MX_KNOB) // 2} 12 {MX_KNOB} {MX_KNOB}"),
+                 _label("value", "Data", "Value", f"0 72 {w} 36", MX_HDR_PX, "ffffffff", "horizontallyCentred verticallyCentred")]
+    name = mx_def(f"mx_{kind}{r}", acts, kids)
+    e = _entry(f"mxc_{kind}{r}", name, {"version": 1, "handleName": "Data"}, f"{x} {y} {w} {h}")
+    e["handle remapping"]["map"] = [{"key": "Data", "value": data}]
+    e["bounds"]["acceptsHWFocus"] = "Yes"
+    return e
+
+
+def matrix_page(head, t, lists):
+    x = []
+    # pages 1-8 (radio buttons on Mx Page): as the MPC (user 2026-12-17): the shown page lighter, white, a red underline
+    xs = [round(8 + i * (1272 - 8 + 4) / 8) for i in range(9)]
+    for i in range(8):
+        w = xs[i + 1] - 4 - xs[i]
+        on = pic(f"dm_mxpg{i}_on.png", w, MX_TAB_H, str(i + 1), (0x2e, 0x2e, 0x33), (0xff, 0xff, 0xff), 22)
+        off = pic(f"dm_mxpg{i}_off.png", w, MX_TAB_H, str(i + 1), (0x23, 0x23, 0x26), (0xa9, 0xa9, 0xb2), 22)
+        MX_UNDERLINE.append(on)
+        x.append(_button(f"mxpg{i}", prm("Mx Page"), on, off, i, 8, f"{xs[i]} {MX_TAB_Y} {w} {MX_TAB_H}"))
+    for k, (hd, x0, x1, _, kind) in enumerate(MX_COLS):
+        x.append(_label(f"mxh{k}", f"WithName[{hd}]/{mxp('Mx1 ' + MX_PARAM[kind])}", "Name", f"{x0} 96 {x1 - x0 + 1} 44", MX_HDR_PX, "ffffffff",
+                        "horizontallyCentred verticallyCentred"))
+    for r in range(4):
+        y = MX_ROW_Y + r * MX_ROW_P
+        x.append(image(f"mxrow{r}", "0", f"8 {y} 1264 {MX_ROW_H}", img="dm_mxrow.png"))
+        for _, x0, x1, box, kind in MX_COLS:
+            if box is not None and kind != "src":
+                cx0, cw = box - 1, x1 - box + 3
+            elif box is not None:
+                cx0, cw = x0, x1 - x0 + 2
+            else:
+                cx0, cw = x0 + 10, x1 - x0 - 19
+            x.append(mx_cell(r, kind, cx0, y, min(cw, 1272 - cx0), MX_ROW_H))
+    x += panel("x", head, lists) + picker(lists) + seen()
+    skin_ui.add_to_tab(t, x)
+    t["qlinkBoundsData"] = [f"5 {MX_ROW_Y + r * MX_ROW_P - 2} 1270 {MX_ROW_H + 4}" for r in range(4)]
+
+
+MX_UNDERLINE = []   # the page-button pictures that get the red underline
+
+
+def picker(lists):
+    """The SOURCE / VIA SOURCE / SHAPER picker, as the MPC's left side panel (user 2026-12-17: 80 px rows): the page
+    dimmed behind it (a tap there closes it), a title bar, the rows (the current one lighter with a tick, groups with an
+    arrow), a back arrow inside a group. Shown while Pk Open is 1-3."""
+    op = f"RangedEnabling/1/3/4/{prm('Pk Open')}"
+    dim = "dm_mxdim.png"
+    kids = [_button("pkdim", prm("Pk Open"), dim, dim, 0, 4, "0 0 1280 628"),
+            image("pkbg", "ff171717", f"0 0 {MX_PK_W} 628"),
+            image("pktitlebg", "ff2f2f34", f"0 0 {MX_PK_W} {MX_PK_TITLE}")]
+    bon, boff = f"IndexedEnabling/1/2/{prm('Pk Back On')}", f"IndexedEnabling/0/2/{prm('Pk Back On')}"
+    kids += [value_label("pktitle", "Pk Title", f"55 0 {MX_PK_W - 60} {MX_PK_TITLE}", MX_PKT_PX, vis=[boff]),
+             value_label("pktitleb", "Pk Title", f"100 0 {MX_PK_W - 105} {MX_PK_TITLE}", MX_PKT_PX, vis=[bon])]
+    y0 = MX_PK_TITLE
+    for r in range(MX_PK_ROWS):
+        y = y0 + r * MX_PK_PITCH
+        kids += [image(f"pksel{r}", "ff6a6a6c", f"0 {y} {MX_PK_W - 12} {MX_PK_PITCH}", vis=[f"IndexedEnabling/1/2/{prm(f'Pk Sel {r + 1}')}"]),
+                 value_label(f"pkrow{r}", f"Pk Row {r + 1}", f"50 {y} 300 {MX_PK_PITCH}", MX_PKR_PX),
+                 image(f"pktick{r}", "0", f"356 {y + 20} 40 40", vis=[f"IndexedEnabling/1/2/{prm(f'Pk Tick {r + 1}')}"], img="dm_mxtick.png"),
+                 image(f"pkarrow{r}", "0", f"356 {y + 20} 40 40", vis=[f"IndexedEnabling/1/2/{prm(f'Pk Arrow {r + 1}')}"], img="dm_mxarrow.png")]
+    h = MX_PK_ROWS * MX_PK_PITCH - 4
+    # the position bar pieces are XY pads too: they go UNDER the list's touch pad, else they take the drags (seen on
+    # the MPC 2026-12-17; percSeq's lists do the same)
+    _, bars = skin_ui.bar_pictures(OUT, "dm")
+    bx = MX_PK_W - 10
+    bar = [xypad(f"pkbar{k}", prm(f"PkBar X{k}"), prm(f"PkBar Y{k}"), bars[k], f"-30 {y0} {bx + 30 + 6} {h + (1 << k)}") for k in range(10)]
+    kids[3:3] = bar   # over the panel background, under the rows and the touch pad
+    kids.append(xypad("pktouch", f"ResetOnGestureEnd/{prm('Pk X')}", f"ResetOnGestureEnd/{prm('Pk Y')}", "dm_none.png",
+                      f"0 {y0} {MX_PK_W - 12} {h + 16}"))
+    kids.append(_button("pkback", prm("Pk Back"), "dm_mxback.png", "dm_mxback.png", 1, 1, f"0 0 100 {MX_PK_TITLE}", [bon]))
+    for e in kids:
+        b = e["bounds"]
+        b["version"] = 2
+        b["additionalInvalidatingHandles"] = [op] + b.get("additionalInvalidatingHandles", [])
+    return lists._container("dm_mxpicker", kids, "0 0 1280 628", [op], hide_qlink=True)
+
+
+def matrix_line(tag, which, colour, y):
+    """The MATRIX line of a modulator page (user 2026-12-17): the heading in the page accent, then the rows this modulator
+    feeds and their targets, white 28 px (read-only)."""
+    hexc = "ff%02x%02x%02x" % colour
+    return [name_label(f"{tag}mxh", "MATRIX", which, f"23 {y} 150 50", 28, hexc),
+            value_label(f"{tag}mxl", which, f"180 {y} 1077 50", 28)]
+
+
+def mx_pictures():
+    """The MATRIX page's pictures: the row background, the knob strips, DIR, the picker's tick / arrow / back / dim."""
+    row = Image.new("RGBA", (1264, MX_ROW_H), (0x23, 0x23, 0x26, 255))
+    d = ImageDraw.Draw(row)
+    for _, x0, x1, box, _k in MX_COLS:
+        if box is not None:
+            d.rectangle([box - 8, 0, x1 - 8, MX_ROW_H - 1], fill=(0x27, 0x27, 0x2b, 255))
+    for gx in (169, 300, 853, 982, 1143):
+        d.line([gx - 8, 0, gx - 8, MX_ROW_H - 1], fill=(0x17, 0x17, 0x17, 255))
+    row.save(os.path.join(OUT, "dm_mxrow.png"))
+    # knobs (measured: a 64 px black ring, the track 26-30 px from the centre, a gap at the bottom, the arc MPC red,
+    # the inner disc #242428); bipolar from the top, unipolar from the start of the sweep
+    S = 4
+    for nm, frames, bip in (("dm_mxknob_bi.png", 201, True), ("dm_mxknob_uni.png", 101, False)):
+        st = Image.new("RGBA", (MX_KNOB, MX_KNOB * frames), (0, 0, 0, 0))
+        for f in range(frames):
+            v = f / (frames - 1)
+            big = Image.new("RGBA", (MX_KNOB * S, MX_KNOB * S), (0, 0, 0, 0))
+            g = ImageDraw.Draw(big)
+            c = MX_KNOB * S / 2
+            def ring(r):
+                return [c - r * S, c - r * S, c + r * S, c + r * S]
+            g.ellipse(ring(31.5), fill=(0x05, 0x05, 0x06, 255))
+            # PIL angles: 0 = 3 o'clock, clockwise; the sweep runs from 120 (7 o'clock) to 60 (5 o'clock), 300 degrees
+            g.arc(ring(28.5), 120, 420, fill=(0x2c, 0x2c, 0x30, 255), width=int(4.5 * S))
+            if bip:
+                a0, a1 = sorted((270, 270 + (v - 0.5) * 300))
+            else:
+                a0, a1 = 120, 120 + v * 300
+            if a1 - a0 > 0.5:
+                g.arc(ring(28.5), a0, a1, fill=MX_RED + (255,), width=int(4.5 * S))
+            g.ellipse(ring(24.5), fill=(0x05, 0x05, 0x06, 255))
+            g.ellipse(ring(23), fill=(0x24, 0x24, 0x28, 255))
+            st.paste(big.resize((MX_KNOB, MX_KNOB), Image.LANCZOS), (0, f * MX_KNOB))
+        st.save(os.path.join(OUT, nm))
+    # DIR: the MPC's arrow (unipolar) and +/- (bipolar), white
+    for nm, bi in (("dm_mxdir_uni.png", False), ("dm_mxdir_bi.png", True)):
+        im = Image.new("RGBA", (64 * S, 40 * S), (0, 0, 0, 0))
+        g = ImageDraw.Draw(im)
+        if bi:
+            g.line([22 * S, 14 * S, 42 * S, 14 * S], fill=(255, 255, 255, 255), width=int(2.5 * S))
+            g.line([32 * S, 4 * S, 32 * S, 24 * S], fill=(255, 255, 255, 255), width=int(2.5 * S))
+            g.line([22 * S, 32 * S, 42 * S, 32 * S], fill=(255, 255, 255, 255), width=int(2.5 * S))
+        else:
+            g.line([17 * S, 20 * S, 40 * S, 20 * S], fill=(255, 255, 255, 255), width=int(2.5 * S))
+            g.polygon([(37 * S, 14 * S), (48 * S, 20 * S), (37 * S, 26 * S)], fill=(255, 255, 255, 255))
+        im.resize((64, 40), Image.LANCZOS).save(os.path.join(OUT, nm))
+    # the picker: tick, group arrow, back arrow (white), the dimmed page behind the panel (about 70 % black, measured)
+    im = Image.new("RGBA", (40 * S, 40 * S), (0, 0, 0, 0))
+    ImageDraw.Draw(im).line([(9 * S, 21 * S), (16 * S, 28 * S), (31 * S, 12 * S)], fill=(255, 255, 255, 255), width=3 * S, joint="curve")
+    im.resize((40, 40), Image.LANCZOS).save(os.path.join(OUT, "dm_mxtick.png"))
+    for nm, flip in (("dm_mxarrow.png", False), ("dm_mxback.png", True)):
+        w, h = (40, 40) if not flip else (100, MX_PK_TITLE)
+        im = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+        g = ImageDraw.Draw(im)
+        cx, cy = w * S / 2, h * S / 2
+        sgn = -1 if flip else 1
+        g.line([cx - sgn * 12 * S, cy, cx + sgn * 8 * S, cy], fill=(255, 255, 255, 255), width=int(2.5 * S))
+        g.polygon([(cx + sgn * 5 * S, cy - 6 * S), (cx + sgn * 14 * S, cy), (cx + sgn * 5 * S, cy + 6 * S)], fill=(255, 255, 255, 255))
+        im.resize((w, h), Image.LANCZOS).save(os.path.join(OUT, nm))
+    Image.new("RGBA", (1280, 628), (0, 0, 0, 0xb3)).save(os.path.join(OUT, "dm_mxdim.png"))
+    for nm in MX_UNDERLINE:   # the shown page: a 4 px red line at the bottom
+        im = Image.open(os.path.join(OUT, nm))
+        ImageDraw.Draw(im).rectangle([1, im.height - 4, im.width - 1, im.height - 1], fill=MX_RED + (255,))
+        im.save(os.path.join(OUT, nm))
 
 
 def knob_pictures(size):
@@ -496,8 +725,6 @@ def main():
         sb = entry_of(env, "Sus Point")["bounds"]
         sb["version"] = 2
         sb["additionalInvalidatingHandles"] = [sus_only]
-        rename(env, "E Amount 1", "AMOUNT 1")
-        rename(env, "E Amount 2", "AMOUNT 2")
         rename(env, "Sus Point", "SUS POINT")
         rename(env, "Time", "TIME")
         x = []
@@ -513,14 +740,11 @@ def main():
         x += lists.pad_list("emode", P["Mode"], ["1-SHOT", "SUS", "LOOP"], 8, title="MODE")
         x += lists.pad_list("esync", P["E Sync"], offon, 10, title="SYNC")
         x += lists.pad_list("egate", P["E Gate"], ["PAD", "LATCH", "ALWAYS"], 11, title="GATE", visible_when=[loop])
-        x += slot_field("es1", 12, "SLOT 1", "E Slot Text 1", "E Assign 1", "e", 1) + \
-            slot_field("es2", 14, "SLOT 2", "E Slot Text 3", "E Assign 2", "e", 2)
-        x += panel("e", head, lists) + seen()
+        x += matrix_line("e", "mxlinee", AMBER, 510) + seen()   # the MATRIX line (user 2026-12-17)
         skin_ui.add_to_tab(env, x)
-        q(1, 8, "Mode"); q(1, 10, "E Sync"); q(1, 12, "Target"); q(1, 14, "Param")
+        q(1, 8, "Mode"); q(1, 10, "E Sync")
         # ---- LFO (function key 2) ----
-        for nm, t in (("Rate", "RATE"), ("Phase", "PHASE"), ("Onset", "ONSET"), ("Release", "RELEASE"), ("Amount 1", "AMOUNT 1"),
-                      ("Amount 2", "AMOUNT 2")):
+        for nm, t in (("Rate", "RATE"), ("Phase", "PHASE"), ("Onset", "ONSET"), ("Release", "RELEASE")):
             rename(lfo, nm, t)
         x = [value_label("lhdr", None, "20 0 110 32", 28, "ffb8b8bc", handle=f"WithPrefix[LFO ]/{prm('LFO Sel')}")]
         x += selector("l", "LFO Sel", CYAN, 140, n=4)
@@ -534,13 +758,11 @@ def main():
         x += lists.pad_list("lrestart", P["Restart"], offon, 6, title="RESTART")
         x += lists.pad_list("lvel", P["Vel"], offon, 7, title="VEL")
         x += lfo_picture()
-        x += slot_field("ls1", 12, "SLOT 1", "L Slot Text 1", "L Assign 1", "l", 1) + \
-            slot_field("ls2", 14, "SLOT 2", "L Slot Text 3", "L Assign 2", "l", 2)
-        x += lists.popup_panel("lshapep", P["Shape"], choices["Shape"], 1, "SHAPE")
-        x += panel("l", head, lists) + seen()
+        x += matrix_line("l", "mxlinel", CYAN, 510)   # the MATRIX line (user 2026-12-17)
+        x += lists.popup_panel("lshapep", P["Shape"], choices["Shape"], 1, "SHAPE") + seen()
         skin_ui.add_to_tab(lfo, x)
-        q(2, 1, "Shape"); q(2, 4, "Sync"); q(2, 5, "Gate"); q(2, 6, "Restart"); q(2, 7, "Vel"); q(2, 12, "Target"); q(2, 14, "Param")
-        q(2, 8, "Layer")   # LAYER on Q-Link 5 (slot 8; user 2026-12-16: Q-Link 5 on ENV and LFO, 1 on MSEG)
+        q(2, 1, "Shape"); q(2, 4, "Sync"); q(2, 5, "Gate"); q(2, 6, "Restart"); q(2, 7, "Vel")
+        qmap[2]["Q-Link 5"] = -1   # Q-Link 5 unassigned (it was LAYER with the panel; user 2026-12-17)
         # ---- SESSION (function key 3, user 2026-12-12): 32 buttons (4 x 8) as seqSwitch: the playing session amber, a
         # session waiting for the bar line blue, the others grey; header: SESSION n, COPY, PASTE, CLEAR (COPY one touch;
         # PASTE and CLEAR modes, lit while on: a bit button pastes into / clears its bit; user 2026-12-15); the knob on Q-Link 13 ----
@@ -569,28 +791,12 @@ def main():
         qmap[4] = {f"Q-Link {n}": -1 for n in range(1, 17)}
         qmap[4]["Q-Link 13"] = P["Bit"]
         ses["qlinkBoundsData"] = []
-        # ---- OVERVIEW (user 2026-12-13): M1-M8 left, E1-E4 then L1-L4 right; lit while running / gate open; a tap
-        # selects it on its page ----
-        x = []
-        for col, mods in ((0, range(0, 8)), (1, range(8, 16))):
-            bx = 20 + col * 630
-            for row, m in enumerate(mods):
-                kind, no, colour = ("M", m + 1, LIME) if m < 8 else (("E", m - 7, AMBER) if m < 12 else ("L", m - 11, CYAN))
-                y = 8 + row * 76
-                lit = pic(f"dm_ov{kind}_lit.png", 90, 62, "", colour, DARK)
-                dim = pic("dm_ov_dim.png", 90, 62, "", GREYB, DARK)
-                clear = pic("dm_ov_clear.png", 90, 62, "", None, DARK)
-                litp = prm(f"Ov {kind}{no}")
-                x += [image(f"ovd{m}", "0", f"{bx} {y} 90 62", img=dim),
-                      image(f"ovl{m}", "0", f"{bx} {y} 90 62", vis=[f"IndexedEnabling/1/2/{litp}"], img=lit),
-                      _label(f"ovn{m}", f"WithName[{kind}{no}]/{litp}", "Name", f"{bx} {y} 90 62", 30, "ffe4e4e6",
-                             "horizontallyCentred verticallyCentred"),
-                      _button(f"ovb{m}", prm("Ov Pick"), clear, clear, m + 1, 17, f"{bx} {y} 90 62"),
-                      image(f"ovf{m}", "ff2e2d33", f"{bx + 100} {y} 500 62"),
-                      value_label(f"ovt{m}a", None, f"{bx + 112} {y + 2} 480 28", 22, handle=f"Parameter {P['Ov Text 1'] + 2 * m}"),
-                      value_label(f"ovt{m}b", None, f"{bx + 112} {y + 32} 480 28", 22, handle=f"Parameter {P['Ov Text 1'] + 2 * m + 1}")]
-        x += seen()
-        skin_ui.add_to_tab(ov, x)
+        # ---- MATRIX (function key 5, user 2026-12-16/17): where OVERVIEW was; the rows are Q-Link banks, top row first ----
+        matrix_page(head, ov, lists)
+        qmap[5] = {f"Q-Link {n}": -1 for n in range(1, 17)}
+        for r in range(4):
+            for c, f in enumerate(("Source", "Amt", "Target", "Via Amt")):   # SOURCE, AMT, TARGET, VIA AMT (as the MPC)
+                qmap[5][f"Q-Link {13 - 4 * r + c}"] = int(mxp(f"Mx{r + 1} {f}").split()[1])
         # ---- SETUP (function key 5): LEARN and the paramBridge status in the header ----
         x0, _ = slot_xy(0)
         skin_ui.add_to_tab(setup, [toggle("learn", "Learn", "LEARN", "LEARN", f"{x0 - 3} 0 130 32", size=24),
@@ -600,9 +806,9 @@ def main():
         y2, y3 = skin_ui.SLOT_Y[2] - 10, skin_ui.SLOT_Y[3] - 10
         pic_r = f"13 {y2} {LPX + LCOLS * LCOLW + 10 - 13} 127"      # row 3 ends with the LFO picture
         slot_r = f"28 {y3} {1271 - 28} 127"                          # row 4 starts with the SLOT 1 field (x 38)
-        lfo["qlinkBoundsData"] = row[:2] + [pic_r, slot_r]
-        env["qlinkBoundsData"] = [row[2], slot_r]
-        for n, t in enumerate(tabs):   # ENV, LFO, MSEG, BITS, OVERVIEW, SETUP (user 2026-12-13)
+        lfo["qlinkBoundsData"] = row[:2] + [pic_r]
+        env["qlinkBoundsData"] = [row[2]]
+        for n, t in enumerate(tabs):   # ENV, LFO, MSEG, BITS, MATRIX, SETUP (user 2026-12-17)
             t["fnKeyIndex"], t["fnKeySubIndex"] = n, 0
         # ---- MSEG (function key 3, user 2026-12-13) ----
         mseg_page(head, msp, lists)
@@ -610,9 +816,6 @@ def main():
         for c, nm in enumerate(("Time / Value", "Mode / Shape", "Sync / Position", "Sus / Mark")):   # bank 1 (follows EDIT)
             qmap[3][f"Q-Link {13 + c}"] = P[nm]
         qmap[3]["Q-Link 9"], qmap[3]["Q-Link 10"] = P["M Vel"], P["M Run"]                          # bank 2
-        for c, nm in enumerate(("Target", "M Amount 1", "Param", "M Amount 2")):                     # bank 3
-            qmap[3][f"Q-Link {5 + c}"] = P[nm]
-        qmap[3]["Q-Link 1"] = P["Layer"]   # LAYER: Q-Link 1 (TARGET is Q-Link 5 here; user 2026-12-16)
         # replacement strings: discrete steps on the knobs / wheel
         rs = [{"key": prm("ENV Sel"), "value": [str(i) for i in range(1, 5)]},
               {"key": prm("LFO Sel"), "value": [str(i) for i in range(1, 5)]},
@@ -630,6 +833,17 @@ def main():
               {"key": prm("Ms Shape"), "value": ["JUMP", "LIN", "EXP", "LOG"]},
               {"key": prm("Snap"), "value": ["OFF", "1/4", "1/8", "1/16", "1/32"]},
               {"key": prm("Mark"), "value": [str(i) for i in range(1, 17)]}]
+        # MATRIX (2026-12-17): one value per wheel detent, as the MPC's matrix (measured: without these the wheel moved
+        # SOURCE one value in about 4 detents)
+        srcs = ["None"] + [f"MSEG {i}" for i in range(1, 9)] + [f"ENV {i}" for i in range(1, 5)] + [f"LFO {i}" for i in range(1, 5)]
+        shps = ["Linear", "Square", "Cubic", "Inv Square", "Inv Cubic", "Square Root", "Cube Root", "Sine", "Double Sine",
+                "Quantize 0025", "Quantize 0050", "Quantize 0075", "Quantize 2550", "Quantize 5075"]
+        rs.append({"key": prm("Mx Page"), "value": [str(i) for i in range(1, 9)]})
+        for r in range(1, 5):
+            rs += [{"key": mxp(f"Mx{r} Source"), "value": srcs}, {"key": mxp(f"Mx{r} Via"), "value": srcs},
+                   {"key": mxp(f"Mx{r} Shaper"), "value": shps},
+                   {"key": mxp(f"Mx{r} Amt"), "value": [str(i) for i in range(-100, 101)]}]
+            rs += [{"key": mxp(f"Mx{r} {f}"), "value": [str(i) for i in range(0, 101)]} for f in ("Min", "Max", "Via Amt", "Shp Amt")]
         rs += [{"key": prm(n), "value": ["Off", "On"]} for n in ("Sync", "E Sync", "Restart", "Vel", "Reset", "Bipolar", "E Bipolar",
                                                                 "E Vel", "Clear", "Learn", "As Learn", "Populate", "Assign Open",
                                                                 "Ses Copy", "Ses Paste", "Ses Clear", "Ms Delete", "Ms Clear",
@@ -654,9 +868,10 @@ def main():
         for c in range(4):
             qmap[1][f"Q-Link {13 + c}"] = e[f"Q-Link {5 + c}"]
             qmap[1][f"Q-Link {9 + c}"] = e[f"Q-Link {1 + c}"]
-        qmap[1]["Q-Link 5"] = P["Layer"]   # LAYER on Q-Link 5 (user 2026-12-16)
         for m in ql["Screen Mode Q-Links"]["map"]:
             m["Q-Links"] = qmap[m["Tab"]]
+            if m["Tab"] == 5:
+                m["Bank Direction"] = "RowTopDown"   # the MATRIX rows are the banks (as the MPC)
         with open(os.path.join(OUT, "Q-Links.json"), "w") as f:
             json.dump(ql, f, indent=4)
         for n in os.listdir(tmp):
@@ -664,6 +879,7 @@ def main():
                 shutil.copy(os.path.join(tmp, n), OUT)
         lists.write_images()
         pictures()
+        mx_pictures()
         mseg_skin.pictures(OUT, "ms", LIME, h=MS_H)   # the MSEG page's editor (user 2026-12-13)
         knob_pictures(KNOB_C)
         print(f"skin written to {OUT}")

@@ -37,6 +37,7 @@
 #include "../../common/seq_bus.h"           // seqSwitch: the sessions follow its commands (user 2026-12-12)
 #include "dm_engine.h"
 #include "dm_params.h"
+#include "dm_matrix.h"   // the MATRIX rows (user 2026-12-16/17)
 
 using namespace dmp;
 
@@ -295,11 +296,51 @@ public:
         addDisp(mpc::boolParam("srnone", "Search No Match", false));
         addDisp(mpc::intParam("aslayer", "Layer", 0, 9, 0));          // LAYER (user 2026-12-16)
         addDisp(mpc::boolParam("layeron", "Layer On", false));
+        // MATRIX (user 2026-12-16/17; dm_params.h MxField): the shown page, its 4 rows (mirrors), the picker, the lines
+        addDisp(mpc::intParam("mxpage", "Mx Page", 0, dmx::kPages - 1, 0));
+        for (int r = 0; r < dmx::kRowsShown; ++r)
+        {
+            const std::string k = "mx" + std::to_string(r + 1), n = "Mx" + std::to_string(r + 1) + " ";
+            // the names are the column headers (the knob overlay and the Q-Link display show them; the four shown rows
+            // share them, the Q frame and the focus show the row; skin/make_skin.py finds these by position)
+            addDisp(mpc::intParam((k + "src").c_str(), "SOURCE", 0, dmx::kSources - 1, 0));
+            addDisp(mpc::intParam((k + "amt").c_str(), "AMT", -100, 100, 100));
+            addDisp(mpc::boolParam((k + "dir").c_str(), "DIR", false));
+            addDisp(mpc::intParam((k + "min").c_str(), "MIN", 0, 100, 0));
+            addDisp(mpc::intParam((k + "max").c_str(), "MAX", 0, 100, 100));
+            addDisp(mpc::intParam((k + "via").c_str(), "VIA SOURCE", 0, dmx::kSources - 1, 0));
+            addDisp(mpc::intParam((k + "vamt").c_str(), "VIA AMT", 0, 100, 100));
+            addDisp(mpc::intParam((k + "shp").c_str(), "SHAPER", 0, dmx::kShapers - 1, 0));
+            addDisp(mpc::intParam((k + "samt").c_str(), "SHAPER AMT", 0, 100, 100));
+            addDisp(mpc::floatParam((k + "tstep").c_str(), "TARGET", 0, 1, 0.5f, "", 2));
+            for (const char* o : {"osrc", "otgt", "ovia", "oshp"}) addDisp(mpc::boolParam((k + o).c_str(), (n + o).c_str(), false));
+            addDisp(mpc::floatParam((k + "line1").c_str(), (n + "Line 1").c_str(), 0, 1, 0, "", 0));
+            addDisp(mpc::floatParam((k + "line2").c_str(), (n + "Line 2").c_str(), 0, 1, 0, "", 0));
+            addDisp(mpc::boolParam((k + "tgton").c_str(), (n + "Tgt On").c_str(), false));
+        }
+        addDisp(mpc::intParam("mxpkopen", "Pk Open", 0, 3, 0));
+        addDisp(mpc::floatParam("mxpktitle", "Pk Title", 0, 1, 0, "", 0));
+        addDisp(mpc::boolParam("mxpkbackon", "Pk Back On", false));
+        addDisp(mpc::boolParam("mxpkback", "Pk Back", false));
+        for (int r = 0; r < kMxPkRows; ++r) addDisp(mpc::floatParam(("mxpkrow" + std::to_string(r)).c_str(), ("Pk Row " + std::to_string(r + 1)).c_str(), 0, 1, 0, "", 0));
+        for (int r = 0; r < kMxPkRows; ++r) addDisp(mpc::boolParam(("mxpksel" + std::to_string(r)).c_str(), ("Pk Sel " + std::to_string(r + 1)).c_str(), false));
+        for (int r = 0; r < kMxPkRows; ++r) addDisp(mpc::boolParam(("mxpkarrow" + std::to_string(r)).c_str(), ("Pk Arrow " + std::to_string(r + 1)).c_str(), false));
+        for (int r = 0; r < kMxPkRows; ++r) addDisp(mpc::boolParam(("mxpktick" + std::to_string(r)).c_str(), ("Pk Tick " + std::to_string(r + 1)).c_str(), false));
+        addDisp(mpc::floatParam("mxpktx", "Pk X", 0, 1, 0, "", 4));
+        addDisp(mpc::floatParam("mxpkty", "Pk Y", 0, 1, 0, "", 4));
+        for (int p = 0; p < kBar; ++p)
+        {
+            addDisp(mpc::floatParam(("mxpkbx" + std::to_string(p)).c_str(), ("PkBar X" + std::to_string(p)).c_str(), 0, 1, 0, "", 4));
+            addDisp(mpc::floatParam(("mxpkby" + std::to_string(p)).c_str(), ("PkBar Y" + std::to_string(p)).c_str(), 0, 1, 0, "", 4));
+        }
+        for (const char* n : {"mxlinel", "mxlinee", "mxlinem"}) addDisp(mpc::floatParam(n, n, 0, 1, 0, "", 0));
         // the pad-note settings of the LFOs and envelopes are setup, not automation targets (user 2026-12-12)
         for (mpc::Param& p : params_)
         {
             const std::string k = keepauto::pattern(p.name);
             if (k == "L# Note" || k == "E# Note" || k == "M# Note") p.automatable = false;
+            // AMOUNT 1 / 2 are replaced by the MATRIX rows' AMT (user 2026-12-17): kept in place, inert
+            if (k == "L# Amt #" || k == "E# Amt #" || k == "M# Amt #") p.automatable = false;
         }
         if (numParams() != kNumParams) mpc::log("driftMod: parameter count %d != %d", numParams(), kNumParams);
     }
@@ -440,6 +481,7 @@ public:
         if (index == kSeen) { seenAt_.store(nowMs(), std::memory_order_relaxed); out = " "; return true; }
         if (index == kSrText) { std::lock_guard<std::mutex> l(textM_); out = srText_; return true; }
         if (index == kAsLayer) { std::lock_guard<std::mutex> l(textM_); out = layerText_; return true; }
+        if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out);   // MATRIX (user 2026-12-16/17)
         if (index >= kMs0 && editor_.text(index, out)) return true;   // the MSEG editor's texts (user 2026-12-13)
         if (index >= ms(msQ0) && index < ms(msQ0) + 4)   // a bank-1 helper: the text of the control it turns now
         {
@@ -551,7 +593,7 @@ public:
         }
         ses[(size_t)cur] = capture();
         std::lock_guard<std::mutex> l(slotM_);
-        out.push_back(4);
+        out.push_back(5);   // 5: the MATRIX row settings (user 2026-12-17)
         auto put32 = [&](int32_t v) { for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(v >> (8 * b))); };
         auto putF = [&](float f) { int32_t v; std::memcpy(&v, &f, 4); put32(v); };
         auto putS = [&](const std::string& s) { put32((int32_t)s.size()); out.insert(out.end(), s.begin(), s.end()); };
@@ -560,6 +602,8 @@ public:
         {
             const Slot& s = slots_[j];
             put32(s.t.track); put32(s.t.inst); put32(s.t.id); putF(s.centre); putS(s.line1); putS(s.line2);
+            const dmx::RowCfg& c = s.c;
+            put32(c.src); put32(c.via); put32(c.shp); put32(c.bip ? 1 : 0); putF(c.amt); putF(c.mn); putF(c.mx); putF(c.vamt); putF(c.samt);
         }
         for (int e = 0; e < kE; ++e)
         {
@@ -583,7 +627,8 @@ public:
     }
     void loadExtraState(const uint8_t* d, size_t n) override
     {
-        if (n < 1 || d[0] != 4) return;   // another version: keep what we have
+        if (n < 1 || (d[0] != 4 && d[0] != 5)) return;   // another version: keep what we have (4: before the MATRIX)
+        const bool rowsIn = d[0] >= 5;
         size_t p = 1;
         bool ok = true;
         auto get32 = [&]() -> int32_t { if (p + 4 > n) { ok = false; return 0; } int32_t v = 0; for (int b = 0; b < 4; ++b) v |= (int32_t)d[p + b] << (8 * b); p += 4; return v; };
@@ -607,6 +652,15 @@ public:
             Slot& s = sl[j];
             s.t.track = get32(); s.t.inst = get32(); s.t.id = get32(); s.centre = std::max(0.0f, std::min(1.0f, getF()));
             s.line1 = getS(); s.line2 = getS();
+            if (rowsIn)
+            {
+                auto u8 = [&](int v, int hi) { return (uint8_t)std::max(0, std::min(hi, v)); };
+                auto c01 = [&](float v) { return std::max(0.0f, std::min(1.0f, v)); };
+                dmx::RowCfg& c = s.c;
+                c.src = u8(get32(), dmx::kSources - 1); c.via = u8(get32(), dmx::kSources - 1); c.shp = u8(get32(), dmx::kShapers - 1);
+                c.bip = get32() != 0; c.amt = std::max(-1.0f, std::min(1.0f, getF())); c.mn = c01(getF()); c.mx = c01(getF());
+                c.vamt = c01(getF()); c.samt = c01(getF());
+            }
         }
         for (int e = 0; e < kE && ok; ++e) { dme::EnvSet& x = es[(size_t)envOfE(e)]; getPts(x.n, x.x, x.y); }
         if (!ok) return;
@@ -636,6 +690,7 @@ public:
 
 private:
 #include "dm_control.inc"
+#include "dm_matrix_ui.inc"   // the MATRIX page (user 2026-12-16/17)
 
     seqbus::Client seqBus_;   // seqSwitch (common/seq_bus.h)
     // ---- audio-thread state and the hand-over to the control thread ----

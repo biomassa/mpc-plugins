@@ -25,11 +25,12 @@ constexpr float kPitch = 56;      // row pitch in px (34 px text, 52 px rows, 4 
 constexpr float kPadB = 16;       // the touch pad runs this far below the last row
 constexpr int kBarPieces = 10;    // position bar pieces: 1, 2, 4 .. 512 px
 
-inline float padHeight(int rows) { return rows * kPitch - 4 + kPadB; }
+inline float padHeight(int rows, float pitch = kPitch) { return rows * pitch - 4 + kPadB; }
 
 struct List
 {
     int rows = 1;        // rows on the screen
+    float pitch = kPitch;   // row pitch in px (driftMod's MATRIX picker: 80, as the MPC's side panel)
     int count = 0;       // entries
     int scroll = 0;      // first shown entry
     // touch state
@@ -57,7 +58,7 @@ struct List
         if (x == lastX && y == lastY) return -1;
         lastX = x; lastY = y;
         const bool rest = (x == 0.0f && y == 0.0f), half = (x == 0.0f || y == 0.0f);
-        const float ph = padHeight(rows);
+        const float ph = padHeight(rows, pitch);
         const float py = ph - std::max(0.0f, std::min(1.0f, y)) * ph;   // px from the top of the pad
         if (!down)
         {
@@ -69,16 +70,16 @@ struct List
         {
             down = false;
             if (moved) return -1;
-            const int r = (int)std::floor(y0 / kPitch);
+            const int r = (int)std::floor(y0 / pitch);
             if (r < 0 || r >= rows) return -1;
             const int e = scroll + r;
             return e < count ? e : -1;
         }
         if (half) return -1;   // the lift has begun
         const float d = y0 - py;   // > 0: the finger moved up
-        if (std::fabs(d) >= (kPitch - 4) * 0.5f) moved = true;
+        if (std::fabs(d) >= (pitch - 4) * 0.5f) moved = true;
         if (!moved) return -1;
-        const int s = std::max(0, std::min(maxScroll(), s0 + (int)(d / kPitch)));
+        const int s = std::max(0, std::min(maxScroll(), s0 + (int)(d / pitch)));
         if (s != scroll) { scroll = s; if (scrolled) *scrolled = true; }
         return -1;
     }
@@ -96,7 +97,7 @@ struct List
     // The position bar: for piece p (0 = 1 px .. 9 = 512 px), x = 1 shown / 0 parked, y = 1 - top / height.
     void bar(float x[kBarPieces], float y[kBarPieces]) const
     {
-        const float H = rows * kPitch - 4;
+        const float H = rows * pitch - 4;
         int len = 0, top = 0;
         if (count > 0)
         {
