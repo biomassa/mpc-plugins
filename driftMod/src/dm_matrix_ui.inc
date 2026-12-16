@@ -12,119 +12,56 @@
 //   PARAM list. While the panel is open the row's four Q-Links drive it: TRACK, PARAM, TARGET (pad / KG), LAYER.
 // - The rows are evaluated in sendPass (dm_control.inc) with dm_matrix.h.
 
+#include "../../common/matrix_ui.inc"
+
     static const char* srcName(int v)
     {
         static const char* n[dmx::kSources] = {"None", "MSEG 1", "MSEG 2", "MSEG 3", "MSEG 4", "MSEG 5", "MSEG 6", "MSEG 7",
                                                "MSEG 8", "ENV 1", "ENV 2", "ENV 3", "ENV 4", "LFO 1", "LFO 2", "LFO 3", "LFO 4"};
         return n[std::max(0, std::min(dmx::kSources - 1, v))];
     }
-    static const char* shpName(int v)
+    // ---- the hooks of common/matrix_ui.inc: driftMod's rows are its 32 slots (slots_, slotM_) ----
+    mmx::RowCfg mxCfg(int row) { std::lock_guard<std::mutex> l(slotM_); return slots_[(size_t)row].c; }
+    void mxSetCfg(int row, const mmx::RowCfg& c) { std::lock_guard<std::mutex> l(slotM_); slots_[(size_t)row].c = c; }
+    bool mxTarget(int row, std::string& l1, std::string& l2)
     {
-        static const char* n[dmx::kShapers] = {"Linear", "Square", "Cubic", "Inv Square", "Inv Cubic", "Square Root", "Cube Root",
-                                               "Sine", "Double Sine", "Quantize 0025", "Quantize 0050", "Quantize 0075",
-                                               "Quantize 2550", "Quantize 5075"};
-        return n[std::max(0, std::min(dmx::kShapers - 1, v))];
+        std::lock_guard<std::mutex> l(slotM_);
+        const Slot& s = slots_[(size_t)row];
+        if (!s.t.on()) return false;
+        l1 = s.line1; l2 = s.line2;
+        return true;
     }
-    std::string mxL1_[dmx::kRowsShown], mxL2_[dmx::kRowsShown], pkTitle_, pkRowText_[kMxPkRows], mxLineText_[3];
-    // the texts of the MATRIX parameters (formatValue; f = index - kMx0)
-    bool mxText(int f, int v, std::string& out)
+    const char* mxSrcName(int v) { return srcName(v); }
+    // the SOURCE tree (user 2026-12-17): None | MSEGs (MSEG 1-8) | Envelopes (ENV 1-4) | LFOs (LFO 1-4)
+    int mxSrcItems(int group, MxPkItem* it, int)
     {
-        if (f == mxPage) { out = std::to_string(v + 1); return true; }
-        if (f >= mxRow0 && f < mxRow0 + dmx::kRowsShown * kMxRowF)
+        int n = 0;
+        if (group == 0)
         {
-            const int r = (f - mxRow0) / kMxRowF, k = (f - mxRow0) % kMxRowF;
-            switch (k)
-            {
-                case rSrc: case rVia: out = srcName(v); return true;
-                case rShp: out = shpName(v); return true;
-                case rDir: out = v ? "Bipolar" : "Unipolar"; return true;
-                case rAmt: case rMin: case rMax: case rVamt: case rSamt: out = std::to_string(v); return true;
-                case rLine1: case rTgtStep: { std::lock_guard<std::mutex> l(textM_); out = k == rLine1 ? mxL1_[r] : mxL2_[r]; return true; }
-                case rLine2: { std::lock_guard<std::mutex> l(textM_); out = mxL2_[r]; return true; }
-                default: return false;
-            }
+            it[n++] = {0, 0, "None"}; it[n++] = {-1, 1, "MSEGs"}; it[n++] = {-1, 2, "Envelopes"}; it[n++] = {-1, 3, "LFOs"};
+            return n;
         }
+        const int lo = group == 1 ? 1 : (group == 2 ? kM + 1 : kEnv + 1), hi = group == 1 ? kM : (group == 2 ? kEnv : kMods);
+        for (int v = lo; v <= hi; ++v) it[n++] = {v, 0, srcName(v)};
+        return n;
+    }
+    static int mxSrcGroupOf(int v) { return v <= 0 ? 0 : (v <= kM ? 1 : (v <= kEnv ? 2 : 3)); }
+    static const char* mxSrcGroupTitle(int g) { static const char* t[4] = {"", "MSEGS", "ENVELOPES", "LFOS"}; return t[g & 3]; }
+    void mxOpenPanel(int row) { openPanel(row); }
+    bool mxPanelOpen() { return getBool(up(uAsOpen)); }
+    void rowsChanged() { ++rowsGen_; slotTextDirty_ = true; }
+    std::string mxLineText_[3];
+    bool mxTextExtra(int f, std::string& out)   // driftMod's own MATRIX fields: the MATRIX lines
+    {
+        if (f < mxLineL || f > mxLineM) return false;
         std::lock_guard<std::mutex> l(textM_);
-        if (f == mxPkTitle) { out = pkTitle_; return true; }
-        if (f >= mxPkRow0 && f < mxPkRow0 + kMxPkRows) { out = pkRowText_[f - mxPkRow0]; return true; }
-        if (f >= mxLineL && f <= mxLineM) { out = mxLineText_[f - mxLineL]; return true; }
-        return false;
+        out = mxLineText_[f - mxLineL];
+        return true;
     }
 
-    // ---- rows: a generation counter tells the send cache and the mirrors that a row changed ----
-    unsigned rowsGen_ = 1, mxShownGen_ = 0;
-    int mxShownPage_ = -1;
-    int shownPage() const { return std::max(0, std::min(dmx::kPages - 1, getInt(mx(mxPage)))); }
-    int rowOfShown(int r) const { return shownPage() * dmx::kRowsShown + r; }
-    void rowsChanged() { ++rowsGen_; slotTextDirty_ = true; }
-    void mirrorsFromRow(int r)
-    {
-        const Slot s = slotOf(rowOfShown(r));
-        const dmx::RowCfg& c = s.c;
-        echo(mxr(r, rSrc), c.src); echo(mxr(r, rAmt), (float)std::lround(c.amt * 100.0f)); echo(mxr(r, rDir), c.bip ? 1.0f : 0.0f);
-        echo(mxr(r, rMin), (float)std::lround(c.mn * 100.0f)); echo(mxr(r, rMax), (float)std::lround(c.mx * 100.0f));
-        echo(mxr(r, rVia), c.via); echo(mxr(r, rVamt), (float)std::lround(c.vamt * 100.0f));
-        echo(mxr(r, rShp), c.shp); echo(mxr(r, rSamt), (float)std::lround(c.samt * 100.0f));
-        echoNorm(mxr(r, rTgtStep), 0.5f);
-        setDisp(mxr(r, rTgtOn), s.t.on() ? 1.0f : 0.0f);
-        setText(mxL1_[r], s.t.on() ? s.line1 : "", mxr(r, rLine1));
-        setText(mxL2_[r], s.t.on() ? s.line2 : "None", mxr(r, rLine2));
-        textNotify(mxr(r, rTgtStep));
-    }
-    // a mirror turned / touched: the row takes it
-    void rowFromMirrors(int r)
-    {
-        const int j = rowOfShown(r);
-        {
-            std::lock_guard<std::mutex> l(slotM_);
-            dmx::RowCfg& c = slots_[(size_t)j].c;
-            c.src = (uint8_t)getInt(mxr(r, rSrc)); c.amt = getInt(mxr(r, rAmt)) / 100.0f; c.bip = getBool(mxr(r, rDir));
-            c.mn = getInt(mxr(r, rMin)) / 100.0f; c.mx = getInt(mxr(r, rMax)) / 100.0f;
-            c.via = (uint8_t)getInt(mxr(r, rVia)); c.vamt = getInt(mxr(r, rVamt)) / 100.0f;
-            c.shp = (uint8_t)getInt(mxr(r, rShp)); c.samt = getInt(mxr(r, rSamt)) / 100.0f;
-        }
-        rowsChanged();
-        mxShownGen_ = rowsGen_;   // the mirrors already show it
-    }
-    void mxPass()
-    {
-        if (mxShownPage_ < 0)   // the first pass: the toggles' stored states are no touch
-            for (int r = 0; r < dmx::kRowsShown; ++r)
-                for (int k : {rOpenSrc, rOpenTgt, rOpenVia, rOpenShp}) lastSeen_[mxr(r, k)] = getNormalised(mxr(r, k));
-        const int page = shownPage();
-        if (page != mxShownPage_)   // a page switch: the mirrors show the page's rows (a turn in the same pass is dropped)
-        {
-            mxShownPage_ = page; mxShownGen_ = rowsGen_;
-            for (int r = 0; r < dmx::kRowsShown; ++r) mirrorsFromRow(r);
-            lastSeen_[mx(mxPage)] = getNormalised(mx(mxPage));
-        }
-        const bool panel = getBool(up(uAsOpen));
-        for (int r = 0; r < dmx::kRowsShown; ++r)
-        {
-            if (panel) { panelKnobs(r); continue; }
-            bool moved = false;
-            for (int k : {rSrc, rAmt, rDir, rMin, rMax, rVia, rVamt, rShp, rSamt}) if (changed(mxr(r, k))) moved = true;
-            if (moved) rowFromMirrors(r);
-            if (changed(mxr(r, rTgtStep)))   // Q-Link 15: one step per detent through the row's PARAM list
-            {
-                const float v = getNormalised(mxr(r, rTgtStep));
-                if (v != 0.5f) { stepTarget(rowOfShown(r), v > 0.5f ? 1 : -1); echoNorm(mxr(r, rTgtStep), 0.5f); }
-            }
-            if (changed(mxr(r, rOpenTgt))) openPanel(rowOfShown(r));
-            if (changed(mxr(r, rOpenSrc))) openPicker(rowOfShown(r), 1);
-            if (changed(mxr(r, rOpenVia))) openPicker(rowOfShown(r), 2);
-            if (changed(mxr(r, rOpenShp))) openPicker(rowOfShown(r), 3);
-        }
-        pickerPass();
-        if (mxShownGen_ != rowsGen_)   // a row changed elsewhere (a pick, the panel, a load): the mirrors follow
-        {
-            mxShownGen_ = rowsGen_;
-            for (int r = 0; r < dmx::kRowsShown; ++r) mirrorsFromRow(r);
-        }
-    }
     // the panel is open: Q-Link 13 TRACK, 14 PARAM, 15 TARGET (pad / KG), 16 LAYER (user 2026-12-17); the row keeps its
     // values (the mirrors go back)
-    void panelKnobs(int r)
+    void mxPanelKnobs(int r)
     {
         auto dirOf = [&](int i) { const float d = getNormalised(i) - lastSeen_[i]; return d > 0 ? 1 : (d < 0 ? -1 : 0); };
         bool back = false;
@@ -158,11 +95,11 @@
             back = true;
         }
         if (back) mirrorsFromRow(r);
-        for (int k : {rDir, rMin, rMax, rVia, rShp, rSamt, rOpenSrc, rOpenTgt, rOpenVia, rOpenShp}) changed(mxr(r, k));
+        mxSwallow(r, {rDir, rMin, rMax, rVia, rShp, rSamt, rOpenSrc, rOpenTgt, rOpenVia, rOpenShp});
     }
 
     // ---- Q-Link 15: the next / previous parameter of the row's PARAM list (track, pad / keygroup, layer kept) ----
-    void stepTarget(int row, int dir)
+    void mxStepTarget(int row, int dir)
     {
         const Slot s = slotOf(row);
         if (!s.t.on() || !pb_) return;
@@ -185,98 +122,6 @@
         }
         asRow_ = keepRow; brTrack_ = keepTrack;
         echoNorm(up(uAsTarget), keepTgt); echoNorm(kAsLayer, keepLay);
-    }
-
-    // ---- the SOURCE / VIA SOURCE / SHAPER picker (as the MPC's side panel; a finger list) ----
-    int pkRow_ = 0, pkKind_ = 0, pkGroup_ = 0;   // kind 1 SOURCE, 2 VIA SOURCE, 3 SHAPER; group 0 the top, 1-3 MSEGs / Envelopes / LFOs
-    bool pkDirty_ = false;
-    flist::List pkL_;
-    struct PkItem { int value; int group; const char* text; };   // group > 0: an arrow into that group
-    static int groupOf(int src) { return src <= 0 ? 0 : (src <= kM ? 1 : (src <= kEnv ? 2 : 3)); }
-    int pkItems(PkItem* it) const
-    {
-        int n = 0;
-        if (pkKind_ == 3) { for (int v = 0; v < dmx::kShapers; ++v) it[n++] = {v, 0, shpName(v)}; return n; }
-        if (pkGroup_ == 0)
-        {
-            it[n++] = {0, 0, "None"}; it[n++] = {-1, 1, "MSEGs"}; it[n++] = {-1, 2, "Envelopes"}; it[n++] = {-1, 3, "LFOs"};
-            return n;
-        }
-        const int lo = pkGroup_ == 1 ? 1 : (pkGroup_ == 2 ? kM + 1 : kEnv + 1), hi = pkGroup_ == 1 ? kM : (pkGroup_ == 2 ? kEnv : kMods);
-        for (int v = lo; v <= hi; ++v) it[n++] = {v, 0, srcName(v)};
-        return n;
-    }
-    int pkValue() const
-    {
-        const Slot s = const_cast<DriftMod*>(this)->slotOf(pkRow_);
-        return pkKind_ == 1 ? s.c.src : (pkKind_ == 2 ? s.c.via : s.c.shp);
-    }
-    void openPicker(int row, int kind)
-    {
-        pkRow_ = row; pkKind_ = kind;
-        const int v = pkValue();
-        pkGroup_ = kind == 3 ? 0 : groupOf(v);
-        pkShowCurrent();
-        echo(mx(mxPkOpen), (float)kind);
-        lastSeen_[mx(mxPkOpen)] = getNormalised(mx(mxPkOpen));
-    }
-    void pkShowCurrent()   // the list shows the current choice (or the group holding it)
-    {
-        PkItem it[dmx::kShapers + 4];
-        const int n = pkItems(it), v = pkValue();
-        int at = 0;
-        for (int i = 0; i < n; ++i) if ((it[i].group == 0 && it[i].value == v) || (it[i].group > 0 && it[i].group == groupOf(v))) at = i;
-        pkL_.rows = kMxPkRows; pkL_.pitch = kMxPkPitch; pkL_.count = n; pkL_.scroll = 0; pkL_.show(at);
-        pkDirty_ = true;
-    }
-    void pickerPass()
-    {
-        if (changed(mx(mxPkOpen)) && getInt(mx(mxPkOpen)) == 0) pkKind_ = 0;   // a tap outside closed it
-        if (pkKind_ == 0) return;
-        if (changed(mx(mxPkBack)) && getBool(mx(mxPkBack))) { echo(mx(mxPkBack), 0); pkGroup_ = 0; pkShowCurrent(); }
-        bool scroll = false;
-        const int t = pkL_.touch(getNormalised(mx(mxPkTX)), getNormalised(mx(mxPkTY)), &scroll);
-        if (scroll) pkDirty_ = true;
-        if (t >= 0)
-        {
-            PkItem it[dmx::kShapers + 4];
-            const int n = pkItems(it);
-            if (t < n && it[t].group > 0) { pkGroup_ = it[t].group; pkShowCurrent(); }
-            else if (t < n)
-            {
-                {
-                    std::lock_guard<std::mutex> l(slotM_);
-                    dmx::RowCfg& c = slots_[(size_t)pkRow_].c;
-                    (pkKind_ == 1 ? c.src : (pkKind_ == 2 ? c.via : c.shp)) = (uint8_t)it[t].value;
-                }
-                rowsChanged();
-                pkKind_ = 0;
-                echo(mx(mxPkOpen), 0);
-                lastSeen_[mx(mxPkOpen)] = getNormalised(mx(mxPkOpen));
-                return;
-            }
-        }
-        if (!pkDirty_) return;
-        pkDirty_ = false;
-        PkItem it[dmx::kShapers + 4];
-        const int n = pkItems(it), v = pkValue();
-        static const char* kinds[4] = {"", "SOURCE", "VIA SOURCE", "SHAPER"};
-        static const char* groups[4] = {"", "MSEGS", "ENVELOPES", "LFOS"};
-        setText(pkTitle_, pkGroup_ ? groups[pkGroup_] : "MOD " + std::to_string(pkRow_ + 1) + " " + kinds[pkKind_], mx(mxPkTitle));
-        setDisp(mx(mxPkBackOn), pkGroup_ ? 1.0f : 0.0f);
-        for (int r = 0; r < kMxPkRows; ++r)
-        {
-            const int e = pkL_.scroll + r;
-            const bool has = e < n;
-            setText(pkRowText_[r], has ? it[e].text : "", mx(mxPkRow0 + r));
-            const bool cur = has && ((it[e].group == 0 && it[e].value == v) || (it[e].group > 0 && it[e].group == groupOf(v)));
-            setDisp(mx(mxPkSel0 + r), cur ? 1.0f : 0.0f);
-            setDisp(mx(mxPkArrow0 + r), has && it[e].group > 0 ? 1.0f : 0.0f);
-            setDisp(mx(mxPkTick0 + r), has && it[e].group == 0 && it[e].value == v ? 1.0f : 0.0f);
-        }
-        float bx[kBar], by[kBar];
-        pkL_.bar(bx, by);
-        for (int p = 0; p < kBar; ++p) { setDispN(mx(mxPkBar0 + 2 * p), bx[p]); setDispN(mx(mxPkBar0 + 2 * p + 1), by[p]); }
     }
 
     // ---- the MATRIX line of the LFO / ENV / MSEG page: the rows the shown modulator feeds (user 2026-12-17) ----

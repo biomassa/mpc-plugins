@@ -481,7 +481,7 @@ public:
         if (index == kSeen) { seenAt_.store(nowMs(), std::memory_order_relaxed); out = " "; return true; }
         if (index == kSrText) { std::lock_guard<std::mutex> l(textM_); out = srText_; return true; }
         if (index == kAsLayer) { std::lock_guard<std::mutex> l(textM_); out = layerText_; return true; }
-        if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out);   // MATRIX (user 2026-12-16/17)
+        if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out) || mxTextExtra(index - kMx0, out);   // MATRIX (user 2026-12-16/17)
         if (index >= kMs0 && editor_.text(index, out)) return true;   // the MSEG editor's texts (user 2026-12-13)
         if (index >= ms(msQ0) && index < ms(msQ0) + 4)   // a bank-1 helper: the text of the control it turns now
         {

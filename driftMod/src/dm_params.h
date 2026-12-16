@@ -137,35 +137,11 @@ constexpr int kAsLayer = kSrNoMatch + 1, kLayerOn = kSrNoMatch + 2;
 // MATRIX (user 2026-12-16/17, notes/mpc-plugins/mockups/modmatrix): the 32 rows live in the plugin state (dm_matrix.h,
 // not automatable); these are the shown page, its 4 rows as mirrors (row page * 4 + r), the SOURCE / VIA / SHAPER
 // picker (a finger list) and the MATRIX line of the LFO / ENV / MSEG pages. None is automatable.
-constexpr int kMxPkRows = 6;   // the picker: 6 rows of 80 px under a 110 px title (as the MPC; user 2026-12-17)
-constexpr float kMxPkPitch = 80;
-enum MxRowField {
-    rSrc = 0, rAmt, rDir, rMin, rMax, rVia, rVamt, rShp, rSamt,
-    rTgtStep,                        // Q-Link 15: steps the row's target through its PARAM list (rests in the middle)
-    rOpenSrc, rOpenTgt, rOpenVia, rOpenShp,   // a double tap / Enter on a cell toggles one: the plugin opens the picker
-    rLine1, rLine2,                  // the TARGET cell's two lines (texts)
-    rTgtOn,                          // the row has a target
-    kMxRowF
-};
 constexpr int kMx0 = kLayerOn + 1;
-enum MxField {
-    mxPage = 0,                      // the shown page 0-7
-    mxRow0,                          // 4 rows x kMxRowF
-    mxPkOpen = mxRow0 + 4 * kMxRowF, // the picker: 0 closed, 1 SOURCE, 2 VIA SOURCE, 3 SHAPER
-    mxPkTitle,                       // "MOD 5 SOURCE" / "MSEGS" (text)
-    mxPkBackOn,                      // the title has a back arrow (inside a group)
-    mxPkBack,                        // the back arrow (button)
-    mxPkRow0,                        // the list's rows (texts)
-    mxPkSel0 = mxPkRow0 + kMxPkRows, // a row is the current choice (lit)
-    mxPkArrow0 = mxPkSel0 + kMxPkRows,   // a row opens a group (arrow)
-    mxPkTick0 = mxPkArrow0 + kMxPkRows,  // a row is the current choice (tick)
-    mxPkTX = mxPkTick0 + kMxPkRows, mxPkTY,   // the list's touch pad
-    mxPkBar0,                        // position bar pieces (x, y)
-    mxLineL = mxPkBar0 + 2 * kBar, mxLineE, mxLineM,   // the MATRIX line of the LFO / ENV / MSEG page (texts)
-    kMxFields
-};
-constexpr int mx(int f) { return kMx0 + f; }
-constexpr int mxr(int r, int f) { return kMx0 + mxRow0 + r * kMxRowF + f; }
+#include "../../common/mod_matrix_params.h"
+static_assert(kBar == 10, "the picker's bar has 10 pieces (common/mod_matrix_params.h)");
+enum { mxLineL = kMxCore, mxLineE, mxLineM,   // the MATRIX line of the LFO / ENV / MSEG page (texts)
+       kMxFields };
 constexpr int kNumParams = kMx0 + kMxFields;
 // the parameters a session holds: all LFO, envelope and MSEG settings except the pad notes, and RUN / GATE
 inline bool inSession(int i)
