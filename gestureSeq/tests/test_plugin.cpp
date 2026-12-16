@@ -685,7 +685,9 @@ int main()
         CHECK(p.param(GestureSeq::kTestSeqStatus).id == std::string("seqstatus"), "Seq Status id '%s'", p.param(GestureSeq::kTestSeqStatus).id.c_str());
         // the SEQ page's parameters follow (0.2.0); the last is MPC Jump
         CHECK(p.param(GestureSeq::kTestSeqStatus + 1).id == std::string("note"), "first SEQ page id '%s'", p.param(GestureSeq::kTestSeqStatus + 1).id.c_str());
-        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("layeron"), "last id (Layer On, user 2026-12-16) '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("mxpkby9"), "last id (the MATRIX picker's bar, user 2026-12-17) '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(GestureSeq::kTestLayerOn).id == std::string("layeron") && p.param(GestureSeq::kTestLayerOn + 1).id == std::string("mxpage"),
+              "the MATRIX parameters come after Layer On (ids permanent, appended)");
         run(p, {cc(0, 123, 0)});
     }
 
@@ -718,6 +720,89 @@ int main()
         CHECK(z, "0.1.0 state: Z1 target loaded");
         CHECK(!r, "0.1.0 state: R1 / R2 have no target");
         run(q, {cc(0, 123, 0)});
+    }
+
+    // --- 14. MATRIX (user 2026-12-17): rows 1-24 = the slots, the picker, the TARGET cell, sums, state, Q-Links ---------
+    {
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&g_fake);
+        auto ticks = [&](int n) { for (int k = 0; k < n; ++k) p.ctlTick(++tick); };
+        auto setP = [&](int i, float plain) { p.setNormalised(i, p.param(i).toNormalised(plain)); ticks(2); };
+        auto tapPk = [&](int r)   // a tap on picker row r (80 px rows)
+        {
+            const float ph = flist::padHeight(kMxPkRows, kMxPkPitch), y = 1.0f - (r * kMxPkPitch + 20.0f) / ph;
+            p.setNormalised(mx(mxPkTX), 0.5f); p.setNormalised(mx(mxPkTY), y); p.ctlTick(++tick);
+            p.setNormalised(mx(mxPkTX), 0.0f); p.ctlTick(++tick);
+            p.setNormalised(mx(mxPkTY), 0.0f); p.ctlTick(++tick);
+        };
+        auto lastSet = [&](int id, float& v) { bool f = false; for (auto& w : g_sets) if ((int)w[1] == id && (int)w[0] == 2) { v = w[2]; f = true; } return f; };
+        ticks(6);
+        // (1) rows 1-24 are the slots: row 1 = X1 (Bend X), row 3 = Y1 (Slide Y)
+        CHECK(p.getInt(mxr(0, rSrc)) == sBend && p.getInt(mxr(2, rSrc)) == sSlide && p.testText(mxr(0, rSrc)) == "Bend X",
+              "MATRIX: rows 1 / 3 show X1 / Y1's sources ('%s')", p.testText(mxr(0, rSrc)).c_str());
+        // (2) MIN / MAX of rows 1-24 are the slots' automatable Min / Max
+        setP(mxr(0, rMin), 25);
+        CHECK(p.getInt(GestureSeq::kTestMin0) == 250, "MATRIX: the MIN mirror writes X1 Min (%d)", p.getInt(GestureSeq::kTestMin0));
+        setP(GestureSeq::kTestMax0, 600);
+        CHECK(p.getInt(mxr(0, rMax)) == 60, "MATRIX: X1 Max (automation) moves the MAX mirror (%d)", p.getInt(mxr(0, rMax)));
+        CHECK(p.getInt(GestureSeq::kTestMin0) == 250, "MATRIX: an untouched MIN keeps the slot's value");
+        CHECK(!p.param(mxr(0, rMin)).automatable && !p.param(mx(mxPage)).automatable && p.param(GestureSeq::kTestMin0).automatable,
+              "MATRIX: the mirrors are not automatable, X1 Min stays automatable (user 2026-12-17)");
+        // (3) page 7 (rows 25-28): row 25's TARGET cell opens the panel "MOD 25 TARGET"; P1
+        setP(mx(mxPage), 6);
+        setP(mxr(0, rOpenTgt), 1);
+        CHECK(p.getInt(GestureSeq::kTestAsOpen) == 1 && p.testText(GestureSeq::kTestAsOpen + 1) == "MOD 25 TARGET", "MATRIX: TARGET cell -> '%s'",
+              p.testText(GestureSeq::kTestAsOpen + 1).c_str());
+        tap(p, GestureSeq::kTestPrTX, 9, 2, tick);   // P1
+        setP(GestureSeq::kTestAsOpen, 0);
+        CHECK(p.testText(mxr(0, rLine2)) == "P1" && p.testText(mxr(0, rLine1)) == "Plugin" && p.getBool(mxr(0, rTgtOn)),
+              "MATRIX: the TARGET cell's lines '%s' / '%s'", p.testText(mxr(0, rLine1)).c_str(), p.testText(mxr(0, rLine2)).c_str());
+        // (4) the SOURCE picker: Note -> Velocity
+        setP(mxr(0, rOpenSrc), 1);
+        CHECK(p.getInt(mx(mxPkOpen)) == 1 && p.testText(mx(mxPkTitle)) == "MOD 25 SOURCE" && p.testText(mx(mxPkRow0 + 2)) == "Note",
+              "MATRIX: SOURCE picker '%s'", p.testText(mx(mxPkTitle)).c_str());
+        tapPk(2);
+        CHECK(p.testText(mx(mxPkTitle)) == "NOTE" && p.testText(mx(mxPkRow0)) == "Velocity", "MATRIX: the Note group");
+        tapPk(0);
+        CHECK(p.getInt(mxr(0, rSrc)) == sVel && p.getInt(mx(mxPkOpen)) == 0, "MATRIX: Velocity picked, the picker closed");
+        // (5) row 25 alone on P1: velocity 64 sends 64 / 127
+        g_sets.clear();
+        run(p, {on(2, 60, 64)});
+        ticks(1);
+        float v = -1;
+        CHECK(lastSet(PB_PLUG_ID_BASE + 1, v) && std::fabs(v - 64 / 127.0f) < 1e-4f, "MATRIX: Velocity -> P1 = %.4f", v);
+        // (6) X1 on P1 too: the rows add up (X at the centre: 0.25 + (0.6 - 0.25) * 0.5) and the sum is clamped
+        p.testAssign(0, PB_INST_PLUG, PB_PLUG_ID_BASE + 1, "P1");
+        g_sets.clear();
+        ticks(2);
+        CHECK(lastSet(PB_PLUG_ID_BASE + 1, v) && std::fabs(v - std::min(1.0f, 0.425f + 64 / 127.0f)) < 1e-3f, "MATRIX: two rows add up (%.4f)", v);
+        g_sets.clear();
+        setP(mxr(0, rAmt), -100);   // row 25 subtracts now
+        ticks(2);
+        CHECK(lastSet(PB_PLUG_ID_BASE + 1, v) && std::fabs(v - std::max(0.0f, 0.425f - 64 / 127.0f)) < 1e-3f, "MATRIX: AMT -100 subtracts (%.4f)", v);
+        // (7) the state keeps row 25 (SOURCE, AMT, target) and X1's target
+        std::vector<uint8_t> st;
+        p.saveExtraState(st);
+        {
+            GestureSeq q;
+            q.loadExtraState(st.data(), st.size());
+            q.setNormalised(mx(mxPage), q.param(mx(mxPage)).toNormalised(6));
+            for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
+            CHECK(q.getInt(mxr(0, rSrc)) == sVel && q.getInt(mxr(0, rAmt)) == -100 && q.testText(mxr(0, rLine2)) == "P1",
+                  "MATRIX: state keeps row 25 (src %d amt %d '%s')", q.getInt(mxr(0, rSrc)), q.getInt(mxr(0, rAmt)), q.testText(mxr(0, rLine2)).c_str());
+        }
+        // (8) Q-Link 15 steps row 25's target: P1 -> P2
+        p.setNormalised(mxr(0, rTgtStep), 0.6f); ticks(2);
+        CHECK(p.testText(mxr(0, rLine2)) == "P2", "MATRIX: Q-Link 15 steps the target ('%s')", p.testText(mxr(0, rLine2)).c_str());
+        // (9) panel open: the row's SOURCE knob scrolls PARAM; the row keeps its SOURCE
+        setP(mxr(0, rOpenTgt), 0);
+        CHECK(p.getInt(GestureSeq::kTestAsOpen) == 1, "MATRIX: the panel opens again");
+        p.setNormalised(mxr(0, rSrc), p.getNormalised(mxr(0, rSrc)) + 1.0f / (kSources - 1)); ticks(2);
+        CHECK(p.getInt(mxr(0, rSrc)) == sVel, "MATRIX: panel open: SOURCE knob leaves the row alone");
+        setP(GestureSeq::kTestAsOpen, 0);
+        run(p, {cc(0, 123, 0)});
     }
 
     std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);

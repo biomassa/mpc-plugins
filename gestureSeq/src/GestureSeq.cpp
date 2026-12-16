@@ -59,6 +59,7 @@
 #include "../../common/param_bridge_api.h"
 #include "../../common/seq_bus.h"
 #include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
+#include "../../common/mod_matrix.h"   // the MATRIX rows (user 2026-12-17)
 #include "linn_lights.h"
 #include "gesture_store.h"
 
@@ -167,8 +168,18 @@ enum ParamIndex
     // TARGET (0-127 pad / keygroup, 128 Prog) and LAYER (0 pad / keygroup, 1-8 layer n, 9 all layers) of the PARAM
     // list, shown while voice 1's track is a drum / keygroup track (user 2026-12-16)
     kAsTarget, kTgtOn, kAsLayer, kLayerOn,
-    kNumParams
+    // MATRIX (user 2026-12-17; common/mod_matrix_params.h): the page, its 4 shown rows, the SOURCE / VIA / SHAPER picker
+    kMxFirst,
+    kNumParams = kMxFirst   // the parameters before the MATRIX block
 };
+constexpr int kMx0 = kMxFirst;
+#include "../../common/mod_matrix_params.h"
+constexpr int kNumAll = kMx0 + kMxCore;   // every parameter
+constexpr int kRows = mmx::kRows;          // 32 rows: rows 1-24 are the slots X1 .. R2 (their Min / Max), 25-32 free
+// SOURCE / VIA SOURCE (user 2026-12-17): None, the expressions, the note, the faders
+enum MxSrc { sNone = 0, sBend, sSlide, sPress, sVel, sRel, sNote, sFader1, kSources = sFader1 + 8 };
+// the source of slot s (its row starts with it)
+inline int slotSource(int s) { return s < 2 ? sBend : s < 4 ? sSlide : s < 6 ? sPress : s < kOldSlots ? sFader1 + (s - 6) / 2 : sRel; }
 
 // ---- SEQ page geometry in pixels (must match skin/make_skin.py) ----
 constexpr int kShownN = 64, kPiecesN = 10, kLevels = 4, kRowsN = 16, kStepLinesN = 65, kNumsN = 64, kPerN = 4;
@@ -419,6 +430,43 @@ public:
         addParam(mpc::boolParam  ("tgton",    "Target On",  false));
         addParam(mpc::intParam   ("aslayer",  "Layer",      0, 9, 0));
         addParam(mpc::boolParam  ("layeron",  "Layer On",   false));
+        // MATRIX (user 2026-12-17): the shown page, its 4 rows as mirrors (named as the column headers: the knob overlay
+        // and the Q-Link display show them), the picker. None is automatable (user: "the matrix stuff is not automatable")
+        addParam(mpc::intParam("mxpage", "Mx Page", 0, mmx::kPages - 1, 0));
+        for (int r = 0; r < mmx::kRowsShown; ++r)
+        {
+            const std::string k = "mx" + std::to_string(r + 1), n = "Mx" + std::to_string(r + 1) + " ";
+            addParam(mpc::intParam((k + "src").c_str(), "SOURCE", 0, kSources - 1, 0));
+            addParam(mpc::intParam((k + "amt").c_str(), "AMT", -100, 100, 100));
+            addParam(mpc::boolParam((k + "dir").c_str(), "DIR", false));
+            addParam(mpc::intParam((k + "min").c_str(), "MIN", 0, 100, 0));
+            addParam(mpc::intParam((k + "max").c_str(), "MAX", 0, 100, 100));
+            addParam(mpc::intParam((k + "via").c_str(), "VIA SOURCE", 0, kSources - 1, 0));
+            addParam(mpc::intParam((k + "vamt").c_str(), "VIA AMT", 0, 100, 100));
+            addParam(mpc::intParam((k + "shp").c_str(), "SHAPER", 0, mmx::kShapers - 1, 0));
+            addParam(mpc::intParam((k + "samt").c_str(), "SHAPER AMT", 0, 100, 100));
+            addParam(mpc::floatParam((k + "tstep").c_str(), "TARGET", 0, 1, 0.5f, "", 2));
+            for (const char* o : {"osrc", "otgt", "ovia", "oshp"}) addParam(mpc::boolParam((k + o).c_str(), (n + o).c_str(), false));
+            disp((k + "line1").c_str(), (n + "Line 1").c_str());
+            disp((k + "line2").c_str(), (n + "Line 2").c_str());
+            addParam(mpc::boolParam((k + "tgton").c_str(), (n + "Tgt On").c_str(), false));
+        }
+        addParam(mpc::intParam("mxpkopen", "Pk Open", 0, 3, 0));
+        disp("mxpktitle", "Pk Title");
+        addParam(mpc::boolParam("mxpkbackon", "Pk Back On", false));
+        addParam(mpc::boolParam("mxpkback", "Pk Back", false));
+        for (int r = 0; r < kMxPkRows; ++r) disp(("mxpkrow" + std::to_string(r)).c_str(), ("Pk Row " + std::to_string(r + 1)).c_str());
+        for (int r = 0; r < kMxPkRows; ++r) addParam(mpc::boolParam(("mxpksel" + std::to_string(r)).c_str(), ("Pk Sel " + std::to_string(r + 1)).c_str(), false));
+        for (int r = 0; r < kMxPkRows; ++r) addParam(mpc::boolParam(("mxpkarrow" + std::to_string(r)).c_str(), ("Pk Arrow " + std::to_string(r + 1)).c_str(), false));
+        for (int r = 0; r < kMxPkRows; ++r) addParam(mpc::boolParam(("mxpktick" + std::to_string(r)).c_str(), ("Pk Tick " + std::to_string(r + 1)).c_str(), false));
+        addParam(mpc::floatParam("mxpktx", "Pk X", 0, 1, 0, "", 4));
+        addParam(mpc::floatParam("mxpkty", "Pk Y", 0, 1, 0, "", 4));
+        for (int b = 0; b < kBar; ++b)
+        {
+            addParam(mpc::floatParam(("mxpkbx" + std::to_string(b)).c_str(), ("PkBar X" + std::to_string(b)).c_str(), 0, 1, 0, "", 4));
+            addParam(mpc::floatParam(("mxpkby" + std::to_string(b)).c_str(), ("PkBar Y" + std::to_string(b)).c_str(), 0, 1, 0, "", 4));
+        }
+        for (int j = 0; j < kSlots; ++j) slots_[(size_t)j].c.src = (uint8_t)slotSource(j);   // rows 1-24: the slots' sources
         // automation targets: the Q-Link controls without navigation and note editing (user 2026-12-12);
         // screen markers, touch pads, buttons and texts are not automatable
         keepauto::apply(params_, {
@@ -440,6 +488,8 @@ public:
         for (auto& a : srcY_) a.store(0.0f);
         for (auto& a : srcZ_) a.store(0.0f);
         for (auto& a : srcR_) a.store(0.0f);
+        for (auto& a : srcV_) a.store(0.0f);
+        for (auto& a : srcN_) a.store(0.0f);
         for (auto& a : srcRSeen_) a.store(false);
         for (auto& a : fader_) a.store(0.0f);
         for (auto& a : srcSeen_) a.store(false);
@@ -754,6 +804,7 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out);   // MATRIX (user 2026-12-17)
         char b[48];
         if (index == kRoot)
         {
@@ -830,7 +881,7 @@ public:
             out = s.on() ? s.name : "-";
             return true;
         }
-        if (index == kAsTitle) { out = "ASSIGN " + slotName(asSlot_); return true; }
+        if (index == kAsTitle) { out = "MOD " + std::to_string(asSlot_ + 1) + " TARGET"; return true; }   // as the MPC (user 2026-12-17)
         if (index == kAsText) { out = asStatus_; return true; }
         if (index == kSrText) { out = srText_; return true; }   // user 2026-12-16 (textMutex_ is held from above)
         if (index == kAsTarget)
@@ -858,8 +909,15 @@ public:
         std::lock_guard<std::mutex> l(textMutex_);
         out.insert(out.end(), {'S', 'M', 'P', '1'});
         for (const std::string* s : {&scaleName_, &scaleText_, &mapName_, &mapText_}) putStr(out, *s);
-        out.push_back((uint8_t)kSlots);
+        out.push_back((uint8_t)kRows);
         for (const Slot& s : slots_) { put32(out, (uint32_t)s.inst); put32(out, (uint32_t)s.id); putStr(out, s.name); }
+        out.insert(out.end(), {'M', 'X', 'R', '1'});   // MATRIX row settings (user 2026-12-17)
+        for (const Slot& s : slots_)
+        {
+            const mmx::RowCfg& c = s.c;
+            out.insert(out.end(), {c.src, c.via, c.shp, (uint8_t)(c.bip ? 1 : 0)});
+            for (float f : {c.amt, c.mn, c.mx, c.vamt, c.samt}) { uint32_t u; std::memcpy(&u, &f, 4); put32(out, u); }
+        }
         // gestureSeq: the 32 sequences
         std::lock_guard<std::mutex> l2(storeMutex_);
         out.insert(out.end(), {'G', 'S', 'Q', '1'});
@@ -895,7 +953,8 @@ public:
         for (std::string& p : parts) if (!getStr(data, size, pos, p)) return;
         scala::Scale sc;
         if (!scala::parseScl(parts[1], sc)) return;
-        std::array<Slot, kSlots> sl;
+        std::array<Slot, kRows> sl;
+        for (int j = 0; j < kSlots; ++j) sl[(size_t)j].c.src = (uint8_t)slotSource(j);
         if (pos < size)
         {
             const int n = data[pos++];
@@ -905,7 +964,24 @@ public:
                 uint32_t a = 0, b = 0;
                 if (!get32(data, size, pos, a) || !get32(data, size, pos, b) || !getStr(data, size, pos, s.name)) return;
                 s.inst = (int)a; s.id = (int)b;
-                if (i < kSlots) sl[(size_t)i] = s;
+                if (i < kRows) { s.c = sl[(size_t)i].c; sl[(size_t)i] = s; }
+            }
+            if (pos + 4 <= size && std::memcmp(data + pos, "MXR1", 4) == 0)   // the row settings (user 2026-12-17)
+            {
+                pos += 4;
+                for (int i = 0; i < n && pos + 24 <= size; ++i)
+                {
+                    mmx::RowCfg c;
+                    c.src = std::min<uint8_t>(data[pos], kSources - 1); c.via = std::min<uint8_t>(data[pos + 1], kSources - 1);
+                    c.shp = std::min<uint8_t>(data[pos + 2], mmx::kShapers - 1); c.bip = data[pos + 3] != 0;
+                    pos += 4;
+                    float f[5];
+                    for (float& x : f) { uint32_t u = 0; get32(data, size, pos, u); std::memcpy(&x, &u, 4); }
+                    auto c01 = [](float x) { return std::isfinite(x) ? std::max(0.0f, std::min(1.0f, x)) : 0.0f; };
+                    c.amt = std::isfinite(f[0]) ? std::max(-1.0f, std::min(1.0f, f[0])) : 1.0f;
+                    c.mn = c01(f[1]); c.mx = c01(f[2]); c.vamt = c01(f[3]); c.samt = c01(f[4]);
+                    if (i < kRows) sl[(size_t)i].c = c;
+                }
             }
         }
         // gestureSeq: the sequences (all or nothing: broken data keeps what the plugin has)
@@ -937,10 +1013,11 @@ public:
     }
 
 private:
-    struct Slot
+    struct Slot   // a MATRIX row (user 2026-12-17): rows 1-24 are the slots X1 .. R2
     {
         int inst = -1, id = -1;   // paramBridge address on each voice track; -1 = none
         std::string name;
+        mmx::RowCfg c;            // the row's settings (rows 1-24: MIN / MAX are the slot's Min / Max parameters)
         bool on() const { return id >= 0; }
     };
     struct Voice
@@ -1061,6 +1138,8 @@ private:
         srcX_[v].store(std::max(0.0f, std::min(1.0f, (pads(c.bend) + kSlidePads) / (2 * kSlidePads))), std::memory_order_relaxed);
         srcY_[v].store(c.cc74 / 127.0f, std::memory_order_relaxed);
         srcZ_[v].store(c.at / 127.0f, std::memory_order_relaxed);
+        srcV_[v].store(vel / 127.0f, std::memory_order_relaxed);   // MATRIX sources Velocity and Note (user 2026-12-17)
+        srcN_[v].store(key / 127.0f, std::memory_order_relaxed);
         srcSeen_[v].store(true, std::memory_order_relaxed);
         int ov = (int)std::lround(vel * velScale_);
         ov = ov < 1 ? 1 : (ov > 127 ? 127 : ov);
@@ -2003,8 +2082,8 @@ private:
     void textNotify(int i) { notify_[i].store(true, std::memory_order_release); }
     int notifyPass()
     {
-        int sent = 0, i = notifyCursor_ % kNumParams;
-        for (int k = 0; k < kNumParams && sent < kMaxNotify; ++k, i = (i + 1) % kNumParams)
+        int sent = 0, i = notifyCursor_ % kNumAll;
+        for (int k = 0; k < kNumAll && sent < kMaxNotify; ++k, i = (i + 1) % kNumAll)
             if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
         notifyCursor_ = i;
         return sent;
@@ -2092,7 +2171,7 @@ private:
         {
             echo(kUnlink, 0);
             learnArmed_ = false; echo(kLearn, 0);
-            { std::lock_guard<std::mutex> l(textMutex_); slots_[(size_t)asSlot_] = Slot(); }
+            { std::lock_guard<std::mutex> l(textMutex_); Slot& z = slots_[(size_t)asSlot_]; z.inst = z.id = -1; z.name.clear(); }
             slotsChanged_.store(true);
             statusAssign();
         }
@@ -2132,8 +2211,11 @@ private:
                     pr_.clampScroll();
                     listsDirty_ = true;
                 }
-        for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) slotDirty_[s] = textsDirty_ = true; }
-        if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
+        bool mm = false;
+        for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) { slotDirty_[s] = textsDirty_ = true; mm = true; } }
+        if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; mm = true; }
+        if (mm) rowsChanged();
+        mxPass();   // the MATRIX page (user 2026-12-17; common/matrix_ui.inc)
     }
     void openPanel(int s)
     {
@@ -2190,7 +2272,7 @@ private:
         {
             std::lock_guard<std::mutex> l(textMutex_);
             Slot& s = slots_[(size_t)asSlot_];
-            if (e == 0) s = Slot();
+            if (e == 0) { s.inst = s.id = -1; s.name.clear(); }   // [none]: the row keeps its settings
             else if (e - 1 < (int)prEntries_.size())
             {
                 const PrEntry& p = prEntries_[(size_t)e - 1];
@@ -2469,62 +2551,214 @@ private:
         slotsChanged_.store(true);
         statusAssign();
     }
-    // At most one write per target per tick (10 ms = 100 Hz, user 2026-12-01), only when the value changed
-    // and the source has sent something since the plugin started.
+    // ---- MATRIX (user 2026-12-17): the 32 rows in a compact form for the 10 ms pass, rebuilt when a row changed
+    // (rowsGen_): no locks, no strings, no allocation per tick. lead: the first row on the same target; next: the next.
+    struct RowRt { int inst = -1, id = -1; mmx::RowCfg c; int8_t lead = -1, next = -1; };
+    std::array<RowRt, kRows> rt_;
+    unsigned rtGen_ = 0;
+    int minOf(int s) { return parked_.load() && s % 2 == 0 ? parkMin_[s / 2].load() : getInt(minIdx(s)); }
+    int maxOf(int s) { return parked_.load() && s % 2 == 0 ? parkMax_[s / 2].load() : getInt(maxIdx(s)); }
+    void rebuildRt()
+    {
+        rtGen_ = rowsGen_;
+        std::array<Slot, kRows> sl;
+        { std::lock_guard<std::mutex> l(textMutex_); sl = slots_; }
+        for (int j = 0; j < kRows; ++j)
+        {
+            RowRt& r = rt_[(size_t)j];
+            r.inst = sl[(size_t)j].inst; r.id = sl[(size_t)j].id; r.c = sl[(size_t)j].c; r.lead = r.next = -1;
+            if (j < kSlots) { r.c.mn = minOf(j) / (float)kValMax; r.c.mx = maxOf(j) / (float)kValMax; }   // the slot's Min / Max
+        }
+        for (int j = 0; j < kRows; ++j)
+        {
+            RowRt& r = rt_[(size_t)j];
+            if (r.id < 0 || r.lead >= 0) continue;
+            r.lead = (int8_t)j;
+            int last = j;
+            for (int k = j + 1; k < kRows; ++k)
+                if (rt_[(size_t)k].id == r.id && rt_[(size_t)k].inst == r.inst) { rt_[(size_t)k].lead = (int8_t)j; rt_[(size_t)last].next = (int8_t)k; last = k; }
+        }
+    }
+    // At most one write per target per voice per tick (10 ms = 100 Hz, user 2026-12-01), only when the value changed and
+    // a source of its rows has sent something since the plugin started. The rows on one target add up from 0 (the values
+    // stay absolute: one row with AMT 100 sends Min + (Max - Min) x as before) and the sum is clamped to 0..1.
     void bridgePass()
     {
+        if (rtGen_ != rowsGen_) rebuildRt();
         const int first = getInt(kFirstTrack), count = getInt(kVoices);
         const int smoothTicks = (getInt(kSmooth) + kTickMs - 1) / kTickMs;   // 10 ms -> 1 step ... 50 ms -> 5 steps
-        std::array<Slot, kSlots> sl;
-        { std::lock_guard<std::mutex> l(textMutex_); sl = slots_; }
-        for (int s = 0; s < kSlots; ++s)
+        const bool direct = getInt(kInput) == 0;
+        float x[kSources] = {};
+        bool seen[kSources] = {};
+        for (int f = 0; f < 8; ++f)
         {
-            if (!sl[(size_t)s].on()) continue;
-            const float lo = getInt(minIdx(s)) / (float)kValMax, hi = getInt(maxIdx(s)) / (float)kValMax;
-            for (int v = 0; v < count; ++v)
+            x[sFader1 + f] = fader_[f].load(std::memory_order_relaxed);
+            seen[sFader1 + f] = faderSeen_[f].load(std::memory_order_relaxed);
+        }
+        for (int v = 0; v < count; ++v)
+        {
+            const bool sv = srcSeen_[v].load(std::memory_order_relaxed);
+            x[sBend] = srcX_[v].load(std::memory_order_relaxed); x[sSlide] = srcY_[v].load(std::memory_order_relaxed);
+            x[sPress] = srcZ_[v].load(std::memory_order_relaxed); x[sVel] = srcV_[v].load(std::memory_order_relaxed);
+            x[sNote] = srcN_[v].load(std::memory_order_relaxed);
+            seen[sBend] = seen[sSlide] = seen[sPress] = seen[sVel] = seen[sNote] = sv;
+            seen[sRel] = direct && srcRSeen_[v].load(std::memory_order_acquire);   // R: Direct only
+            x[sRel] = srcR_[v].load(std::memory_order_relaxed);
+            for (int j = 0; j < kRows; ++j)
             {
-                float src;
-                if (s >= kOldSlots)   // R: the release velocity of the voice's last note-off (Direct only)
+                const RowRt& lead = rt_[(size_t)j];
+                if (lead.lead != j) continue;   // no target, or not the first row on it
+                float sum = 0.0f;
+                bool any = false;
+                for (int k = j; k >= 0; k = rt_[(size_t)k].next)
                 {
-                    if (getInt(kInput) != 0 || !srcRSeen_[v].load(std::memory_order_acquire)) continue;
-                    src = srcR_[v].load(std::memory_order_relaxed);
+                    const mmx::RowCfg& c = rt_[(size_t)k].c;
+                    if (!c.src || !seen[c.src]) continue;
+                    any = true;
+                    sum += mmx::rowOut(c, x[c.src], x[c.via]);
                 }
-                else if (s < 6)
-                {
-                    if (!srcSeen_[v].load(std::memory_order_relaxed)) continue;
-                    src = (s < 2 ? srcX_ : (s < 4 ? srcY_ : srcZ_))[v].load(std::memory_order_relaxed);
-                }
-                else
-                {
-                    const int f = (s - 6) / 2;
-                    if (!faderSeen_[f].load(std::memory_order_relaxed)) continue;
-                    src = fader_[f].load(std::memory_order_relaxed);
-                }
-                const float target = lo + (hi - lo) * src;
+                if (!any) continue;
+                const float target = sum < 0.0f ? 0.0f : (sum > 1.0f ? 1.0f : sum);
                 // Smooth (user 2026-12-01): glide to each new value in 10 ms steps (one write per tick, as before)
-                Glide& g = glide_[s][v];
-                if (lastSent_[s][v] < 0.0f || smoothTicks <= 1) { g.left = 0; g.target = target; }
+                Glide& g = glide_[j][v];
+                if (lastSent_[j][v] < 0.0f || smoothTicks <= 1) { g.left = 0; g.target = target; }
                 else if (target != g.target)
                 {
                     g.target = target;
                     g.left = smoothTicks;
-                    g.step = (target - lastSent_[s][v]) / (float)smoothTicks;
+                    g.step = (target - lastSent_[j][v]) / (float)smoothTicks;
                 }
                 float val = target;
-                if (g.left > 0) { val = --g.left == 0 ? g.target : lastSent_[s][v] + g.step; }
-                if (val == lastSent_[s][v]) continue;
-                const int tid = sl[(size_t)s].id;
+                if (g.left > 0) { val = --g.left == 0 ? g.target : lastSent_[j][v] + g.step; }
+                if (val == lastSent_[j][v]) continue;
+                const int tid = lead.id;
                 bool ok = false;
-                if (tid & kAllLayers) { for (int n = 1; n <= 8; ++n) if (const int lid = layerId(tid, n)) ok = pb_->set(first + v, sl[(size_t)s].inst, lid, val) || ok; }   // user 2026-12-16
-                else ok = pb_->set(first + v, sl[(size_t)s].inst, tid, val);
-                if (ok) lastSent_[s][v] = val;
+                if (tid & kAllLayers) { for (int n = 1; n <= 8; ++n) if (const int lid = layerId(tid, n)) ok = pb_->set(first + v, lead.inst, lid, val) || ok; }   // user 2026-12-16
+                else ok = pb_->set(first + v, lead.inst, tid, val);
+                if (ok) lastSent_[j][v] = val;
 #ifdef GESTURESEQ_TEST
-                { std::lock_guard<std::mutex> l(testMutex_); testSets_.push_back({first + v, sl[(size_t)s].id, val}); }
+                { std::lock_guard<std::mutex> l(testMutex_); testSets_.push_back({first + v, tid, val}); }
 #endif
             }
         }
     }
 
+#include "../../common/matrix_ui.inc"
+    // ---- MATRIX page (user 2026-12-17; common/matrix_ui.inc): the hooks ----
+    void echoNorm(int i, float n) { setNormalised(i, n); lastSeen_[i] = n; notify_[i].store(true); }
+    void setDispN(int i, float n) { setDisp(i, n); }
+    void setText(std::string& f, const std::string& v, int idx)
+    {
+        { std::lock_guard<std::mutex> l(textMutex_); if (f == v) return; f = v; }
+        textNotify(idx);
+    }
+    std::mutex& mxTextMutex() { return textMutex_; }
+    void rowsChanged() { ++rowsGen_; }
+    mmx::RowCfg mxCfg(int row)
+    {
+        mmx::RowCfg c;
+        { std::lock_guard<std::mutex> l(textMutex_); c = slots_[(size_t)row].c; }
+        if (row < kSlots) { c.mn = minOf(row) / (float)kValMax; c.mx = maxOf(row) / (float)kValMax; }
+        return c;
+    }
+    void mxSetCfg(int row, const mmx::RowCfg& c)
+    {
+        { std::lock_guard<std::mutex> l(textMutex_); slots_[(size_t)row].c = c; }
+        if (row >= kSlots) return;
+        // rows 1-24: MIN / MAX are the slot's Min / Max (0-1000, automatable): written only when the mirror moved them
+        // (the mirrors have 0-100, so an untouched Min keeps its finer value)
+        const int mn = (int)std::lround(c.mn * kValMax), mx = (int)std::lround(c.mx * kValMax);
+        const bool park = parked_.load() && row % 2 == 0;
+        if (std::abs(mn - minOf(row)) > kValMax / 200) { if (park) parkMin_[row / 2].store(mn); else echo(minIdx(row), (float)mn); }
+        if (std::abs(mx - maxOf(row)) > kValMax / 200) { if (park) parkMax_[row / 2].store(mx); else echo(maxIdx(row), (float)mx); }
+        slotDirty_[row] = textsDirty_ = true;
+    }
+    bool mxTarget(int row, std::string& l1, std::string& l2)
+    {
+        std::lock_guard<std::mutex> l(textMutex_);
+        const Slot& s = slots_[(size_t)row];
+        if (!s.on()) return false;
+        char b[16];
+        if (s.inst == PB_INST_PROG) l1 = "Prog";
+        else if (s.inst == PB_INST_PLUG) l1 = "Plugin";
+        else if (voiceType_ == "keygroup") l1 = "KG " + std::to_string(s.inst + 1);
+        else { std::snprintf(b, sizeof b, "%c%02d", 'A' + s.inst / 16, s.inst % 16 + 1); l1 = b; }
+        l2 = s.name;
+        return true;
+    }
+    static const char* mxSrcName(int v)
+    {
+        static const char* n[kSources] = {"None", "Bend X", "Slide Y", "Press Z", "Velocity", "Release R", "Note",
+                                          "Fader 1", "Fader 2", "Fader 3", "Fader 4", "Fader 5", "Fader 6", "Fader 7", "Fader 8"};
+        return n[std::max(0, std::min(kSources - 1, v))];
+    }
+    // the SOURCE tree (user 2026-12-17): None | Expression (Bend X, Slide Y, Press Z) | Note (Velocity, Release R, Note) |
+    // Faders (Fader 1-8)
+    int mxSrcItems(int group, MxPkItem* it, int)
+    {
+        int n = 0;
+        if (group == 0) { it[n++] = {0, 0, "None"}; it[n++] = {-1, 1, "Expression"}; it[n++] = {-1, 2, "Note"}; it[n++] = {-1, 3, "Faders"}; return n; }
+        const int lo = group == 1 ? sBend : (group == 2 ? sVel : sFader1), hi = group == 1 ? sPress : (group == 2 ? sNote : kSources - 1);
+        for (int v = lo; v <= hi; ++v) it[n++] = {v, 0, mxSrcName(v)};
+        return n;
+    }
+    static int mxSrcGroupOf(int v) { return v <= 0 ? 0 : (v <= sPress ? 1 : (v <= sNote ? 2 : 3)); }
+    static const char* mxSrcGroupTitle(int g) { static const char* t[4] = {"", "EXPRESSION", "NOTE", "FADERS"}; return t[g & 3]; }
+    void mxOpenPanel(int row) { openPanel(row); }
+    bool mxPanelOpen() { return getInt(kAsOpen) == 1; }
+    // the panel is open: the row's Q-Links drive it (as driftMod, no TRACK list here): 13 PARAM one row, 14 PARAM one
+    // page, 15 TARGET (pad / KG), 16 LAYER; the row keeps its values (the mirrors go back)
+    void mxPanelKnobs(int r)
+    {
+        auto moved = [&](int i) { const float d = getNormalised(i) - lastSeen_[i]; return d > 0 ? 1 : (d < 0 ? -1 : 0); };
+        bool back = false;
+        for (int k : {rSrc, rAmt})
+            if (const int d = moved(mxr(r, k)))
+            {
+                { std::lock_guard<std::mutex> l(textMutex_); pr_.scroll += d * (k == rSrc ? 1 : kPrRows); pr_.clampScroll(); }
+                listsDirty_ = true; back = true;
+            }
+        if (moved(mxr(r, rTgtStep)))
+        {
+            const float v = getNormalised(mxr(r, rTgtStep));
+            if (v != 0.5f && getBool(kTgtOn))
+            {
+                echo(kAsTarget, (float)std::max(0, std::min(128, getInt(kAsTarget) + (v > 0.5f ? 1 : -1))));
+                listReq_ = true; prShowSlot_ = true; tgtShow();
+            }
+            echoNorm(mxr(r, rTgtStep), 0.5f);
+        }
+        if (const int d = moved(mxr(r, rVamt)))
+        {
+            if (getBool(kLayerOn)) { echo(kAsLayer, (float)std::max(0, std::min(9, getInt(kAsLayer) + d))); layerEdit(); }
+            back = true;
+        }
+        if (back) mirrorsFromRow(r);
+        mxSwallow(r, {rSrc, rAmt, rDir, rMin, rMax, rVia, rVamt, rShp, rSamt, rOpenSrc, rOpenTgt, rOpenVia, rOpenShp});
+    }
+    // Q-Link 15: the next / previous parameter of the row's PARAM list (its pad / keygroup and layer kept)
+    void mxStepTarget(int row, int dir)
+    {
+        Slot s;
+        { std::lock_guard<std::mutex> l(textMutex_); s = slots_[(size_t)row]; }
+        if (!s.on() || !pb_) return;
+        const float kt = getNormalised(kAsTarget), kl = getNormalised(kAsLayer);
+        echo(kAsTarget, (float)(s.inst >= 0 && s.inst < 128 ? s.inst : 128));
+        echo(kAsLayer, (float)(s.inst >= 0 && s.inst < 128 ? layerStepOf(s.id) : 0));
+        std::vector<PrEntry> e;
+        bool nm = false;
+        buildEntries(e, nm);
+        int k = -1;
+        for (int i = 0; i < (int)e.size(); ++i) if (e[(size_t)i].inst == s.inst && e[(size_t)i].id == s.id) { k = i; break; }
+        int n = k;
+        if (k >= 0) do n += dir; while (n >= 0 && n < (int)e.size() && e[(size_t)n].id < 0);
+        if (k >= 0 && n >= 0 && n < (int)e.size())
+        {
+            { std::lock_guard<std::mutex> l(textMutex_); Slot& z = slots_[(size_t)row]; z.inst = e[(size_t)n].inst; z.id = e[(size_t)n].id; z.name = layerName(z.id, e[(size_t)n].name); }
+            slotsChanged_.store(true);
+        }
+        echoNorm(kAsTarget, kt); echoNorm(kAsLayer, kl);
+    }
     // ---- texts and list rows (control thread) ----
     void refreshTexts()
     {
@@ -2609,7 +2843,7 @@ private:
         if (textsDirty_)
         {
             textsDirty_ = false;
-            std::array<Slot, kSlots> sl;
+            std::array<Slot, kRows> sl;
             { std::lock_guard<std::mutex> l(textMutex_); sl = slots_; }
             const int first = getInt(kFirstTrack);
             for (int s = 0; s < kSlots; ++s)
@@ -2907,13 +3141,14 @@ private:
     std::atomic<float> srcX_[kMaxVoices], srcY_[kMaxVoices], srcZ_[kMaxVoices], fader_[8];
     std::atomic<bool> srcSeen_[kMaxVoices], faderSeen_[8];
     std::atomic<float> srcR_[kMaxVoices];                     // release velocity of the voice's last note-off (Direct)
+    std::atomic<float> srcV_[kMaxVoices], srcN_[kMaxVoices];  // velocity and key of the voice's last note-on (MATRIX)
     std::atomic<bool> srcRSeen_[kMaxVoices];
 
     // shared texts and targets (textMutex_)
     std::mutex textMutex_;
     std::string scaleName_, scaleText_, mapName_, mapText_, scaleNameShown_ = "\x01", mapNameShown_ = "\x01";
-    std::array<Slot, kSlots> slots_;
-    int asSlot_ = 0;
+    std::array<Slot, kRows> slots_;
+    int asSlot_ = 0;   // the row the assign panel edits
     std::string status_, status2_, asStatus_;
     std::string scRowText_[kScRows], mpRowText_[kMpRows], prRowText_[kPrRows];
     std::string minText_[kSlots], maxText_[kSlots];
@@ -2923,11 +3158,11 @@ private:
     flist::List sc_, mp_, pr_;
 
     // control-thread state
-    float computed_[kNumParams], lastSeen_[kNumParams];
-    float lastSent_[kSlots][kMaxVoices];
+    float computed_[kNumAll], lastSeen_[kNumAll];
+    float lastSent_[kRows][kMaxVoices];
     struct Glide { float target = -1.0f, step = 0.0f; int left = 0; };
-    Glide glide_[kSlots][kMaxVoices];
-    std::atomic<bool> notify_[kNumParams];
+    Glide glide_[kRows][kMaxVoices];
+    std::atomic<bool> notify_[kNumAll];
     int notifyCursor_ = 0;
     bool listsDirty_ = true, textsDirty_ = true, prShowSlot_ = false;
     bool slotDirty_[kSlots];
@@ -3131,8 +3366,8 @@ public:
     std::string testText(int i) { std::string s; formatValue(i, get(i), s); return s; }
     static constexpr int kTestMin0 = kMin0, kTestMax0 = kMax0, kTestScTX = kScTX, kTestScRow0 = kScRow0,
                          kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
-                         kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumParams,
-                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumParams, kTestScName = kScName, kTestMpName = kMpName,
+                         kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumAll,
+                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumAll, kTestScName = kScName, kTestMpName = kMpName,
                          kTestSequence = kSequence, kTestSteps = kSteps, kTestRate = kRate, kTestRec = kRec, kTestDub = kDub, kTestPlay = kPlay, kTestStop = kStop, kTestSnap = kSnap, kTestUndo = kUndo, kTestSeqStatus = kSeqStatus, kTestMpcJump = kMpcJump, kTestPreview = kPreview, kTestBegTrim = kBegTrim,
                          kTestBitCur = kBitCur, kTestBitWait = kBitWait, kTestBitPick = kBitPick, kTestBitFlash = kBitFlash, kTestSeqCopy = kSeqCopy, kTestSeqPaste = kSeqPaste, kTestSeqClear = kSeqClear,
                          kTestSrOpen = kSrOpen, kTestKbdX = kKbdX, kTestKbdDig = kKbdDig, kTestSrText = kSrText, kTestSrEmpty = kSrEmpty, kTestSrNoMatch = kSrNoMatch,

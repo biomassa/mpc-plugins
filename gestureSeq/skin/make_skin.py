@@ -35,6 +35,8 @@ sys.path.insert(0, os.path.join(SDK, "tools"))
 import skin_ui  # noqa: E402
 import bits_skin  # noqa: E402  (user 2026-12-15: the BITS page of the seqs)
 import search_skin  # noqa: E402  (user 2026-12-16: the PARAM list search)
+import matrix_skin  # noqa: E402  the MATRIX page (user 2026-12-17)
+from matrix_skin import mxp, matrix_page, mx_pictures  # noqa: E402
 BIT_NAMES = {"bit": "Bit", "copy": "Copy Bit", "paste": "Paste Bit", "clear": "Clear Bit"}
 import make_ui_kit  # noqa: E402
 
@@ -498,7 +500,7 @@ def setup_tab(lists):
     c.append(label("status", prm("Status"), "Value", f"{cols[0]} 490 1200 44", 32, WHITE))
     c.append(label("status2", prm("Status 2"), "Value", f"{cols[0]} 536 1200 44", 32, WHITE))
     q = [bank_frame([x for x, nm in zip(cols, names) if nm], 260, y) for y, names in rows]
-    return tab("SETUP", 4, 0, c, q), [names for _, names in rows]
+    return tab("SETUP", 5, 0, c, q), [names for _, names in rows]   # key 6: MATRIX is key 5 (user 2026-12-17)
 
 
 def ccout_tab(lists):
@@ -657,7 +659,38 @@ def fine_by_default(tui):
     return re.sub(r'("key": "Data",\s*"value": ")(Parameter \d+")', r'\1DisableCoarseIncrement/\2', tui)
 
 
+# ---- the helpers common/matrix_skin.py uses (as driftMod's make_skin.py) ----
+PICS, DEFS, NONE_BARS = {}, {}, [None, None]
+
+
+def pic(name, w, h, text_, bg, fg, size=24):
+    PICS[name] = (w, h, text_, bg, fg, size)
+    return name
+
+
+def image(nm, colour, rect, vis=None, img=""):
+    return skin_ui._entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": (img or "Invalid")}, rect, vis)
+
+
+def name_label(nm, text_, any_param, rect, px=34, colour=WHITE, vis=None):
+    return skin_ui._label(nm, f"WithName[{text_}]/{prm(any_param)}", "Name", rect, px, colour, "left verticallyCentred", vis)
+
+
+def value_label(nm, param, rect, px=34, colour=WHITE, just="left verticallyCentred", vis=None, handle=None):
+    return skin_ui._label(nm, handle or prm(param), "Value", rect, px, colour, just, vis)
+
+
+def seen():
+    return []
+
+
+def panel(tag, head, lists):
+    """The MATRIX page's TARGET panel: the assign panel (title "MOD n TARGET")."""
+    return assign_panel(lists, tag, NONE_BARS[0], NONE_BARS[1])
+
+
 def main():
+    matrix_skin.H = sys.modules[__name__]
     params = os.path.join(PROJECT, "build", "params.json")
     if not os.path.exists(params):
         sys.exit("build/params.json is missing: build the plugin first")
@@ -680,11 +713,15 @@ def main():
         expr_rows = [("X", ["X1", "X2"]), ("Y", ["Y1", "Y2"]), ("Z", ["Z1", "Z2"]), ("R", ["R1", "R2"])]
         fa = [(f"F{f}", [f"F{f}.1", f"F{f}.2"]) for f in (1, 2, 3, 4)]
         fb = [(f"F{f}", [f"F{f}.1", f"F{f}.2"]) for f in (5, 6, 7, 8)]
+        NONE_BARS[:] = [none, bars]
+        mtab = tab("MATRIX", 4, 0, [], [])
+        matrix_page(head, mtab, lists)
         built = [tune_tab(lists, none, bars),
                  slot_tab(lists, "EXPR", 2, 0, expr_rows, EXPR_Y),
                  slot_tab(lists, "FADERS", 3, 0, fa, FADERS_Y),
                  slot_tab(lists, "FADERS", 3, 1, fb, FADERS_Y),
                  ccout_tab(lists),
+                 (mtab, None),
                  setup_tab(lists)]
         seq_t, seq_q = seq_tab(lists)   # user 2026-12-06: SEQ is the first tab
         tabs = [seq_t] + [t for t, _ in built]
@@ -704,14 +741,35 @@ def main():
                     if nm:
                         m[f"Q-Link {13 - 4 * b + k}"] = P[nm]
             return m
+
+        def mx_qmap():   # MATRIX: row r -> SOURCE, AMT, TARGET, VIA AMT (as the MPC), top row = Q-Links 13-16
+            m = {f"Q-Link {n}": -1 for n in range(1, 17)}
+            for r in range(4):
+                for c, f in enumerate(("Source", "Amt", "Target", "Via Amt")):
+                    m[f"Q-Link {13 - 4 * r + c}"] = int(mxp(f"Mx{r + 1} {f}").split()[1])
+            return m
         entries = [{"Tab": 1, "SubTab": 1, "Bank Direction": "Column", "Q-Links": seq_q},
                    {"Tab": 1, "SubTab": 2, "Bank Direction": "Column", "Q-Links": bits_skin.bits_qlinks(P, BIT_NAMES)}]
         for t, banks in built:
             entries.append({"Tab": t["fnKeyIndex"] + 1, "SubTab": t["fnKeySubIndex"] + 1, "Bank Direction": "RowTopDown",
-                            "Q-Links": qmap(banks)})
+                            "Q-Links": mx_qmap() if t is mtab else qmap(banks)})
         ql = {"version": 4, "info": {"version": 1, "type": "CompleteDescription"},
               "Screen Mode Q-Links": {"version": 4, "map": entries},
               "Program Mode Q-Links": qmap(built[0][1])}
+        rkey = '"replacementStrings": ['
+        assert head.count(rkey) == 1
+        # MATRIX (user 2026-12-17): one value per wheel detent, as the MPC's matrix
+        srcs = ["None", "Bend X", "Slide Y", "Press Z", "Velocity", "Release R", "Note"] + [f"Fader {i}" for i in range(1, 9)]
+        shps = ["Linear", "Square", "Cubic", "Inv Square", "Inv Cubic", "Square Root", "Cube Root", "Sine", "Double Sine",
+                "Quantize 0025", "Quantize 0050", "Quantize 0075", "Quantize 2550", "Quantize 5075"]
+        rs = [{"key": prm("Mx Page"), "value": [str(i) for i in range(1, 9)]}]
+        for r in range(1, 5):
+            rs += [{"key": mxp(f"Mx{r} Source"), "value": srcs}, {"key": mxp(f"Mx{r} Via"), "value": srcs},
+                   {"key": mxp(f"Mx{r} Shaper"), "value": shps}, {"key": mxp(f"Mx{r} Amt"), "value": [str(i) for i in range(-100, 101)]}]
+            rs += [{"key": mxp(f"Mx{r} {f}"), "value": [str(i) for i in range(0, 101)]} for f in ("Min", "Max", "Via Amt", "Shp Amt")]
+        head = head.replace(rkey, rkey + "\n" + ",\n".join(json.dumps(r) for r in rs) + ",", 1)
+        for n, d in DEFS.items():
+            lists.defs.append((n, d))
         if '"key": "knobUni"' not in head:   # user 2026-12-16: TARGET / LAYER knobs
             key = '"localComponentDefinitions": ['
             assert head.count(key) == 1
@@ -732,6 +790,9 @@ def main():
         lists.write_images()
         search_skin.write_pictures(OUT, SEARCH_PICS, skin_ui.text_png)   # user 2026-12-16
         seq_pictures()
+        for n, a in PICS.items():
+            skin_ui.text_png(os.path.join(OUT, n), *a)
+        mx_pictures()
         bits_skin.bits_pictures(OUT, TAG)
         print(f"skin written to {OUT}")
     finally:
