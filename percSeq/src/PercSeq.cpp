@@ -1730,9 +1730,14 @@ private:
         static const char* rowNames[kRows] = {"Row 1", "Row 2", "Row 3", "Row 4", "Row 5", "Row 6", "Row 7", "Row 8", "Row 9", "Row 10",
                                               "Row 11", "Row 12", "Row 13", "Row 14", "Row 15", "Row 16"};
         int n = 0;
-        if (group == 0)
+        if (group == 0)   // user 2026-12-18: None | All rows | Row n (the selected pad row) | Other rows -> Row 1-16
         {
-            it[n++] = {0, 0, "None"}; it[n++] = {-1, 1, "All rows"};
+            const int sr = std::max(0, std::min(kRows - 1, selRow_));
+            it[n++] = {0, 0, "None"}; it[n++] = {-1, 1, "All rows"}; it[n++] = {-1, 2 + sr, rowNames[sr]}; it[n++] = {-1, kMxOtherRows, "Other rows"};
+            return n;
+        }
+        if (group == kMxOtherRows)
+        {
             for (int r = 0; r < kRows; ++r) it[n++] = {-1, 2 + r, rowNames[r]};
             return n;
         }
@@ -1740,11 +1745,12 @@ private:
         return n;
     }
     static int mxSrcGroupOf(int v) { return v <= 0 ? 0 : (mxIsRowSrc(v) ? 2 + mxRowOf(v) : 1); }
+    static constexpr int kMxOtherRows = 2 + kRows;   // the "Other rows" group (user 2026-12-18)
     static const char* mxSrcGroupTitle(int g)
     {
-        static const char* t[2 + kRows] = {"", "ALL ROWS", "ROW 1", "ROW 2", "ROW 3", "ROW 4", "ROW 5", "ROW 6", "ROW 7", "ROW 8",
-                                           "ROW 9", "ROW 10", "ROW 11", "ROW 12", "ROW 13", "ROW 14", "ROW 15", "ROW 16"};
-        return t[std::max(0, std::min(1 + kRows, g))];
+        static const char* t[3 + kRows] = {"", "ALL ROWS", "ROW 1", "ROW 2", "ROW 3", "ROW 4", "ROW 5", "ROW 6", "ROW 7", "ROW 8",
+                                           "ROW 9", "ROW 10", "ROW 11", "ROW 12", "ROW 13", "ROW 14", "ROW 15", "ROW 16", "OTHER ROWS"};
+        return t[std::max(0, std::min(2 + kRows, g))];
     }
     void mxOpenPanel(int row)
     {

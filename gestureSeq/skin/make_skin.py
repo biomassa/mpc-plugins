@@ -36,6 +36,7 @@ import skin_ui  # noqa: E402
 import bits_skin  # noqa: E402  (user 2026-12-15: the BITS page of the seqs)
 import search_skin  # noqa: E402  (user 2026-12-16: the PARAM list search)
 import matrix_skin  # noqa: E402  the MATRIX page (user 2026-12-17)
+MX_BASE = "from 0"   # how the MATRIX rows reach a target (user 2026-12-18)
 from matrix_skin import mxp, matrix_page, mx_pictures  # noqa: E402
 BIT_NAMES = {"bit": "Bit", "copy": "Copy Bit", "paste": "Paste Bit", "clear": "Clear Bit"}
 import make_ui_kit  # noqa: E402
@@ -548,7 +549,8 @@ def assign_panel(lists, name, none, bars):
     bg = lists._img("aspanel_bg", 1280, 628, "", skin_ui.PANEL_C, (0, 0, 0))
     x_img = lists._img("close", 44, 44, "X", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
     base = [button(f"asp_bg_{name}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
-            label(f"asp_title_{name}", prm("Assign Title"), "Value", "38 8 600 44", skin_ui.TITLE_PX, WHITE)]
+            label(f"asp_title_{name}", prm("Assign Title"), "Value", "38 8 600 44", skin_ui.TITLE_PX, WHITE),
+            matrix_skin.base_label(f"asp_base_{name}", "440 8 300 44", MX_BASE, prm("Assign Title"))]   # user 2026-12-18
     out = lists._container(f"{TAG}_aspanel_{name}", base, "0 0 1280 628", [op], hide_qlink=True)
     # user 2026-12-16 (mockups/search_all/2): PARAM at x 641-957 (heading y 52, rows from 96 as before)
     top, under = skin_ui.finger_list(f"{TAG}_pr_{name}", "PARAM", P["Param Row 1"], P["Param Sel 1"], P["Param Touch X"],

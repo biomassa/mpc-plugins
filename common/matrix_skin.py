@@ -106,6 +106,12 @@ def mx_cell(r, kind, x, y, w, h):
     return e
 
 
+def base_label(tag, rect, text, handle, vis=None):
+    """How the rows reach the target (user 2026-12-18): "around CENTRE" in driftMod, "from 0" in the sequencers and
+    the MPE plugins; white 22 px; a fixed-name label on any parameter handle (Text labels do not draw on the G2)."""
+    return _label(tag, f"WithName[{text}]/{handle}", "Name", rect, 22, "ffffffff", "left verticallyCentred", vis)
+
+
 def matrix_page(head, t, lists):
     x = []
     # pages 1-8 (radio buttons on Mx Page): as the MPC (user 2026-12-17): the shown page lighter, white, a red underline
@@ -117,8 +123,12 @@ def matrix_page(head, t, lists):
         MX_UNDERLINE.append(on)
         x.append(_button(f"mxpg{i}", H.prm("Mx Page"), on, off, i, 8, f"{xs[i]} {MX_TAB_Y} {w} {MX_TAB_H}"))
     for k, (hd, x0, x1, _, kind) in enumerate(MX_COLS):
-        x.append(_label(f"mxh{k}", f"WithName[{hd}]/{mxp('Mx1 ' + MX_PARAM[kind])}", "Name", f"{x0} 96 {x1 - x0 + 1} 44", MX_HDR_PX, "ffffffff",
+        x.append(_label(f"mxh{k}", f"WithName[{hd}]/{mxp('Mx1 ' + MX_PARAM[kind])}", "Name", f"{x0} 88 {x1 - x0 + 1} 40", MX_HDR_PX, "ffffffff",
                         "horizontallyCentred verticallyCentred"))
+        if kind == "tgt":   # the base under the TARGET heading (user 2026-12-18)
+            e = base_label("mxbase", f"{x0} 128 {x1 - x0 + 1} 28", H.MX_BASE, mxp('Mx1 ' + MX_PARAM[kind]))
+            e["componentData"]["data"]["textStyle"]["justification"] = "horizontallyCentred verticallyCentred"
+            x.append(e)
     for r in range(4):
         y = MX_ROW_Y + r * MX_ROW_P
         x.append(H.image(f"mxrow{r}", "0", f"8 {y} 1264 {MX_ROW_H}", img="dm_mxrow.png"))

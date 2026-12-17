@@ -42,8 +42,8 @@ LPX, LPY, LCOLS, LCOLW, LPH, LLEVELS = 678, 350, 62, 9, 100, 41   # LFO picture 
 AMBER, CYAN, GREYB, DARK, LIGHT = (0xd9, 0xa6, 0x4d), (0x4d, 0xc8, 0xd9), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0xe4, 0xe4, 0xe6)
 LIME = (0x9c, 0xd9, 0x4d)   # the MSEGs (user 2026-12-13)
 # MSEG page (user 2026-12-13, notes/mpc-plugins/driftmod-split-plan.md): 40 px header, the editor, two compact rows
-MS_HDR_H, MS_Y, MS_H = 40, 64, 350            # MS_H as kMsEditorH in src/dm_control.inc
-ROW_A, ROW_B, ROW_H, KNOB_C, TEXT_C = 440, 530, 85, 70, 30
+MS_HDR_H, MS_Y, MS_H = 40, 64, 310            # MS_H as kMsEditorH in src/dm_control.inc (310: the row list fits, user 2026-12-18)
+ROW_A, ROW_B, ROW_H, KNOB_C, TEXT_C = 400, 490, 85, 70, 30
 A_X, A_W, A_STEP = 20, 203, 207                # row A: 6 cells
 B_X, B_W, B_STEP = 20, 306, 310                # row B: 4 cells
 GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
@@ -52,6 +52,7 @@ FIXED_Y = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncremen
            "displayString '' name '' value 0.5")
 P = {}
 QLH = {}   # the centred Q-Link helpers by id
+MX_BASE = "around CENTRE"   # how the MATRIX rows reach a target (user 2026-12-18)
 PICS = {}   # file -> (w, h, text, bg, fg, size)
 SEARCH_PICS = {}   # the search keyboard's pictures (common/search_skin.py)
 
@@ -248,7 +249,8 @@ def panel(tag, head, lists):
     pop = pic("dm_ppop.png", 248, 56, "POPULATE", GREYB, LIGHT, 28)
     none, bars = skin_ui.bar_pictures(OUT, "dm")
     kids = [_button(f"{tag}pbg", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
-            value_label(f"{tag}ptitle", "Assign Title", "38 0 900 44", 34, "ffb4b2a9")]
+            value_label(f"{tag}ptitle", "Assign Title", "38 0 900 44", 34, "ffb4b2a9"),
+            matrix_skin.base_label(f"{tag}pbase", "440 0 300 44", MX_BASE, prm("Assign Title"))]   # user 2026-12-18
     x0, y0 = slot_xy(0)
     kids.append(knob_entry(f"{tag}ptgt", "Target", 0, title="TARGET", vis=[f"IndexedEnabling/1/2/{prm('Target On')}"]))
     kids.append(_button(f"{tag}plrn", prm("As Learn"), lrn_on, lrn_off, 1, 1, f"{x0 + 15} {slot_xy(4)[1] + 30} 248 56"))
@@ -411,16 +413,34 @@ def slot_field_c(tag, n, x, y):
             value_label(f"{tag}cv", f"M Centre {n}", f"{bx + BANDW + 6} {by - 5} {B_W - BANDW - 26} 24", 18, vis=on)]
 
 
-def assign_line(tag, pre, which, colour, y):
-    """The MATRIX line with ASSIGN (user 2026-12-18): MATRIX, [ASSIGN 1] its row's target, [ASSIGN 2] its row's target,
-    "+n more"; the buttons as the old driftMod ASSIGN (page accent, dark text 22 px, 116 x 38), the texts white 28 px."""
+RL_Y, RL_X, RL_W, RL_PITCH, RL_ROWH = 488, 180, 1060, 64, 60   # the row list (src kRlRows / kRlPitch)
+
+
+def row_list(tag, pre, which, colour):
+    """The MATRIX row list of a modulator page (user 2026-12-18): MATRIX (page accent 28 px) and + ADD (the old driftMod
+    ASSIGN look: page accent, dark text 22 px, 116 x 38) on the left; 2 rows of 64 px (finger-scrolled, common/finger_list.h):
+    "MOD n   <target>" white 28 px and the row's AMT right-aligned; a position bar right of the rows."""
     hexc = "ff%02x%02x%02x" % colour
-    x = [name_label(f"{tag}mxh", "MATRIX", which, f"23 {y} 150 50", 28, hexc)]
-    for k, bx in ((0, 180), (1, 678)):
-        im = pic(f"dm_assign{k + 1}_{tag}.png", 116, 38, f"ASSIGN {k + 1}", colour, DARK, 22)
-        x += [_button(f"{tag}as{k}", prm(f"{pre} Assign {k + 1}"), im, im, 1, 1, f"{bx} {y + 6} 116 38"),
-              value_label(f"{tag}at{k}", f"{pre} Slot Text {k + 1}", f"{bx + 126} {y} 362 50", 28)]
-    x.append(value_label(f"{tag}mxl", which, f"1170 {y} 100 50", 28))
+    y0 = RL_Y
+    im = pic(f"dm_add_{tag}.png", 116, 38, "+ ADD", colour, DARK, 22)
+    none, bars = skin_ui.bar_pictures(OUT, "dm")
+    h = 2 * RL_PITCH - 4
+    # the position bar first (under everything, else its pads take + ADD's touches; measured 2026-12-18); parked
+    # pieces (x = 0) sit at the pad's left end, so the pads start far left of the screen
+    x = [xypad(f"{tag}rbar{k}", prm(f"{pre} Rows Bar X{k}"), prm(f"{pre} Rows Bar Y{k}"), bars[k],
+               f"-330 {y0} {RL_X + RL_W + 4 + 330 + 6} {h + (1 << k)}") for k in range(10)]
+    x += [name_label(f"{tag}mxh", "MATRIX", which, f"23 {y0} 150 40", 28, hexc),
+          _button(f"{tag}add", prm(f"{pre} Add"), im, im, 1, 1, f"23 {y0 + 48} 116 38")]
+    for r in range(2):
+        y = y0 + r * RL_PITCH
+        x.append(image(f"{tag}rbg{r}", "ff242426", f"{RL_X} {y} {RL_W} {RL_ROWH}"))
+    for r in range(2):
+        y = y0 + r * RL_PITCH
+        x += [value_label(f"{tag}rt{r}", f"{pre} Slot Text {r + 1}", f"{RL_X + 10} {y} {RL_W - 130} {RL_ROWH}", 28),
+              value_label(f"{tag}ra{r}", f"{pre} Slot Text {r + 3}", f"{RL_X + RL_W - 110} {y} 100 {RL_ROWH}", 28,
+                          just="right verticallyCentred")]
+    x.append(xypad(f"{tag}rtouch", f"ResetOnGestureEnd/{prm(pre + ' Rows X')}", f"ResetOnGestureEnd/{prm(pre + ' Rows Y')}", none,
+                   f"{RL_X - 16} {y0} {RL_W + 16} {h + 16}"))
     return x
 
 
@@ -460,7 +480,7 @@ def mseg_page(head, t, lists):
     x += [knob_c(head, "mspos", "Position", "POSITION", ax[2], ROW_A, vis=[on]),
           knob_c(head, "msmark", "Mark", "MARK", ax[3], ROW_A, vis=[on])]
     # row B: the MATRIX line (user 2026-12-17; the SLOT fields, AMOUNT 1 / 2 and the TARGET panel moved to MATRIX)
-    x += assign_line("ms", "M", "mxlinem", LIME, ROW_B + 20)   # ASSIGN 1 / 2 (user 2026-12-18)
+    x += row_list("ms", "M", "mxlinem", LIME)   # the MATRIX row list (user 2026-12-18)
     x += panel("msp", head, lists) + seen()
     skin_ui.add_to_tab(t, x)
     g = 2   # frame margin: the cells are 4 px apart
@@ -540,7 +560,7 @@ def main():
         x += lists.pad_list("emode", P["Mode"], ["ONE", "SUS", "LOOP"], 8, title="MODE")
         x += lists.pad_list("esync", P["E Sync"], offon, 10, title="SYNC")
         x += lists.pad_list("egate", P["E Gate"], ["PAD", "LATCH", "ALWAYS"], 11, title="GATE", visible_when=[loop])
-        x += assign_line("e", "E", "mxlinee", AMBER, 510)   # the MATRIX line with ASSIGN 1 / 2 (user 2026-12-17/18)
+        x += row_list("e", "E", "mxlinee", AMBER)   # the MATRIX row list (user 2026-12-18)
         x += panel("ep", head, lists) + seen()
         skin_ui.add_to_tab(env, x)
         q(1, 8, "Mode"); q(1, 10, "E Sync")
@@ -559,7 +579,7 @@ def main():
         x += lists.pad_list("lrestart", P["Restart"], offon, 6, title="RESTART")
         x += lists.pad_list("lvel", P["Vel"], offon, 7, title="VEL")
         x += lfo_picture()
-        x += assign_line("l", "L", "mxlinel", CYAN, 510)   # the MATRIX line with ASSIGN 1 / 2 (user 2026-12-17/18)
+        x += row_list("l", "L", "mxlinel", CYAN)   # the MATRIX row list (user 2026-12-18)
         x += lists.popup_panel("lshapep", P["Shape"], choices["Shape"], 1, "SHAPE")
         x += panel("lp", head, lists) + seen()
         skin_ui.add_to_tab(lfo, x)

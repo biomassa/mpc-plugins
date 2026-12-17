@@ -63,12 +63,12 @@ enum UiField {
     // LFO page mirrors (the shown LFO)
     uMRate, uMShape, uMSP, uMSPName, uMPhase, uMSync, uMGate, uMRestart, uMReset, uMVel, uMOnset, uMRelease,
     uMLAmt1, uMLAmt2, uMLBipolar,
-    uLSlotT0,                       // 4 texts: slot 1 line 1, slot 1 line 2, slot 2 line 1, slot 2 line 2
-    uLAssign1 = uLSlotT0 + 4, uLAssign2,
+    uLSlotT0,                       // the MATRIX row list (user 2026-12-18): row 1 / 2 text, row 1 / 2 AMT
+    uLAdd = uLSlotT0 + 4,           // + ADD
     uLCol0,                         // LFO picture columns
     // ENV page mirrors (the shown envelope)
     uMTime = uLCol0 + kLCols, uMESync, uMMode, uMSus, uMEBipolar, uMEVel, uMClear, uMEAmt1, uMEAmt2,
-    uESlotT0, uEAssign1 = uESlotT0 + 4, uEAssign2,
+    uESlotT0, uEAdd = uESlotT0 + 4,
     uMCount, uMX0, uMY0 = uMX0 + kPts, uETouchX = uMY0 + kPts, uETouchY, uEHead,
     uECol0, // envelope columns
     // OVERVIEW
@@ -94,7 +94,7 @@ enum UiField {
     uMRun = uECtrOn0 + 2, uMERun, uMEGate,
     // MSEG page mirrors (the shown MSEG; user 2026-12-13): as the ENV page's, with their own SLOT fields
     uSTime, uSSync, uSMode, uSSus, uSBip, uSVel, uSAmt1, uSAmt2,
-    uSSlotT0, uSAssign1 = uSSlotT0 + 4, uSAssign2,
+    uSSlotT0, uSAdd = uSSlotT0 + 4,
     uSCtr0, uSBand0 = uSCtr0 + 2, uSCtrOn0 = uSBand0 + 4, uSRun = uSCtrOn0 + 2, uSGate,
     kUiFields
 };
@@ -142,12 +142,18 @@ constexpr int kMx0 = kLayerOn + 1;
 static_assert(kBar == 10, "the picker's bar has 10 pieces (common/mod_matrix_params.h)");
 enum { mxLineL = kMxCore, mxLineE, mxLineM,   // the MATRIX line of the LFO / ENV / MSEG page (texts)
        kMxFields };
+// the MATRIX row lists of the LFO / ENV / MSEG pages (user 2026-12-18): per page the touch pad X / Y and the position
+// bar (10 pieces X / Y); the row texts are uLSlotT0 .. (2 rows of 64 px, common/finger_list.h)
+constexpr int kRl0 = kMx0 + kMxFields;
+constexpr int kRlRows = 2, kRlPitch = 64, kRlPage = 2 + 2 * kBar;
+constexpr int rlX(int page) { return kRl0 + page * kRlPage; }
+constexpr int rlBar(int page) { return rlX(page) + 2; }
 // centred Q-Link helpers (user 2026-12-18): a page's Q-Links turn these; they rest at 0.5, a turn moves the control
 // (or, while the TARGET panel is open on the page, TRACK / PARAM / TARGET / LAYER) and they go back to 0.5, so both
 // directions always work. ENV: Q-Links 13-16 = MODE, TIME, SYNC, SUS POINT; LFO: 13-16 RATE, SHAPE, SHAPE PARAM,
 // PHASE, 9-12 SYNC, GATE, RESTART, VEL, 6 RELEASE; MSEG: 9 VEL, 10 RUN (13-16 are the msq helpers); MATRIX: per shown
 // row r (Q-Links 13 - 4r ..): SOURCE, AMT, VIA AMT (TARGET is the centred step parameter). Not automatable.
-constexpr int kQh0 = kMx0 + kMxFields;
+constexpr int kQh0 = kRl0 + 3 * kRlPage;
 enum { qhEnv0 = 0, qhLfo0 = qhEnv0 + 4, qhMs0 = qhLfo0 + 9, qhMx0 = qhMs0 + 2, kQhFields = qhMx0 + 12 };
 constexpr int qh(int f) { return kQh0 + f; }
 constexpr int kNumParams = kQh0 + kQhFields;

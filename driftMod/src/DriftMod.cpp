@@ -153,8 +153,7 @@ public:
         addDisp(mpc::floatParam("mlamt2", "Amount 2", -100, 100, 0, "%", 0));
         addDisp(mpc::boolParam("mlbip", "Bipolar", true));
         for (int k = 0; k < 4; ++k) addDisp(mpc::floatParam(("lslot" + std::to_string(k)).c_str(), ("L Slot Text " + std::to_string(k + 1)).c_str(), 0, 1, 0, "", 0));
-        addDisp(mpc::boolParam("lassign1", "L Assign 1", false));
-        addDisp(mpc::boolParam("lassign2", "L Assign 2", false));
+        addDisp(mpc::boolParam("ladd", "L Add", false));
         for (int c = 0; c < kLCols; ++c) addDisp(mpc::intParam(("lcol" + std::to_string(c)).c_str(), ("LP " + std::to_string(c)).c_str(), 0, 2 * kLLevels - 1, 0));
         addDisp(mpc::floatParam("mtime", "Time", 0, 1, 0.5f, "", 3));
         addDisp(mpc::boolParam("mesync", "E Sync", false));
@@ -166,8 +165,7 @@ public:
         addDisp(mpc::floatParam("meamt1", "E Amount 1", -100, 100, 0, "%", 0));
         addDisp(mpc::floatParam("meamt2", "E Amount 2", -100, 100, 0, "%", 0));
         for (int k = 0; k < 4; ++k) addDisp(mpc::floatParam(("eslot" + std::to_string(k)).c_str(), ("E Slot Text " + std::to_string(k + 1)).c_str(), 0, 1, 0, "", 0));
-        addDisp(mpc::boolParam("eassign1", "E Assign 1", false));
-        addDisp(mpc::boolParam("eassign2", "E Assign 2", false));
+        addDisp(mpc::boolParam("eadd", "E Add", false));
         addDisp(mpc::intParam("mcount", "Points", 2, kPts, 3));
         for (int k = 0; k < kPts; ++k) addDisp(mpc::floatParam(("mx" + std::to_string(k)).c_str(), ("X" + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
         for (int k = 0; k < kPts; ++k) addDisp(mpc::floatParam(("my" + std::to_string(k)).c_str(), ("Y" + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
@@ -239,8 +237,7 @@ public:
         addDisp(mpc::floatParam("samt1", "M Amount 1", -100, 100, 0, "%", 0));
         addDisp(mpc::floatParam("samt2", "M Amount 2", -100, 100, 0, "%", 0));
         for (int k = 0; k < 4; ++k) addDisp(mpc::floatParam(("sslot" + std::to_string(k)).c_str(), ("M Slot Text " + std::to_string(k + 1)).c_str(), 0, 1, 0, "", 0));
-        addDisp(mpc::boolParam("sassign1", "M Assign 1", false));
-        addDisp(mpc::boolParam("sassign2", "M Assign 2", false));
+        addDisp(mpc::boolParam("sadd", "M Add", false));
         for (int k = 1; k <= 2; ++k) addDisp(mpc::floatParam(("sctr" + std::to_string(k)).c_str(), ("M Centre " + std::to_string(k)).c_str(), 0, 1, 0.5f, "", 3));
         for (int k = 1; k <= 2; ++k)
             for (const char* end : {"lo", "hi"})
@@ -334,6 +331,17 @@ public:
             addDisp(mpc::floatParam(("mxpkby" + std::to_string(p)).c_str(), ("PkBar Y" + std::to_string(p)).c_str(), 0, 1, 0, "", 4));
         }
         for (const char* n : {"mxlinel", "mxlinee", "mxlinem"}) addDisp(mpc::floatParam(n, n, 0, 1, 0, "", 0));
+        for (const char* pg : {"L", "E", "M"})   // the MATRIX row lists (user 2026-12-18): touch pad, position bar
+        {
+            const std::string b = std::string(pg) + " Rows ";
+            addDisp(mpc::floatParam((b + "X").c_str(), (b + "X").c_str(), 0, 1, 0, "", 4));
+            addDisp(mpc::floatParam((b + "Y").c_str(), (b + "Y").c_str(), 0, 1, 0, "", 4));
+            for (int k = 0; k < kBar; ++k)
+            {
+                addDisp(mpc::floatParam((b + "Bar X" + std::to_string(k)).c_str(), (b + "Bar X" + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
+                addDisp(mpc::floatParam((b + "Bar Y" + std::to_string(k)).c_str(), (b + "Bar Y" + std::to_string(k)).c_str(), 0, 1, 0, "", 4));
+            }
+        }
         // centred Q-Link helpers (user 2026-12-18): the names of the controls they turn (the MPC shows them)
         {
             static const char* const en[4] = {"Mode", "Time", "E Sync", "Sus Point"};

@@ -158,6 +158,7 @@
 
     // ---- the SOURCE / VIA SOURCE / SHAPER picker (as the MPC's side panel; a finger list) ----
     int pkRow_ = 0, pkKind_ = 0, pkGroup_ = 0;   // kind 1 SOURCE, 2 VIA SOURCE, 3 SHAPER; group 0 the top
+    int pkPrev_ = 0;   // the group a group was entered from (back returns there; percSeq: Other rows, 2026-12-18)
     std::atomic<int> pkRowA_{0}, pkKindA_{0}, pkGroupA_{0}, pkScrollA_{0};   // their copies for the texts (formatValue)
     bool pkDirty_ = false;
     flist::List pkL_;
@@ -177,6 +178,7 @@
     {
         pkRow_ = row; pkKind_ = kind;
         pkGroup_ = pkGroupOf(pkValue());
+        pkPrev_ = 0;
         pkShowCurrent();
         echo(mx(mxPkOpen), (float)kind);
         lastSeen_[mx(mxPkOpen)] = getNormalised(mx(mxPkOpen));
@@ -194,7 +196,7 @@
     {
         if (changed(mx(mxPkOpen)) && getInt(mx(mxPkOpen)) == 0) pkKind_ = 0;   // a tap outside closed it
         if (pkKind_ == 0) return;
-        if (changed(mx(mxPkBack)) && getBool(mx(mxPkBack))) { echo(mx(mxPkBack), 0); pkGroup_ = 0; pkShowCurrent(); }
+        if (changed(mx(mxPkBack)) && getBool(mx(mxPkBack))) { echo(mx(mxPkBack), 0); pkGroup_ = pkPrev_; pkPrev_ = 0; pkShowCurrent(); }
         bool scroll = false;
         const int t = pkL_.touch(getNormalised(mx(mxPkTX)), getNormalised(mx(mxPkTY)), &scroll);
         if (scroll) pkDirty_ = true;
@@ -202,7 +204,7 @@
         {
             MxPkItem it[kMxPkMax];
             const int n = pkItems(it);
-            if (t < n && it[t].group > 0) { pkGroup_ = it[t].group; pkShowCurrent(); }
+            if (t < n && it[t].group > 0) { pkPrev_ = pkGroup_; pkGroup_ = it[t].group; pkShowCurrent(); }
             else if (t < n)
             {
                 mmx::RowCfg c = mxCfg(pkRow_);

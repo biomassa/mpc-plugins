@@ -99,7 +99,7 @@ static void testPageQlinks()
     CHECK(q[12] == qh(qhEnv0) && q[13] == qh(qhEnv0 + 1) && q[14] == qh(qhEnv0 + 2) && q[15] == qh(qhEnv0 + 3),
           "dm_qlinks.h: ENV Q-Links 13-16 turn the centred helpers");
     auto turn = [&](int i, int d) { p.setNormalised(i, 0.5f + 0.01f * (float)d); ticks(p, 1); };   // one detent
-    p.set(up(uEAssign1), 1); ticks(p, 1);
+    p.set(up(uEAdd), 1); ticks(p, 1);
     p.set(up(uAsPopulate), 1); ticks(p, 2);
     p.brTrack_ = 4; p.targetFromSlot(); p.listsDirty_ = true; ticks(p, 1);   // the plugin track with 724 parameters
     const float t0 = p.getNormalised(up(uMTime)), m0 = p.getNormalised(up(uMMode)), y0 = p.getNormalised(up(uMESync)), u0 = p.getNormalised(up(uMSus));
@@ -176,7 +176,7 @@ static void testHelpersAll()
     ticks(p, 2);
     auto turn = [&](int i, int d) { p.setNormalised(i, 0.5f + 0.01f * (float)d); ticks(p, 1); };
     struct Page { const char* name; const int* q; int assign; };
-    const Page pages[3] = {{"ENV", DriftMod::kQlEnv, uEAssign1}, {"LFO", DriftMod::kQlLfo, uLAssign1}, {"MSEG", DriftMod::kQlMseg, uSAssign1}};
+    const Page pages[3] = {{"ENV", DriftMod::kQlEnv, uEAdd}, {"LFO", DriftMod::kQlLfo, uLAdd}, {"MSEG", DriftMod::kQlMseg, uSAdd}};
     auto ctlOf = [&](int h) { return h >= kQh0 ? p.qhControl(h) : p.msQTarget(h - ms(msQ0)); };
     for (const Page& pg : pages)
     {
@@ -505,27 +505,31 @@ int main()
     p.set(mxr(0, rSrc), 1 + kEnv + 2); p.set(mxr(0, rAmt), 50); ticks(p, 1);   // SOURCE LFO 3 (0 None, MSEG 1-8, ENV 1-4, LFO 1-4)
     CHECK(p.slotOf(0).c.src == 1 + kEnv + 2 && near(p.slotOf(0).c.amt, 0.5), "(4) the mirrors write row 1");
     ticks(p, 1);
-    CHECK(p.lSlotText_[0] == "1 percSeq Max Steps" && p.lSlotText_[1] == "None" && p.mxLineText_[0].empty(),
-          "(7) the LFO page's MATRIX line: ASSIGN 1 '1 percSeq Max Steps', ASSIGN 2 'None', no '+n more'");
-    CHECK(p.eSlotText_[0] == "None" && p.eSlotText_[1] == "None", "(7) a modulator without rows: None, None");
-    // ---- ASSIGN 1 / 2 on the modulator pages (user 2026-12-18) ----
+    CHECK(p.lSlotText_[0] == "MOD 1   1 percSeq Max Steps" && p.lSlotText_[2] == "50" && p.lSlotText_[1].empty() && p.lSlotText_[3].empty(),
+          "(7) the LFO page's row list: 'MOD 1   1 percSeq Max Steps', AMT 50; no 2nd row");
+    CHECK(p.eSlotText_[0].empty() && p.eSlotText_[1].empty(), "(7) a modulator without rows: an empty list");
+    // ---- the MATRIX row list and + ADD on the modulator pages (user 2026-12-18) ----
     {
         auto press = [&](int u) { p.set(up(u), 1); ticks(p, 1); };
         auto rowsOf = [&](int src) { int n = 0; for (int j = 0; j < DriftMod::kSlotsAll; ++j) if (p.slotOf(j).c.src == src) ++n; return n; };
+        const float RH = flist::padHeight(kRlRows, (float)kRlPitch);
+        auto rowTap = [&](int page, int r) { touchSeq(p, rlX(page) - kU0, rlX(page) + 1 - kU0, {{0.5f, 1.0f - (r * kRlPitch + 20.0f) / RH}, {0.0f, 0.0f}}); };
         const int e1 = envOfE(0) + 1;   // ENV 1's SOURCE value
-        press(uLAssign1);
-        CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MOD 1 TARGET" && !p.getBool(up(uLAssign1)), "ASSIGN 1 (LFO 3) opens its row: MOD 1 TARGET");
+        rowTap(0, 0);
+        CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MOD 1 TARGET", "a tap on the LFO 3 list's row opens its panel: MOD 1 TARGET");
         p.set(up(uAsOpen), 0); ticks(p, 1);
-        press(uEAssign2);
-        CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MOD TARGET" && rowsOf(e1) == 0, "ASSIGN 2 of ENV 1 (no rows): 'MOD TARGET', no row yet");
+        rowTap(0, 1);
+        CHECK(!p.getBool(up(uAsOpen)), "a tap under the last row opens nothing");
+        press(uEAdd);
+        CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MOD TARGET" && rowsOf(e1) == 0 && !p.getBool(up(uEAdd)), "+ ADD (ENV 1): 'MOD TARGET', no row yet");
         p.set(up(uAsOpen), 0); ticks(p, 1);
         CHECK(rowsOf(e1) == 0 && p.slotOf(1).c.src == 0, "closed without a pick: nothing made");
-        press(uEAssign2);
+        press(uEAdd);
         touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
         CHECK(rowsOf(e1) == 1 && p.slotOf(1).c.src == e1 && p.slotOf(1).t.id == 4097 && p.titleText_ == "MOD 2 TARGET",
               "a pick makes the row (the first free one, SOURCE ENV 1): MOD 2 TARGET");
         ticks(p, 1);
-        CHECK(p.eSlotText_[0] == "1 percSeq Max Steps" && p.eSlotText_[1] == "None", "the new row is ENV 1's 1st: it shows under ASSIGN 1");
+        CHECK(p.eSlotText_[0] == "MOD 2   1 percSeq Max Steps" && p.eSlotText_[2] == "100", "the ENV 1 list shows MOD 2 and its AMT 100");
         touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});   // [none]
         CHECK(rowsOf(e1) == 0 && p.slotOf(1).c.src == 0 && p.titleText_ == "MOD TARGET", "[none] on the row at its defaults gives it back");
         touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
@@ -533,14 +537,18 @@ int main()
         p.set(up(uAsOpen), 0); ticks(p, 1);
         // a row changed on MATRIX keeps its SOURCE after [none]
         p.set(mxr(1, rAmt), 40); ticks(p, 1);
-        press(uEAssign1);
+        ticks(p, 1);
+        CHECK(p.eSlotText_[2] == "40", "the list shows the changed AMT (40)");
+        rowTap(1, 0);
         touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});
         CHECK(p.slotOf(1).c.src == e1 && !p.slotOf(1).t.on() && p.titleText_ == "MOD 2 TARGET", "[none] on a changed row: the row stays (no target)");
+        ticks(p, 1);
+        CHECK(p.eSlotText_[0] == "MOD 2   None", "a row without a target: 'MOD 2   None'");
         p.set(up(uAsOpen), 0); ticks(p, 1);
         // the Q-Links while the panel is open on the page (user 2026-12-18, as on MATRIX): knob 1 TRACK, 2 PARAM,
         // 3 TARGET, 4 LAYER of the active bank; the page values stay
         {
-            press(uEAssign1);   // ENV 1's row (MOD 2)
+            rowTap(1, 0);   // ENV 1's row (MOD 2)
             const float mode0 = p.getNormalised(up(uMMode)), time0 = p.getNormalised(up(uMTime));
             const int tr0 = p.trL_.scroll, pr0 = p.prL_.scroll;
             p.setNormalised(DriftMod::kQlEnv[13], 0.51f); ticks(p, 1);   // knob 2: PARAM
@@ -563,8 +571,23 @@ int main()
             for (int j = 2; j < DriftMod::kSlotsAll; ++j) p.slots_[(size_t)j].c.src = (uint8_t)(1 + kEnv + 2);   // LFO 3
         }
         p.rowsChanged(); ticks(p, 1);
-        CHECK(p.mxLineText_[0] == "+29 more", "LFO 3 feeds 31 rows: '+29 more'");
-        press(uSAssign1);   // MSEG 1: no rows, none free
+        CHECK(p.rl_[0].count == 31 && p.lSlotText_[0] == "MOD 1   1 percSeq Max Steps" && p.lSlotText_[1] == "MOD 3   None",
+              "LFO 3 feeds 31 rows: the list starts with MOD 1, MOD 3");
+        rowTap(0, 1);
+        CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MOD 3 TARGET", "a tap on the 2nd row opens that row: MOD 3 TARGET");
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        touchSeq(p, rlX(0) - kU0, rlX(0) + 1 - kU0, {{0.5f, 1.0f - 100.0f / RH}, {0.5f, 1.0f - 30.0f / RH}, {0.0f, 1.0f - 30.0f / RH}, {0.0f, 0.0f}});   // a drag up by a row
+        ticks(p, 1);
+        CHECK(p.rl_[0].scroll == 1 && p.lSlotText_[0] == "MOD 3   None" && !p.getBool(up(uAsOpen)), "a drag scrolls the list (MOD 3 first) and opens nothing");
+        {
+            std::lock_guard<std::mutex> l(p.slotM_);
+            for (int j = 20; j < DriftMod::kSlotsAll; ++j) p.slots_[(size_t)j].c.src = (uint8_t)(1 + kEnv + 3);   // LFO 4
+        }
+        p.rowsChanged(); ticks(p, 1);
+        p.set(up(uLSel), 3); ticks(p, 2);
+        CHECK(p.rl_[0].scroll == 0 && p.lSlotText_[0] == "MOD 21   None", "another LFO: its list starts at its first row (MOD 21)");
+        p.set(up(uLSel), 2); ticks(p, 2);
+        press(uSAdd);   // MSEG 1: no rows, none free
         CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MATRIX full (32 rows)" && !p.getBool(up(uCentreOn)), "MATRIX full: the panel says so");
         const DriftMod::Slot r0 = p.slotOf(0);
         CHECK(p.prRowText_[1] != "" && p.prRowText_[1] != "Max Steps", "MATRIX full: the PARAM list has another parameter to pick");

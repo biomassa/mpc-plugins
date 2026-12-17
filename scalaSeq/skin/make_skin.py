@@ -815,8 +815,11 @@ def assign_panel(lists, tab, target_e, learn_e, choices):
     x_img = lists._img("close", 44, 44, "X", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
     x0, y0 = skin_ui.slot_xy(0)
     base = [button(f"asp_bg{tab}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
-            value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffb4b2a9")]
-    add_vis(base[1], [f"IndexedEnabling/0/2/{prm('Search Open')}"])   # user 2026-12-16: the keyboard's SEARCH heading takes its place
+            value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffb4b2a9"),
+            skin_ui._label(f"asp_base{tab}", f"WithName[from 0]/{prm('Assign Title')}", "Name", f"{x0 + 15} {y0 + 52} 248 30", 22, "ffffffff",
+                           "left verticallyCentred")]   # how the MATRIX rows reach a target, under the title (user 2026-12-18)
+    add_vis(base[1], [f"IndexedEnabling/0/2/{prm('Search Open')}"])
+    add_vis(base[2], [f"IndexedEnabling/0/2/{prm('Search Open')}"])   # user 2026-12-16: the keyboard's SEARCH heading takes its place
     out = lists._container(f"ssq_aspanel_{tab}", base, "0 0 1280 628", [op], hide_qlink=True)
     lf, under = assign_lists(f"_{tab}", [op])
     out += under + [vise(xypad(f"asp_guard{tab}", GUARD, GUARD, "ssq_none.png", "0 0 1280 628"), [op])] + lf
@@ -854,7 +857,7 @@ def mx_adapter(lists, panel_fn):
         return skin_ui._label(nm, f"WithName[{text_}]/{prm(any_param)}", "Name", rect, px, colour, "left verticallyCentred", vis)
     def value_label_(nm, param, rect, px=34, colour="ffffffff", just="left verticallyCentred", vis=None, handle=None):
         return skin_ui._label(nm, handle or prm(param), "Value", rect, px, colour, just, vis)
-    matrix_skin.H = types.SimpleNamespace(P=P, prm=prm, pic=pic, image=image_, name_label=name_label_, value_label=value_label_,
+    matrix_skin.H = types.SimpleNamespace(MX_BASE="from 0", P=P, prm=prm, pic=pic, image=image_, name_label=name_label_, value_label=value_label_,
                                           seen=lambda: [], panel=lambda tag, head, lists_: panel_fn(), DEFS=MX_DEFS, OUT=OUT)
     return matrix_skin
 

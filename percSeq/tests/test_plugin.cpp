@@ -2572,15 +2572,28 @@ int main()
         knob(mxr(0, rOpenTgt), 1);
         CHECK(u.get(kAsOpen) == 1 && txt(kAsTitle) == "MOD 5 TARGET", "MATRIX: the TARGET cell opens 'MOD 5 TARGET' (%s)", txt(kAsTitle).c_str());
         knob(kAsOpen, 0);
-        // (8) the picker: Row 2 -> R2 L3
+        // (8) the picker (user 2026-12-18): None | All rows | Row n (the selected pad row) | Other rows -> Row 1-16
+        knob(kSelRow, 5);   // pad row 5 selected
         knob(mxr(1, rOpenSrc), 1);
-        CHECK(txt(mx(mxPkTitle)) == "MOD 6 SOURCE" && txt(mx(mxPkRow0 + 3)) == "Row 2", "MATRIX: SOURCE picker: None, All rows, Row 1, Row 2 ...");
+        CHECK(txt(mx(mxPkTitle)) == "MOD 6 SOURCE" && txt(mx(mxPkRow0)) == "None" && txt(mx(mxPkRow0 + 1)) == "All rows" &&
+              txt(mx(mxPkRow0 + 2)) == "Row 5" && txt(mx(mxPkRow0 + 3)) == "Other rows" && txt(mx(mxPkRow0 + 4)).empty(),
+              "MATRIX: SOURCE picker top: None, All rows, Row 5 (selected), Other rows (%s / %s)", txt(mx(mxPkRow0 + 2)).c_str(), txt(mx(mxPkRow0 + 3)).c_str());
         const float ph = flist::padHeight(kMxPkRows, kMxPkPitch);
         auto tapPk = [&](int r) { const float y = 1.0f - (r * kMxPkPitch + 20.0f) / ph;
                                    u.setNormalised(mx(mxPkTX), 0.5f); u.setNormalised(mx(mxPkTY), y); block(u, {});
                                    u.setNormalised(mx(mxPkTX), 0); block(u, {}); u.setNormalised(mx(mxPkTY), 0); block(u, {}); };
+        auto back = [&]() { u.set(mx(mxPkBack), 1); block(u, {}); block(u, {}); };
+        tapPk(2);
+        CHECK(txt(mx(mxPkTitle)) == "ROW 5" && txt(mx(mxPkRow0)) == "R5 L1", "MATRIX: Row 5 opens its slots (%s)", txt(mx(mxPkTitle)).c_str());
+        back();
+        CHECK(txt(mx(mxPkTitle)) == "MOD 6 SOURCE" && txt(mx(mxPkRow0 + 3)) == "Other rows", "MATRIX: back from Row 5: the top list");
         tapPk(3);
+        CHECK(txt(mx(mxPkTitle)) == "OTHER ROWS" && txt(mx(mxPkRow0)) == "Row 1" && txt(mx(mxPkRow0 + 1)) == "Row 2", "MATRIX: Other rows lists Row 1-16");
+        tapPk(1);
         CHECK(txt(mx(mxPkTitle)) == "ROW 2" && txt(mx(mxPkRow0 + 2)) == "R2 L3", "MATRIX: the Row 2 group (%s)", txt(mx(mxPkTitle)).c_str());
+        back();
+        CHECK(txt(mx(mxPkTitle)) == "OTHER ROWS", "MATRIX: back from Row 2 (entered from Other rows): Other rows (%s)", txt(mx(mxPkTitle)).c_str());
+        tapPk(1);
         tapPk(2);
         CHECK(m.c[5].src == mxSrcRow(1, 2) && u.get(mx(mxPkOpen)) == 0, "MATRIX: R2 L3 picked, the picker closed");
         // (9) the state keeps the rows

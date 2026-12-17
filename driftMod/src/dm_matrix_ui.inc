@@ -201,15 +201,12 @@
         echoNorm(up(uAsTarget), keepTgt); echoNorm(kAsLayer, keepLay);
     }
 
-    // ---- the MATRIX line of the LFO / ENV / MSEG page (user 2026-12-17/18): ASSIGN 1 and its row's target, ASSIGN 2
-    // and its row's target ("None" while it has none), "+n more" when the modulator feeds more rows ----
-    // ASSIGN n = the n-th matrix row (in row order) whose SOURCE is the shown modulator
-    static int nthRow(const std::array<Slot, kSlotsAll>& sl, int mod, int n)
-    {
-        for (int j = 0; j < kSlotsAll; ++j)
-            if (sl[(size_t)j].c.src == mod + 1 && n-- == 0) return j;
-        return -1;
-    }
+    // ---- the MATRIX row list of the LFO / ENV / MSEG page (user 2026-12-18): the rows whose SOURCE is the shown
+    // modulator, in row order, 2 of 64 px shown (a finger list): "MOD n   <target>" ("None" without one) and the AMT;
+    // a tap opens that row's TARGET panel; + ADD opens the panel for a new row (made at the first pick, the first free
+    // row with this SOURCE; all 32 taken: "MATRIX full (32 rows)") ----
+    flist::List rl_[3];
+    int rlRows_[3][kSlotsAll] = {}, rlMod_[3] = {-1, -1, -1};
     static std::string fit(std::string s, size_t n) { return s.size() > n ? s.substr(0, n - 3) + "..." : s; }   // a label does not wrap
     void matrixLines()
     {
@@ -220,52 +217,65 @@
         const int t0[3] = {uLSlotT0, uESlotT0, uSSlotT0};
         for (int p = 0; p < 3; ++p)
         {
+            flist::List& L = rl_[p];
+            L.rows = kRlRows; L.pitch = (float)kRlPitch;
+            if (rlMod_[p] != mods[p]) { rlMod_[p] = mods[p]; L.scroll = 0; }
             int n = 0;
-            for (int j = 0; j < kSlotsAll; ++j) if (sl[(size_t)j].c.src == mods[p] + 1) ++n;
-            for (int k = 0; k < 2; ++k)
+            for (int j = 0; j < kSlotsAll; ++j) if (sl[(size_t)j].c.src == mods[p] + 1) rlRows_[p][n++] = j;
+            L.count = n;
+            L.clampScroll();
+            for (int r = 0; r < kRlRows; ++r)
             {
-                const int j = nthRow(sl, mods[p], k);
-                const Slot* s = j >= 0 ? &sl[(size_t)j] : nullptr;
-                setText(texts[p][k], s && s->t.on() ? fit(s->line1 + " " + s->line2, 25) : std::string("None"), up(t0[p] + k));
+                const int e = L.scroll + r;
+                std::string row, amt;
+                if (e < n)
+                {
+                    const Slot& s = sl[(size_t)rlRows_[p][e]];
+                    row = "MOD " + std::to_string(rlRows_[p][e] + 1) + "   " + (s.t.on() ? s.line1 + " " + s.line2 : std::string("None"));
+                    amt = std::to_string((int)std::lround(s.c.amt * 100.0f));
+                }
+                setText(texts[p][r], fit(row, 58), up(t0[p] + r));
+                setText(texts[p][2 + r], amt, up(t0[p] + 2 + r));
             }
-            setText(mxLineText_[p], n > 2 ? "+" + std::to_string(n - 2) + " more" : std::string(), mx(mxLineL + p));
+            float bx[flist::kBarPieces], by[flist::kBarPieces];
+            L.bar(bx, by);
+            for (int k = 0; k < flist::kBarPieces; ++k) { setDispN(rlBar(p) + 2 * k, bx[k]); setDispN(rlBar(p) + 2 * k + 1, by[k]); }
         }
     }
-
-    // ---- ASSIGN 1 / 2 (user 2026-12-18): open the TARGET panel of the modulator's n-th row; with no such row a free row
-    // waits and becomes the modulator's row at the first pick (defaults, SOURCE = the modulator); all 32 rows taken:
-    // "MATRIX full (32 rows)" and nothing is made. [none] on a row at its defaults gives it back (as percSeq). ----
     int asPendMod_ = -1, asFromMod_ = -1;
     bool asFull_ = false;
-    void assignButtons(int li, int ei, int mi)
+    void rowLists(int li, int ei, int mi)
     {
-        const int b[3][2] = {{uLAssign1, uLAssign2}, {uEAssign1, uEAssign2}, {uSAssign1, uSAssign2}};
+        const int add[3] = {uLAdd, uEAdd, uSAdd};
         const int mods[3] = {modOfL(li), ei, mi};
         for (int p = 0; p < 3; ++p)
-            for (int k = 0; k < 2; ++k)
-                if (changed(up(b[p][k])) && getBool(up(b[p][k])))
-                {
-                    echo(up(b[p][k]), 0);
-                    lastSeen_[up(b[p][k])] = 0.0f;
-                    openAssign(mods[p], k);
-                }
+        {
+            if (changed(up(add[p])) && getBool(up(add[p])))
+            {
+                echo(up(add[p]), 0);
+                openAssign(mods[p], -1);
+            }
+            bool scrolled = false;
+            const int t = rl_[p].touch(getNormalised(rlX(p)), getNormalised(rlX(p) + 1), &scrolled);
+            if (scrolled) slotTextDirty_ = true;
+            if (t >= 0 && t < rl_[p].count && rlMod_[p] == mods[p]) openAssign(mods[p], rlRows_[p][t]);
+        }
     }
-    void openAssign(int mod, int k)
+    // the TARGET panel for row j of modulator mod, or (j < 0) for a new row
+    void openAssign(int mod, int j)
     {
-        std::array<Slot, kSlotsAll> sl;
-        { std::lock_guard<std::mutex> l(slotM_); sl = slots_; }
-        int j = nthRow(sl, mod, k);   // ASSIGN 2 with no 2nd row: a new row (the 1st if there is none; user 2026-12-18)
         asFull_ = false;
         asPendMod_ = -1;
         if (j < 0)
         {
+            std::array<Slot, kSlotsAll> sl;
+            { std::lock_guard<std::mutex> l(slotM_); sl = slots_; }
             for (int r = 0; r < kSlotsAll; ++r) if (sl[(size_t)r].c.src == 0 && !sl[(size_t)r].t.on()) { j = r; break; }
             if (j < 0) asFull_ = true;
             else asPendMod_ = mod;
         }
         openPanel(j < 0 ? 0 : j);
         asFromMod_ = mod;
-        asPendMod_ = j < 0 ? -1 : asPendMod_;
         if (asFull_) { setText(titleText_, "MATRIX full (32 rows)", up(uAsTitle)); prShowSlot_ = false; centreText(); }
         else if (asPendMod_ >= 0) setText(titleText_, "MOD TARGET", up(uAsTitle));
     }

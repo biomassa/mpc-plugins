@@ -148,10 +148,10 @@ private:
     int msel() const { return std::max(0, std::min(kM - 1, getInt(up(uMSel)))); }
     static std::string modName(int m) { return m < kM ? "M" + std::to_string(m + 1) : m < kEnv ? "E" + std::to_string(m - kM + 1) : "L" + std::to_string(m - kEnv + 1); }
     // the mirrors of an envelope-style page: ENV (the shown envelope) and MSEG (the shown MSEG; user 2026-12-13)
-    struct EnvUi { int time, sync, mode, sus, bip, vel, amt1, amt2, slotT0, assign1, assign2, ctr0, band0, ctrOn0, run, gate; bool env; };
-    static constexpr EnvUi kEnvUi{uMTime, uMESync, uMMode, uMSus, uMEBipolar, uMEVel, uMEAmt1, uMEAmt2, uESlotT0, uEAssign1, uEAssign2,
+    struct EnvUi { int time, sync, mode, sus, bip, vel, amt1, amt2, slotT0, add, ctr0, band0, ctrOn0, run, gate; bool env; };
+    static constexpr EnvUi kEnvUi{uMTime, uMESync, uMMode, uMSus, uMEBipolar, uMEVel, uMEAmt1, uMEAmt2, uESlotT0, uEAdd,
                                   uECtr0, uEBand0, uECtrOn0, uMERun, uMEGate, true};
-    static constexpr EnvUi kMsUi{uSTime, uSSync, uSMode, uSSus, uSBip, uSVel, uSAmt1, uSAmt2, uSSlotT0, uSAssign1, uSAssign2,
+    static constexpr EnvUi kMsUi{uSTime, uSSync, uSMode, uSSus, uSBip, uSVel, uSAmt1, uSAmt2, uSSlotT0, uSAdd,
                                  uSCtr0, uSBand0, uSCtrOn0, uSRun, uSGate, false};
 
     // mirrors <- real parameters
@@ -211,7 +211,7 @@ private:
         runGatePass(li, ei, mi);
         sessionPass();
         mxPass();   // the MATRIX page (user 2026-12-16/17; dm_matrix_ui.inc)
-        assignButtons(li, ei, mi);   // ASSIGN 1 / 2 on the LFO / ENV / MSEG pages (user 2026-12-18; dm_matrix_ui.inc)
+        rowLists(li, ei, mi);   // the MATRIX row lists and + ADD on the LFO / ENV / MSEG pages (user 2026-12-18; dm_matrix_ui.inc)
         if (changed(up(uAsOpen)) && !getBool(up(uAsOpen)))   // closed: LEARN off, the row's Q-Links are its own again
         {
             searchReset();   // X forgets the search (user 2026-12-16)
@@ -642,7 +642,7 @@ private:
         x.del = ms(msDel); x.clr = ms(msClr); x.countText = ms(msCountText);
         return x;
     }
-    static constexpr float kMsEditorH = 350.0f;   // the editor's height on the MSEG page (skin MS_H)
+    static constexpr float kMsEditorH = 310.0f;   // the editor's height on the MSEG page (skin MS_H; 310 since the row list, user 2026-12-18)
     MsHost msHost_{*this};
     mseg::Editor<MsHost> editor_{msHost_, msIdx(), kMsEditorH};
     bool msBip_ = false;
@@ -1343,31 +1343,6 @@ private:
         if (slotTextDirty_) { slotTextDirty_ = false; matrixLines(); }   // also the ASSIGN 1 / 2 targets
     }
     std::atomic<float> tempoGuess_{120.0f};
-    void slotTexts()
-    {
-        slotTextDirty_ = false;
-        std::array<Slot, kSlotsAll> sl;
-        { std::lock_guard<std::mutex> l(slotM_); sl = slots_; }
-        const int lm = modOfL(lsel()), em = esel(), mm = msel();
-        for (int k = 0; k < 2; ++k)
-        {
-            // one line in the SLOT field: "1 driftLoop V4 Level" (user 2026-12-12; the second line is not shown)
-            const Slot& a = sl[(size_t)(lm * 2 + k)];
-            setText(lSlotText_[k * 2], a.t.on() ? a.line1 + " " + a.line2 : "-", up(uLSlotT0 + k * 2));
-            setText(lSlotText_[k * 2 + 1], "", up(uLSlotT0 + k * 2 + 1));
-            const Slot& b = sl[(size_t)(em * 2 + k)];
-            setText(eSlotText_[k * 2], b.t.on() ? b.line1 + " " + b.line2 : "-", up(uESlotT0 + k * 2));
-            setText(eSlotText_[k * 2 + 1], "", up(uESlotT0 + k * 2 + 1));
-            const Slot& c = sl[(size_t)(mm * 2 + k)];
-            setText(sSlotText_[k * 2], c.t.on() ? c.line1 + " " + c.line2 : "-", up(uSSlotT0 + k * 2));
-            setText(sSlotText_[k * 2 + 1], "", up(uSSlotT0 + k * 2 + 1));
-        }
-        for (int j = 0; j < kOvSlots; ++j)
-        {
-            const Slot& s = sl[(size_t)j];
-            setText(ovText_[j], s.t.on() ? s.line1 + ": " + s.line2 : "-", up(uOvText0 + j));
-        }
-    }
 
     // ===== pad colours (as driftLoop; measured protocol, notes/memory mpc-pad-colour-protocol) =====================
     std::atomic<double> seenAt_{-1e9};
