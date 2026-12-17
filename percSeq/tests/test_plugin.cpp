@@ -1342,8 +1342,8 @@ int main()
         // the assign panel: the ASSIGN buttons on LOCK and LANE
         knob(kLockAs0 + 2, 1);
         u.formatValue(kAsTitle, 0, txt);
-        CHECK((int)std::lround(u.get(kAsSlot)) == 6 && u.get(kAsOpen) == 1 && u.get(kLockAs0 + 2) == 0 && txt == "MOD " + std::to_string(u.testMxOf(0, 1, 6) + 1) + " TARGET",
-              "LOCK ASSIGN 3 opens the panel of its MATRIX row (%s)", txt.c_str());
+        CHECK((int)std::lround(u.get(kAsSlot)) == 6 && u.get(kAsOpen) == 1 && u.get(kLockAs0 + 2) == 0 && txt == (u.testMxOf(0, 1, 6) >= 0 ? "MOD " + std::to_string(u.testMxOf(0, 1, 6) + 1) + " TARGET" : std::string("MOD TARGET")),
+              "LOCK ASSIGN 3 opens the panel of its MATRIX row, 'MOD TARGET' before a row exists (%s)", txt.c_str());
         u.formatValue(kAsHint, 0, txt);
         CHECK(txt == "Q-Link 15: scroll, Q-Link 14: page, Q-Link 11: Target, Q-Link 12: Layer", "the LOCK panel hint (%s)", txt.c_str());
         knob(kAsOpen, 0);
@@ -2549,11 +2549,14 @@ int main()
         clearSeq(u);
         knob(kSelRow, 2);
         knob(kLockAs0 + 2, 1);
-        const int j = u.testMxOf(0, 1, 6);
-        CHECK(j >= 0 && m.c[j].src == mxSrcRow(1, 6) && txt(kAsTitle) == "MOD " + std::to_string(j + 1) + " TARGET",
-              "MATRIX: LOCK ASSIGN 3 on row 2 makes 'R2 Lock 3' (%d, %s)", j, txt(kAsTitle).c_str());
+        CHECK(u.testMxOf(0, 1, 6) < 0 && txt(kAsTitle) == "MOD TARGET", "MATRIX: ASSIGN alone makes no row (browsing does not fill the matrix) (%s)", txt(kAsTitle).c_str());
+        knob(kAsMode, 1);   // Mode Fixed on an empty slot makes nothing either
+        CHECK(u.testMxOf(0, 1, 6) < 0, "MATRIX: Mode Fixed on an empty slot makes no row");
         knob(kAsAll, 1);
-        CHECK(j >= 0 && m.c[j].src == mxSrcAll(6), "MATRIX: ALL ROWS: the row's source is All Lock 3 now");
+        const int j = u.testMxOf(0, 1, 6);
+        CHECK(j >= 0 && m.c[j].src == mxSrcAll(6), "MATRIX: ALL ROWS makes the slot's row with the All Lock 3 source (%d)", j);
+        knob(kAsMode, 1); knob(kAsMode, 0);   // Mode Off on that bare row (no target, defaults): the row is free again
+        CHECK(j >= 0 && m.c[j].src == 0 && u.testMxOf(0, 1, 6) < 0, "MATRIX: Mode Off gives a bare slot row back (src %d)", j >= 0 ? m.c[j].src : -1);
         knob(kAsOpen, 0);
         // (6) a full matrix: ASSIGN cannot make a row; the status says so
         u.testSetPb(&fakepb::api);
@@ -2592,6 +2595,40 @@ int main()
         const MxRows& wm = w.testModel().seqs[0].mx;
         CHECK(wm.c[5].src == mxSrcRow(1, 2) && std::fabs(wm.c[5].amt + 0.25f) < 1e-6f && wm.t[5].on() && wm.t[5].id == 4100 && wm.c[4].src == mxSrcRow(2, 1),
               "MATRIX: the state keeps the rows");
+    }
+    // ---- MATRIX: the real save path (no testSaveAll): a mirror edit reaches the project state (advisor check 2026-12-17)
+    {
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        u.set(mxr(0, rSrc), (float)(mxSrcRow(0, 4))); block(u, {}); block(u, {});
+        u.set(mxr(0, rAmt), -30); block(u, {}); block(u, {}); block(u, {});
+        std::vector<uint8_t> st;
+        u.saveExtraState(st);
+        PercSeq w;
+        w.internalSetSampleRate(48000); w.internalSetBlockSize(64); w.internalResume();
+        w.loadExtraState(st.data(), st.size());
+        w.internalResume(); block(w, {});
+        const mmx::RowCfg& c = w.testModel().seqs[0].mx.c[0];
+        CHECK(c.src == mxSrcRow(0, 4) && std::fabs(c.amt + 0.3f) < 1e-6f, "MATRIX: a mirror edit is in the saved project without testSaveAll (src %d amt %f)", c.src, c.amt);
+    }
+    // ---- MATRIX: a project load closes the picker; a finger that was down before the load picks nothing (advisor 2026-12-17)
+    {
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        u.set(mxr(0, rOpenShp), 1); block(u, {}); block(u, {});
+        CHECK(u.getInt(mx(mxPkOpen)) == 3, "MATRIX: the SHAPER picker is open");
+        const float ph = flist::padHeight(kMxPkRows, kMxPkPitch);
+        u.setNormalised(mx(mxPkTX), 0.5f); u.setNormalised(mx(mxPkTY), 1.0f - (5 * kMxPkPitch + 20.0f) / ph); block(u, {});   // a press on row 6
+        u.testSaveAll(); block(u, {});
+        std::vector<uint8_t> st;
+        u.saveExtraState(st);
+        u.loadExtraState(st.data(), st.size());
+        u.internalResume(); block(u, {});
+        u.setNormalised(mx(mxPkTX), 0); block(u, {}); u.setNormalised(mx(mxPkTY), 0); block(u, {});   // the lift
+        CHECK(u.testModel().seqs[0].mx.c[0].shp == 0 && u.getInt(mx(mxPkOpen)) == 0, "MATRIX: after a load the picker is closed and picks nothing (shaper %d, open %d)",
+              u.testModel().seqs[0].mx.c[0].shp, u.getInt(mx(mxPkOpen)));
     }
     std::printf(g_fail ? "%d FAILED\n" : "all plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;

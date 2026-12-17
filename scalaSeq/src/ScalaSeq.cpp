@@ -617,6 +617,7 @@ public:
         // 2.5: a Pad 1 Note from an older project that overlaps the sequence notes moves up
         echo(kListOpen, 0);
         searchInit();   // the PARAM list search (user 2026-12-16)
+        mxAfterLoad();   // MATRIX: the picker closed, restored touch values are no touch (2026-12-17)
         for (int i = kNotePrev; i <= kLenNext; ++i) echo(i, 0);   // momentary buttons start off
         echo(kSeqCopy, 0);   // PASTE and CLEAR modes come back as saved (user 2026-12-15)
         echo(kBitPick, 0);

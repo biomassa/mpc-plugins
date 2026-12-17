@@ -2119,6 +2119,22 @@ int main()
                   && w.testModel().seqs[0].mx.c[14].src == kSrcLock1 + 2, "MATRIX: the state keeps the rows");
         }
     }
+    // ---- MATRIX: the real save path (no testSaveAll): a mirror edit reaches the project state (advisor check 2026-12-17)
+    {
+        ScalaSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        u.set(mxr(0, rSrc), (float)(kSrcLock1 + 1)); block(u, {}); block(u, {});
+        u.set(mxr(0, rAmt), -30); block(u, {}); block(u, {}); block(u, {});
+        std::vector<uint8_t> st;
+        u.saveExtraState(st);
+        ScalaSeq w;
+        w.internalSetSampleRate(48000); w.internalSetBlockSize(64); w.internalResume();
+        w.loadExtraState(st.data(), st.size());
+        w.internalResume(); block(w, {});
+        const mmx::RowCfg& c = w.testModel().seqs[0].mx.c[0];
+        CHECK(c.src == kSrcLock1 + 1 && std::fabs(c.amt + 0.3f) < 1e-6f, "MATRIX: a mirror edit is in the saved project without testSaveAll (src %d amt %f)", c.src, c.amt);
+    }
     std::printf(g_fail ? "%d FAILED\n" : "plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

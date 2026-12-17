@@ -108,6 +108,7 @@ private:
         publishEnvs();
         for (float& v : lastVal_) v = -1.0f;
         rowsChanged();
+        mxAfterLoad();   // MATRIX: the picker closed, restored touch values are no touch (2026-12-17)
         // SESSIONS: the project's sessions, or (an older project) session 1 = its settings, 2-32 default
         {
             std::lock_guard<std::mutex> l(sesM_);

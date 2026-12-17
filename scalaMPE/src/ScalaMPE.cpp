@@ -995,7 +995,7 @@ private:
         // 0.3.0: the Scale / Mapping knobs are list entries 1-64: a step picks; past the last entry back to the last one.
         // After a state load the project's names win: the restored knob values are taken as seen (the list refresh then
         // moves the knobs to the names' entries)
-        if (stateLoaded_.exchange(false)) { lastSeen_[kScaleQS] = getNormalised(kScaleQS); lastSeen_[kMapQS] = getNormalised(kMapQS); searchInit(); }
+        if (stateLoaded_.exchange(false)) { lastSeen_[kScaleQS] = getNormalised(kScaleQS); lastSeen_[kMapQS] = getNormalised(kMapQS); searchInit(); mxAfterLoad(); }
         for (int qs : {kScaleQS, kMapQS})
             if (changed(qs))
             {

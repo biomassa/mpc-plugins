@@ -139,6 +139,20 @@
             for (int r = 0; r < mmx::kRowsShown; ++r) mirrorsFromRow(r);
         }
     }
+    // after a project load (the host calls it where it resets its other touch state): the picker is closed, the restored
+    // touch pad and open toggles are no touch, the mirrors show the loaded rows (a finger down before the load picks nothing)
+    void mxAfterLoad()
+    {
+        pkKind_ = 0; pkGroup_ = 0;
+        pkKindA_.store(0, std::memory_order_relaxed);
+        echo(mx(mxPkOpen), 0);
+        pkL_.down = false;
+        pkL_.lastX = getNormalised(mx(mxPkTX)); pkL_.lastY = getNormalised(mx(mxPkTY));
+        for (int r = 0; r < mmx::kRowsShown; ++r)
+            for (int k : {rOpenSrc, rOpenTgt, rOpenVia, rOpenShp}) lastSeen_[mxr(r, k)] = getNormalised(mxr(r, k));
+        mxShownPage_ = -1;
+        ++rowsGen_;
+    }
     // while the target panel is open the mirrors keep the row's values: drop the moves of the cells the panel does not use
     void mxSwallow(int r, std::initializer_list<int> fields) { for (int k : fields) changed(mxr(r, k)); }
 

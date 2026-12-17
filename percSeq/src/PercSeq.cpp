@@ -547,7 +547,8 @@ public:
             "Max Steps", "Restart", "Restart Rate", "Drum Track",
         });
 
-        if (numParams() != kNumAll) std::abort();   // the index layout and the parameter list must match
+        if (numParams() != kNumAll) std::abort();
+        mxSrcName(0);   // MATRIX: the 239 source names, made here (not on the audio thread)   // the index layout and the parameter list must match
         for (auto& f : notify_) f.store(false);
         for (int r = 0; r < kRows; ++r) for (int l = 0; l < kParamLanes; ++l) { lnN_[r][l] = kNoStep; lnIdx_[r][l] = -1; laneSent_[r][l] = -1; }
         asSearch_.reserve(skbd::kMaxText + 8); kbd_.text.reserve(skbd::kMaxText + 8);   // the search: no allocation later
@@ -610,6 +611,7 @@ public:
         cursor_ = std::max(0.0f, std::min((float)kMaxSteps, get(kCursor)));
         echo(kListOpen, 0);
         searchInit();   // the PARAM list search (user 2026-12-16)
+        mxAfterLoad();   // MATRIX: the picker closed, restored touch values are no touch (2026-12-17)
         for (int i = kHitPrev; i <= kLenNext; ++i) echo(i, 0);   // momentary buttons start off
         echo(kSeqCopy, 0);   // PASTE and CLEAR modes come back as saved (user 2026-12-15)
         echo(kBitPick, 0);
@@ -1788,7 +1790,7 @@ private:
     }
     void mxStepPending()
     {
-        --mxStepTries_;
+        if (--mxStepTries_ <= 0 && choiceAt(kAsOpen) == 0) { asMxPinned_ = false; asMxFollow(); }   // gave up: follow the selected row again
         Target& t = ed().mx.t[mxStepRow_];
         if (!t.on()) { mxStepTries_ = 0; return; }
         int nid = -1;
@@ -2388,6 +2390,20 @@ private:
         return -1;
     }
     // the target of slot k of pad row r (an empty target when it has no matrix row)
+    // a row with no target, at its defaults, whose source is the edited slot's own: free again (ASSIGN made it)
+    void mxFreeIfBare()
+    {
+        if (asMx_ < 0) return;
+        MxRows& m = ed().mx;
+        mmx::RowCfg d;
+        const mmx::RowCfg& c = m.c[asMx_];
+        const int s0 = c.src;
+        if (m.t[asMx_].on() || !(s0 == mxSrcRow(selRow_, choiceAt(kAsSlot)) || s0 == mxSrcAll(choiceAt(kAsSlot)))) return;
+        if (c.via || c.shp || c.bip || c.amt != d.amt || c.mn != d.mn || c.mx != d.mx || c.vamt != d.vamt || c.samt != d.samt) return;
+        m.c[asMx_] = mmx::RowCfg();
+        if (!asMxPinned_) asMx_ = -1;
+        rowsDirty_ = true; savedDirty_ = true;
+    }
     bool mxFull() { const MxRows& m = ed().mx; for (int j = 0; j < mmx::kRows; ++j) if (m.c[j].src == 0 && !m.t[j].on()) return false; return true; }
     Target slotTgt(int r, int k) { const int j = mxFind(r, k, false); return j >= 0 ? ed().mx.t[j] : Target(); }
     // the matrix row the ASSIGN panel / sub-page edits: pinned by the MATRIX page, else the selected row's slot
@@ -2805,7 +2821,7 @@ private:
     void applyMode(int m)
     {
         Target& t = asTgt(false);
-        if (m == 0) t = Target();
+        if (m == 0) { t = Target(); mxFreeIfBare(); }
         else if (!t.on()) { assignStatus(); return; }
         else if (m == 2 && t.mode != 2) { t.mode = 2; t.inst = 0; }
         else if (m == 1 && t.mode == 2)
@@ -2922,7 +2938,7 @@ private:
                 else slot = 4 + (i - kLockAs0);
                 echo(kAsSlot, (float)slot);
                 asMxPinned_ = false;
-                asMx_ = mxFind(selRow_, slot, true);   // MATRIX: the slot's row, made if missing (user 2026-12-17)
+                asMx_ = mxFind(selRow_, slot, false);   // MATRIX: the slot's row; a pick or LEARN makes it if missing
                 if (asMx_ >= 0) asMxPinned_ = true;
                 echoAssign();
                 echo(kAsOpen, 1);
@@ -2956,9 +2972,9 @@ private:
     // the slot's target from the Mode, Track, Target and Param knobs
     void applyAssign()
     {
-        Target& t = asTgt(true);   // MATRIX: a pick makes the slot's row if missing
         const int mode = choiceAt(kAsMode);
-        if (mode == 0) t = Target();
+        Target& t = asTgt(mode != 0);   // MATRIX: a pick makes the slot's row if missing; [none] makes nothing
+        if (mode == 0) { t = Target(); mxFreeIfBare(); }
         else
         {
             const int inst = instOfKnob(getInt(kAsTarget));
