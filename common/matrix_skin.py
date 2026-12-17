@@ -74,7 +74,7 @@ def mx_cell(r, kind, x, y, w, h):
     if kind in MX_OPEN:
         acts += [act("Double Click", "Toggle Switch", mxp(row + MX_OPEN[kind])), act("Enter Pressed", "Toggle Switch", mxp(row + MX_OPEN[kind]))]
     elif kind == "dir":
-        acts += [act("Mouse Down", "Toggle Switch", "Data")]
+        pass   # the button inside toggles
     else:
         acts += [act("Double Click", "Show Overlay", "Data", "knob overlay"), act("Enter Pressed", "Show Overlay", "Data", "knob overlay")]
     kids = [mx_focus(w, h)]
@@ -85,9 +85,8 @@ def mx_cell(r, kind, x, y, w, h):
         kids += [_label("l1", mxp(row + "Line 1"), "Value", f"4 12 {w - 8} 42", MX_L1_PX, "ffffffff", "horizontallyCentred verticallyCentred", [on]),
                  _label("l2", mxp(row + "Line 2"), "Value", f"4 54 {w - 8} 46", MX_L2_PX, "ffffffff", "horizontallyCentred verticallyCentred", [on]),
                  _label("l0", mxp(row + "Line 2"), "Value", f"0 0 {w} {h}", MX_VAL_PX, "ffffffff", "horizontallyCentred verticallyCentred", [off])]
-    elif kind == "dir":
-        for k, img in ((0, "dm_mxdir_uni.png"), (1, "dm_mxdir_bi.png")):
-            kids.append(H.image(f"d{k}", "0", f"{(w - 64) // 2} {(h - 40) // 2} 64 40", vis=[f"IndexedEnabling/{k}/2/{data}"], img=img))
+    elif kind == "dir":   # a two-state button: the MPC draws arrow (off) / +- (on) itself; a tap toggles
+        kids.append(_button("d", "Data", "dm_mxdir_bi.png", "dm_mxdir_uni.png", 1, 1, f"{(w - 64) // 2} {(h - 40) // 2} 64 40"))
     else:   # a knob: the MPC's ring with the red arc, the value under it
         strip_ = "dm_mxknob_bi.png" if kind == "amt" else "dm_mxknob_uni.png"
         kids += [_entry("knob", "Knob", {"version": 2, "knobType": "FilmStrip", "filmStrip": strip_, "numFrames": 201 if kind == "amt" else 101,

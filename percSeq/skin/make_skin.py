@@ -692,7 +692,7 @@ STEPS = {"HIT": [(0, "Hit", "Hit Prev", "Hit Next", None), (4, "Row", "Row Prev"
 # 2026-11-24 (user): the order of the function keys; a tuple = one key with sub-tabs (press the key again).
 # SUBTABS = False gives each page its own key in the same order (the fallback if sub-tabs fail on the MPC).
 SUBTABS = True
-TAB_ORDER = [("SEQ", "BITS"), "HIT", ("CHANCE", "ASSIGN"), "LANE", "LOCK", ("ROW", "RATE"), "POOL", "SETUP"]   # 2026-11-28 (user): ASSIGN under CHANCE   # direct-params: ASSIGN under LOCK
+TAB_ORDER = [("SEQ", "BITS"), "HIT", ("CHANCE", "ASSIGN"), "LANE", "LOCK", ("ROW", "RATE"), "POOL", "MATRIX", "SETUP"]   # MATRIX before SETUP (user 2026-12-17)   # 2026-11-28 (user): ASSIGN under CHANCE   # direct-params: ASSIGN under LOCK
 # Program Mode Q-Links (knobs banked to the plugin), one column per set, top to bottom (user, 2026-11-24);
 # Range Start, Range End, Direction, Rate, Swing, Ratio and Fine are those of the selected row
 PROGRAM_COLUMNS = [["Bit", "Range Start", "Range End", "Direction"], ["Rate", "Swing", "Ratio", "Fine"],
@@ -791,6 +791,8 @@ HINTS = {   # the MPC's Q-Link numbering (column x 4 + row); as the Assign Hint 
     "": ["Q-Link 5: TRACK", "Q-Link 9: PARAM", "Q-Link 10: PAGE", "Q-Link 7: Layer"],
     "_LANE": ["Q-Link 14: scroll", "Q-Link 13: page", "Q-Link 3: Target", "Q-Link 6: Layer"],
     "_LOCK": ["Q-Link 15: scroll", "Q-Link 14: page", "Q-Link 11: Target", "Q-Link 12: Layer"],
+    # MATRIX (2026-12-17): the active row's four knobs drive the panel (their Q-Link numbers depend on the row)
+    "_MATRIX": ["Row knob 1: TRACK", "Row knob 2: PARAM", "Row knob 3: Target", "Row knob 4: Layer"],
 }
 SEARCH_PICS = {}   # the search keyboard's pictures (common/search_skin.py)
 KB_COVER = (20, 52, 636, 418)   # user 2026-12-16: what the open keyboard (and its SEARCH heading) covers: x0 y0 x1 y1
@@ -872,6 +874,29 @@ def assign_panel(lists, tab, target_e, learn_e, choices):
     # 2026-11-28: X last, on top (the touch guard over the bar pieces covered it inside the panel layer)
     out.append(vise(button(f"asp_x{tab}", prm("Assign Open"), x_img, x_img, 0, 2, "1226 0 44 44"), [op]))
     return out
+
+
+# ---- the MATRIX page (user 2026-12-17; common/matrix_skin.py) through an adapter: this script's own helpers have
+# other signatures ----
+MX_PICS, MX_DEFS = {}, {}
+
+
+def mx_adapter(lists, panel_fn):
+    import types
+    import matrix_skin
+
+    def pic(name, w, h, text_, bg, fg, size=24):
+        MX_PICS[name] = (w, h, text_, bg, fg, size)
+        return name
+    def image_(nm, colour, rect, vis=None, img=""):
+        return skin_ui._entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": (img or "Invalid")}, rect, vis)
+    def name_label_(nm, text_, any_param, rect, px=34, colour="ffffffff", vis=None):
+        return skin_ui._label(nm, f"WithName[{text_}]/{prm(any_param)}", "Name", rect, px, colour, "left verticallyCentred", vis)
+    def value_label_(nm, param, rect, px=34, colour="ffffffff", just="left verticallyCentred", vis=None, handle=None):
+        return skin_ui._label(nm, handle or prm(param), "Value", rect, px, colour, just, vis)
+    matrix_skin.H = types.SimpleNamespace(P=P, prm=prm, pic=pic, image=image_, name_label=name_label_, value_label=value_label_,
+                                          seen=lambda: [], panel=lambda tag, head, lists_: panel_fn(), DEFS=MX_DEFS, OUT=OUT)
+    return matrix_skin
 
 
 def main():
@@ -1049,7 +1074,21 @@ def main():
         # 2026-11-28 (user): the assign panel on top of LANE and LOCK (after the loop: it copies the ASSIGN controls)
         for pt in panel_tabs:
             skin_ui.add_to_tab(pt, assign_panel(lists, pt["tabName"], assign_src["Target"], assign_src["Learn"], choices))
+        # MATRIX (user 2026-12-17): the MPC's Mod Matrix page; its TARGET panel is the assign panel
+        mxs = mx_adapter(lists, lambda: assign_panel(lists, "MATRIX", assign_src["Target"], assign_src["Learn"], choices))
+        mtab = {"version": 1, "tabName": "MATRIX", "fnKeyIndex": 0, "fnKeySubIndex": 0,
+                "componentDefinition": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": BG, "image": ""},
+                                        "unfocussed": {"version": 1, "colour": BG, "image": ""}}, "ignoreMousePresses": False,
+                                        "disableCoarseDataWheel": True, "componentsData": []}, "qlinkBoundsData": []}
+        mxs.matrix_page(head, mtab, lists)
+        for n, d in MX_DEFS.items():
+            lists.defs.append((n, d))
+        qmap["MATRIX"] = {f"Q-Link {n}": -1 for n in range(1, 17)}
+        for r in range(4):   # row r -> SOURCE, AMT, TARGET, VIA AMT (as the MPC), top row = Q-Links 13-16
+            for c, f in enumerate(("Source", "Amt", "Target", "Via Amt")):
+                qmap["MATRIX"][f"Q-Link {13 - 4 * r + c}"] = int(mxs.mxp(f"Mx{r + 1} {f}").split()[1])
         by_name = {t["tabName"]: t for t in tabs}
+        by_name["MATRIX"] = mtab
         by_name["SEQ"] = seq_tab(lists)
         by_name["POOL"] = pool_tab(0)
         by_name["BITS"] = bits_skin.bits_tab("psq", P, BIT_NAMES, 0, 1)   # user 2026-12-15: SEQ key, second page
@@ -1069,7 +1108,8 @@ def main():
                 t = by_name.pop(nm)
                 t["fnKeyIndex"], t["fnKeySubIndex"] = key, sub
                 final.append(t)
-                qentries.append({"Tab": key + 1, "SubTab": sub + 1, "Bank Direction": "Column", "Q-Links": qmap[nm]})
+                qentries.append({"Tab": key + 1, "SubTab": sub + 1, "Bank Direction": "RowTopDown" if nm == "MATRIX" else "Column",
+                                 "Q-Links": qmap[nm]})
         assert not by_name, f"pages missing from TAB_ORDER: {list(by_name)}"
         ql["Screen Mode Q-Links"]["map"] = qentries
         prog = {f"Q-Link {n}": -1 for n in range(1, 17)}
@@ -1082,6 +1122,17 @@ def main():
         rs = '"replacementStrings": ['
         assert rs in tui, "no replacementStrings in the generated TUI.json"
         tui = tui.replace(rs, rs + "\n" + json.dumps({"key": prm("Sel Row"), "value": [str(i) for i in range(1, ROWS + 1)]}) + ",", 1)
+        # MATRIX: one value per wheel detent, as the MPC's matrix (the source names as src/PercSeq.cpp mxSrcName)
+        slots = ["L1", "L2", "L3", "L4"] + [f"Lock {i}" for i in range(1, 9)] + ["REV", "CC"]
+        srcs = ["None"] + [f"All {x}" for x in slots] + [f"R{r} {x}" for r in range(1, 17) for x in slots]
+        shps = ["Linear", "Square", "Cubic", "Inv Square", "Inv Cubic", "Square Root", "Cube Root", "Sine", "Double Sine",
+                "Quantize 0025", "Quantize 0050", "Quantize 0075", "Quantize 2550", "Quantize 5075"]
+        mrs = [{"key": prm("Mx Page"), "value": [str(i) for i in range(1, 9)]}]
+        for r in range(1, 5):
+            mrs += [{"key": mxs.mxp(f"Mx{r} Source"), "value": srcs}, {"key": mxs.mxp(f"Mx{r} Via"), "value": srcs},
+                    {"key": mxs.mxp(f"Mx{r} Shaper"), "value": shps}, {"key": mxs.mxp(f"Mx{r} Amt"), "value": [str(i) for i in range(-100, 101)]}]
+            mrs += [{"key": mxs.mxp(f"Mx{r} {f}"), "value": [str(i) for i in range(0, 101)]} for f in ("Min", "Max", "Via Amt", "Shp Amt")]
+        tui = tui.replace(rs, rs + "\n" + ",\n".join(json.dumps(r) for r in mrs) + ",", 1)
         tui = fine_by_default(tui)
         # the ROW page shows "Sel Row" as "Row" (the generated pages are the only place with this remap)
         # (2026-11-22: the SEQ panel's Sel Row cell binds it too; rename only inside the ROW tab)
@@ -1100,6 +1151,9 @@ def main():
                 shutil.copy(os.path.join(tmp, n), OUT)
         pictures()
         bits_skin.bits_pictures(OUT, "psq")
+        for n, a in MX_PICS.items():
+            skin_ui.text_png(os.path.join(OUT, n), *a)
+        mxs.mx_pictures()
         lists.write_images()
         search_skin.write_pictures(OUT, SEARCH_PICS, skin_ui.text_png)   # user 2026-12-16
         print(f"skin written to {OUT}")

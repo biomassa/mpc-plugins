@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "../../common/mod_matrix.h"   // the MATRIX rows (user 2026-12-17)
 #include "../../common/kept_hits.h"
 
 namespace perc {
@@ -329,9 +330,29 @@ struct Row
     }
 };
 
+// MATRIX (user 2026-12-17): 32 rows per sequence; a row = SOURCE -> TARGET with the MPC's maths (common/mod_matrix.h).
+// The slots of a pad row (L1-L4, Lock 1-8, REV, CC) are sources: "R5 L1" is lane 1 of pad row 5; "All rows" sources
+// ("All L1") take the value of the pad row that plays. ASSIGN of a slot edits the matrix row with that source (made if
+// missing); the old per-row slot targets (lane[].tgt, lockTgt[], revTgt, ccTgt) are not used any more.
+// A row-pad target (mode 2) is the pad of the source's row (a row source) or of the row that plays (an All rows source).
+constexpr int kMxSlots = 14;                                   // per pad row: L1-L4, Lock 1-8, REV, CC
+constexpr int kMxAll0 = 1, kMxRow0 = kMxAll0 + kMxSlots;       // 0 None, 1-14 All rows, then pad row r slot k
+constexpr int kMxSources = kMxRow0 + kRows * kMxSlots;         // 239 (fits RowCfg's uint8_t)
+inline int mxSrcAll(int k) { return kMxAll0 + k; }
+inline int mxSrcRow(int r, int k) { return kMxRow0 + r * kMxSlots + k; }
+inline bool mxIsRowSrc(int s) { return s >= kMxRow0; }
+inline int mxRowOf(int s) { return (s - kMxRow0) / kMxSlots; }
+inline int mxSlotOf(int s) { return s >= kMxRow0 ? (s - kMxRow0) % kMxSlots : s - kMxAll0; }
+struct MxRows
+{
+    mmx::RowCfg c[mmx::kRows];
+    Target t[mmx::kRows];
+};
+
 struct Sequence
 {
     Row rows[kRows];
+    MxRows mx;                   // MATRIX rows (user 2026-12-17)
     // 2026-11-25 (user): Max Steps: no row (and no CC lane) plays more than this many of its own steps (its
     // Steps is kept); Restart: all rows start again together every maxSteps x rateQ(restartRate), counted
     // from the song start. New sequences: 7, off, 1/16 (projects saved before: 64, off, 1/16).
