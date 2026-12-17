@@ -123,7 +123,7 @@ public:
             addParam(mpc::logParam(id(k, no, "time").c_str(), (n + "Time").c_str(), 0.01f, 30.0f, 2.0f, "s", 2));
             addParam(mpc::choiceParam(id(k, no, "div").c_str(), (n + "Div").c_str(), divs, mshape::kDivDefault));
             addParam(mpc::boolParam(id(k, no, "sync").c_str(), (n + "Sync").c_str(), false));
-            addParam(mpc::choiceParam(id(k, no, "mode").c_str(), (n + "Mode").c_str(), {"1-SHOT", "SUS", "LOOP"}, 0));
+            addParam(mpc::choiceParam(id(k, no, "mode").c_str(), (n + "Mode").c_str(), {"ONE", "SUS", "LOOP"}, 0));
             addParam(mpc::intParam(id(k, no, "sus").c_str(), (n + "Sus Pt").c_str(), 2, kPts - 1, 2));
             addParam(mpc::boolParam(id(k, no, "bip").c_str(), (n + "Bipolar").c_str(), false));
             addParam(mpc::boolParam(id(k, no, "vel").c_str(), (n + "Vel").c_str(), false));
@@ -158,7 +158,7 @@ public:
         for (int c = 0; c < kLCols; ++c) addDisp(mpc::intParam(("lcol" + std::to_string(c)).c_str(), ("LP " + std::to_string(c)).c_str(), 0, 2 * kLLevels - 1, 0));
         addDisp(mpc::floatParam("mtime", "Time", 0, 1, 0.5f, "", 3));
         addDisp(mpc::boolParam("mesync", "E Sync", false));
-        addDisp(mpc::choiceParam("mmode", "Mode", {"1-SHOT", "SUS", "LOOP"}, 0));
+        addDisp(mpc::choiceParam("mmode", "Mode", {"ONE", "SUS", "LOOP"}, 0));
         addDisp(mpc::intParam("msus", "Sus Point", 2, kPts - 1, 2));
         addDisp(mpc::boolParam("mebip", "E Bipolar", false));
         addDisp(mpc::boolParam("mevel", "E Vel", false));
@@ -232,7 +232,7 @@ public:
         // the MSEG page's mirrors (the shown MSEG; user 2026-12-13), in the order of dm_params.h uSTime ... uSGate
         addDisp(mpc::floatParam("stime", "M Time", 0, 1, 0.5f, "", 3));
         addDisp(mpc::boolParam("ssync", "M Sync", false));
-        addDisp(mpc::choiceParam("smode", "M Mode", {"1-SHOT", "SUS", "LOOP"}, 0));
+        addDisp(mpc::choiceParam("smode", "M Mode", {"ONE", "SUS", "LOOP"}, 0));
         addDisp(mpc::intParam("ssus", "M Sus", 2, kPts - 1, 2));
         addDisp(mpc::boolParam("sbip", "M Bipolar", false));
         addDisp(mpc::boolParam("svel", "M Vel", false));
@@ -283,7 +283,7 @@ public:
         addDisp(mpc::choiceParam("mssnap", "Snap", {"OFF", "1/4", "1/8", "1/16", "1/32"}, mseg::kSnapDefault));
         addDisp(mpc::boolParam("msedit", "Ms Edit", false));
         static const char* const qn[4] = {"Time / Value", "Mode / Shape", "Sync / Position", "Sus / Mark"};   // bank-1 Q-Link helpers (msQPass)
-        for (int q = 0; q < 4; ++q) addDisp(mpc::floatParam(("msq" + std::to_string(q + 1)).c_str(), qn[q], 0, 1, 0, "", 3));
+        for (int q = 0; q < 4; ++q) addDisp(mpc::floatParam(("msq" + std::to_string(q + 1)).c_str(), qn[q], 0, 1, 0.5f, "", 3));   // centred (user 2026-12-18)
         addDisp(mpc::intParam("bitflash", "Bit Flash", 0, 2 * kSessions, 0));   // paste / clear feedback (user 2026-12-16)
         // the PARAM list search (user 2026-12-16)
         addDisp(mpc::boolParam("sropen", "Search Open", false));
@@ -334,6 +334,17 @@ public:
             addDisp(mpc::floatParam(("mxpkby" + std::to_string(p)).c_str(), ("PkBar Y" + std::to_string(p)).c_str(), 0, 1, 0, "", 4));
         }
         for (const char* n : {"mxlinel", "mxlinee", "mxlinem"}) addDisp(mpc::floatParam(n, n, 0, 1, 0, "", 0));
+        // centred Q-Link helpers (user 2026-12-18): the names of the controls they turn (the MPC shows them)
+        {
+            static const char* const en[4] = {"Mode", "Time", "E Sync", "Sus Point"};
+            for (int k = 0; k < 4; ++k) addDisp(mpc::floatParam(("qhe" + std::to_string(k + 1)).c_str(), en[k], 0, 1, 0.5f, "", 3));
+            static const char* const ln[9] = {"Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel", "Release"};
+            for (int k = 0; k < 9; ++k) addDisp(mpc::floatParam(("qhl" + std::to_string(k + 1)).c_str(), ln[k], 0, 1, 0.5f, "", 3));
+            static const char* const sn[2] = {"M Vel", "M Run"};
+            for (int k = 0; k < 2; ++k) addDisp(mpc::floatParam(("qhs" + std::to_string(k + 1)).c_str(), sn[k], 0, 1, 0.5f, "", 3));
+            static const char* const xn[3] = {"SOURCE", "AMT", "VIA AMT"};
+            for (int k = 0; k < 12; ++k) addDisp(mpc::floatParam(("qhx" + std::to_string(k + 1)).c_str(), xn[k % 3], 0, 1, 0.5f, "", 3));
+        }
         // the pad-note settings of the LFOs and envelopes are setup, not automation targets (user 2026-12-12)
         for (mpc::Param& p : params_)
         {
@@ -481,6 +492,13 @@ public:
         if (index == kSeen) { seenAt_.store(nowMs(), std::memory_order_relaxed); out = " "; return true; }
         if (index == kSrText) { std::lock_guard<std::mutex> l(textM_); out = srText_; return true; }
         if (index == kAsLayer) { std::lock_guard<std::mutex> l(textM_); out = layerText_; return true; }
+        if (index >= kQh0)   // a centred Q-Link helper: the text of the control it turns
+        {
+            const int t = qhControl(index);
+            const float pl = param(t).toPlain(getNormalised(t));
+            if (!formatValue(t, pl, out)) out = param(t).display(pl);
+            return true;
+        }
         if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out) || mxTextExtra(index - kMx0, out);   // MATRIX (user 2026-12-16/17)
         if (index >= kMs0 && editor_.text(index, out)) return true;   // the MSEG editor's texts (user 2026-12-13)
         if (index >= ms(msQ0) && index < ms(msQ0) + 4)   // a bank-1 helper: the text of the control it turns now

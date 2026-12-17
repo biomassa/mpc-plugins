@@ -51,6 +51,7 @@ GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 
 FIXED_Y = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0.5 "
            "displayString '' name '' value 0.5")
 P = {}
+QLH = {}   # the centred Q-Link helpers by id
 PICS = {}   # file -> (w, h, text, bg, fg, size)
 SEARCH_PICS = {}   # the search keyboard's pictures (common/search_skin.py)
 
@@ -410,6 +411,19 @@ def slot_field_c(tag, n, x, y):
             value_label(f"{tag}cv", f"M Centre {n}", f"{bx + BANDW + 6} {by - 5} {B_W - BANDW - 26} 24", 18, vis=on)]
 
 
+def assign_line(tag, pre, which, colour, y):
+    """The MATRIX line with ASSIGN (user 2026-12-18): MATRIX, [ASSIGN 1] its row's target, [ASSIGN 2] its row's target,
+    "+n more"; the buttons as the old driftMod ASSIGN (page accent, dark text 22 px, 116 x 38), the texts white 28 px."""
+    hexc = "ff%02x%02x%02x" % colour
+    x = [name_label(f"{tag}mxh", "MATRIX", which, f"23 {y} 150 50", 28, hexc)]
+    for k, bx in ((0, 180), (1, 678)):
+        im = pic(f"dm_assign{k + 1}_{tag}.png", 116, 38, f"ASSIGN {k + 1}", colour, DARK, 22)
+        x += [_button(f"{tag}as{k}", prm(f"{pre} Assign {k + 1}"), im, im, 1, 1, f"{bx} {y + 6} 116 38"),
+              value_label(f"{tag}at{k}", f"{pre} Slot Text {k + 1}", f"{bx + 126} {y} 362 50", 28)]
+    x.append(value_label(f"{tag}mxl", which, f"1170 {y} 100 50", 28))
+    return x
+
+
 def mseg_page(head, t, lists):
     """The MSEG page (user 2026-12-13): header, editor, row A (settings, or with EDIT the mark controls), row B (slots)."""
     hb = MS_HDR_H
@@ -433,7 +447,7 @@ def mseg_page(head, t, lists):
     ax = [A_X + c * A_STEP for c in range(6)]
     # row A, EDIT off: TIME, MODE, SYNC, SUS (SUS) / GATE (LOOP), VEL, RUN (LOOP)
     x += [knob_c(head, "mstime", "M Time", "TIME", ax[0], ROW_A, vis=[off])]
-    x += seg("msmode", "M Mode", ["1-SHOT", "SUS", "LOOP"], "MODE", ax[1], ROW_A, vis=[off])
+    x += seg("msmode", "M Mode", ["ONE", "SUS", "LOOP"], "MODE", ax[1], ROW_A, vis=[off])
     x += seg("mssync", "M Sync", ["OFF", "ON"], "SYNC", ax[2], ROW_A, vis=[off])
     x += [knob_c(head, "mssus", "M Sus", "SUS", ax[3], ROW_A, vis=[off, f"IndexedEnabling/1/3/{mode}"])]
     x += seg("msgate", "M Gate", ["PAD", "LATCH", "ALWAYS"], "GATE", ax[3], ROW_A, vis=[off, f"IndexedEnabling/2/3/{mode}"])
@@ -446,7 +460,8 @@ def mseg_page(head, t, lists):
     x += [knob_c(head, "mspos", "Position", "POSITION", ax[2], ROW_A, vis=[on]),
           knob_c(head, "msmark", "Mark", "MARK", ax[3], ROW_A, vis=[on])]
     # row B: the MATRIX line (user 2026-12-17; the SLOT fields, AMOUNT 1 / 2 and the TARGET panel moved to MATRIX)
-    x += matrix_line("ms", "mxlinem", LIME, ROW_B + 20) + seen()
+    x += assign_line("ms", "M", "mxlinem", LIME, ROW_B + 20)   # ASSIGN 1 / 2 (user 2026-12-18)
+    x += panel("msp", head, lists) + seen()
     skin_ui.add_to_tab(t, x)
     g = 2   # frame margin: the cells are 4 px apart
     t["qlinkBoundsData"] = [f"{ax[0] - g} {ROW_A - g} {ax[3] + A_W + 2 * g - ax[0]} {ROW_H + 2 * g}",   # bank 1: cells 1-4 of row A
@@ -471,7 +486,17 @@ def main():
     if not os.path.exists(params):
         sys.exit("build/params.json is missing: build the plugin first")
     choices = {}
-    for p in json.load(open(params))["params"]:
+    plist = json.load(open(params))["params"]
+    # the centred Q-Link helpers are the last parameters and share their controls' names (user 2026-12-18; dm_params.h
+    # kQh0, DriftMod.cpp "qhe1"..): kept out of P, found by position
+    QH_IDS = [f"qhe{k}" for k in range(1, 5)] + [f"qhl{k}" for k in range(1, 10)] + ["qhs1", "qhs2"] + [f"qhx{k}" for k in range(1, 13)]
+    QH_NAMES = ["Mode", "Time", "E Sync", "Sus Point", "Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel",
+                "Release", "M Vel", "M Run"] + ["SOURCE", "AMT", "VIA AMT"] * 4
+    tailp = plist[-len(QH_NAMES):]
+    assert [p["name"] for p in tailp] == QH_NAMES, "the Q-Link helpers are not the last parameters"
+    for k, p in enumerate(tailp):
+        QLH[QH_IDS[k]] = p["index"]
+    for p in plist[:-len(QH_NAMES)]:
         P[p["name"]] = p["index"]
         choices[p["name"]] = p.get("choices") or []
     tmp = tempfile.mkdtemp()
@@ -512,10 +537,11 @@ def main():
               _button("erun", prm("E Run"), pic("dm_erun_on.png", 140, 32, "RUN PLAY", AMBER, DARK, 22),
                       pic("dm_erun_off.png", 140, 32, "RUN FREE", GREYB, (0x8a, 0x88, 0x85), 22), 1, 1, "1130 0 140 32", [loop])]
         x += env_canvas()
-        x += lists.pad_list("emode", P["Mode"], ["1-SHOT", "SUS", "LOOP"], 8, title="MODE")
+        x += lists.pad_list("emode", P["Mode"], ["ONE", "SUS", "LOOP"], 8, title="MODE")
         x += lists.pad_list("esync", P["E Sync"], offon, 10, title="SYNC")
         x += lists.pad_list("egate", P["E Gate"], ["PAD", "LATCH", "ALWAYS"], 11, title="GATE", visible_when=[loop])
-        x += matrix_line("e", "mxlinee", AMBER, 510) + seen()   # the MATRIX line (user 2026-12-17)
+        x += assign_line("e", "E", "mxlinee", AMBER, 510)   # the MATRIX line with ASSIGN 1 / 2 (user 2026-12-17/18)
+        x += panel("ep", head, lists) + seen()
         skin_ui.add_to_tab(env, x)
         q(1, 8, "Mode"); q(1, 10, "E Sync")
         # ---- LFO (function key 2) ----
@@ -533,8 +559,9 @@ def main():
         x += lists.pad_list("lrestart", P["Restart"], offon, 6, title="RESTART")
         x += lists.pad_list("lvel", P["Vel"], offon, 7, title="VEL")
         x += lfo_picture()
-        x += matrix_line("l", "mxlinel", CYAN, 510)   # the MATRIX line (user 2026-12-17)
-        x += lists.popup_panel("lshapep", P["Shape"], choices["Shape"], 1, "SHAPE") + seen()
+        x += assign_line("l", "L", "mxlinel", CYAN, 510)   # the MATRIX line with ASSIGN 1 / 2 (user 2026-12-17/18)
+        x += lists.popup_panel("lshapep", P["Shape"], choices["Shape"], 1, "SHAPE")
+        x += panel("lp", head, lists) + seen()
         skin_ui.add_to_tab(lfo, x)
         q(2, 1, "Shape"); q(2, 4, "Sync"); q(2, 5, "Gate"); q(2, 6, "Restart"); q(2, 7, "Vel")
         qmap[2]["Q-Link 5"] = -1   # Q-Link 5 unassigned (it was LAYER with the panel; user 2026-12-17)
@@ -595,12 +622,12 @@ def main():
         rs = [{"key": prm("ENV Sel"), "value": [str(i) for i in range(1, 5)]},
               {"key": prm("LFO Sel"), "value": [str(i) for i in range(1, 5)]},
               {"key": prm("MSEG Sel"), "value": [str(i) for i in range(1, 9)]},
-              {"key": prm("M Mode"), "value": ["1-SHOT", "SUS", "LOOP"]},
+              {"key": prm("M Mode"), "value": ["ONE", "SUS", "LOOP"]},
               {"key": prm("M Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
               {"key": prm("M Run"), "value": ["FREE", "PLAY"]},
               {"key": prm("Shape"), "value": choices["Shape"]},
               {"key": prm("Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
-              {"key": prm("Mode"), "value": ["1-SHOT", "SUS", "LOOP"]},
+              {"key": prm("Mode"), "value": ["ONE", "SUS", "LOOP"]},
               {"key": prm("E Gate"), "value": ["PAD", "LATCH", "ALWAYS"]},
               {"key": prm("Bit"), "value": [str(i) for i in range(1, 33)]},
               {"key": prm("Run"), "value": ["FREE", "PLAY"]},
@@ -643,12 +670,37 @@ def main():
         for c in range(4):
             qmap[1][f"Q-Link {13 + c}"] = e[f"Q-Link {5 + c}"]
             qmap[1][f"Q-Link {9 + c}"] = e[f"Q-Link {1 + c}"]
+        # ENV Q-Links 13-16 turn the centred helpers (user 2026-12-18; src/dm_matrix_ui.inc kQhEnvCtl: MODE, TIME, SYNC, SUS)
+        assert [qmap[1][f"Q-Link {13 + c}"] for c in range(4)] == [P["Mode"], P["Time"], P["E Sync"], P["Sus Point"]]
+        for c in range(4):
+            qmap[1][f"Q-Link {13 + c}"] = QLH[f"qhe{c + 1}"]
+        # LFO: 13-16 RATE, SHAPE, SHAPE PARAM, PHASE; 9-12 SYNC, GATE, RESTART, VEL; 6 RELEASE (src kQhLfo)
+        for k, (n, nm) in enumerate(zip([13, 14, 15, 16, 9, 10, 11, 12, 6],
+                                        ["Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel", "Release"])):
+            assert qmap[2][f"Q-Link {n}"] == P[nm], (n, nm)
+            qmap[2][f"Q-Link {n}"] = QLH[f"qhl{k + 1}"]
+        # MSEG: 9 VEL, 10 RUN (13-16 are the centred msq helpers)
+        for k, (n, nm) in enumerate(((9, "M Vel"), (10, "M Run"))):
+            assert qmap[3][f"Q-Link {n}"] == P[nm], (n, nm)
+            qmap[3][f"Q-Link {n}"] = QLH[f"qhs{k + 1}"]
+        # MATRIX: per shown row r, Q-Links 13 - 4r + 0 / 1 / 3 = SOURCE, AMT, VIA AMT (the TARGET step stays)
+        for r in range(4):
+            for j, (c, f) in enumerate(((0, "Source"), (1, "Amt"), (3, "Via Amt"))):
+                n = 13 - 4 * r + c
+                assert qmap[5][f"Q-Link {n}"] == int(mxp(f"Mx{r + 1} {f}").split()[1]), (r, f)
+                qmap[5][f"Q-Link {n}"] = QLH[f"qhx{3 * r + j + 1}"]
         for m in ql["Screen Mode Q-Links"]["map"]:
             m["Q-Links"] = qmap[m["Tab"]]
             if m["Tab"] == 5:
                 m["Bank Direction"] = "RowTopDown"   # the MATRIX rows are the banks (as the MPC)
         with open(os.path.join(OUT, "Q-Links.json"), "w") as f:
             json.dump(ql, f, indent=4)
+        # the Q-Links of the ENV / LFO / MSEG pages for the plugin (user 2026-12-18): while the TARGET panel is open
+        # there, the active bank's knobs 1-4 drive TRACK, PARAM, TARGET, LAYER (as on MATRIX); index = Q-Link n - 1
+        with open(os.path.join(PROJECT, "src", "dm_qlinks.h"), "w") as f:
+            f.write("// dm_qlinks.h - written by skin/make_skin.py from skins/Q-Links.json; do not edit\n#pragma once\n")
+            for nm, tab in (("kQlEnv", 1), ("kQlLfo", 2), ("kQlMseg", 3)):
+                f.write(f"static constexpr int {nm}[16] = {{" + ", ".join(str(qmap[tab][f"Q-Link {n}"]) for n in range(1, 17)) + "};\n")
         for n in os.listdir(tmp):
             if n.lower().endswith(".png"):
                 shutil.copy(os.path.join(tmp, n), OUT)

@@ -204,15 +204,18 @@ private:
         if (li != shownL_) { shownL_ = li; mirrorsFromLfo(li); picDirty_ = slotTextDirty_ = true; lastSeen_[up(uLSel)] = getNormalised(up(uLSel)); }
         if (ei != shownE_) { shownE_ = ei; mirrorsFromEnv(kEnvUi, ei); canvasDirty_ = slotTextDirty_ = true; lastSeen_[up(uESel)] = getNormalised(up(uESel)); }
         if (mi != shownM_) { shownM_ = mi; mirrorsFromEnv(kMsUi, mi); slotTextDirty_ = true; lastSeen_[up(uMSel)] = getNormalised(up(uMSel)); }
+        helperPass();   // the centred Q-Link helpers, before the mirror passes (user 2026-12-18; dm_matrix_ui.inc)
         lfoMirrorPass(li);
         envMirrorPass(kEnvUi, ei);
         envMirrorPass(kMsUi, mi);
         runGatePass(li, ei, mi);
         sessionPass();
         mxPass();   // the MATRIX page (user 2026-12-16/17; dm_matrix_ui.inc)
+        assignButtons(li, ei, mi);   // ASSIGN 1 / 2 on the LFO / ENV / MSEG pages (user 2026-12-18; dm_matrix_ui.inc)
         if (changed(up(uAsOpen)) && !getBool(up(uAsOpen)))   // closed: LEARN off, the row's Q-Links are its own again
         {
             searchReset();   // X forgets the search (user 2026-12-16)
+            asPendMod_ = asFromMod_ = -1; asFull_ = false;
             learnArmed_ = false;
             echo(up(uAsLearn), 0);
         }
@@ -650,18 +653,18 @@ private:
         const int st[4] = {uSTime, uSMode, uSSync, getInt(up(uSMode)) == dme::kLoop ? uSGate : uSSus};
         return up(st[q]);
     }
-    bool msQInit_ = false;
+    // centred (user 2026-12-18, as the other Q-Link helpers): a turn steps the control (or drives the TARGET panel opened
+    // on the MSEG page: TRACK, PARAM, TARGET, LAYER) and the helper goes back to 0.5, so both directions always work
     void msQPass()
     {
+        const bool panel = getBool(up(uAsOpen)) && asFromMod_ >= 0 && asFromMod_ < kM;
         for (int q = 0; q < 4; ++q)
         {
-            const int pq = ms(msQ0 + q), t = msQTarget(q);
-            if (!msQInit_) { echoNorm(pq, getNormalised(t)); continue; }   // first pass: the helpers take their controls' values (no turn)
-            const float v = getNormalised(pq);
-            if (v != lastSeen_[pq]) { lastSeen_[pq] = v; setNormalised(t, v); }          // a turn: the control takes it (its own pass sees the change)
-            else if (v != getNormalised(t)) echoNorm(pq, getNormalised(t));               // the Q-Link follows the control
+            float d = 0.0f;
+            const int dir = qhTurn(ms(msQ0 + q), d);
+            if (!dir) continue;
+            if (panel) panelKnob(q, dir); else stepControl(msQTarget(q), d);
         }
-        msQInit_ = true;
     }
     void msegPass(int mi)
     {
@@ -813,7 +816,7 @@ private:
             learnIgnore_.clear();
         }
         if (changed(up(uAsPopulate)) && getBool(up(uAsPopulate))) { if (pb_) populateReq_ = true; else echo(up(uAsPopulate), 0); }   // lit until the fetch is done (as percSeq)
-        if (changed(up(uAsCentre)))   // CENTRE: one centre per target (all slots on it)
+        if (changed(up(uAsCentre)) && !asFull_)   // CENTRE: one centre per target (all slots on it)
         {
             const float c = getNormalised(up(uAsCentre));
             {
@@ -860,6 +863,14 @@ private:
     std::vector<std::pair<dme::Target, float>> restore_;   // targets that lost their last slot: send the centre once
     void assign(const dme::Target& t, const std::string& line1, const std::string& line2)
     {
+        if (asFull_) return;   // MATRIX full: ASSIGN makes nothing (user 2026-12-18)
+        if (asPendMod_ >= 0)   // ASSIGN on a modulator page: the row is made at the first pick (user 2026-12-18)
+        {
+            if (!t.on()) return;
+            { std::lock_guard<std::mutex> l(slotM_); slots_[slotIndex()].c = mmx::RowCfg(); slots_[slotIndex()].c.src = (uint8_t)(asPendMod_ + 1); }
+            asPendMod_ = -1;
+            setText(titleText_, "MOD " + std::to_string(asRow_ + 1) + " TARGET", up(uAsTitle));
+        }
         float centre = 0.5f;
         bool shared = false;
         if (t.on())
@@ -887,6 +898,7 @@ private:
             }
         }
         lastVal_[slotIndex()] = -1.0f;
+        if (!t.on()) asFreeIfBare();
         rowsChanged();
         listsDirty_ = true;
         centreShow();
@@ -900,7 +912,7 @@ private:
     void centreText()
     {
         const Slot s = slotOf(slotIndex());
-        setDisp(up(uCentreOn), s.t.on() ? 1.0f : 0.0f);   // no target: no CENTRE knob (user 2026-12-10)
+        setDisp(up(uCentreOn), s.t.on() && !asFull_ ? 1.0f : 0.0f);   // no target or MATRIX full: no CENTRE knob
         std::string t = "-";
         if (s.t.on())
         {
@@ -1328,7 +1340,7 @@ private:
             const int mi = msel();   // the MSEG editor's playhead: the shown MSEG while it runs
             editor_.head(envRun_[mi].load(), envPh_[mi].load());
         }
-        if (slotTextDirty_) { slotTextDirty_ = false; matrixLines(); }
+        if (slotTextDirty_) { slotTextDirty_ = false; matrixLines(); }   // also the ASSIGN 1 / 2 targets
     }
     std::atomic<float> tempoGuess_{120.0f};
     void slotTexts()

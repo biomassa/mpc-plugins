@@ -86,6 +86,171 @@ static PbApi g_api6 = {6, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tc
                        f_pname6, f_auto6, f_tget6, f_tset6, f_seq6, f_stempo6, f_flags6};
 
 static void touchSeq(DriftMod& p, int fx, int fy, std::initializer_list<std::pair<float, float>> pts);
+// the Q-Links while the TARGET panel is open on the ENV page (user 2026-12-18, as on MATRIX): knob 1 TRACK, 2 PARAM,
+// 3 TARGET, 4 LAYER of the active bank (ENV: 13 MODE, 14 TIME, 15 SYNC, 16 SUS POINT); the page values stay
+static void testPageQlinks()
+{
+    DriftMod p;
+    p.testSetBridge(&g_api6);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    const int* q = DriftMod::kQlEnv;
+    CHECK(q[12] == qh(qhEnv0) && q[13] == qh(qhEnv0 + 1) && q[14] == qh(qhEnv0 + 2) && q[15] == qh(qhEnv0 + 3),
+          "dm_qlinks.h: ENV Q-Links 13-16 turn the centred helpers");
+    auto turn = [&](int i, int d) { p.setNormalised(i, 0.5f + 0.01f * (float)d); ticks(p, 1); };   // one detent
+    p.set(up(uEAssign1), 1); ticks(p, 1);
+    p.set(up(uAsPopulate), 1); ticks(p, 2);
+    p.brTrack_ = 4; p.targetFromSlot(); p.listsDirty_ = true; ticks(p, 1);   // the plugin track with 724 parameters
+    const float t0 = p.getNormalised(up(uMTime)), m0 = p.getNormalised(up(uMMode)), y0 = p.getNormalised(up(uMESync)), u0 = p.getNormalised(up(uMSus));
+    const int ei = envOfE(0);
+    const float rt0 = p.getNormalised(ep(ei, eTime));
+    const int s0 = p.prL_.scroll;
+    CHECK(p.prL_.maxScroll() > 2, "a long PARAM list");
+    turn(q[13], 1);
+    CHECK(p.prL_.scroll == s0 + 1 && p.getNormalised(q[13]) == 0.5f, "Q-Link 14 right: PARAM one row down; the helper is back at the middle");
+    turn(q[13], -1);
+    CHECK(p.prL_.scroll == s0, "Q-Link 14 left: PARAM one row up");
+    CHECK(p.getNormalised(up(uMTime)) == t0 && p.getNormalised(ep(ei, eTime)) == rt0, "TIME (mirror and ENV 1 Time) keep their values");
+    // TARGET and LAYER on the drum track, pad A01
+    p.brTrack_ = 2; p.targetFromSlot(); ticks(p, 1);
+    p.set(up(uAsTarget), 0); ticks(p, 1);
+    p.listsDirty_ = true; ticks(p, 1);
+    CHECK(p.getBool(up(uTargetOn)) && p.getBool(kLayerOn) && p.getInt(kAsLayer) == 0, "the drum pad A01: TARGET and LAYER shown");
+    turn(q[14], 1);
+    CHECK(p.getInt(up(uAsTarget)) == 1 && p.getNormalised(up(uMESync)) == y0 && !p.getBool(ep(ei, eSync)), "Q-Link 15: TARGET A01 -> A02; SYNC stays");
+    turn(q[15], 1);
+    CHECK(p.getInt(kAsLayer) == 1 && p.getNormalised(up(uMSus)) == u0, "Q-Link 16: LAYER Pad -> Layer 1; SUS POINT stays");
+    turn(q[14], -1);
+    CHECK(p.getInt(up(uAsTarget)) == 0 && !p.getBool(ep(ei, eSync)), "Q-Link 15 left with SYNC at OFF: TARGET A02 -> A01 (both directions)");
+    turn(q[15], -1);
+    CHECK(p.getInt(kAsLayer) == 0, "Q-Link 16 left: LAYER back to Pad");
+    const int tr0 = p.brTrack_, tg0 = p.getInt(up(uAsTarget)), ly0 = p.getInt(kAsLayer), ps0 = p.prL_.scroll;
+    turn(q[12], 1);
+    CHECK(p.getNormalised(up(uMMode)) == m0 && p.getInt(up(uAsTarget)) == tg0 && p.getInt(kAsLayer) == ly0 && p.prL_.scroll == ps0 && p.brTrack_ == tr0,
+          "Q-Link 13 (TRACK, 4 tracks fit the list): MODE stays, nothing else moves");
+    // panel closed: the helpers turn their controls, both ways, by a step (choice) or by the turn (TIME)
+    p.set(up(uAsOpen), 0); ticks(p, 1);
+    turn(q[12], 1);
+    CHECK(p.getInt(ep(ei, eMode)) == 1 && p.getNormalised(q[12]) == 0.5f, "panel closed: Q-Link 13 MODE ONE -> SUS");
+    turn(q[12], -1);
+    CHECK(p.getInt(ep(ei, eMode)) == 0, "Q-Link 13 left: SUS -> ONE");
+    p.notify_[up(uMMode)].store(false);
+    p.setNormalised(q[12], 0.51f);
+    p.helperPass();
+    CHECK(p.notify_[up(uMMode)].load(), "a helper turn tells the MPC that MODE changed (measured: else the screen showed the old choice)");
+    ticks(p, 1); turn(q[12], -1);
+    turn(q[12], -1);
+    CHECK(p.getInt(ep(ei, eMode)) == 0, "Q-Link 13 left at ONE: stays (the first choice)");
+    turn(q[14], 1);
+    CHECK(p.getBool(ep(ei, eSync)), "Q-Link 15: SYNC OFF -> ON");
+    turn(q[14], -1);
+    const float tm = p.getNormalised(up(uMTime));
+    turn(q[13], 3);
+    CHECK(near(p.getNormalised(up(uMTime)), tm + 0.03f, 1e-4), "Q-Link 14: TIME moves by the turn (+0.03)");
+    turn(q[13], -3);
+    CHECK(near(p.getNormalised(up(uMTime)), tm, 1e-4), "Q-Link 14 back: TIME as before");
+    std::string tx, tt;
+    p.formatValue(q[13], p.get(q[13]), tx); p.formatValue(up(uMTime), p.get(up(uMTime)), tt);
+    CHECK(tx == tt && !tx.empty(), "the helper shows its control's value text");
+    // the same knobs on MATRIX (row 1's Q-Links 15 / 16; the code is shared)
+    openRow(p, 0);
+    p.brTrack_ = 2; p.targetFromSlot(); ticks(p, 1);
+    p.set(up(uAsTarget), 0); ticks(p, 1);
+    p.listsDirty_ = true; ticks(p, 1);
+    p.setNormalised(mxr(0, rTgtStep), 0.6f); ticks(p, 1);
+    CHECK(p.getInt(up(uAsTarget)) == 1, "MATRIX, panel open: Q-Link 15 steps TARGET");
+    p.set(kAsLayer, 2); ticks(p, 1);
+    p.setNormalised(mxr(0, rVamt), p.getNormalised(mxr(0, rVamt)) - 0.1f); ticks(p, 1);   // VIA AMT is 100: only left moves
+    CHECK(p.getInt(kAsLayer) == 1, "MATRIX: Q-Link 16 left: LAYER 2 -> 1");
+}
+// every centred Q-Link helper of the ENV, LFO and MSEG pages and the MATRIX rows (user 2026-12-18): panel closed, a
+// turn right then left moves its control and back; panel open on that page: PARAM scrolls (knob position 2 of a bank)
+// and no page control moves
+static void testHelpersAll()
+{
+    DriftMod p;
+    p.testSetBridge(&g_api6);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    auto turn = [&](int i, int d) { p.setNormalised(i, 0.5f + 0.01f * (float)d); ticks(p, 1); };
+    struct Page { const char* name; const int* q; int assign; };
+    const Page pages[3] = {{"ENV", DriftMod::kQlEnv, uEAssign1}, {"LFO", DriftMod::kQlLfo, uLAssign1}, {"MSEG", DriftMod::kQlMseg, uSAssign1}};
+    auto ctlOf = [&](int h) { return h >= kQh0 ? p.qhControl(h) : p.msQTarget(h - ms(msQ0)); };
+    for (const Page& pg : pages)
+    {
+        int n = 0;
+        for (int k = 0; k < 16; ++k)
+        {
+            const int h = pg.q[k];
+            if (h < 0) continue;
+            ++n;
+            CHECK(h >= kQh0 || (h >= ms(msQ0) && h < ms(msQ0) + 4), "every Q-Link of the page turns a centred helper");
+            CHECK(p.getNormalised(h) == 0.5f, "the helper rests at the middle");
+            const int c = ctlOf(h);
+            const mpc::Param& pr = p.param(c);
+            CHECK(h < kQh0 || p.param(h).name == pr.name, "the helper turns the control it is named after (the MPC shows the name)");
+            // start on a step of the control below its top: a discrete control at index n / 2 (0 for two values)
+            const int steps = pr.kind == mpc::Param::Kind::Bool ? 1 : (pr.kind == mpc::Param::Kind::Choice ? (int)pr.choices.size() - 1
+                              : pr.kind == mpc::Param::Kind::Int ? (int)std::lround(pr.max - pr.min) : 0);
+            p.setNormalised(c, steps > 0 ? (float)(steps / 2) / (float)steps : 0.5f); ticks(p, 1);
+            const float v0 = p.getNormalised(c);
+            turn(h, 1);
+            const float v1 = p.getNormalised(c);
+            turn(h, -1);
+            const float v2 = p.getNormalised(c);
+            if (!(v1 > v0 && near(v2, v0, 1e-4)))
+                std::printf("  %s Q-Link %d (%s): %.4f -> %.4f -> %.4f\n", pg.name, k + 1, pr.name.c_str(), v0, v1, v2);
+            CHECK(v1 > v0 && near(v2, v0, 1e-4), "panel closed: right moves the control up, left moves it back");
+        }
+        CHECK(n > 0, "the page has Q-Links");
+        // the panel open on this page: the PARAM knob (bank position 2) scrolls, the page keeps its values
+        p.set(up(pg.assign), 1); ticks(p, 1);
+        p.set(up(uAsPopulate), 1); ticks(p, 2);
+        p.brTrack_ = 4; p.targetFromSlot(); p.listsDirty_ = true; ticks(p, 1);
+        float before[16];
+        for (int k = 0; k < 16; ++k) before[k] = pg.q[k] >= 0 ? p.getNormalised(ctlOf(pg.q[k])) : 0.0f;
+        int scrolls = 0;
+        for (int k = 0; k < 16; ++k)
+        {
+            if (pg.q[k] < 0) continue;
+            const int s0 = p.prL_.scroll;
+            turn(pg.q[k], 1);
+            if (k % 4 == 1) { CHECK(p.prL_.scroll == s0 + 1, "panel open: the bank's 2nd knob scrolls PARAM"); ++scrolls; }
+        }
+        CHECK(scrolls > 0, "the page has a PARAM knob");
+        bool same = true;
+        for (int k = 0; k < 16; ++k) if (pg.q[k] >= 0 && p.getNormalised(ctlOf(pg.q[k])) != before[k]) same = false;
+        CHECK(same, "panel open: no page control moved");
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+    }
+    for (int k = 0; k < 12; ++k)
+        CHECK(p.param(qh(qhMx0 + k)).name == p.param(p.qhControl(qh(qhMx0 + k))).name && p.qhControl(qh(qhMx0 + k)) == mxr(k / 3, k % 3 == 0 ? rSrc : (k % 3 == 1 ? rAmt : rVamt)),
+              "MATRIX helper k: row k / 3, SOURCE / AMT / VIA AMT");
+    // MATRIX rows: SOURCE / AMT / VIA AMT helpers
+    turn(qh(qhMx0), 1);
+    CHECK(p.slotOf(0).c.src == 1, "MATRIX row 1 SOURCE helper: None -> MSEG 1");
+    turn(qh(qhMx0), -1);
+    CHECK(p.slotOf(0).c.src == 0, "SOURCE helper left: back to None");
+    turn(qh(qhMx0), -1);
+    CHECK(p.slotOf(0).c.src == 0, "SOURCE helper left at None: stays");
+    const float a0 = p.slotOf(1).c.amt;
+    turn(qh(qhMx0 + 4), -2);   // row 2 AMT
+    CHECK(p.slotOf(1).c.amt < a0, "row 2 AMT helper left: AMT down (from 100, which a plain Q-Link could not go past)");
+    turn(qh(qhMx0 + 4), 2);
+    CHECK(near(p.slotOf(1).c.amt, a0, 1e-3), "AMT helper right: back to 100");
+    openRow(p, 0);
+    p.set(up(uAsPopulate), 1); ticks(p, 2);
+    p.brTrack_ = 4; p.targetFromSlot(); p.listsDirty_ = true; ticks(p, 1);
+    const int s0 = p.prL_.scroll;
+    const float am = p.slotOf(0).c.amt;
+    turn(qh(qhMx0 + 1), 1);
+    CHECK(p.prL_.scroll == s0 + 1 && p.slotOf(0).c.amt == am, "MATRIX panel open: the AMT knob scrolls PARAM, AMT stays");
+    turn(qh(qhMx0 + 1), -1);
+    CHECK(p.prL_.scroll == s0, "and back up");
+    p.set(up(uAsOpen), 0); ticks(p, 1);
+}
 static void testLayerLists()
 {
     DriftMod p;
@@ -340,8 +505,75 @@ int main()
     p.set(mxr(0, rSrc), 1 + kEnv + 2); p.set(mxr(0, rAmt), 50); ticks(p, 1);   // SOURCE LFO 3 (0 None, MSEG 1-8, ENV 1-4, LFO 1-4)
     CHECK(p.slotOf(0).c.src == 1 + kEnv + 2 && near(p.slotOf(0).c.amt, 0.5), "(4) the mirrors write row 1");
     ticks(p, 1);
-    CHECK(p.mxLineText_[0] == "1 Max Steps", "(7) the LFO page's MATRIX line: '1 Max Steps'");
-    CHECK(p.mxLineText_[1] == "no rows", "(7) a modulator without rows: 'no rows'");
+    CHECK(p.lSlotText_[0] == "1 percSeq Max Steps" && p.lSlotText_[1] == "None" && p.mxLineText_[0].empty(),
+          "(7) the LFO page's MATRIX line: ASSIGN 1 '1 percSeq Max Steps', ASSIGN 2 'None', no '+n more'");
+    CHECK(p.eSlotText_[0] == "None" && p.eSlotText_[1] == "None", "(7) a modulator without rows: None, None");
+    // ---- ASSIGN 1 / 2 on the modulator pages (user 2026-12-18) ----
+    {
+        auto press = [&](int u) { p.set(up(u), 1); ticks(p, 1); };
+        auto rowsOf = [&](int src) { int n = 0; for (int j = 0; j < DriftMod::kSlotsAll; ++j) if (p.slotOf(j).c.src == src) ++n; return n; };
+        const int e1 = envOfE(0) + 1;   // ENV 1's SOURCE value
+        press(uLAssign1);
+        CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MOD 1 TARGET" && !p.getBool(up(uLAssign1)), "ASSIGN 1 (LFO 3) opens its row: MOD 1 TARGET");
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        press(uEAssign2);
+        CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MOD TARGET" && rowsOf(e1) == 0, "ASSIGN 2 of ENV 1 (no rows): 'MOD TARGET', no row yet");
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        CHECK(rowsOf(e1) == 0 && p.slotOf(1).c.src == 0, "closed without a pick: nothing made");
+        press(uEAssign2);
+        touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
+        CHECK(rowsOf(e1) == 1 && p.slotOf(1).c.src == e1 && p.slotOf(1).t.id == 4097 && p.titleText_ == "MOD 2 TARGET",
+              "a pick makes the row (the first free one, SOURCE ENV 1): MOD 2 TARGET");
+        ticks(p, 1);
+        CHECK(p.eSlotText_[0] == "1 percSeq Max Steps" && p.eSlotText_[1] == "None", "the new row is ENV 1's 1st: it shows under ASSIGN 1");
+        touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});   // [none]
+        CHECK(rowsOf(e1) == 0 && p.slotOf(1).c.src == 0 && p.titleText_ == "MOD TARGET", "[none] on the row at its defaults gives it back");
+        touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(2)}, {0.0f, 0.0f}});
+        CHECK(rowsOf(e1) == 1 && p.slotOf(1).c.src == e1, "a pick after that makes it again");
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        // a row changed on MATRIX keeps its SOURCE after [none]
+        p.set(mxr(1, rAmt), 40); ticks(p, 1);
+        press(uEAssign1);
+        touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(0)}, {0.0f, 0.0f}});
+        CHECK(p.slotOf(1).c.src == e1 && !p.slotOf(1).t.on() && p.titleText_ == "MOD 2 TARGET", "[none] on a changed row: the row stays (no target)");
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        // the Q-Links while the panel is open on the page (user 2026-12-18, as on MATRIX): knob 1 TRACK, 2 PARAM,
+        // 3 TARGET, 4 LAYER of the active bank; the page values stay
+        {
+            press(uEAssign1);   // ENV 1's row (MOD 2)
+            const float mode0 = p.getNormalised(up(uMMode)), time0 = p.getNormalised(up(uMTime));
+            const int tr0 = p.trL_.scroll, pr0 = p.prL_.scroll;
+            p.setNormalised(DriftMod::kQlEnv[13], 0.51f); ticks(p, 1);   // knob 2: PARAM
+            CHECK(p.prL_.scroll == std::min(pr0 + 1, p.prL_.maxScroll()) && p.trL_.scroll == tr0 &&
+                  p.getNormalised(up(uMTime)) == time0 && p.getNormalised(up(uMMode)) == mode0,
+                  "ENV page, panel open: Q-Link 14 scrolls PARAM; TIME keeps its value");
+            p.setNormalised(DriftMod::kQlEnv[12], 0.51f); ticks(p, 1);   // knob 1: TRACK
+            CHECK(p.getNormalised(up(uMMode)) == mode0 && p.getInt(ep(envOfE(0), eMode)) == (int)std::lround(mode0 * 2),
+                  "Q-Link 13 drives TRACK; MODE (and the real Mode) keep their values");
+            p.set(up(uAsOpen), 0); ticks(p, 1);
+            p.setNormalised(DriftMod::kQlEnv[13], 0.52f); ticks(p, 1);
+            CHECK(near(p.getNormalised(up(uMTime)), time0 + 0.02f, 1e-4), "panel closed: Q-Link 14 is TIME again");
+            p.setNormalised(DriftMod::kQlEnv[13], 0.48f); ticks(p, 1);
+        }
+        // "+n more" and full
+        DriftMod::Slot keep[DriftMod::kSlotsAll];
+        for (int j = 0; j < DriftMod::kSlotsAll; ++j) keep[j] = p.slotOf(j);
+        {
+            std::lock_guard<std::mutex> l(p.slotM_);
+            for (int j = 2; j < DriftMod::kSlotsAll; ++j) p.slots_[(size_t)j].c.src = (uint8_t)(1 + kEnv + 2);   // LFO 3
+        }
+        p.rowsChanged(); ticks(p, 1);
+        CHECK(p.mxLineText_[0] == "+29 more", "LFO 3 feeds 31 rows: '+29 more'");
+        press(uSAssign1);   // MSEG 1: no rows, none free
+        CHECK(p.getBool(up(uAsOpen)) && p.titleText_ == "MATRIX full (32 rows)" && !p.getBool(up(uCentreOn)), "MATRIX full: the panel says so");
+        const DriftMod::Slot r0 = p.slotOf(0);
+        CHECK(p.prRowText_[1] != "" && p.prRowText_[1] != "Max Steps", "MATRIX full: the PARAM list has another parameter to pick");
+        touchSeq(p, uPrTX, uPrTY, {{0.5f, rowY(1)}, {0.0f, 0.0f}});   // a different parameter than row 1's
+        CHECK(p.slotOf(0).c.src == r0.c.src && p.slotOf(0).t.same(r0.t) && rowsOf(1) == 0, "MATRIX full: a pick makes and changes nothing");
+        p.set(up(uAsOpen), 0); ticks(p, 1);
+        { std::lock_guard<std::mutex> l(p.slotM_); for (int j = 0; j < DriftMod::kSlotsAll; ++j) p.slots_[(size_t)j] = keep[j]; }
+        p.rowsChanged(); ticks(p, 1);
+    }
     // ---- sends: the LFO moves the target around the centre ----
     p.set(lp(2, lGate), 2);   // ALWAYS
     p.set(lp(2, lOnset), 0);
@@ -570,6 +802,8 @@ int main()
         CHECK(r.getInt(lRunP(0)) == 1 && r.getInt(eRunP(0)) == 1 && r.getInt(eGateP(0)) == 2, "first pass: a stored RUN PLAY / GATE ALWAYS stays");
     }
     testLayerLists();
+    testPageQlinks();
+    testHelpersAll();
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;
 }

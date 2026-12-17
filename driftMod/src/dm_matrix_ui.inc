@@ -13,6 +13,7 @@
 // - The rows are evaluated in sendPass (dm_control.inc) with dm_matrix.h.
 
 #include "../../common/matrix_ui.inc"
+#include "dm_qlinks.h"   // the Q-Links of the ENV / LFO / MSEG pages (written by skin/make_skin.py)
 
     static const char* srcName(int v)
     {
@@ -77,26 +78,101 @@
         if (getNormalised(mxr(r, rTgtStep)) != lastSeen_[mxr(r, rTgtStep)])
         {
             const float v = getNormalised(mxr(r, rTgtStep));
-            if (v != 0.5f && getBool(up(uTargetOn)))
-            {
-                echo(up(uAsTarget), (float)std::max(0, std::min(128, getInt(up(uAsTarget)) + (v > 0.5f ? 1 : -1))));
-                lastSeen_[up(uAsTarget)] = getNormalised(up(uAsTarget));
-                targetEdit();
-            }
+            if (v != 0.5f) panelKnob(2, v > 0.5f ? 1 : -1);
             echoNorm(mxr(r, rTgtStep), 0.5f);
         }
         if (getNormalised(mxr(r, rVamt)) != lastSeen_[mxr(r, rVamt)])
         {
-            if (getBool(kLayerOn))
-            {
-                echo(kAsLayer, (float)std::max(0, std::min(9, getInt(kAsLayer) + dirOf(mxr(r, rVamt)))));
-                lastSeen_[kAsLayer] = getNormalised(kAsLayer);
-                layerEdit();
-            }
+            panelKnob(3, dirOf(mxr(r, rVamt)));
             back = true;
         }
         if (back) mirrorsFromRow(r);
         mxSwallow(r, {rDir, rMin, rMax, rVia, rShp, rSamt, rOpenSrc, rOpenTgt, rOpenVia, rOpenShp});
+    }
+
+    // ---- the panel open on the LFO / ENV / MSEG page (user 2026-12-18: "as on MATRIX"): knob 1-4 of the active bank
+    // drive TRACK, PARAM, TARGET (pad / KG), LAYER; the page value they moved goes back (dm_qlinks.h from the skin) ----
+    void panelKnob(int pos, int dir)
+    {
+        if (dir == 0) return;
+        if (pos == 0) { trL_.scroll += dir; trL_.clampScroll(); listsDirty_ = true; }
+        else if (pos == 1) { prL_.scroll += dir; prL_.clampScroll(); listsDirty_ = true; }
+        else if (pos == 2)
+        {
+            if (!getBool(up(uTargetOn))) return;
+            echo(up(uAsTarget), (float)std::max(0, std::min(128, getInt(up(uAsTarget)) + dir)));
+            lastSeen_[up(uAsTarget)] = getNormalised(up(uAsTarget));
+            targetEdit();
+        }
+        else if (getBool(kLayerOn))
+        {
+            echo(kAsLayer, (float)std::max(0, std::min(9, getInt(kAsLayer) + dir)));
+            lastSeen_[kAsLayer] = getNormalised(kAsLayer);
+            layerEdit();
+        }
+    }
+    // ---- centred Q-Link helpers (user 2026-12-18): the helper rests at 0.5; a turn moves its control by the same amount
+    // (a choice / int / switch by one step) or, with the TARGET panel open on that page, drives the panel (knob position
+    // in its bank: 0 TRACK, 1 PARAM, 2 TARGET, 3 LAYER); then it goes back to 0.5, so both directions always work ----
+    struct QhSet { int f0, n; int ctl[12]; int pos[12]; };
+    static constexpr QhSet kQhEnv{qhEnv0, 4, {uMMode, uMTime, uMESync, uMSus}, {0, 1, 2, 3}};
+    static constexpr QhSet kQhLfo{qhLfo0, 9, {uMRate, uMShape, uMSP, uMPhase, uMSync, uMGate, uMRestart, uMVel, uMRelease},
+                                  {0, 1, 2, 3, 0, 1, 2, 3, 1}};
+    static constexpr QhSet kQhMs{qhMs0, 2, {uSVel, uSRun}, {0, 1}};
+    int qhControl(int index) const
+    {
+        const int f = index - kQh0;
+        if (f >= qhMx0) { static const int k[3] = {rSrc, rAmt, rVamt}; return mxr((f - qhMx0) / 3, k[(f - qhMx0) % 3]); }
+        const QhSet& q = f >= qhMs0 ? kQhMs : (f >= qhLfo0 ? kQhLfo : kQhEnv);
+        return up(q.ctl[f - q.f0]);
+    }
+    void stepControl(int i, float d)
+    {
+        const mpc::Param& pr = param(i);
+        float nv = getNormalised(i) + d;
+        if (pr.kind != mpc::Param::Kind::Float)
+        {
+            const int n = pr.kind == mpc::Param::Kind::Bool ? 1 : (pr.kind == mpc::Param::Kind::Choice ? (int)pr.choices.size() - 1 : (int)std::lround(pr.max - pr.min));
+            if (n < 1) return;
+            nv = (std::lround(getNormalised(i) * n) + (d > 0 ? 1 : -1)) / (float)n;
+        }
+        setNormalised(i, std::max(0.0f, std::min(1.0f, nv)));   // the page's own pass sees the change (lastSeen_ kept)
+        textNotify(i);   // and the MPC redraws the control (measured 2026-12-18: without it MODE showed the old choice)
+    }
+    // one helper: -1 / +1 when it was turned (back at 0.5 now), else 0; d = the turn
+    int qhTurn(int h, float& d)
+    {
+        const float v = getNormalised(h);
+        if (v == 0.5f) return 0;
+        d = v - 0.5f;
+        echoNorm(h, 0.5f);
+        return d > 0 ? 1 : -1;
+    }
+    void helperSet(const QhSet& q, bool panel)
+    {
+        for (int k = 0; k < q.n; ++k)
+        {
+            float d = 0.0f;
+            const int dir = qhTurn(qh(q.f0 + k), d);
+            if (!dir) continue;
+            if (panel) panelKnob(q.pos[k], dir); else stepControl(up(q.ctl[k]), d);
+        }
+    }
+    void helperPass()
+    {
+        const bool open = getBool(up(uAsOpen));
+        helperSet(kQhEnv, open && asFromMod_ >= kM && asFromMod_ < kEnv);
+        helperSet(kQhLfo, open && asFromMod_ >= kEnv);
+        helperSet(kQhMs, open && asFromMod_ >= 0 && asFromMod_ < kM);
+        // MATRIX rows: SOURCE, AMT, VIA AMT (TRACK, PARAM, LAYER while the panel is open from MATRIX)
+        static const int field[3] = {rSrc, rAmt, rVamt}, pos[3] = {0, 1, 3};
+        for (int k = 0; k < 12; ++k)
+        {
+            float d = 0.0f;
+            const int dir = qhTurn(qh(qhMx0 + k), d);
+            if (!dir) continue;
+            if (open && asFromMod_ < 0) panelKnob(pos[k % 3], dir); else stepControl(mxr(k / 3, field[k % 3]), d);
+        }
     }
 
     // ---- Q-Link 15: the next / previous parameter of the row's PARAM list (track, pad / keygroup, layer kept) ----
@@ -125,20 +201,92 @@
         echoNorm(up(uAsTarget), keepTgt); echoNorm(kAsLayer, keepLay);
     }
 
-    // ---- the MATRIX line of the LFO / ENV / MSEG page: the rows the shown modulator feeds (user 2026-12-17) ----
+    // ---- the MATRIX line of the LFO / ENV / MSEG page (user 2026-12-17/18): ASSIGN 1 and its row's target, ASSIGN 2
+    // and its row's target ("None" while it has none), "+n more" when the modulator feeds more rows ----
+    // ASSIGN n = the n-th matrix row (in row order) whose SOURCE is the shown modulator
+    static int nthRow(const std::array<Slot, kSlotsAll>& sl, int mod, int n)
+    {
+        for (int j = 0; j < kSlotsAll; ++j)
+            if (sl[(size_t)j].c.src == mod + 1 && n-- == 0) return j;
+        return -1;
+    }
+    static std::string fit(std::string s, size_t n) { return s.size() > n ? s.substr(0, n - 3) + "..." : s; }   // a label does not wrap
     void matrixLines()
     {
         std::array<Slot, kSlotsAll> sl;
         { std::lock_guard<std::mutex> l(slotM_); sl = slots_; }
         const int mods[3] = {modOfL(lsel()), esel(), msel()};
+        std::string* texts[3] = {lSlotText_, eSlotText_, sSlotText_};
+        const int t0[3] = {uLSlotT0, uESlotT0, uSSlotT0};
         for (int p = 0; p < 3; ++p)
         {
-            std::string s;
-            for (int j = 0; j < kSlotsAll; ++j)
-                if (sl[(size_t)j].c.src == mods[p] + 1)
-                    s += (s.empty() ? "" : "   ") + std::to_string(j + 1) + " " + (sl[(size_t)j].t.on() ? sl[(size_t)j].line2 : std::string("None"));
-            if (s.empty()) s = "no rows";
-            if (s.size() > 70) s = s.substr(0, 67) + "...";   // one line on the MPC (a label does not wrap)
-            setText(mxLineText_[p], s, mx(mxLineL + p));
+            int n = 0;
+            for (int j = 0; j < kSlotsAll; ++j) if (sl[(size_t)j].c.src == mods[p] + 1) ++n;
+            for (int k = 0; k < 2; ++k)
+            {
+                const int j = nthRow(sl, mods[p], k);
+                const Slot* s = j >= 0 ? &sl[(size_t)j] : nullptr;
+                setText(texts[p][k], s && s->t.on() ? fit(s->line1 + " " + s->line2, 25) : std::string("None"), up(t0[p] + k));
+            }
+            setText(mxLineText_[p], n > 2 ? "+" + std::to_string(n - 2) + " more" : std::string(), mx(mxLineL + p));
+        }
+    }
+
+    // ---- ASSIGN 1 / 2 (user 2026-12-18): open the TARGET panel of the modulator's n-th row; with no such row a free row
+    // waits and becomes the modulator's row at the first pick (defaults, SOURCE = the modulator); all 32 rows taken:
+    // "MATRIX full (32 rows)" and nothing is made. [none] on a row at its defaults gives it back (as percSeq). ----
+    int asPendMod_ = -1, asFromMod_ = -1;
+    bool asFull_ = false;
+    void assignButtons(int li, int ei, int mi)
+    {
+        const int b[3][2] = {{uLAssign1, uLAssign2}, {uEAssign1, uEAssign2}, {uSAssign1, uSAssign2}};
+        const int mods[3] = {modOfL(li), ei, mi};
+        for (int p = 0; p < 3; ++p)
+            for (int k = 0; k < 2; ++k)
+                if (changed(up(b[p][k])) && getBool(up(b[p][k])))
+                {
+                    echo(up(b[p][k]), 0);
+                    lastSeen_[up(b[p][k])] = 0.0f;
+                    openAssign(mods[p], k);
+                }
+    }
+    void openAssign(int mod, int k)
+    {
+        std::array<Slot, kSlotsAll> sl;
+        { std::lock_guard<std::mutex> l(slotM_); sl = slots_; }
+        int j = nthRow(sl, mod, k);   // ASSIGN 2 with no 2nd row: a new row (the 1st if there is none; user 2026-12-18)
+        asFull_ = false;
+        asPendMod_ = -1;
+        if (j < 0)
+        {
+            for (int r = 0; r < kSlotsAll; ++r) if (sl[(size_t)r].c.src == 0 && !sl[(size_t)r].t.on()) { j = r; break; }
+            if (j < 0) asFull_ = true;
+            else asPendMod_ = mod;
+        }
+        openPanel(j < 0 ? 0 : j);
+        asFromMod_ = mod;
+        asPendMod_ = j < 0 ? -1 : asPendMod_;
+        if (asFull_) { setText(titleText_, "MATRIX full (32 rows)", up(uAsTitle)); prShowSlot_ = false; centreText(); }
+        else if (asPendMod_ >= 0) setText(titleText_, "MOD TARGET", up(uAsTitle));
+    }
+    void asFreeIfBare()
+    {
+        if (asFromMod_ < 0) return;
+        bool freed = false;
+        {
+            std::lock_guard<std::mutex> l(slotM_);
+            mmx::RowCfg& c = slots_[slotIndex()].c;
+            const mmx::RowCfg d;
+            if (c.src == asFromMod_ + 1 && !c.via && c.shp == d.shp && !c.bip && c.amt == d.amt && c.mn == d.mn && c.mx == d.mx &&
+                c.vamt == d.vamt && c.samt == d.samt)
+            {
+                c = d;
+                freed = true;
+            }
+        }
+        if (freed)   // the panel stays open on the free row: a pick makes it the modulator's row again
+        {
+            asPendMod_ = asFromMod_;
+            setText(titleText_, "MOD TARGET", up(uAsTitle));
         }
     }

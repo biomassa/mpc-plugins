@@ -142,7 +142,15 @@ constexpr int kMx0 = kLayerOn + 1;
 static_assert(kBar == 10, "the picker's bar has 10 pieces (common/mod_matrix_params.h)");
 enum { mxLineL = kMxCore, mxLineE, mxLineM,   // the MATRIX line of the LFO / ENV / MSEG page (texts)
        kMxFields };
-constexpr int kNumParams = kMx0 + kMxFields;
+// centred Q-Link helpers (user 2026-12-18): a page's Q-Links turn these; they rest at 0.5, a turn moves the control
+// (or, while the TARGET panel is open on the page, TRACK / PARAM / TARGET / LAYER) and they go back to 0.5, so both
+// directions always work. ENV: Q-Links 13-16 = MODE, TIME, SYNC, SUS POINT; LFO: 13-16 RATE, SHAPE, SHAPE PARAM,
+// PHASE, 9-12 SYNC, GATE, RESTART, VEL, 6 RELEASE; MSEG: 9 VEL, 10 RUN (13-16 are the msq helpers); MATRIX: per shown
+// row r (Q-Links 13 - 4r ..): SOURCE, AMT, VIA AMT (TARGET is the centred step parameter). Not automatable.
+constexpr int kQh0 = kMx0 + kMxFields;
+enum { qhEnv0 = 0, qhLfo0 = qhEnv0 + 4, qhMs0 = qhLfo0 + 9, qhMx0 = qhMs0 + 2, kQhFields = qhMx0 + 12 };
+constexpr int qh(int f) { return kQh0 + f; }
+constexpr int kNumParams = kQh0 + kQhFields;
 // the parameters a session holds: all LFO, envelope and MSEG settings except the pad notes, and RUN / GATE
 inline bool inSession(int i)
 {
