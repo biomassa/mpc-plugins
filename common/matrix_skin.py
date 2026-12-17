@@ -78,8 +78,15 @@ def mx_cell(r, kind, x, y, w, h):
     else:
         acts += [act("Double Click", "Show Overlay", "Data", "knob overlay"), act("Enter Pressed", "Show Overlay", "Data", "knob overlay")]
     kids = [mx_focus(w, h)]
-    if kind in ("src", "via", "shp", "min", "max"):
+    if kind in ("src", "via", "shp"):
         kids.append(_label("value", "Data", "Value", f"0 0 {w} {h}", MX_VAL_PX, "ffffffff", "horizontallyCentred verticallyCentred"))
+    elif kind in ("min", "max"):   # the number itself drags: vertical, up = more (user 2026-12-18; SDK ValueSlider knob)
+        kids.append(_entry("value", "Knob", {"version": 4, "knobType": "ValueSlider",
+                                              "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular",
+                                                                                   "height": float(MX_VAL_PX)},
+                                                            "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred",
+                                                            "case": "Original"},
+                                              "dragOrientation": "Vertical", "handleName": "Data"}, f"0 0 {w} {h}"))
     elif kind == "tgt":   # two lines while the row has a target (white, user 2026-12-17), else "None" in the middle
         on, off = f"IndexedEnabling/1/2/{mxp(row + 'Tgt On')}", f"IndexedEnabling/0/2/{mxp(row + 'Tgt On')}"
         kids += [_label("l1", mxp(row + "Line 1"), "Value", f"4 12 {w - 8} 42", MX_L1_PX, "ffffffff", "horizontallyCentred verticallyCentred", [on]),
