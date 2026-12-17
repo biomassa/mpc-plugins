@@ -18,6 +18,7 @@
 
 #include "../../common/scala.h"
 #include "../../common/kept_hits.h"
+#include "../../common/mod_matrix.h"   // the MATRIX rows (user 2026-12-17)
 
 namespace seq {
 
@@ -168,6 +169,19 @@ struct ParamLane
     ParamLane() { for (uint16_t& v : val) v = 500; }
 };
 
+// MATRIX (user 2026-12-17): 32 rows per sequence. Rows 1-14 are the 14 assign slots (L1-L4, Lock 1-8, PARAM, P MAX):
+// their targets are the slots' (lane[].tgt, lockTgt[], parTgt, maxTgt), and they start with the slot's own source, so a
+// row at its defaults sends exactly what the slot sent before. Rows 15-32 are free. Sources: 0 None, 1-4 Lane 1-4,
+// 5-12 Lock 1-8, 13 PARAM, 14 P MAX. Values stay absolute (the rows on one target add up from 0).
+constexpr int kMxSlots = 14, kMxSources = 15;
+enum MxSrc { kSrcLane1 = 1, kSrcLock1 = 5, kSrcParam = 13, kSrcPmax = 14 };
+struct MxRows
+{
+    mmx::RowCfg c[mmx::kRows];
+    Target t[mmx::kRows - kMxSlots];   // the targets of rows 15-32
+    MxRows() { for (int j = 0; j < kMxSlots; ++j) c[j].src = (uint8_t)(j + 1); }
+};
+
 struct Note
 {
     float st = 0, len = 1;   // steps
@@ -218,6 +232,7 @@ struct Sequence
     ParamLane lane[kParamLanes];                 // direct-params: 4 parameter lanes (were 2 CC lanes)
     Target parTgt, maxTgt;                       // 2026-11-28: PARAM sets parTgt to Amount; P MAX sets maxTgt to 1000
     uint8_t parRest = 64;                        // parTgt after a note without PARAM (0..127)
+    MxRows mx;                                   // MATRIX rows (user 2026-12-17)
     int count = 0;
     int kept = 0;                // 2026-11-22: kept notes after the active ones (common/kept_hits.h)
     Note notes[kMaxNotes];

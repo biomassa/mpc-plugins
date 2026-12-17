@@ -1290,14 +1290,14 @@ int main()
         // the panel and the sub-page ops
         knob(kLockAs0 + 4, 1);
         u.formatValue(kAsTitle, 0, txt);
-        CHECK((int)std::lround(u.get(kAsSlot)) == 8 && u.get(kAsOpen) == 1 && txt == "ASSIGN LOCK 5", "LOCK ASSIGN 5 opens the panel for Lock 5 (%s)", txt.c_str());
+        CHECK((int)std::lround(u.get(kAsSlot)) == 8 && u.get(kAsOpen) == 1 && txt == "MOD 9 TARGET", "LOCK ASSIGN 5 opens the panel of MATRIX row 9 = Lock 5 (%s)", txt.c_str());
         u.formatValue(kAsHint, 0, txt);
         CHECK(txt == "Q-Link 15: scroll, Q-Link 14: page, Q-Link 11: Target, Q-Link 12: Layer", "the LOCK panel hint (%s)", txt.c_str());
         knob(kAsOpen, 0);
         CHECK((int)std::lround(u.get(kAsSlot)) == 12, "closing the panel: the sub-page edits PARAM again");
         knob(kLaneSel, 3); knob(kLaneAs, 1);
         u.formatValue(kAsTitle, 0, txt);
-        CHECK((int)std::lround(u.get(kAsSlot)) == 2 && u.get(kAsOpen) == 1 && txt == "ASSIGN L3", "LANE ASSIGN opens the panel for L3 (%s)", txt.c_str());
+        CHECK((int)std::lround(u.get(kAsSlot)) == 2 && u.get(kAsOpen) == 1 && txt == "MOD 3 TARGET", "LANE ASSIGN opens the panel of MATRIX row 3 = L3 (%s)", txt.c_str());
         u.formatValue(kAsHint, 0, txt);
         CHECK(txt == "Q-Link 14: scroll, Q-Link 13: page, Q-Link 3: Target, Q-Link 6: Layer", "the LANE panel hint (%s)", txt.c_str());
         knob(kAsOpen, 0);
@@ -2036,6 +2036,88 @@ int main()
         w.set(kVel, 30); for (int k = 0; k < 6; ++k) block(w, {});
         { bool parked = true; for (int j = 0; j < kShown; ++j) parked = parked && w.get(kMarkX0 + j) == 0;
           CHECK(parked, "after a load and an edit: no selection bracket"); }
+    }
+    // ---- MATRIX (user 2026-12-17): rows 1-14 = the slots, extra rows, sums, AMT / MIN / MAX, the page, the panel, state
+    {
+        auto fresh = [](ScalaSeq& u) { u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume(); waitWorker(); block(u, {}); };
+        auto playQ = [](ScalaSeq& u, double a, double b) { const double d = 64 * 120.0 / 60 / 48000; for (double q = a; q < b; q += d) block(u, {}, q); };
+        auto vals = [](ScalaSeq& u, int inst, int id) { std::vector<int> v; for (auto& e : u.testParams_) if (e.inst == inst && e.id == id) v.push_back(e.val); return v; };
+        auto txt = [](ScalaSeq& u, int i) { std::string s; u.formatValue(i, u.get(i), s); return s; };
+        auto setP = [](ScalaSeq& u, int i, float plain) { u.set(i, plain); block(u, {}); block(u, {}); };
+        {   // (1) row 15 (Lane 4 -> its own target) next to lane 4's own row 4: both targets get the values
+            ScalaSeq u; fresh(u);
+            Sequence& q = u.testModel().seqs[0];
+            q.count = 0;
+            ParamLane& L = q.lane[3];
+            L.tgt = fixedT(2, 256, 4096 + 9); L.steps = 4; L.rest = 333; L.val[0] = 100; L.val[1] = 100; L.val[2] = 500; L.val[3] = 500;
+            q.mx.t[0] = fixedT(1, 3, 600); q.mx.c[14].src = kSrcLane1 + 3;   // row 15
+            u.internalResume(); block(u, {}); u.testParams_.clear();
+            playQ(u, 0, 0.99); block(u, {}); block(u, {});
+            const auto a = vals(u, 256, 4096 + 9), b = vals(u, 3, 600);
+            CHECK(a.size() == 3 && b == a && b[2] == 333, "MATRIX: row 15 (Lane 4) gets what row 4 gets: 100, 500, Rest 333 (%zu %zu)", a.size(), b.size());
+            // a lane without a target of its own still feeds a row (lane 3 -> row 16 only)
+            ParamLane& L3 = q.lane[2];
+            L3.tgt = Target(); L3.steps = 4; L3.rest = 0; for (int k = 0; k < 4; ++k) L3.val[k] = 250;
+            q.mx.t[1] = fixedT(1, 3, 601); q.mx.c[15].src = kSrcLane1 + 2;
+            u.testParams_.clear();
+            playQ(u, 4.0, 4.5); block(u, {}); block(u, {});
+            const auto c = vals(u, 3, 601);
+            CHECK(!c.empty() && c[0] == 250, "MATRIX: lane 3 (no target of its own) feeds row 16 (%zu)", c.size());
+        }
+        {   // (2) Lock 1 on row 5 and row 15 on one target: AMT -100 cancels; (3) MIN / MAX: 0.2 + 0.4 x
+            ScalaSeq u; fresh(u);
+            Sequence& q = u.testModel().seqs[0];
+            q.count = 1; q.notes[0] = Note(); q.notes[0].st = 0; q.notes[0].len = 0.5f; q.notes[0].lock[0] = 900;
+            q.lockTgt[0] = fixedT(1, 3, 513);
+            q.mx.t[0] = fixedT(1, 3, 513); q.mx.c[14].src = kSrcLock1; q.mx.c[14].amt = -0.5f;
+            u.internalResume(); block(u, {}); u.testParams_.clear();
+            playQ(u, 0, 0.2); block(u, {}); block(u, {});
+            auto v = vals(u, 3, 513);
+            CHECK(v.size() == 1 && v[0] == 450, "MATRIX: two rows on one target add up: 900 - 450 = 450 (%zu %d)", v.size(), v.empty() ? -1 : v[0]);
+            q.mx.c[14].src = 0; q.mx.c[4].mn = 0.2f; q.mx.c[4].mx = 0.6f;
+            u.testParams_.clear();
+            playQ(u, 4.0, 4.2); block(u, {}); block(u, {});
+            v = vals(u, 3, 513);
+            CHECK(!v.empty() && v.back() == 560, "MATRIX: MIN 20 / MAX 60 on lock 900: 200 + 400 x 0.9 = 560 (%d)", v.empty() ? -1 : v.back());
+        }
+        {   // (4) the page: rows 13-16 on page 4; an edit lands in the edited sequence's row; (5) the panel; (6) the picker
+            ScalaSeq u; fresh(u);
+            CHECK(txt(u, mxr(0, rSrc)) == "Lane 1" && txt(u, mxr(3, rSrc)) == "Lane 4", "MATRIX: rows 1 / 4 (L1, L4) show the slots' sources ('%s' '%s' %g)",
+                  txt(u, mxr(0, rSrc)).c_str(), txt(u, mxr(3, rSrc)).c_str(), u.get(mxr(0, rSrc)));
+            setP(u, mx(mxPage), 3);   // rows 13-16
+            CHECK(txt(u, mxr(0, rSrc)) == "PARAM" && txt(u, mxr(1, rSrc)) == "P MAX" && txt(u, mxr(2, rSrc)) == "None", "MATRIX: page 4 shows rows 13-16");
+            setP(u, mxr(2, rAmt), 40);
+            CHECK(std::fabs(u.testModel().seqs[0].mx.c[14].amt - 0.4f) < 1e-6f, "MATRIX: AMT on page 4 row 3 -> row 15");
+            u.set(mxr(2, rOpenTgt), 1); block(u, {}); block(u, {});
+            CHECK(u.get(kAsOpen) == 1 && txt(u, kAsTitle) == "MOD 15 TARGET", "MATRIX: the TARGET cell opens 'MOD 15 TARGET' (%s)", txt(u, kAsTitle).c_str());
+            setP(u, kAsOpen, 0);
+            u.set(mxr(2, rOpenSrc), 1); block(u, {}); block(u, {});
+            CHECK(u.get(mx(mxPkOpen)) == 1 && txt(u, mx(mxPkTitle)) == "MOD 15 SOURCE" && txt(u, mx(mxPkRow0 + 2)) == "Locks", "MATRIX: SOURCE picker");
+            const float ph = flist::padHeight(kMxPkRows, kMxPkPitch);
+            auto tapPk = [&](int r) { const float y = 1.0f - (r * kMxPkPitch + 20.0f) / ph;
+                                       u.setNormalised(mx(mxPkTX), 0.5f); u.setNormalised(mx(mxPkTY), y); block(u, {});
+                                       u.setNormalised(mx(mxPkTX), 0); block(u, {}); u.setNormalised(mx(mxPkTY), 0); block(u, {}); };
+            tapPk(2);
+            CHECK(txt(u, mx(mxPkTitle)) == "LOCKS" && txt(u, mx(mxPkRow0 + 2)) == "Lock 3", "MATRIX: the Locks group");
+            tapPk(2);
+            CHECK(u.testModel().seqs[0].mx.c[14].src == kSrcLock1 + 2 && u.get(mx(mxPkOpen)) == 0, "MATRIX: Lock 3 picked, the picker closed");
+            // (7) another sequence shows its own rows
+            u.testModel().seqs[1].mx.c[14].src = kSrcParam;
+            setP(u, kSequence, 2);
+            CHECK(txt(u, mxr(2, rSrc)) == "PARAM", "MATRIX: sequence 2 shows its row 15 (%s)", txt(u, mxr(2, rSrc)).c_str());
+            // (8) the state keeps the rows
+            u.testModel().seqs[1].mx.t[0] = fixedT(1, 257, 700); u.testModel().seqs[1].mx.c[14].amt = -0.5f;
+            setP(u, kSequence, 1);
+            std::vector<uint8_t> st;
+            u.testSaveAll(); block(u, {});
+            u.saveExtraState(st);
+            ScalaSeq w; fresh(w);
+            w.loadExtraState(st.data(), st.size());
+            w.internalResume(); block(w, {});
+            const Sequence& s1 = w.testModel().seqs[1];
+            CHECK(s1.mx.c[14].src == kSrcParam && std::fabs(s1.mx.c[14].amt + 0.5f) < 1e-6f && s1.mx.t[0].on() && s1.mx.t[0].id == 700
+                  && w.testModel().seqs[0].mx.c[14].src == kSrcLock1 + 2, "MATRIX: the state keeps the rows");
+        }
     }
     std::printf(g_fail ? "%d FAILED\n" : "plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;

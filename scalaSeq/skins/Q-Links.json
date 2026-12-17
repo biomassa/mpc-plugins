@@ -194,6 +194,29 @@
             {
                 "Tab": 7,
                 "SubTab": 1,
+                "Bank Direction": "RowTopDown",
+                "Q-Links": {
+                    "Q-Link 1": 2074,
+                    "Q-Link 2": 2075,
+                    "Q-Link 3": 2083,
+                    "Q-Link 4": 2080,
+                    "Q-Link 5": 2057,
+                    "Q-Link 6": 2058,
+                    "Q-Link 7": 2066,
+                    "Q-Link 8": 2063,
+                    "Q-Link 9": 2040,
+                    "Q-Link 10": 2041,
+                    "Q-Link 11": 2049,
+                    "Q-Link 12": 2046,
+                    "Q-Link 13": 2023,
+                    "Q-Link 14": 2024,
+                    "Q-Link 15": 2032,
+                    "Q-Link 16": 2029
+                }
+            },
+            {
+                "Tab": 8,
+                "SubTab": 1,
                 "Bank Direction": "Column",
                 "Q-Links": {
                     "Q-Link 1": -1,
@@ -215,7 +238,7 @@
                 }
             },
             {
-                "Tab": 8,
+                "Tab": 9,
                 "SubTab": 1,
                 "Bank Direction": "Column",
                 "Q-Links": {
@@ -238,7 +261,7 @@
                 }
             },
             {
-                "Tab": 9,
+                "Tab": 10,
                 "SubTab": 1,
                 "Bank Direction": "Column",
                 "Q-Links": {
@@ -261,7 +284,7 @@
                 }
             },
             {
-                "Tab": 9,
+                "Tab": 10,
                 "SubTab": 2,
                 "Bank Direction": "Column",
                 "Q-Links": {
