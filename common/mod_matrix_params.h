@@ -30,7 +30,9 @@ enum MxField {
     mxPkTick0 = mxPkArrow0 + kMxPkRows,  // a row is the current choice (tick)
     mxPkTX = mxPkTick0 + kMxPkRows, mxPkTY,   // the list's touch pad
     mxPkBar0,                        // position bar pieces (x, y), flist::kBarPieces of them
-    kMxCore = mxPkBar0 + 2 * 10
+    mxPgUsed0 = mxPkBar0 + 2 * 10,   // page p has a used row (a SOURCE or a TARGET): its tab number orange, else green (user 2026-12-18)
+    mxRowUsed0 = mxPgUsed0 + 8,      // shown row r is used: an orange strip at its left, else green
+    kMxCore = mxRowUsed0 + 4
 };
 constexpr int mx(int f) { return kMx0 + f; }
 constexpr int mxr(int r, int f) { return kMx0 + mxRow0 + r * kMxRowF + f; }

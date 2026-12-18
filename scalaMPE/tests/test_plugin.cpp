@@ -679,7 +679,7 @@ int main()
         // the R parameters exist with the right names and ranges
         CHECK(p.param(ScalaMPE::kTestRMin0).name == std::string("R1 Min") && p.param(ScalaMPE::kTestRMax0 + 1).name == std::string("R2 Max"),
               "R names '%s' '%s'", p.param(ScalaMPE::kTestRMin0).name.c_str(), p.param(ScalaMPE::kTestRMax0 + 1).name.c_str());
-        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("mxpkby9"), "last id (the MATRIX picker's bar, user 2026-12-17) '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("mxrwu4"), "last id (the MATRIX row-used flags, user 2026-12-18) '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());
         CHECK(p.param(ScalaMPE::kTestLayerOn).id == std::string("layeron") && p.param(ScalaMPE::kTestLayerOn + 1).id == std::string("mxpage"),
               "the MATRIX parameters come after Layer On (ids permanent, appended)");
         run(p, {cc(0, 123, 0)});

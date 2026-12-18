@@ -685,7 +685,7 @@ int main()
         CHECK(p.param(GestureSeq::kTestSeqStatus).id == std::string("seqstatus"), "Seq Status id '%s'", p.param(GestureSeq::kTestSeqStatus).id.c_str());
         // the SEQ page's parameters follow (0.2.0); the last is MPC Jump
         CHECK(p.param(GestureSeq::kTestSeqStatus + 1).id == std::string("note"), "first SEQ page id '%s'", p.param(GestureSeq::kTestSeqStatus + 1).id.c_str());
-        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("mxpkby9"), "last id (the MATRIX picker's bar, user 2026-12-17) '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("mxrwu4"), "last id (the MATRIX row-used flags, user 2026-12-18) '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
         CHECK(p.param(GestureSeq::kTestLayerOn).id == std::string("layeron") && p.param(GestureSeq::kTestLayerOn + 1).id == std::string("mxpage"),
               "the MATRIX parameters come after Layer On (ids permanent, appended)");
         run(p, {cc(0, 123, 0)});

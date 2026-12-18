@@ -5,7 +5,7 @@
             "version": 2,
             "importFiles": [],
             "localComponentDefinitions": [
-{"key": "smp_aspanel_x", "value": {"version": 4, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "repeats": 1, "hideQLinkBounds": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "asp_bg_x", "type": "Button", "data": {"version": 2, "onImage": "smp_aspanel_bg.png", "offImage": "smp_aspanel_bg.png", "buttonId": 1, "numButtonsInGroup": 2, "handleName": "Parameter 183", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 1280 628"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_title_x", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "38 8 600 44"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_base_x", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 22.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Name", "handleName": "WithName[from 0]/Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "440 8 300 44"}}]}},
+{"key": "smp_aspanel_x", "value": {"version": 4, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "repeats": 1, "hideQLinkBounds": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "asp_bg_x", "type": "Button", "data": {"version": 2, "onImage": "smp_aspanel_bg.png", "offImage": "smp_aspanel_bg.png", "buttonId": 1, "numButtonsInGroup": 2, "handleName": "Parameter 183", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 1280 628"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_title_x", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "38 8 600 44"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_base_x", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 28.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Name", "handleName": "WithName[from 0]/Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "440 8 300 44"}}]}},
 {"key": "smp_t185_x", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t185_x_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_LEARN_on.png", "offImage": "smp_tb_LEARN_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 185", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
 {"key": "smp_t238_x", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t238_x_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_UNLINK_on.png", "offImage": "smp_tb_UNLINK_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 238", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
 {"key": "smp_t186_x", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t186_x_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_POPULATE_on.png", "offImage": "smp_tb_POPULATE_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 186", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
@@ -13,57 +13,57 @@
 {"key": "seqCellDragQuiet", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Data", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffe4e4e6", "backgroundInset": 2.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 200 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "SemiBold", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "2 20 196 42"}}, {"version": 2, "componentData": {"version": 1, "name": "drag", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "SemiBold", "height": 34.0}, "colour": "00000000", "justification": "left verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "2 20 196 42"}}]}},
 {"key": "seqCellDragQuietRead", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Data", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffe4e4e6", "backgroundInset": 2.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 200 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "SemiBold", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Read"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "2 20 196 42"}}, {"version": 2, "componentData": {"version": 1, "name": "drag", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "SemiBold", "height": 34.0}, "colour": "00000000", "justification": "left verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "2 20 196 42"}}]}},
 {"key": "seqCellStep", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Data", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffe4e4e6", "backgroundInset": 2.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 68 76"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "SemiBold", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "2 32 64 42"}}]}},
-{"key": "smp_aspanel_20", "value": {"version": 4, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "repeats": 1, "hideQLinkBounds": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "asp_bg_20", "type": "Button", "data": {"version": 2, "onImage": "smp_aspanel_bg.png", "offImage": "smp_aspanel_bg.png", "buttonId": 1, "numButtonsInGroup": 2, "handleName": "Parameter 183", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 1280 628"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_title_20", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "38 8 600 44"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_base_20", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 22.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Name", "handleName": "WithName[from 0]/Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "440 8 300 44"}}]}},
+{"key": "smp_aspanel_20", "value": {"version": 4, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "repeats": 1, "hideQLinkBounds": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "asp_bg_20", "type": "Button", "data": {"version": 2, "onImage": "smp_aspanel_bg.png", "offImage": "smp_aspanel_bg.png", "buttonId": 1, "numButtonsInGroup": 2, "handleName": "Parameter 183", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 1280 628"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_title_20", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "38 8 600 44"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_base_20", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 28.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Name", "handleName": "WithName[from 0]/Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "440 8 300 44"}}]}},
 {"key": "smp_t185_20", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t185_20_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_LEARN_on.png", "offImage": "smp_tb_LEARN_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 185", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
 {"key": "smp_t238_20", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t238_20_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_UNLINK_on.png", "offImage": "smp_tb_UNLINK_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 238", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
 {"key": "smp_t186_20", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t186_20_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_POPULATE_on.png", "offImage": "smp_tb_POPULATE_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 186", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
-{"key": "smp_aspanel_30", "value": {"version": 4, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "repeats": 1, "hideQLinkBounds": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "asp_bg_30", "type": "Button", "data": {"version": 2, "onImage": "smp_aspanel_bg.png", "offImage": "smp_aspanel_bg.png", "buttonId": 1, "numButtonsInGroup": 2, "handleName": "Parameter 183", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 1280 628"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_title_30", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "38 8 600 44"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_base_30", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 22.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Name", "handleName": "WithName[from 0]/Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "440 8 300 44"}}]}},
+{"key": "smp_aspanel_30", "value": {"version": 4, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "repeats": 1, "hideQLinkBounds": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "asp_bg_30", "type": "Button", "data": {"version": 2, "onImage": "smp_aspanel_bg.png", "offImage": "smp_aspanel_bg.png", "buttonId": 1, "numButtonsInGroup": 2, "handleName": "Parameter 183", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 1280 628"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_title_30", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "38 8 600 44"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_base_30", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 28.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Name", "handleName": "WithName[from 0]/Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "440 8 300 44"}}]}},
 {"key": "smp_t185_30", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t185_30_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_LEARN_on.png", "offImage": "smp_tb_LEARN_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 185", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
 {"key": "smp_t238_30", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t238_30_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_UNLINK_on.png", "offImage": "smp_tb_UNLINK_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 238", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
 {"key": "smp_t186_30", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t186_30_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_POPULATE_on.png", "offImage": "smp_tb_POPULATE_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 186", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
-{"key": "smp_aspanel_31", "value": {"version": 4, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "repeats": 1, "hideQLinkBounds": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "asp_bg_31", "type": "Button", "data": {"version": 2, "onImage": "smp_aspanel_bg.png", "offImage": "smp_aspanel_bg.png", "buttonId": 1, "numButtonsInGroup": 2, "handleName": "Parameter 183", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 1280 628"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_title_31", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "38 8 600 44"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_base_31", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 22.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Name", "handleName": "WithName[from 0]/Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "440 8 300 44"}}]}},
+{"key": "smp_aspanel_31", "value": {"version": 4, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "repeats": 1, "hideQLinkBounds": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "asp_bg_31", "type": "Button", "data": {"version": 2, "onImage": "smp_aspanel_bg.png", "offImage": "smp_aspanel_bg.png", "buttonId": 1, "numButtonsInGroup": 2, "handleName": "Parameter 183", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 1280 628"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_title_31", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 34.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "38 8 600 44"}}, {"version": 2, "componentData": {"version": 1, "name": "asp_base_31", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 28.0}, "colour": "ffffffff", "justification": "left verticallyCentred", "case": "Original"}, "type": "Name", "handleName": "WithName[from 0]/Parameter 184"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "440 8 300 44"}}]}},
 {"key": "smp_t185_31", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t185_31_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_LEARN_on.png", "offImage": "smp_tb_LEARN_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 185", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
 {"key": "smp_t238_31", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t238_31_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_UNLINK_on.png", "offImage": "smp_tb_UNLINK_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 238", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
 {"key": "smp_t186_31", "value": {"version": 2, "actions": [], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "0", "image": ""}, "unfocussed": {"version": 1, "colour": "0", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "t186_31_b", "type": "Button", "data": {"version": 2, "onImage": "smp_tb_POPULATE_on.png", "offImage": "smp_tb_POPULATE_off.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Parameter 186", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "15 8 248 90"}}]}},
-{"key": "mx_src0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1937", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1937", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_src0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1937", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1937", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_amt0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 110 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_bi.png", "numFrames": 201, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "23 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 110 36"}}]}},
-{"key": "mx_tgt0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1938", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1938", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "l1", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1941"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 12 154 42", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1943"]}}, {"version": 2, "componentData": {"version": 1, "name": "l2", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 36.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1942"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 54 154 46", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1943"]}}, {"version": 2, "componentData": {"version": 1, "name": "l0", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1942"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112", "additionalInvalidatingHandles": ["IndexedEnabling/0/2/Parameter 1943"]}}]}},
+{"key": "mx_tgt0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1938", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1938", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "l1", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1941"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 12 154 42", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1943"]}}, {"version": 2, "componentData": {"version": 1, "name": "l2", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 36.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1942"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 54 154 46", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1943"]}}, {"version": 2, "componentData": {"version": 1, "name": "l0", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1942"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112", "additionalInvalidatingHandles": ["IndexedEnabling/0/2/Parameter 1943"]}}]}},
 {"key": "mx_dir0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "d", "type": "Button", "data": {"version": 2, "onImage": "dm_mxdir_bi.png", "offImage": "dm_mxdir_uni.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Data", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "1 36 64 40"}}]}},
-{"key": "mx_min0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
-{"key": "mx_max0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
-{"key": "mx_via0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1939", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1939", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_min0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
+{"key": "mx_max0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
+{"key": "mx_via0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1939", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1939", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_vamt0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 108 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_uni.png", "numFrames": 101, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "22 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 108 36"}}]}},
-{"key": "mx_shp0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1940", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1940", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_shp0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1940", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1940", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_samt0", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1927", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 108 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_uni.png", "numFrames": 101, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "22 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 108 36"}}]}},
-{"key": "mx_src1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1954", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1954", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_src1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1954", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1954", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_amt1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 110 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_bi.png", "numFrames": 201, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "23 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 110 36"}}]}},
-{"key": "mx_tgt1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1955", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1955", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "l1", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1958"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 12 154 42", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1960"]}}, {"version": 2, "componentData": {"version": 1, "name": "l2", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 36.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1959"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 54 154 46", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1960"]}}, {"version": 2, "componentData": {"version": 1, "name": "l0", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1959"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112", "additionalInvalidatingHandles": ["IndexedEnabling/0/2/Parameter 1960"]}}]}},
+{"key": "mx_tgt1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1955", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1955", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "l1", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1958"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 12 154 42", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1960"]}}, {"version": 2, "componentData": {"version": 1, "name": "l2", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 36.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1959"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 54 154 46", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1960"]}}, {"version": 2, "componentData": {"version": 1, "name": "l0", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1959"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112", "additionalInvalidatingHandles": ["IndexedEnabling/0/2/Parameter 1960"]}}]}},
 {"key": "mx_dir1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "d", "type": "Button", "data": {"version": 2, "onImage": "dm_mxdir_bi.png", "offImage": "dm_mxdir_uni.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Data", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "1 36 64 40"}}]}},
-{"key": "mx_min1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
-{"key": "mx_max1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
-{"key": "mx_via1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1956", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1956", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_min1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
+{"key": "mx_max1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
+{"key": "mx_via1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1956", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1956", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_vamt1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 108 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_uni.png", "numFrames": 101, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "22 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 108 36"}}]}},
-{"key": "mx_shp1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1957", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1957", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_shp1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1957", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1957", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_samt1", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1944", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 108 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_uni.png", "numFrames": 101, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "22 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 108 36"}}]}},
-{"key": "mx_src2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1971", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1971", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_src2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1971", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1971", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_amt2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 110 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_bi.png", "numFrames": 201, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "23 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 110 36"}}]}},
-{"key": "mx_tgt2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1972", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1972", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "l1", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1975"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 12 154 42", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1977"]}}, {"version": 2, "componentData": {"version": 1, "name": "l2", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 36.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1976"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 54 154 46", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1977"]}}, {"version": 2, "componentData": {"version": 1, "name": "l0", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1976"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112", "additionalInvalidatingHandles": ["IndexedEnabling/0/2/Parameter 1977"]}}]}},
+{"key": "mx_tgt2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1972", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1972", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "l1", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1975"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 12 154 42", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1977"]}}, {"version": 2, "componentData": {"version": 1, "name": "l2", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 36.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1976"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 54 154 46", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1977"]}}, {"version": 2, "componentData": {"version": 1, "name": "l0", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1976"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112", "additionalInvalidatingHandles": ["IndexedEnabling/0/2/Parameter 1977"]}}]}},
 {"key": "mx_dir2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "d", "type": "Button", "data": {"version": 2, "onImage": "dm_mxdir_bi.png", "offImage": "dm_mxdir_uni.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Data", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "1 36 64 40"}}]}},
-{"key": "mx_min2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
-{"key": "mx_max2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
-{"key": "mx_via2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1973", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1973", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_min2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
+{"key": "mx_max2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
+{"key": "mx_via2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1973", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1973", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_vamt2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 108 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_uni.png", "numFrames": 101, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "22 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 108 36"}}]}},
-{"key": "mx_shp2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1974", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1974", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_shp2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1974", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1974", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_samt2", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1961", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 108 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_uni.png", "numFrames": 101, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "22 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 108 36"}}]}},
-{"key": "mx_src3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1988", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1988", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_src3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1988", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1988", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_amt3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 110 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_bi.png", "numFrames": 201, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "23 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 110 36"}}]}},
-{"key": "mx_tgt3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1989", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1989", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "l1", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1992"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 12 154 42", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1994"]}}, {"version": 2, "componentData": {"version": 1, "name": "l2", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 36.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1993"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 54 154 46", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1994"]}}, {"version": 2, "componentData": {"version": 1, "name": "l0", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1993"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112", "additionalInvalidatingHandles": ["IndexedEnabling/0/2/Parameter 1994"]}}]}},
+{"key": "mx_tgt3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1989", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1989", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "l1", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1992"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 12 154 42", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1994"]}}, {"version": 2, "componentData": {"version": 1, "name": "l2", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 36.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1993"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "4 54 154 46", "additionalInvalidatingHandles": ["IndexedEnabling/1/2/Parameter 1994"]}}, {"version": 2, "componentData": {"version": 1, "name": "l0", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Parameter 1993"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 2, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112", "additionalInvalidatingHandles": ["IndexedEnabling/0/2/Parameter 1994"]}}]}},
 {"key": "mx_dir3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "d", "type": "Button", "data": {"version": 2, "onImage": "dm_mxdir_bi.png", "offImage": "dm_mxdir_uni.png", "buttonId": 1, "numButtonsInGroup": 1, "handleName": "Data", "gestureBehaviour": "Instant"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "1 36 64 40"}}]}},
-{"key": "mx_min3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
-{"key": "mx_max3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
-{"key": "mx_via3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1990", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1990", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_min3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
+{"key": "mx_max3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 66 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Knob", "data": {"version": 4, "knobType": "ValueSlider", "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "dragOrientation": "Vertical", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 66 112"}}]}},
+{"key": "mx_via3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1990", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1990", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_vamt3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 108 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_uni.png", "numFrames": 101, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "22 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 108 36"}}]}},
-{"key": "mx_shp3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Toggle Switch", "handleName": "Parameter 1991", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1991", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
+{"key": "mx_shp3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Mouse Down", "handler": "Toggle Switch", "handleName": "Parameter 1991", "additionalData": ""}, {"version": 1, "onAction": "Enter Pressed", "handler": "Toggle Switch", "handleName": "Parameter 1991", "additionalData": ""}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 162 112"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 40.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 0 162 112"}}]}},
 {"key": "mx_samt3", "value": {"version": 2, "actions": [{"version": 1, "onAction": "Mouse Down", "handler": "Q-Link", "handleName": "Parameter 1978", "additionalData": ""}, {"version": 1, "onAction": "Double Click", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}, {"version": 1, "onAction": "Enter Pressed", "handler": "Show Overlay", "handleName": "Data", "additionalData": "knob overlay"}], "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""}, "unfocussed": {"version": 1, "colour": "00000000", "image": ""}}, "ignoreMousePresses": false, "disableCoarseDataWheel": true, "componentsData": [{"version": 2, "componentData": {"version": 1, "name": "focus", "type": "Focus", "data": {"version": 1, "backgroundColour": "0dffffff", "outlineColour": "ffe81f40", "backgroundInset": 4.0, "outlineThickness": 1.0}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "WhenFocussed", "boundsType": "Absolute", "bounds": "0 0 108 112"}}, {"version": 2, "componentData": {"version": 1, "name": "knob", "type": "Knob", "data": {"version": 2, "knobType": "FilmStrip", "filmStrip": "dm_mxknob_uni.png", "numFrames": 101, "invert": false, "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "22 12 64 64"}}, {"version": 2, "componentData": {"version": 1, "name": "value", "type": "Label", "data": {"version": 1, "textStyle": {"version": 1, "font": {"version": 1, "name": "Titillium Web", "style": "Regular", "height": 32.0}, "colour": "ffffffff", "justification": "horizontallyCentred verticallyCentred", "case": "Original"}, "type": "Value", "handleName": "Data"}}, "handle remapping": {"version": 1, "map": []}, "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Show", "whenVisible": "Always", "boundsType": "Absolute", "bounds": "0 72 108 36"}}]}},
                 {
                     "key": "sliderWithFocus",
@@ -109029,12 +109029,12 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "mxpg0",
+                        "name": "mxpg0u",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "dm_mxpg0_on.png",
-                            "offImage": "dm_mxpg0_off.png",
+                            "onImage": "dm_mxpg0u_on.png",
+                            "offImage": "dm_mxpg0u_off.png",
                             "buttonId": 0,
                             "numButtonsInGroup": 8,
                             "handleName": "Parameter 1926",
@@ -109046,24 +109046,59 @@
                         "map": []
                     },
                     "bounds": {
-                        "version": 1,
+                        "version": 2,
                         "acceptsHWFocus": "No",
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "8 8 154 68"
+                        "bounds": "8 8 154 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2045"
+                        ]
                     }
                 },
                 {
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "mxpg1",
+                        "name": "mxpg0e",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "dm_mxpg1_on.png",
-                            "offImage": "dm_mxpg1_off.png",
+                            "onImage": "dm_mxpg0e_on.png",
+                            "offImage": "dm_mxpg0e_off.png",
+                            "buttonId": 0,
+                            "numButtonsInGroup": 8,
+                            "handleName": "Parameter 1926",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 8 154 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2045"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxpg1u",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "dm_mxpg1u_on.png",
+                            "offImage": "dm_mxpg1u_off.png",
                             "buttonId": 1,
                             "numButtonsInGroup": 8,
                             "handleName": "Parameter 1926",
@@ -109075,24 +109110,59 @@
                         "map": []
                     },
                     "bounds": {
-                        "version": 1,
+                        "version": 2,
                         "acceptsHWFocus": "No",
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "166 8 155 68"
+                        "bounds": "166 8 155 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2046"
+                        ]
                     }
                 },
                 {
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "mxpg2",
+                        "name": "mxpg1e",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "dm_mxpg2_on.png",
-                            "offImage": "dm_mxpg2_off.png",
+                            "onImage": "dm_mxpg1e_on.png",
+                            "offImage": "dm_mxpg1e_off.png",
+                            "buttonId": 1,
+                            "numButtonsInGroup": 8,
+                            "handleName": "Parameter 1926",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "166 8 155 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2046"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxpg2u",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "dm_mxpg2u_on.png",
+                            "offImage": "dm_mxpg2u_off.png",
                             "buttonId": 2,
                             "numButtonsInGroup": 8,
                             "handleName": "Parameter 1926",
@@ -109104,24 +109174,59 @@
                         "map": []
                     },
                     "bounds": {
-                        "version": 1,
+                        "version": 2,
                         "acceptsHWFocus": "No",
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "325 8 155 68"
+                        "bounds": "325 8 155 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2047"
+                        ]
                     }
                 },
                 {
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "mxpg3",
+                        "name": "mxpg2e",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "dm_mxpg3_on.png",
-                            "offImage": "dm_mxpg3_off.png",
+                            "onImage": "dm_mxpg2e_on.png",
+                            "offImage": "dm_mxpg2e_off.png",
+                            "buttonId": 2,
+                            "numButtonsInGroup": 8,
+                            "handleName": "Parameter 1926",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "325 8 155 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2047"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxpg3u",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "dm_mxpg3u_on.png",
+                            "offImage": "dm_mxpg3u_off.png",
                             "buttonId": 3,
                             "numButtonsInGroup": 8,
                             "handleName": "Parameter 1926",
@@ -109133,24 +109238,59 @@
                         "map": []
                     },
                     "bounds": {
-                        "version": 1,
+                        "version": 2,
                         "acceptsHWFocus": "No",
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "484 8 154 68"
+                        "bounds": "484 8 154 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2048"
+                        ]
                     }
                 },
                 {
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "mxpg4",
+                        "name": "mxpg3e",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "dm_mxpg4_on.png",
-                            "offImage": "dm_mxpg4_off.png",
+                            "onImage": "dm_mxpg3e_on.png",
+                            "offImage": "dm_mxpg3e_off.png",
+                            "buttonId": 3,
+                            "numButtonsInGroup": 8,
+                            "handleName": "Parameter 1926",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "484 8 154 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2048"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxpg4u",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "dm_mxpg4u_on.png",
+                            "offImage": "dm_mxpg4u_off.png",
                             "buttonId": 4,
                             "numButtonsInGroup": 8,
                             "handleName": "Parameter 1926",
@@ -109162,24 +109302,59 @@
                         "map": []
                     },
                     "bounds": {
-                        "version": 1,
+                        "version": 2,
                         "acceptsHWFocus": "No",
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "642 8 154 68"
+                        "bounds": "642 8 154 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2049"
+                        ]
                     }
                 },
                 {
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "mxpg5",
+                        "name": "mxpg4e",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "dm_mxpg5_on.png",
-                            "offImage": "dm_mxpg5_off.png",
+                            "onImage": "dm_mxpg4e_on.png",
+                            "offImage": "dm_mxpg4e_off.png",
+                            "buttonId": 4,
+                            "numButtonsInGroup": 8,
+                            "handleName": "Parameter 1926",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "642 8 154 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2049"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxpg5u",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "dm_mxpg5u_on.png",
+                            "offImage": "dm_mxpg5u_off.png",
                             "buttonId": 5,
                             "numButtonsInGroup": 8,
                             "handleName": "Parameter 1926",
@@ -109191,24 +109366,59 @@
                         "map": []
                     },
                     "bounds": {
-                        "version": 1,
+                        "version": 2,
                         "acceptsHWFocus": "No",
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "800 8 155 68"
+                        "bounds": "800 8 155 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2050"
+                        ]
                     }
                 },
                 {
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "mxpg6",
+                        "name": "mxpg5e",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "dm_mxpg6_on.png",
-                            "offImage": "dm_mxpg6_off.png",
+                            "onImage": "dm_mxpg5e_on.png",
+                            "offImage": "dm_mxpg5e_off.png",
+                            "buttonId": 5,
+                            "numButtonsInGroup": 8,
+                            "handleName": "Parameter 1926",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "800 8 155 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2050"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxpg6u",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "dm_mxpg6u_on.png",
+                            "offImage": "dm_mxpg6u_off.png",
                             "buttonId": 6,
                             "numButtonsInGroup": 8,
                             "handleName": "Parameter 1926",
@@ -109220,24 +109430,59 @@
                         "map": []
                     },
                     "bounds": {
-                        "version": 1,
+                        "version": 2,
                         "acceptsHWFocus": "No",
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "959 8 155 68"
+                        "bounds": "959 8 155 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2051"
+                        ]
                     }
                 },
                 {
                     "version": 2,
                     "componentData": {
                         "version": 1,
-                        "name": "mxpg7",
+                        "name": "mxpg6e",
                         "type": "Button",
                         "data": {
                             "version": 2,
-                            "onImage": "dm_mxpg7_on.png",
-                            "offImage": "dm_mxpg7_off.png",
+                            "onImage": "dm_mxpg6e_on.png",
+                            "offImage": "dm_mxpg6e_off.png",
+                            "buttonId": 6,
+                            "numButtonsInGroup": 8,
+                            "handleName": "Parameter 1926",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "959 8 155 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2051"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxpg7u",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "dm_mxpg7u_on.png",
+                            "offImage": "dm_mxpg7u_off.png",
                             "buttonId": 7,
                             "numButtonsInGroup": 8,
                             "handleName": "Parameter 1926",
@@ -109249,12 +109494,47 @@
                         "map": []
                     },
                     "bounds": {
-                        "version": 1,
+                        "version": 2,
                         "acceptsHWFocus": "No",
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "1118 8 154 68"
+                        "bounds": "1118 8 154 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2052"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxpg7e",
+                        "type": "Button",
+                        "data": {
+                            "version": 2,
+                            "onImage": "dm_mxpg7e_on.png",
+                            "offImage": "dm_mxpg7e_off.png",
+                            "buttonId": 7,
+                            "numButtonsInGroup": 8,
+                            "handleName": "Parameter 1926",
+                            "gestureBehaviour": "Instant"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "1118 8 154 68",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2052"
+                        ]
                     }
                 },
                 {
@@ -109291,7 +109571,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "8 88 161 40"
+                        "bounds": "8 82 161 38"
                     }
                 },
                 {
@@ -109328,7 +109608,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "170 88 130 40"
+                        "bounds": "170 82 130 38"
                     }
                 },
                 {
@@ -109365,7 +109645,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "301 88 160 40"
+                        "bounds": "301 82 160 38"
                     }
                 },
                 {
@@ -109382,7 +109662,7 @@
                                     "version": 1,
                                     "name": "Titillium Web",
                                     "style": "Regular",
-                                    "height": 22.0
+                                    "height": 28.0
                                 },
                                 "colour": "ffffffff",
                                 "justification": "horizontallyCentred verticallyCentred",
@@ -109402,7 +109682,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "301 128 160 28"
+                        "bounds": "301 120 160 38"
                     }
                 },
                 {
@@ -109439,7 +109719,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "462 88 73 40"
+                        "bounds": "462 82 73 38"
                     }
                 },
                 {
@@ -109476,7 +109756,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "536 88 73 40"
+                        "bounds": "536 82 73 38"
                     }
                 },
                 {
@@ -109513,7 +109793,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "610 88 73 40"
+                        "bounds": "610 82 73 38"
                     }
                 },
                 {
@@ -109550,7 +109830,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "684 88 169 40"
+                        "bounds": "684 82 169 38"
                     }
                 },
                 {
@@ -109587,7 +109867,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "854 88 128 40"
+                        "bounds": "854 82 128 38"
                     }
                 },
                 {
@@ -109624,7 +109904,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "983 88 160 40"
+                        "bounds": "983 82 160 38"
                     }
                 },
                 {
@@ -109661,7 +109941,7 @@
                         "showWhenDataModelInvalid": "Show",
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
-                        "bounds": "1144 88 128 40"
+                        "bounds": "1144 82 128 38"
                     }
                 },
                 {
@@ -109688,6 +109968,64 @@
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
                         "bounds": "8 160 1264 112"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxru0",
+                        "type": "Image",
+                        "data": {
+                            "version": 2,
+                            "imageType": "Regular",
+                            "colour": "ffe8892f",
+                            "image": "Invalid"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 160 6 112",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2053"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxre0",
+                        "type": "Image",
+                        "data": {
+                            "version": 2,
+                            "imageType": "Regular",
+                            "colour": "ff9cd94d",
+                            "image": "Invalid"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 160 6 112",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2053"
+                        ]
                     }
                 },
                 {
@@ -110010,6 +110348,64 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
+                        "name": "mxru1",
+                        "type": "Image",
+                        "data": {
+                            "version": 2,
+                            "imageType": "Regular",
+                            "colour": "ffe8892f",
+                            "image": "Invalid"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 276 6 112",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2054"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxre1",
+                        "type": "Image",
+                        "data": {
+                            "version": 2,
+                            "imageType": "Regular",
+                            "colour": "ff9cd94d",
+                            "image": "Invalid"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 276 6 112",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2054"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
                         "name": "mxc_src1",
                         "type": "mx_src1",
                         "data": {
@@ -110326,6 +110722,64 @@
                     "version": 2,
                     "componentData": {
                         "version": 1,
+                        "name": "mxru2",
+                        "type": "Image",
+                        "data": {
+                            "version": 2,
+                            "imageType": "Regular",
+                            "colour": "ffe8892f",
+                            "image": "Invalid"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 392 6 112",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2055"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxre2",
+                        "type": "Image",
+                        "data": {
+                            "version": 2,
+                            "imageType": "Regular",
+                            "colour": "ff9cd94d",
+                            "image": "Invalid"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 392 6 112",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2055"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
                         "name": "mxc_src2",
                         "type": "mx_src2",
                         "data": {
@@ -110636,6 +111090,64 @@
                         "whenVisible": "Always",
                         "boundsType": "Absolute",
                         "bounds": "8 508 1264 112"
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxru3",
+                        "type": "Image",
+                        "data": {
+                            "version": 2,
+                            "imageType": "Regular",
+                            "colour": "ffe8892f",
+                            "image": "Invalid"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 508 6 112",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/1/2/Parameter 2056"
+                        ]
+                    }
+                },
+                {
+                    "version": 2,
+                    "componentData": {
+                        "version": 1,
+                        "name": "mxre3",
+                        "type": "Image",
+                        "data": {
+                            "version": 2,
+                            "imageType": "Regular",
+                            "colour": "ff9cd94d",
+                            "image": "Invalid"
+                        }
+                    },
+                    "handle remapping": {
+                        "version": 1,
+                        "map": []
+                    },
+                    "bounds": {
+                        "version": 2,
+                        "acceptsHWFocus": "No",
+                        "showWhenDataModelInvalid": "Show",
+                        "whenVisible": "Always",
+                        "boundsType": "Absolute",
+                        "bounds": "8 508 6 112",
+                        "additionalInvalidatingHandles": [
+                            "IndexedEnabling/0/2/Parameter 2056"
+                        ]
                     }
                 },
                 {

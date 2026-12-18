@@ -2569,6 +2569,8 @@ int main()
         m.c[4].src = (uint8_t)mxSrcRow(2, 1);
         knob(mx(mxPage), 1);
         CHECK(txt(mxr(0, rSrc)) == "R3 L2", "MATRIX: row 5 shows 'R3 L2' (%s)", txt(mxr(0, rSrc)).c_str());
+        CHECK(u.getBool(mx(mxPgUsed0 + 1)) && u.getBool(mx(mxRowUsed0)) && !u.getBool(mx(mxRowUsed0 + 2)) && !u.getBool(mx(mxPgUsed0 + 5)),
+              "MATRIX used flags: page 2 used, its row 1 used, row 3 empty, page 6 empty (user 2026-12-18)");
         knob(mxr(0, rOpenTgt), 1);
         CHECK(u.get(kAsOpen) == 1 && txt(kAsTitle) == "MOD 5 TARGET", "MATRIX: the TARGET cell opens 'MOD 5 TARGET' (%s)", txt(kAsTitle).c_str());
         knob(kAsOpen, 0);

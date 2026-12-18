@@ -138,6 +138,22 @@
             mxShownGen_ = rowsGen_;
             for (int r = 0; r < mmx::kRowsShown; ++r) mirrorsFromRow(r);
         }
+        if (mxUsedGen_ != rowsGen_ || mxUsedPage_ != page) usedPass(page);
+    }
+    // the page tabs and the shown rows show used (a SOURCE or a TARGET) / empty (user 2026-12-18): only when a row changed
+    unsigned mxUsedGen_ = 0; int mxUsedPage_ = -1;
+    void usedPass(int page)
+    {
+        mxUsedGen_ = rowsGen_; mxUsedPage_ = page;
+        bool used[mmx::kRows];
+        for (int j = 0; j < mmx::kRows; ++j) used[j] = mxCfg(j).src != 0 || mxTargetOn(j);
+        for (int p = 0; p < mmx::kPages; ++p)
+        {
+            bool u = false;
+            for (int r = 0; r < mmx::kRowsShown; ++r) u = u || used[p * mmx::kRowsShown + r];
+            setDisp(mx(mxPgUsed0 + p), u ? 1.0f : 0.0f);
+        }
+        for (int r = 0; r < mmx::kRowsShown; ++r) setDisp(mx(mxRowUsed0 + r), used[page * mmx::kRowsShown + r] ? 1.0f : 0.0f);
     }
     // after a project load (the host calls it where it resets its other touch state): the picker is closed, the restored
     // touch pad and open toggles are no touch, the mirrors show the loaded rows (a finger down before the load picks nothing)

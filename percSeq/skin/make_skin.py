@@ -855,7 +855,7 @@ def assign_panel(lists, tab, target_e, learn_e, choices):
     x0, y0 = skin_ui.slot_xy(0)
     base = [button(f"asp_bg{tab}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
             value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffb4b2a9"),
-            skin_ui._label(f"asp_base{tab}", f"WithName[from 0]/{prm('Assign Title')}", "Name", f"{x0 + 15} {y0 + 52} 248 30", 22, "ffffffff",
+            skin_ui._label(f"asp_base{tab}", f"WithName[from 0]/{prm('Assign Title')}", "Name", f"{x0 + 15} {y0 + 52} 248 38", 28, "ffffffff",
                            "left verticallyCentred")]   # how the MATRIX rows reach a target, under the title (user 2026-12-18)
     add_vis(base[1], [f"IndexedEnabling/0/2/{prm('Search Open')}"])
     add_vis(base[2], [f"IndexedEnabling/0/2/{prm('Search Open')}"])   # user 2026-12-16: the keyboard's SEARCH heading takes its place

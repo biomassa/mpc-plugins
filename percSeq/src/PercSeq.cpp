@@ -537,6 +537,8 @@ public:
             addParam(mpc::floatParam(("mxpkbx" + std::to_string(b)).c_str(), ("PkBar X" + std::to_string(b)).c_str(), 0, 1, 0, "", 4));
             addParam(mpc::floatParam(("mxpkby" + std::to_string(b)).c_str(), ("PkBar Y" + std::to_string(b)).c_str(), 0, 1, 0, "", 4));
         }
+        for (int k = 0; k < 8; ++k) addParam(mpc::boolParam(("mxpgu" + std::to_string(k + 1)).c_str(), ("Pg Used " + std::to_string(k + 1)).c_str(), false));   // user 2026-12-18
+        for (int k = 0; k < 4; ++k) addParam(mpc::boolParam(("mxrwu" + std::to_string(k + 1)).c_str(), ("Row Used " + std::to_string(k + 1)).c_str(), false));
         // automation targets: the Q-Link controls without navigation and note/hit editing (user 2026-12-12);
         // screen markers, touch pads, buttons and texts are not automatable
         keepauto::apply(params_, {

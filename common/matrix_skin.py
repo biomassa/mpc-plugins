@@ -71,10 +71,10 @@ def mx_cell(r, kind, x, y, w, h):
     row = f"Mx{r + 1} "
     data = mxp(row + MX_PARAM[kind])
     acts = [act("Mouse Down", "Q-Link", mxp(row + "Source"))]
-    if kind in MX_OPEN:
-        acts += [act("Double Click", "Toggle Switch", mxp(row + MX_OPEN[kind])), act("Enter Pressed", "Toggle Switch", mxp(row + MX_OPEN[kind]))]
-    elif kind == "dir":
-        pass   # the button inside toggles
+    if kind in MX_OPEN:   # one tap opens the picker / TARGET panel (user 2026-12-18; was a double tap as on the MPC)
+        acts += [act("Mouse Down", "Toggle Switch", mxp(row + MX_OPEN[kind])), act("Enter Pressed", "Toggle Switch", mxp(row + MX_OPEN[kind]))]
+    elif kind in ("dir", "min", "max"):
+        pass   # DIR: the button inside toggles; MIN / MAX drag in place, no knob overlay (user 2026-12-18)
     else:
         acts += [act("Double Click", "Show Overlay", "Data", "knob overlay"), act("Enter Pressed", "Show Overlay", "Data", "knob overlay")]
     kids = [mx_focus(w, h)]
@@ -108,30 +108,37 @@ def mx_cell(r, kind, x, y, w, h):
 
 def base_label(tag, rect, text, handle, vis=None):
     """How the rows reach the target (user 2026-12-18): "around CENTRE" in driftMod, "from 0" in the sequencers and
-    the MPE plugins; white 22 px; a fixed-name label on any parameter handle (Text labels do not draw on the G2)."""
-    return _label(tag, f"WithName[{text}]/{handle}", "Name", rect, 22, "ffffffff", "left verticallyCentred", vis)
+    the MPE plugins; white 28 px (user 2026-12-18; 22 px rendered too small); a fixed-name label on any parameter handle (Text labels do not draw on the G2)."""
+    return _label(tag, f"WithName[{text}]/{handle}", "Name", rect, 28, "ffffffff", "left verticallyCentred", vis)
 
 
 def matrix_page(head, t, lists):
     x = []
     # pages 1-8 (radio buttons on Mx Page): as the MPC (user 2026-12-17): the shown page lighter, white, a red underline
     xs = [round(8 + i * (1272 - 8 + 4) / 8) for i in range(9)]
+    # the number orange while the page has a used row, else green (user 2026-12-18: MPC orange, driftMod lime)
     for i in range(8):
         w = xs[i + 1] - 4 - xs[i]
-        on = H.pic(f"dm_mxpg{i}_on.png", w, MX_TAB_H, str(i + 1), (0x2e, 0x2e, 0x33), (0xff, 0xff, 0xff), 22)
-        off = H.pic(f"dm_mxpg{i}_off.png", w, MX_TAB_H, str(i + 1), (0x23, 0x23, 0x26), (0xa9, 0xa9, 0xb2), 22)
-        MX_UNDERLINE.append(on)
-        x.append(_button(f"mxpg{i}", H.prm("Mx Page"), on, off, i, 8, f"{xs[i]} {MX_TAB_Y} {w} {MX_TAB_H}"))
+        pu = H.prm(f"Pg Used {i + 1}")
+        for st, col in (("u", MX_USED), ("e", MX_EMPTY)):
+            on = H.pic(f"dm_mxpg{i}{st}_on.png", w, MX_TAB_H, str(i + 1), (0x2e, 0x2e, 0x33), col, 22)
+            off = H.pic(f"dm_mxpg{i}{st}_off.png", w, MX_TAB_H, str(i + 1), (0x23, 0x23, 0x26), col, 22)
+            MX_UNDERLINE.append(on)
+            x.append(_button(f"mxpg{i}{st}", H.prm("Mx Page"), on, off, i, 8, f"{xs[i]} {MX_TAB_Y} {w} {MX_TAB_H}",
+                             [f"IndexedEnabling/{1 if st == 'u' else 0}/2/{pu}"]))
     for k, (hd, x0, x1, _, kind) in enumerate(MX_COLS):
-        x.append(_label(f"mxh{k}", f"WithName[{hd}]/{mxp('Mx1 ' + MX_PARAM[kind])}", "Name", f"{x0} 88 {x1 - x0 + 1} 40", MX_HDR_PX, "ffffffff",
+        x.append(_label(f"mxh{k}", f"WithName[{hd}]/{mxp('Mx1 ' + MX_PARAM[kind])}", "Name", f"{x0} 82 {x1 - x0 + 1} 38", MX_HDR_PX, "ffffffff",
                         "horizontallyCentred verticallyCentred"))
         if kind == "tgt":   # the base under the TARGET heading (user 2026-12-18)
-            e = base_label("mxbase", f"{x0} 128 {x1 - x0 + 1} 28", H.MX_BASE, mxp('Mx1 ' + MX_PARAM[kind]))
+            e = base_label("mxbase", f"{x0} 120 {x1 - x0 + 1} 38", H.MX_BASE, mxp('Mx1 ' + MX_PARAM[kind]))
             e["componentData"]["data"]["textStyle"]["justification"] = "horizontallyCentred verticallyCentred"
             x.append(e)
     for r in range(4):
         y = MX_ROW_Y + r * MX_ROW_P
         x.append(H.image(f"mxrow{r}", "0", f"8 {y} 1264 {MX_ROW_H}", img="dm_mxrow.png"))
+        ru = H.prm(f"Row Used {r + 1}")   # a 6 px strip at the left: orange used, green empty (user 2026-12-18)
+        x += [H.image(f"mxru{r}", "ff%02x%02x%02x" % MX_USED, f"8 {y} 6 {MX_ROW_H}", vis=[f"IndexedEnabling/1/2/{ru}"]),
+              H.image(f"mxre{r}", "ff%02x%02x%02x" % MX_EMPTY, f"8 {y} 6 {MX_ROW_H}", vis=[f"IndexedEnabling/0/2/{ru}"])]
         for _, x0, x1, box, kind in MX_COLS:
             if box is not None and kind != "src":
                 cx0, cw = box - 1, x1 - box + 3
@@ -146,6 +153,7 @@ def matrix_page(head, t, lists):
 
 
 MX_UNDERLINE = []   # the page-button pictures that get the red underline
+MX_USED, MX_EMPTY = (0xe8, 0x89, 0x2f), (0x9c, 0xd9, 0x4d)   # used: MPC orange (Q-Link frame); empty: driftMod lime (user 2026-12-18)
 
 
 def picker(lists):

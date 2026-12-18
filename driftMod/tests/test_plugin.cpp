@@ -508,6 +508,18 @@ int main()
     CHECK(p.lSlotText_[0] == "MOD 1   1 percSeq Max Steps" && p.lSlotText_[2] == "50" && p.lSlotText_[1].empty() && p.lSlotText_[3].empty(),
           "(7) the LFO page's row list: 'MOD 1   1 percSeq Max Steps', AMT 50; no 2nd row");
     CHECK(p.eSlotText_[0].empty() && p.eSlotText_[1].empty(), "(7) a modulator without rows: an empty list");
+    // fix 4 (user 2026-12-18): page tabs and shown rows show used (a SOURCE or a TARGET) / empty
+    CHECK(p.getBool(mx(mxPgUsed0)) && !p.getBool(mx(mxPgUsed0 + 1)) && !p.getBool(mx(mxPgUsed0 + 7)), "page 1 used, pages 2 and 8 empty");
+    CHECK(p.getBool(mx(mxRowUsed0)) && !p.getBool(mx(mxRowUsed0 + 1)), "shown row 1 used, row 2 empty");
+    { std::lock_guard<std::mutex> l(p.slotM_); p.slots_[29].c.src = 3; }   // row 30 (page 8, shown row 2) gets a SOURCE only
+    p.rowsChanged(); ticks(p, 1);
+    CHECK(p.getBool(mx(mxPgUsed0 + 7)) && !p.getBool(mx(mxRowUsed0 + 1)), "a SOURCE alone makes page 8 used; page 1's row 2 stays empty");
+    p.set(mx(mxPage), 7); ticks(p, 2);
+    CHECK(p.getBool(mx(mxRowUsed0 + 1)) && !p.getBool(mx(mxRowUsed0)), "page 8 shown: its row 2 used, row 1 empty");
+    p.set(mx(mxPage), 0); ticks(p, 2);
+    { std::lock_guard<std::mutex> l(p.slotM_); p.slots_[29].c.src = 0; }
+    p.rowsChanged(); ticks(p, 1);
+    CHECK(!p.getBool(mx(mxPgUsed0 + 7)) && p.getBool(mx(mxRowUsed0)), "back to empty: page 8 green again; page 1 row 1 used");
     // ---- the MATRIX row list and + ADD on the modulator pages (user 2026-12-18) ----
     {
         auto press = [&](int u) { p.set(up(u), 1); ticks(p, 1); };

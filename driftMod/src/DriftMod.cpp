@@ -330,6 +330,8 @@ public:
             addDisp(mpc::floatParam(("mxpkbx" + std::to_string(p)).c_str(), ("PkBar X" + std::to_string(p)).c_str(), 0, 1, 0, "", 4));
             addDisp(mpc::floatParam(("mxpkby" + std::to_string(p)).c_str(), ("PkBar Y" + std::to_string(p)).c_str(), 0, 1, 0, "", 4));
         }
+        for (int k = 0; k < 8; ++k) addDisp(mpc::boolParam(("mxpgu" + std::to_string(k + 1)).c_str(), ("Pg Used " + std::to_string(k + 1)).c_str(), false));   // user 2026-12-18
+        for (int k = 0; k < 4; ++k) addDisp(mpc::boolParam(("mxrwu" + std::to_string(k + 1)).c_str(), ("Row Used " + std::to_string(k + 1)).c_str(), false));
         for (const char* n : {"mxlinel", "mxlinee", "mxlinem"}) addDisp(mpc::floatParam(n, n, 0, 1, 0, "", 0));
         for (const char* pg : {"L", "E", "M"})   // the MATRIX row lists (user 2026-12-18): touch pad, position bar
         {
