@@ -32,7 +32,9 @@
 #include "../../common/finger_list.h"
 #include "../../common/search_kbd.h"     // the ASSIGN panel search (user 2026-12-16)
 #include "../../common/param_bridge_api.h"
+#include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/rt_util.h"
+#include "../../common/track_keys.h"   // review PB-15: targets follow their track by name
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 #include "../../common/seq_bus.h"           // seqSwitch: the sessions follow its commands (user 2026-12-12)
 #include "dm_engine.h"
@@ -49,6 +51,7 @@ public:
     static constexpr int kTickMs = 10, kMaxNotify = 6;   // control tick; screen reports per tick (gestureSeq)
     static constexpr int kAllLayers = 0x4000;             // a keygroup target that writes all 8 layers (as percSeq)
     static constexpr int kSlotsAll = dme::kAllSlots;      // 32: modulator m (MSEG 0-7, ENV 8-11, LFO 12-15) x 2 slots
+    static_assert(kSlotsAll <= 32, "resend_ is a 32-bit mask (review DM-2)");
 
     static mpc::PluginInfo makeInfo()
     {
@@ -56,7 +59,7 @@ public:
         info.name = "driftMod";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 200;   // 0.2.0
+        info.version = 300;   // 0.3.0
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -73,11 +76,13 @@ public:
         for (auto& ses : sessions_) ses = defaultSession();   // sessions 2-32 start at the default settings
         // no paramBridge call here: the control thread loads it (an audio thread must not)
         ctl_ = std::thread([this] { ctlLoop(); });
+        send_ = std::thread([this] { sendLoop(); });   // review DM-2
     }
     ~DriftMod() override
     {
         quit_.store(true);
         if (ctl_.joinable()) ctl_.join();
+        if (send_.joinable()) send_.join();
         seqBus_.close();
     }
 
@@ -111,8 +116,6 @@ public:
             addParam(mpc::boolParam(id("l", i, "vel").c_str(), (n + "Vel").c_str(), false));
             addParam(mpc::floatParam(id("l", i, "onset").c_str(), (n + "Onset").c_str(), 0, 10, 0.10f, "s", 2, 0.4f));
             addParam(mpc::floatParam(id("l", i, "release").c_str(), (n + "Release").c_str(), 0, 10, 0.50f, "s", 2, 0.4f));
-            addParam(mpc::floatParam(id("l", i, "amt1").c_str(), (n + "Amt 1").c_str(), -100, 100, 0, "%", 0));
-            addParam(mpc::floatParam(id("l", i, "amt2").c_str(), (n + "Amt 2").c_str(), -100, 100, 0, "%", 0));
             addParam(mpc::intParam(id("l", i, "note").c_str(), (n + "Note").c_str(), 0, 127, defNote[kEnv + i]));
         }
         for (int i = 0; i < kEnv; ++i)   // MSEG 1-8 (pads 1-8), ENV 1-4 (pads 9-12)
@@ -127,8 +130,6 @@ public:
             addParam(mpc::intParam(id(k, no, "sus").c_str(), (n + "Sus Pt").c_str(), 2, kPts - 1, 2));
             addParam(mpc::boolParam(id(k, no, "bip").c_str(), (n + "Bipolar").c_str(), false));
             addParam(mpc::boolParam(id(k, no, "vel").c_str(), (n + "Vel").c_str(), false));
-            addParam(mpc::floatParam(id(k, no, "amt1").c_str(), (n + "Amt 1").c_str(), -100, 100, 0, "%", 0));
-            addParam(mpc::floatParam(id(k, no, "amt2").c_str(), (n + "Amt 2").c_str(), -100, 100, 0, "%", 0));
             addParam(mpc::intParam(id(k, no, "note").c_str(), (n + "Note").c_str(), 0, 127, defNote[i]));
         }
         // ---- UI (not automatable); the order follows dm_params.h UiField ----
@@ -149,8 +150,6 @@ public:
         addDisp(mpc::boolParam("mvel", "Vel", false));
         addDisp(mpc::floatParam("monset", "Onset", 0, 10, 0.10f, "s", 2, 0.4f));
         addDisp(mpc::floatParam("mrelease", "Release", 0, 10, 0.50f, "s", 2, 0.4f));
-        addDisp(mpc::floatParam("mlamt1", "Amount 1", -100, 100, 0, "%", 0));
-        addDisp(mpc::floatParam("mlamt2", "Amount 2", -100, 100, 0, "%", 0));
         addDisp(mpc::boolParam("mlbip", "Bipolar", true));
         for (int k = 0; k < 4; ++k) addDisp(mpc::floatParam(("lslot" + std::to_string(k)).c_str(), ("L Slot Text " + std::to_string(k + 1)).c_str(), 0, 1, 0, "", 0));
         addDisp(mpc::boolParam("ladd", "L Add", false));
@@ -162,8 +161,6 @@ public:
         addDisp(mpc::boolParam("mebip", "E Bipolar", false));
         addDisp(mpc::boolParam("mevel", "E Vel", false));
         addDisp(mpc::boolParam("mclear", "Clear", false));
-        addDisp(mpc::floatParam("meamt1", "E Amount 1", -100, 100, 0, "%", 0));
-        addDisp(mpc::floatParam("meamt2", "E Amount 2", -100, 100, 0, "%", 0));
         for (int k = 0; k < 4; ++k) addDisp(mpc::floatParam(("eslot" + std::to_string(k)).c_str(), ("E Slot Text " + std::to_string(k + 1)).c_str(), 0, 1, 0, "", 0));
         addDisp(mpc::boolParam("eadd", "E Add", false));
         addDisp(mpc::intParam("mcount", "Points", 2, kPts, 3));
@@ -173,10 +170,6 @@ public:
         addDisp(mpc::floatParam("ety", "Touch Y", 0, 1, 0, "", 4));
         addDisp(mpc::floatParam("ehead", "Head", 0, 1, 0, "", 4));
         for (int c = 0; c < kECols; ++c) addDisp(mpc::intParam(("ecol" + std::to_string(c)).c_str(), ("EC " + std::to_string(c)).c_str(), 0, 2 * kELevels - 1, 0));
-        for (int m = 0; m < kMods; ++m)   // M1-M8, E1-E4, L1-L4
-            addDisp(mpc::boolParam(("ovlit" + std::to_string(m)).c_str(), ("Ov " + modName(m)).c_str(), false));
-        for (int j = 0; j < kOvSlots; ++j) addDisp(mpc::floatParam(("ovtext" + std::to_string(j)).c_str(), ("Ov Text " + std::to_string(j + 1)).c_str(), 0, 1, 0, "", 0));
-        addDisp(mpc::intParam("ovpick", "Ov Pick", 0, kMods, 0));
         addDisp(mpc::boolParam("learn", "Learn", false));
         addDisp(mpc::floatParam("status", "Status", 0, 1, 0, "", 0));
         addDisp(mpc::boolParam("asopen", "Assign Open", false));
@@ -208,21 +201,6 @@ public:
         addDisp(mpc::intParam("listopen", "List Open", 0, 1, 0));
         addDisp(mpc::boolParam("targeton", "Target On", true));
         addDisp(mpc::boolParam("centreon", "Centre On", false));
-        // CENTRE faders on the LFO / ENV pages (user 2026-12-12; appended, ids stable)
-        for (const char* pg : {"l", "e"})
-            for (int k = 1; k <= 2; ++k)
-                addDisp(mpc::floatParam((std::string(pg) + "ctr" + std::to_string(k)).c_str(),
-                                        (std::string(pg[0] == 'l' ? "L" : "E") + " Centre " + std::to_string(k)).c_str(), 0, 1, 0.5f, "", 3));
-        for (const char* pg : {"l", "e"})
-            for (int k = 1; k <= 2; ++k)
-                for (const char* end : {"lo", "hi"})
-                    addDisp(mpc::intParam((std::string(pg) + "band" + std::to_string(k) + end).c_str(),
-                                          (std::string(pg[0] == 'l' ? "L" : "E") + " Band " + std::to_string(k) + (end[0] == 'l' ? " Lo" : " Hi")).c_str(),
-                                          0, kBandW, 0));
-        for (const char* pg : {"l", "e"})
-            for (int k = 1; k <= 2; ++k)
-                addDisp(mpc::boolParam((std::string(pg) + "ctron" + std::to_string(k)).c_str(),
-                                       (std::string(pg[0] == 'l' ? "L" : "E") + " Ctr On " + std::to_string(k)).c_str(), false));
         // RUN / GATE (user 2026-12-12): the page mirrors, then the stored settings (automatable)
         addDisp(mpc::choiceParam("mrun", "Run", {"FREE", "PLAY"}, 0));
         addDisp(mpc::choiceParam("merun", "E Run", {"FREE", "PLAY"}, 0));
@@ -234,15 +212,8 @@ public:
         addDisp(mpc::intParam("ssus", "M Sus", 2, kPts - 1, 2));
         addDisp(mpc::boolParam("sbip", "M Bipolar", false));
         addDisp(mpc::boolParam("svel", "M Vel", false));
-        addDisp(mpc::floatParam("samt1", "M Amount 1", -100, 100, 0, "%", 0));
-        addDisp(mpc::floatParam("samt2", "M Amount 2", -100, 100, 0, "%", 0));
         for (int k = 0; k < 4; ++k) addDisp(mpc::floatParam(("sslot" + std::to_string(k)).c_str(), ("M Slot Text " + std::to_string(k + 1)).c_str(), 0, 1, 0, "", 0));
         addDisp(mpc::boolParam("sadd", "M Add", false));
-        for (int k = 1; k <= 2; ++k) addDisp(mpc::floatParam(("sctr" + std::to_string(k)).c_str(), ("M Centre " + std::to_string(k)).c_str(), 0, 1, 0.5f, "", 3));
-        for (int k = 1; k <= 2; ++k)
-            for (const char* end : {"lo", "hi"})
-                addDisp(mpc::intParam(("sband" + std::to_string(k) + end).c_str(), ("M Band " + std::to_string(k) + (end[0] == 'l' ? " Lo" : " Hi")).c_str(), 0, kBandW, 0));
-        for (int k = 1; k <= 2; ++k) addDisp(mpc::boolParam(("sctron" + std::to_string(k)).c_str(), ("M Ctr On " + std::to_string(k)).c_str(), false));
         addDisp(mpc::choiceParam("srun", "M Run", {"FREE", "PLAY"}, 0));
         addDisp(mpc::choiceParam("sgate", "M Gate", {"PAD", "LATCH", "ALWAYS"}, 0));
         // RUN / GATE settings (automatable): L1-L4 RUN, then RUN and GATE of M1-M8, E1-E4
@@ -355,6 +326,8 @@ public:
             static const char* const xn[3] = {"SOURCE", "AMT", "VIA AMT"};
             for (int k = 0; k < 12; ++k) addDisp(mpc::floatParam(("qhx" + std::to_string(k + 1)).c_str(), xn[k % 3], 0, 1, 0.5f, "", 3));
         }
+        addDisp(mpc::boolParam("msdrag", "Ms Drag", false));   // review C-2: a finger on the MSEG editor (the curve hides)
+        addDisp(mpc::boolParam("edrag", "E Drag", false));     // the same for the ENV canvas
         // the pad-note settings of the LFOs and envelopes are setup, not automation targets (user 2026-12-12)
         for (mpc::Param& p : params_)
         {
@@ -480,8 +453,7 @@ public:
             out_[kEnv + i].store(bank_.lfo[i].out, std::memory_order_relaxed);
             lfoPh_[i].store((float)dme::Lfo::frac(bank_.lfo[i].core.ph + ls[i].phase), std::memory_order_relaxed);
             lfoLevel_[i].store(bank_.lfo[i].level, std::memory_order_relaxed);
-            lfoRaw_[i].store(bank_.lfo[i].core.value(ls[i].shape, ls[i].phase, ls[i].sp), std::memory_order_relaxed);
-            lfoOpen_[i].store(bank_.lfo[i].gateOpen(ls[i]), std::memory_order_relaxed);
+            lfoRaw_[i].store(bank_.lfo[i].raw, std::memory_order_relaxed);   // review DM-13: the value the tick computed
         }
         blocks_.fetch_add(1, std::memory_order_relaxed);
         // the outputs stay silent (the framework cleared them)
@@ -522,19 +494,16 @@ public:
         {
             const int f = (index - kL0) % kLS;
             if (f == lOnset || f == lRelease) { out = secs(plain); return true; }
-            if (f == lAmt1 || f == lAmt2) { out = pct(plain); return true; }
             if (f == lPhase) { out = deg(plain); return true; }
         }
         if (index >= kE0 && index < kU0)
         {
             const int f = (index - kE0) % kES;
-            if (f == eAmt1 || f == eAmt2) { out = pct(plain); return true; }
         }
         {
             const int u = index - kU0;
             if (u == uMOnset || u == uMRelease) { out = secs(plain); return true; }
             if (u == uMPhase) { out = deg(plain); return true; }
-            if ((u == uMLAmt1 || u == uMLAmt2 || u == uMEAmt1 || u == uMEAmt2 || u == uSAmt1 || u == uSAmt2) && !getBool(up(uAsOpen))) { out = pct(plain); return true; }
         }
         if (index >= kL0 && index < kE0)
         {
@@ -553,8 +522,6 @@ public:
         std::lock_guard<std::mutex> l(textM_);
         switch (u)
         {
-            case uMLAmt1: case uMEAmt1: case uSAmt1: if (getBool(up(uAsOpen))) { out = trQsText_; return true; } return false;   // row 4 = TRACK
-            case uMLAmt2: case uMEAmt2: case uSAmt2: if (getBool(up(uAsOpen))) { out = "-"; return true; } return false;   // row 4 knob 4 rests (CENTRE is on the page; user 2026-12-12)
             case uMRate: out = rateText(getInt(up(uMSync)) == 1, plain); return true;
             case uMTime: out = timeText(getInt(up(uMESync)) == 1, plain); return true;
             case uSTime: out = timeText(getInt(up(uSSync)) == 1, plain); return true;
@@ -567,12 +534,9 @@ public:
             case uAsCentre: out = centreText_; return true;
             default: break;
         }
-        if (u >= uLCtr0 && u < uLCtr0 + 4) { out = ctrText_[u - uLCtr0]; return true; }   // CENTRE faders: the target's own text
-        if (u >= uSCtr0 && u < uSCtr0 + 2) { out = ctrText_[4 + u - uSCtr0]; return true; }
         if (u >= uLSlotT0 && u < uLSlotT0 + 4) { out = lSlotText_[u - uLSlotT0]; return true; }
         if (u >= uESlotT0 && u < uESlotT0 + 4) { out = eSlotText_[u - uESlotT0]; return true; }
         if (u >= uSSlotT0 && u < uSSlotT0 + 4) { out = sSlotText_[u - uSSlotT0]; return true; }
-        if (u >= uOvText0 && u < uOvText0 + kOvSlots) { out = ovText_[u - uOvText0]; return true; }
         if (u >= uTrRow0 && u < uTrRow0 + kTrRows) { out = trRowText_[u - uTrRow0]; return true; }
         if (u >= uPrRow0 && u < uPrRow0 + kPrRows) { out = prRowText_[u - uPrRow0]; return true; }
         if (u == uTrQS || u == uPrQS) { out = u == uTrQS ? trQsText_ : prQsText_; return true; }
@@ -621,7 +585,7 @@ public:
         }
         ses[(size_t)cur] = capture();
         std::lock_guard<std::mutex> l(slotM_);
-        out.push_back(5);   // 5: the MATRIX row settings (user 2026-12-17)
+        out.push_back(6);   // 5: the MATRIX row settings (user 2026-12-17); 6: the track key table (review PB-15)
         auto put32 = [&](int32_t v) { for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(v >> (8 * b))); };
         auto putF = [&](float f) { int32_t v; std::memcpy(&v, &f, 4); put32(v); };
         auto putS = [&](const std::string& s) { put32((int32_t)s.size()); out.insert(out.end(), s.begin(), s.end()); };
@@ -652,10 +616,11 @@ public:
             for (int m = 0; m < kM; ++m) putMs(x.ms[m]);
         }
         for (int m = 0; m < kM; ++m) putMs(msStore_[m]);
+        keys_.save(out);   // review PB-15
     }
     void loadExtraState(const uint8_t* d, size_t n) override
     {
-        if (n < 1 || (d[0] != 4 && d[0] != 5)) return;   // another version: keep what we have (4: before the MATRIX)
+        if (n < 1 || d[0] < 4 || d[0] > 6) return;   // another version: keep what we have (4: before the MATRIX; 6: track keys)
         const bool rowsIn = d[0] >= 5;
         size_t p = 1;
         bool ok = true;
@@ -707,6 +672,7 @@ public:
         std::array<mseg::Marks, kM> msNow;
         for (int m = 0; m < kM && ok; ++m) getMs(msNow[(size_t)m]);
         if (!ok) return;
+        { size_t kp = p; if (d[0] < 6 || !keys_.load(d, n, kp)) keys_.clear(); }   // review PB-15: the targets' track names
         {
             std::lock_guard<std::mutex> l2(sesM_);
             stagedSes_ = ses; stagedCur_ = cur; stagedHasSes_ = cur >= 0 && cur < kSessions;
@@ -748,7 +714,7 @@ private:
         envPub_.store(s, std::memory_order_release);
     }
     std::atomic<bool> quit_{false};
-    std::thread ctl_;
+    std::thread ctl_, send_;
 };
 
 MPC_PLUGIN_ENTRY(DriftMod)

@@ -165,7 +165,8 @@ public:
         return any;
     }
 
-    void erase(int i) { Knob& x = k[i]; if (x.state != kLive) { x.state = kLive; x.n = 0; } }
+    // review GT-22: an erased loop gives its event memory back (131 kB per knob, reserved at the first press)
+    void erase(int i) { Knob& x = k[i]; if (x.state != kLive) { x.state = kLive; x.n = 0; } std::vector<Event>().swap(x.ev); }
     void eraseAll() { for (int i = 0; i < kKnobs; ++i) erase(i); }
 
     // MODE / DIVISION changed: a loop is fitted again from its hold time (decision 2026-12-11), it keeps playing.
@@ -180,7 +181,8 @@ public:
 
     // A loop restored from a saved project: events as phases, the hold time, the press song position. FREE loops start
     // at phase 0 now; QUANT loops follow the song position.
-    void restore(int i, const Event* e, int n, double holdSec, bool ppqValid, double pressPpq, double now, const Transport& tr)
+    // lenBeats: a QUANT loop's saved length (review GT-4: the tempo seen at load must not change it; 0 = fit again)
+    void restore(int i, const Event* e, int n, double holdSec, bool ppqValid, double pressPpq, double now, const Transport& tr, double lenBeats = 0.0)
     {
         Knob& x = k[i];
         if (i == kNoLooper || n <= 0 || holdSec <= 0) { x.state = kLive; x.n = 0; return; }
@@ -195,6 +197,7 @@ public:
         x.ranOnce = false;
         x.t0 = now;
         fit(x, tr);
+        if (x.mode == kQuant && lenBeats > 0.0) x.lenBeats = lenBeats;
         x.value = x.ev[0].v;
     }
 

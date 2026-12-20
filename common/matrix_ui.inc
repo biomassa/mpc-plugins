@@ -28,6 +28,9 @@
 // Real time: a pass allocates nothing and takes no lock of its own: every text (row lines, picker title and rows) is
 // made when the host asks for it (mxText, from formatValue) out of plain state, so the pass can run on an audio thread
 // (scalaSeq, percSeq) as well as on a control thread. Cost: a pass reads ~70 parameters unless one moved.
+// Review C-6: on an audio thread, the plugin's hooks must not lock, block or allocate either: mxCfg, mxSetCfg,
+// mxTargetOn, rowsChanged, mxOpenPanel and mxStepTarget run inside the pass (percSeq and scalaSeq hand their texts and
+// names to their worker); mxTarget, mxSrcName and the text hooks run on formatValue's thread.
 
     struct MxPkItem { int value; int group; const char* text; };   // group > 0: an arrow into that group
     static constexpr int kMxPkMax = 40;                              // the most items one picker list shows
@@ -74,7 +77,8 @@
     }
 
     // ---- rows: a generation counter tells the plugin's send cache and the mirrors that a row changed ----
-    unsigned rowsGen_ = 1, mxShownGen_ = 0;
+    std::atomic<unsigned> rowsGen_{1};   // atomic: driftMod's send thread reads it (review DM-2)
+    unsigned mxShownGen_ = 0;
     int mxShownPage_ = -1;
     int shownPage() const { return std::max(0, std::min(mmx::kPages - 1, getInt(mx(mxPage)))); }
     int rowOfShown(int r) const { return shownPage() * mmx::kRowsShown + r; }

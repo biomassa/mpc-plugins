@@ -67,7 +67,8 @@ inline int64_t nowNs()
 }
 
 // Creates or maps the segment; nullptr on failure. The first instance (O_EXCL) fills it in; the others wait for it.
-inline Bus* open()
+// quit (review SW-8): a closing plugin stops the waits (up to 2 x 1 s) at once.
+inline Bus* open(const std::atomic<bool>* quit = nullptr)
 {
     bool made = true;
     int fd = shm_open(SEQBUS_NAME, O_CREAT | O_EXCL | O_RDWR, 0666);
@@ -75,7 +76,7 @@ inline Bus* open()
     if (fd < 0) return nullptr;
     if (made && ftruncate(fd, (off_t)sizeof(Bus)) != 0) { ::close(fd); return nullptr; }
     struct stat st;
-    for (int i = 0; !made && i < 200; ++i)   // another instance is making it: wait for the size (up to 1 s)
+    for (int i = 0; !made && i < 200 && !(quit && quit->load()); ++i)   // another instance is making it: wait for the size (up to 1 s)
     {
         if (fstat(fd, &st) == 0 && (size_t)st.st_size >= sizeof(Bus)) break;
         usleep(5000);
@@ -92,11 +93,20 @@ inline Bus* open()
     }
     else
     {
-        for (int i = 0; i < 200 && b->magic.load(std::memory_order_acquire) != kMagic; ++i) usleep(5000);
+        for (int i = 0; i < 200 && b->magic.load(std::memory_order_acquire) != kMagic && !(quit && quit->load()); ++i) usleep(5000);
         if (b->magic.load(std::memory_order_acquire) != kMagic || b->version.load() != kVersion)
         {
             munmap(p, sizeof(Bus));
             return nullptr;
+        }
+        // review C-7: the segment outlives the MPC app; a writer that died inside post() left the lock odd, and then
+        // nobody could post or read until a reboot. A live writer finishes its four stores in nanoseconds: a lock
+        // that is still odd and unchanged after 100 ms is released
+        uint32_t s = b->lock.load(std::memory_order_acquire);
+        if (s & 1)
+        {
+            usleep(100000);
+            if (b->lock.load(std::memory_order_acquire) == s) b->lock.compare_exchange_strong(s, s + 1, std::memory_order_acq_rel);
         }
     }
     return b;
@@ -182,6 +192,46 @@ inline int count(const Bus* b, int64_t ns, int64_t windowNs)
 
 // The follower side of a command, once per audio block. start() after open: commands from before do not count
 // (a seq keeps its own sequence until the next command).
+// review SW-3 (user 2026-12-19: fix with a beat counter): the MPC's song position is elapsed time x the CURRENT tempo
+// (measured, tempoDrift 2026-12-12), so every tempo change moves it and a NEXT BAR line in song-position units comes
+// early or late. seqSwitch and every follower count the beats themselves, the same way, from the same host values: the
+// MPC position at play start, then the beats of each block (frames x quarter notes per sample); a position step away
+// from the rescaled expectation is a jump (loop end, moved playhead) and is taken from the MPC (as tempoDrift's
+// counter). The AT commands carry counted beats.
+struct BeatCounter
+{
+    bool valid = false;
+    double beat = 0.0, prevPpq = 0.0, prevQps = 0.0;
+    int prevFrames = 0;
+    // review SW-2: after a jump back (the MPC's loop wrap): where the block before it ended (counted), else NaN.
+    // Measured on the MPC One G2 (loopProbe 2026-12-19, 122.5 BPM, a 20-beat loop): the last block before the wrap
+    // ends 7 samples short of the loop end and the next starts at the loop start, so no block reaches the loop end.
+    double wrapFrom = NAN;
+    static constexpr double kJumpBeats = 0.05;
+    // playing: the MPC plays; ppq0: its song position at the block's first sample; qps: quarter notes per sample.
+    // Returns the counted position of the block's first sample.
+    double update(bool playing, double ppq0, double qps, int frames)
+    {
+        wrapFrom = NAN;
+        if (!playing || !(qps > 0)) { valid = false; return ppq0; }
+        if (!valid) beat = ppq0;
+        else
+        {
+            const double adv = prevFrames * prevQps;                              // the beats of the block that just played
+            const double expect = prevPpq * (qps / prevQps) + prevFrames * qps;   // elapsed x the current tempo
+            if (std::fabs(ppq0 - expect) > kJumpBeats)                            // a jump: from the MPC
+            {
+                if (ppq0 < beat + adv) wrapFrom = beat + adv;                     // back: a loop wrap (or a locate)
+                beat = ppq0;
+            }
+            else beat += adv;
+        }
+        valid = true;
+        prevPpq = ppq0; prevQps = qps; prevFrames = frames;
+        return beat;
+    }
+};
+
 struct Follow
 {
     uint32_t seen = 0;
@@ -200,7 +250,8 @@ struct Follow
 
     // playing: the MPC plays; ppq0: song position of the block's first sample; qps: quarter notes per sample.
     // Returns the sample (0..frames-1) at which the sequence `seqOut` (0..31) starts, or -1 for no switch in this block.
-    int block(const Bus* b, bool playing, double ppq0, double qps, int frames, int& seqOut)
+    // wrapFrom (review SW-2): BeatCounter::wrapFrom of this block (NaN: no jump back)
+    int block(const Bus* b, bool playing, double ppq0, double qps, int frames, int& seqOut, double wrapFrom = NAN)
     {
         Cmd c;
         uint32_t s;
@@ -217,7 +268,9 @@ struct Follow
         }
         if (!waiting) return -1;
         int at = 0;
-        if (playing && atPpq > ppq0)
+        // review SW-2: a bar line at the loop end that no block reached: the switch starts with the wrap block
+        const bool wrapped = playing && wrapFrom == wrapFrom && atPpq <= wrapFrom + frames * qps;
+        if (playing && atPpq > ppq0 && !wrapped)
         {
             if (!(qps > 0)) return -1;
             const double d = std::ceil((atPpq - ppq0) / qps - 1e-6);
@@ -245,6 +298,7 @@ struct Client
     uint32_t lastBlocks = 0;
     int64_t nextOpenNs = 0;
     Follow follow;
+    BeatCounter beats;   // review SW-3: the follower's own beat count (audio thread)
 
     // worker thread
     void tick()
@@ -279,9 +333,10 @@ struct Client
     int block(bool playing, double ppq0, double qps, int frames, int& seqOut)
     {
         blocks.fetch_add(1, std::memory_order_relaxed);
+        const double counted = beats.update(playing, ppq0, qps, frames);   // review SW-3: counted every block
         const Bus* b = bus.load(std::memory_order_acquire);
         if (!b) return -1;
-        return follow.block(b, playing, ppq0, qps, frames, seqOut);
+        return follow.block(b, playing, counted, qps, frames, seqOut, beats.wrapFrom);
     }
 };
 

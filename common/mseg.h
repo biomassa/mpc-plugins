@@ -130,6 +130,7 @@ struct Idx
     int pos;               // POSITION knob: 0..1
     int mark;              // MARK knob: 1..kMax (the selected mark)
     int del, clr;          // DELETE, CLEAR buttons
+    int drag = -1;         // review C-2: 1 while a finger is on the editor (the skin hides the curve columns), or -1
     int countText;         // "MARK 3 / 5" (a text parameter)
 };
 
@@ -206,6 +207,10 @@ public:
         if (edit) { tidy(m); dirty_ = true; mirrorsDirty_ = true; }
         if (mirrorsDirty_) { mirrorsDirty_ = false; mirrors(m); }
         if (dirty_) { dirty_ = false; draw(m); }
+        // review C-2 (user 2026-12-19): while a finger is down the skin hides the 300 curve columns (each touch move made the
+        // MPC redraw them: ~90 % of a core, measured); the columns are drawn again on release
+        if (!t_.down && colsPending_) drawColumns(m);
+        if (ix_.drag >= 0 && t_.down != dragShown_) { dragShown_ = t_.down; h_.setDisp(ix_.drag, t_.down ? 1.0f : 0.0f); }
         return edit;
     }
 
@@ -421,8 +426,15 @@ private:
         setText(countText_, has ? "MARK " + std::to_string(s) + " / " + std::to_string(m.n) : "MARKS " + std::to_string(m.n), ix_.countText);
     }
     int level(float y) const { return (int)std::lround(std::max(0.0f, std::min(1.0f, y)) * (kLevels - 1)); }
+    bool colsPending_ = false, dragShown_ = false;
     void draw(const Marks& m)
     {
+        if (t_.down && ix_.drag >= 0) colsPending_ = true; else drawColumns(m);
+        drawMarks(m);
+    }
+    void drawColumns(const Marks& m)
+    {
+        colsPending_ = false;
         const int s = sel();
         const bool has = s >= 1 && s <= m.n;
         // the selected mark's segment (the line arriving at it, from the mark before; wrapped for the first)
@@ -440,6 +452,11 @@ private:
             h_.setDisp(ix_.hi0 + c, (float)((lit ? colours_ : colour_) * (kLevels + 1) + top));
             h_.setDisp(ix_.lo0 + c, (float)bot);
         }
+    }
+    void drawMarks(const Marks& m)
+    {
+        const int s = sel();
+        const bool has = s >= 1 && s <= m.n;
         for (int k = 0; k < kMax; ++k)
         {
             const bool in = k < m.n;

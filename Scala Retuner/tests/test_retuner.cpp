@@ -223,12 +223,14 @@ int main()
         CHECK(std::fabs(p.get(kGrid0 + 21) - 21.0f / 22) < 1e-3, "grid line 22 at 21/22");
         CHECK(p.get(kGrid0 + 22) == 0.0f, "unused grid line parked at 0");
         CHECK(std::fabs(p.get(kGridX) - 0.5f) < 1e-6, "grid x");
-        for (int i = 0; i < kNumTraces; ++i) CHECK(p.get(kTrace0 + i) == 0.0f, "trace %d silent", i);
+        // review SR-5: Trace 1-8 are not written any more; the roll's newest column shows the pitch class
+        auto newest = [&](int c) { return p.get(kCell0 + (kRollCols - 1) * kNumTraces + c - (p.getInt(kFirstCh) - 1)); };
         sendMidi(p, {mpc::MidiEvent::noteOn(0, 67, 100)});
         log = takeLog(p);
         const int c67 = chOf(log.back());
-        const float want = kTraceFloor + (1 - kTraceFloor) * 7.0f / 22;
-        CHECK(std::fabs(p.get(kTrace0 + c67) - want) < 1e-3, "trace of key 67 = degree 7: %f vs %f", p.get(kTrace0 + c67), want);
+        const float want = kRollPark + (1 - kRollPark) * 7.0f / 22;
+        CHECK(std::fabs(newest(c67) - want) < 1e-3, "roll of key 67 = degree 7: %f vs %f", newest(c67), want);
+        for (int i = 0; i < kNumTraces; ++i) CHECK(p.get(kTrace0 + i) == 0.0f, "SR-5: trace %d not written", i);
         std::string txt;
         p.formatValue(kLastDeg, p.get(kLastDeg), txt);
         CHECK(txt == "7\\22", "Last Deg text: %s", txt.c_str());
@@ -240,10 +242,9 @@ int main()
         mpc::MidiEvent up = pb;
         sendMidi(p, {up});
         takeLog(p);
-        CHECK(std::fabs(p.get(kTrace0 + c67) - (kTraceFloor + (1 - kTraceFloor) * 9.0f / 22)) < 1e-3, "trace follows the wheel");
+        CHECK(std::fabs(newest(c67) - (kRollPark + (1 - kRollPark) * 9.0f / 22)) < 1e-3, "the roll follows the wheel");
         sendMidi(p, {pb0, mpc::MidiEvent::noteOff(0, 67)});
         takeLog(p);
-        CHECK(p.get(kTrace0 + c67) == 0.0f, "trace silent after note-off");
         // key 60 - 22 = 38: degree 0, one period down
         sendMidi(p, {mpc::MidiEvent::noteOn(0, 38, 100), mpc::MidiEvent::noteOff(0, 38)});
         takeLog(p);
@@ -258,9 +259,14 @@ int main()
             const int v67 = chOf(log.back()) - (p.getInt(kFirstCh) - 1);
             CHECK(std::fabs(p.get(kCell0 + (kRollCols - 1) * kNumTraces + v67) - rp) < 1e-3, "newest column shows the note");
             sendMidi(p, {mpc::MidiEvent::noteOff(0, 67)});
-            std::this_thread::sleep_for(std::chrono::milliseconds(400));   // > 2 steps at 120 bpm (125 ms)
+            // review 2026-12-19: a fixed 400 ms sleep failed 6 of 20 runs on a busy Mac (old code too): wait up to 2 s
             float older = 0;
-            for (int c = 0; c < kRollCols - 1; ++c) older = std::max(older, p.get(kCell0 + c * kNumTraces + v67));
+            for (int w = 0; w < 40 && std::fabs(older - rp) >= 1e-3; ++w)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                older = 0;
+                for (int c = 0; c < kRollCols - 1; ++c) older = std::max(older, p.get(kCell0 + c * kNumTraces + v67));
+            }
             CHECK(std::fabs(older - rp) < 1e-3, "the note moved into an older column");
             CHECK(p.get(kCell0 + (kRollCols - 1) * kNumTraces + v67) == 0.0f, "newest column empty after note-off");
             CHECK(std::fabs(p.get(kColX0) - 0.5f / kRollCols) < 1e-3, "column 1 x");
@@ -324,6 +330,135 @@ int main()
             g.set(kScTX, 0.5f); g.set(kScTY, yw); waitWorker(); g.set(kScTX, 0.0f); waitWorker(); g.set(kScTY, 0.0f); waitWorker(); waitWorker();
             CHECK(text(g, kScName) == g.scales_[(size_t)was - 1].name && g.scLit_ == was - 1, "tap on the shown entry loads it (%s)", text(g, kScName).c_str());
         }
+    }
+
+    // --- review SR-4 (user 2026-12-19): the lowest free instance number: a reloaded second instance keeps its name ---
+    {
+        ScalaRetuner* a = new ScalaRetuner;
+        ScalaRetuner* b = new ScalaRetuner;
+        const std::string nb = b->clientName_;
+        delete b;
+        ScalaRetuner* c = new ScalaRetuner;
+        CHECK(std::string(a->clientName_) == "Scala Retuner" && nb == "Scala Retuner 2" && std::string(c->clientName_) == "Scala Retuner 2",
+              "SR-4: names '%s', '%s', reloaded '%s'", a->clientName_, nb.c_str(), c->clientName_);
+        delete c; delete a;
+    }
+
+    // --- review 2026-12-19, group 1: SR-1, SR-2, SR-3, SR-6, SR-9, SR-14, SR-15, note names ----------------------
+    {
+        auto typeOf = [](const std::array<uint8_t, 3>& m) { return m[0] & 0xF0; };
+        auto chOf = [](const std::array<uint8_t, 3>& m) { return m[0] & 15; };
+        auto bendOf = [](const std::array<uint8_t, 3>& m) { return (m[1] | (m[2] << 7)) - 8192; };
+        mpc::MidiEvent up; up.size = 3; up.data[0] = 0xE0; up.data[1] = 0x7F; up.data[2] = 0x7F;
+        mpc::MidiEvent mid = up; mid.data[1] = 0; mid.data[2] = 0x40;
+        const int i22 = indexOf(*new ScalaRetuner, kScale, "22edo");   // (leaked: tests only)
+
+        // SR-1: a tuning change under a held note: the wheel uses the note-on table
+        ScalaRetuner p;
+        p.set(kScale, (float)i22); p.set(kVoices, 4); waitWorker();
+        sendMidi(p, {mpc::MidiEvent::noteOn(0, 67, 100)});
+        auto log = takeLog(p);
+        const int c = chOf(log.back());
+        const scala::RetuneTable old = p.tableForTest();
+        p.set(kRootTune, 60.0f); waitWorker(); waitWorker();
+        CHECK(p.tableForTest().resid[67] != old.resid[67] || p.tableForTest().note[67] != old.note[67], "SR-1: the tuning changed");
+        sendMidi(p, {up});
+        log = takeLog(p);
+        int got = 99999;
+        for (auto& m : log) if (typeOf(m) == 0xE0 && chOf(m) == c) got = bendOf(m);
+        CHECK(got == scala::bendFor(old, 67, 1.0f), "SR-1: wheel bend from the note-on table (%d, want %d, new table %d)", got,
+              scala::bendFor(old, 67, 1.0f), scala::bendFor(p.tableForTest(), 67, 1.0f));
+        sendMidi(p, {mid, mpc::MidiEvent::noteOff(0, 67)});
+        takeLog(p);
+        p.set(kRootTune, 0.0f); waitWorker(); waitWorker();
+
+        // SR-2: after CC 121 the bend is unknown: the same bend is sent again with the next note on that channel
+        p.set(kVoices, 1); waitWorker();
+        // key 60 (the root): bend 0, the value the old code assumed after CC 121
+        CHECK(scala::bendFor(p.tableForTest(), 60, 0.0f) == 0, "SR-2: key 60 has bend 0");
+        sendMidi(p, {mpc::MidiEvent::noteOn(0, 61, 100), mpc::MidiEvent::noteOff(0, 61)});
+        takeLog(p);
+        sendMidi(p, {mpc::MidiEvent::cc(0, 121, 0)});
+        takeLog(p);
+        sendMidi(p, {mpc::MidiEvent::noteOn(0, 60, 100), mpc::MidiEvent::noteOff(0, 60)});
+        log = takeLog(p);
+        bool bendSent = false;
+        for (auto& m : log) if (typeOf(m) == 0xE0) bendSent = true;
+        CHECK(bendSent, "SR-2: bend sent again after CC 121");
+
+        // SR-14: reset() only asks; process() releases the held notes at its next block
+        sendMidi(p, {mpc::MidiEvent::noteOn(0, 62, 100)});
+        takeLog(p);
+        p.reset();
+        log = takeLog(p);
+        CHECK(log.empty(), "SR-14: reset() sends nothing itself (%d)", (int)log.size());
+        sendMidi(p, {});
+        log = takeLog(p);
+        bool off = false;
+        for (auto& m : log) if (typeOf(m) == 0x80 || (typeOf(m) == 0x90 && m[2] == 0)) off = true;
+        CHECK(off, "SR-14: the next block releases the held note");
+
+        // SR-3: a full ring: All Notes Off to the channels that sounded, the held notes forgotten
+        p.set(kVoices, 16); waitWorker();
+        sendMidi(p, {mpc::MidiEvent::noteOn(0, 64, 100)});
+        log = takeLog(p);
+        const int ch = chOf(log.back());
+        std::vector<mpc::MidiEvent> flood;
+        for (int k = 0; k < 600; ++k) flood.push_back(mpc::MidiEvent::cc(0, 1, k & 0x7F));   // 600 x 16 channels > 4096
+        { std::lock_guard<std::mutex> l(p.testMutex_); sendMidi(p, flood); }   // the MIDI thread waits on the log: the ring fills
+        waitWorker();
+        sendMidi(p, {});
+        log = takeLog(p);
+        bool anOff = false;
+        for (auto& m : log) if (typeOf(m) == 0xB0 && m[1] == 123 && chOf(m) == ch) anOff = true;
+        CHECK(p.drops_ == 1 && anOff, "SR-3: overflow -> All Notes Off on the sounding channel (drops %d)", p.drops_);
+        sendMidi(p, {mpc::MidiEvent::noteOff(0, 64)});
+        log = takeLog(p);
+        CHECK(log.empty(), "SR-3: the forgotten note sends no note-off (%d)", (int)log.size());
+
+        // SR-6: the roll stops when it shows nothing; a note starts it again (960 BPM: 15.6 ms steps)
+        {
+            float l[64] = {}, r[64] = {};
+            float* outs[2] = {l, r};
+            mpc::ProcessContext ctx;
+            ctx.outputs = outs; ctx.numOutputs = 2; ctx.numFrames = 64;
+            ctx.transport.tempoValid = true; ctx.transport.bpm = 960.0;
+            p.process(ctx);
+            std::this_thread::sleep_for(std::chrono::milliseconds(600));   // > 16 steps: the roll is empty
+            const int s1 = p.rollSteps_.load();
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            CHECK(p.rollSteps_.load() == s1, "SR-6: no roll steps while it is empty (%d)", p.rollSteps_.load() - s1);
+            sendMidi(p, {mpc::MidiEvent::noteOn(0, 65, 100)});
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            CHECK(p.rollSteps_.load() > s1 + 5, "SR-6: a note starts the roll (%d)", p.rollSteps_.load() - s1);
+            sendMidi(p, {mpc::MidiEvent::noteOff(0, 65)});
+            takeLog(p);
+        }
+
+        // note names: the MPC's (60 = C3)
+        std::string nm;
+        p.formatValue(kRoot, 60.0f, nm);
+        CHECK(nm == "C3 (60)", "Root name: %s", nm.c_str());
+
+        // SR-15: the worker's own Scale / Mapping knob moves do not ask for another rebuild
+        p.dirty_.store(false);
+        ScalaRetuner::tlWorker_ = true;
+        p.parameterChanged(kScale, 2.0f);
+        ScalaRetuner::tlWorker_ = false;
+        CHECK(!p.dirty_.load(), "SR-15: the worker's own knob move is not a change");
+        p.parameterChanged(kScale, 2.0f);
+        CHECK(p.dirty_.load(), "SR-15: a knob move from elsewhere rebuilds");
+        waitWorker();
+
+        // SR-9: with the threads stopped: a value outside 0..1 is reported once, not on every pass
+        p.quit_.store(true); p.wake_.post(); p.wakeMidi_.post();
+        p.worker_.join(); p.midi_.join();
+        p.setDisplay(kGrid0, 1.5f);
+        const int n1 = p.notifyPending_;
+        for (int k = 0; k < kNumParams; ++k) p.toNotify_[k] = false;
+        p.notifyPending_ = 0;
+        p.setDisplay(kGrid0, 1.5f);
+        CHECK(n1 >= 0 && p.notifyPending_ == 0, "SR-9: a clamped value is not reported again (%d)", p.notifyPending_);
     }
 
     std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);

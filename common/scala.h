@@ -258,8 +258,8 @@ inline int bendFor(const RetuneTable& t, int key, float w)
 inline void buildTable(const Scale& s, const Mapping& m, int rangeUp, int rangeDown, BendCurve curve,
                        int steps, RetuneTable& t)
 {
-    t.perSemiUp = (curve == BendCurve::Opx4 ? 8064.0f : 8192.0f) / (float)rangeUp;
-    t.perSemiDown = 8192.0f / (float)rangeDown;
+    t.perSemiUp = (curve == BendCurve::Opx4 ? 8064.0f : 8192.0f) / (float)std::max(1, rangeUp);   // review C-11: no division by 0
+    t.perSemiDown = 8192.0f / (float)std::max(1, rangeDown);
     // fallback step size where a neighbour key is unmapped: the average step of the mapping
     double avgStep = 1.0;
     if (s.valid())
@@ -289,7 +289,7 @@ inline void buildTable(const Scale& s, const Mapping& m, int rangeUp, int rangeD
             double c = 0; int d = 0, o = 0;
             keyCents(s, m, k, c, false, &d, &o);
             double f = c / period - std::floor(c / period);
-            t.pc[k] = (float)f; t.degree[k] = (int16_t)d; t.octave[k] = (int8_t)o;
+            t.pc[k] = (float)f; t.degree[k] = (int16_t)d; t.octave[k] = (int8_t)std::max(-128, std::min(127, o));   // review C-11: no wrap for tiny periods
         }
         const long n = std::lround(p);
         if (n < 0 || n > 127) continue;

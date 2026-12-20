@@ -132,11 +132,14 @@ public:
     void wait() { while (sem_wait(&sem_) != 0) {} }
     void waitMs(int ms)
     {
+        // review C-9: the monotonic clock (a step of the wall clock must not stretch a wait); sem_clockwait is glibc 2.30,
+        // the SDK builds against 2.31 (docs/building.md)
         timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        ts.tv_nsec += (long)ms * 1000000L;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        ts.tv_sec += ms / 1000;
+        ts.tv_nsec += (long)(ms % 1000) * 1000000L;
         if (ts.tv_nsec >= 1000000000L) { ts.tv_sec += 1; ts.tv_nsec -= 1000000000L; }
-        sem_timedwait(&sem_, &ts);
+        sem_clockwait(&sem_, CLOCK_MONOTONIC, &ts);
     }
 private:
     sem_t sem_;

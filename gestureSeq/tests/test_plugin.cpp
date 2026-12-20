@@ -119,6 +119,17 @@ static int f6_seq() { return 0; }
 static int f6_stempo(int, float* b) { *b = 120.0f; return 0; }
 static const PbApi g_fake6 = {6, f6_set, f_get, f_count, f6_info, f6_ppc, f_ppn, f6_ptc, f6_pte, f_disp, f_wb, f_wp, f_we, f6_pn, f6_auto,
                               f6_tget, f6_tset, f6_seq, f6_stempo, f6_flags};
+// API 9 (2026-12-20): the same registry with paramBridge's safe-list bits: Master is a drum program id; f9TuningSafe = false
+// takes Tuning off the pad list
+static bool f9TuningSafe = true;
+static int f9_flags(int id)
+{
+    const int f = f6_flags(id);
+    if (f < 0) return f;
+    if (id == 700) return f | PB_PF_PROG_DRUM_OK;
+    if (id == 513 && !f9TuningSafe) return f;
+    return (f & PB_PF_INSTRUMENT) ? f | PB_PF_PAD_OK | PB_PF_KEYGROUP_OK : f;
+}
 
 // touch the pad of a list: press at row r (from the top), then lift (MPC resets X, then Y)
 static void tap(GestureSeq& p, int tx, int rows, int r, int& tick)
@@ -218,6 +229,10 @@ int main()
         log = takeLog(p);
         CHECK(!log.empty() && log.back()[0] == 0x91, "idle longest: voice 2 (%02x)", log.empty() ? 0 : log.back()[0]);
         // faders go to every voice channel
+        // review GS-1 / MPE-1: fader 6 (CC 6 on channel 1) reaches the voices (it was taken as NRPN data)
+        run(p, {cc(0, 6, 77)});
+        log = takeLog(p);
+        CHECK(log.size() == 3 && log[0][1] == 6 && log[0][2] == 77, "fader 6 to the voices (%d messages)", (int)log.size());
         run(p, {cc(0, 3, 99)});
         log = takeLog(p);
         CHECK(log.size() == 3 && onChannel(log, 0).size() == 1 && onChannel(log, 2).size() == 1 && log[0][1] == 3 && log[0][2] == 99, "fader to 3 channels");
@@ -493,6 +508,25 @@ int main()
               "after a load: keyboard closed, no text, SEARCH shown");
     }
 
+    // --- 7c. API 9 (2026-12-20): the lists offer only what paramBridge's safe lists allow ------------------------------
+    {
+        static PbApi a9 = g_fake6;
+        a9.version = 9; a9.param_flags = f9_flags;
+        GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&a9);
+        auto row = [&](int r) { return p.testText(GestureSeq::kTestPrRow0 + r); };
+        auto knob = [&](int i, float v) { p.setNormalised(i, p.param(i).toNormalised(v)); for (int k = 0; k < 2; ++k) p.ctlTick(++tick); };
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
+        p.setNormalised(GestureSeq::kTestAsBtn0 + 2, 1.0f);   // Y1
+        for (int k = 0; k < 2; ++k) p.ctlTick(++tick);
+        CHECK(p.testText(GestureSeq::kTestAsTarget) == "Prog" && row(1) == "Master" && row(2) == "", "API 9: Prog lists paramBridge's drum program ids ('%s', '%s')", row(1).c_str(), row(2).c_str());
+        f9TuningSafe = false;
+        knob(GestureSeq::kTestAsTarget, 5);
+        CHECK(row(1) == "Filter Cutoff" && row(2) == "Level", "API 9: an id off the pad list is not offered ('%s', '%s')", row(1).c_str(), row(2).c_str());
+        f9TuningSafe = true;
+    }
     // --- 8. LEARN: a move on a voice track is taken, a move on another track is not ---------------------------------
     {
         GestureSeq p;
@@ -575,6 +609,11 @@ int main()
         run(p, {cc(0, 99, 1), cc(0, 98, 74), cc(0, 6, 0), cc(0, 38, 18), cc(0, 101, 127), cc(0, 100, 127)});
         CHECK(p.testReply(202) == 18, "reply 202 = %d", p.testReply(202));
         CHECK(takeLog(p).empty(), "replies are not forwarded");
+        // a fader 6 move between two replies stays a fader; a reply after it is still read (review GS-1 / MPE-1)
+        run(p, {cc(0, 6, 40)});
+        CHECK(takeLog(p).size() == 3, "fader 6 between replies goes to the voices");
+        run(p, {cc(0, 99, 1), cc(0, 98, 74), cc(0, 6, 0), cc(0, 38, 21)});
+        CHECK(p.testReply(202) == 21, "the next reply is read (202 = %d)", p.testReply(202));
         // the pattern: 12-edo, ji, root 60, row offset 5, Auto: root on row 4 (index 3), column 1
         int col[8][25], rows[8];
         p.setNormalised(GestureSeq::kTestRowOffset, p.param(GestureSeq::kTestRowOffset).toNormalised(5));

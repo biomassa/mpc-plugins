@@ -47,7 +47,7 @@ LABEL_X, LABEL_W = 10, 48
 SLOT_X0 = (64, 630)        # the two slots of a row
 FADERS_Y = (40, 190, 340, 490)   # row tops (a fader is 107 px tall)
 EXPR_Y = FADERS_Y          # 0.2.0: four rows X, Y, Z, R (was 44, 244, 444 for three)
-GREY, WHITE, DARK = "ffb8b8bc", "ffffffff", "ff1e1d1e"
+WHITE, DARK = "ffffffff", "ff1e1d1e"   # (light grey labels are white: user 2026-12-19)
 
 
 def prm(name):
@@ -188,7 +188,7 @@ def tune_tab(lists, none, bars):
         c.append(button(f"lt_{lab}", prm(pname), on, off, 1, 1, f"{cols[k]} {by} 200 64"))
     c.append(label("legend1", prm("Legend 1"), "Value", f"{cols[2]} {by - 6} 430 36", 26, WHITE))
     c.append(label("legend2", prm("Legend 2"), "Value", f"{cols[2]} {by + 30} 430 36", 26, WHITE))
-    c.append(label("lightstatus", prm("Lights"), "Value", f"{cols[0]} {by + 80} 890 36", 26, "ffb4b2a9"))
+    c.append(label("lightstatus", prm("Lights"), "Value", f"{cols[0]} {by + 80} 890 36", 26, "ffffffff"))
     guard = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
              "displayString '' name '' value 0")
     children = under + [skin_ui.xypad("guard", guard, guard, none, "0 0 1280 628")] + c
@@ -320,7 +320,7 @@ def target_layer(name, op):
 def knob_definition(params, tmp):
     """The kit's knobUni definition and picture from a one-knob page (gen_ui writes a definition only for the widgets
     a page uses)."""
-    ui = {"kit": "mono", "qlinkGroups": "rows", "style": {"muted": "ffb8b8bc"},
+    ui = {"kit": "mono", "qlinkGroups": "rows", "style": {"muted": "ffffffff"},
           "pages": [{"name": "K", "controls": [{"param": "Target", "widget": "knob"}] + ["empty"] * 15}]}
     d = os.path.join(tmp, "knob")
     os.makedirs(d, exist_ok=True)
@@ -506,3 +506,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    skin_ui.touch_pass(OUT)   # 48 px touch areas (user 2026-12-19, review DM-9 / GT-19)

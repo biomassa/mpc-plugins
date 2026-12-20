@@ -333,7 +333,7 @@
                                     "style": "Regular",
                                     "height": 30.0
                                 },
-                                "colour": "ff9a9a9c",
+                                "colour": "ffffffff",
                                 "justification": "left verticallyCentred",
                                 "case": "Original"
                             },
@@ -434,7 +434,7 @@
                                     "style": "Regular",
                                     "height": 30.0
                                 },
-                                "colour": "ff9a9a9c",
+                                "colour": "ffffffff",
                                 "justification": "right verticallyCentred",
                                 "case": "Original"
                             },

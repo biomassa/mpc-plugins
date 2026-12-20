@@ -12,7 +12,7 @@ public:
         if (!pbTried_) { pbTried_ = true; pb_ = pb_load(); statusDirty_ = true; }
         applyStaged();
         relPass();
-        basePass();
+        basePass(tick);
         marksUi();
         curveUi();
         driftUi();
@@ -85,12 +85,12 @@ private:
         {
             for (int c = prioLo_; c <= prioHi_ && sent < kMaxNotify; ++c)
                 for (int base : {up(uMCol0), up(uMLo0), up(uCCol0), up(uCLo0)})
-                    if (sent < kMaxNotify && notify_[base + c].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(base + c); ++sent; }
+                    if (sent < kMaxNotify && notify_[base + c].load(std::memory_order_relaxed) && notify_[base + c].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(base + c); ++sent; }
             if (sent < kMaxNotify) prioLo_ = prioHi_ = -1;   // all near columns reported
         }
         int i = notifyCursor_ % kNumParams;
         for (int k = 0; k < kNumParams && sent < kMaxNotify; ++k, i = (i + 1) % kNumParams)
-            if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
+            if (notify_[i].load(std::memory_order_relaxed) && notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }   // review TD-11
         notifyCursor_ = i;
     }
     void prioritise(int c0, int c1)
@@ -112,7 +112,7 @@ private:
     {
         if (!staged_.exchange(false, std::memory_order_acquire)) return;
         if (stagedV1_) echo(kRel, 0.0f);   // a project from before RELATIVE: ABSOLUTE (its values are BPM)
-        for (int k = 0; k < kSeqs; ++k) bases_[k] = stagedBases_[(size_t)k];
+        { std::lock_guard<std::mutex> l(dataM_); for (int k = 0; k < kSeqs; ++k) bases_[k] = stagedBases_[(size_t)k]; }   // review TD-15
         curSeq_ = -2;   // take the current sequence again
         const bool r = rel();
         {
@@ -124,6 +124,7 @@ private:
         }
         mirrorsAll();
         relData_.store(r, std::memory_order_release);
+        storeRel_ = r;   // review TD-8: the loaded data's unit goes out with it
         publish();
         echo(up(uSel), marksStore_.n > 0 ? 1.0f : 0.0f);
         shownSel_ = -1;
@@ -179,25 +180,44 @@ private:
         if (seqApi() && k >= 0 && pb_->seq_tempo(k, &t) == 0 && t > 0.0f) return tde::clampBpm(t);
         return tde::clampBpm(bpmNow_.load(std::memory_order_relaxed));
     }
-    void basePass()
+    // review TD-4 (user 2026-12-19): the current sequence is read every 10 ms while the MPC plays (as before: a sequence
+    // change takes effect within one tick), every 100 ms while stopped, never in OFF (and at a project load, a mode change
+    // and LEARN TEMPO); review TD-6 (user 2026-12-19): a sequence that tempoDrift sent a tempo to gets its BASE
+    // back when the MPC leaves it (paramBridge API 7 seq_tempo_set)
+    static constexpr int kSeqPollTicks = 10;
+    int seqNow_ = -1, modeSeen_ = -1, sentTo_ = -1;
+    void setBase(int slot, float v) { std::lock_guard<std::mutex> l(dataM_); bases_[slot] = v; }   // review TD-15
+    void basePass(int tick)
     {
-        const int k = seqApi() ? pb_->seq_current() : -1;
+        const int mode = getInt(kMode);
+        const bool modeChanged = mode != modeSeen_;
+        modeSeen_ = mode;
+        const bool learn = changed(kLearnT) && getBool(kLearnT);
+        if (!seqApi()) seqNow_ = -1;
+        else if (curSeq_ == -2 || learn || modeChanged
+                 || (mode != tde::kOff && (playing_.load(std::memory_order_relaxed) || tick % kSeqPollTicks == 0))) seqNow_ = pb_->seq_current();
+        const int k = seqNow_;
         const int slot = k >= 0 && k < kSeqs ? k : 0;   // no API 5: slot 0 is the one BASE
         if (k != curSeq_)
         {
+            // TD-6: the MPC left sequence curSeq_ while tempoDrift sent to it: its stored tempo goes back to its BASE
+            if (curSeq_ >= 0 && curSeq_ < kSeqs && sentTo_ == curSeq_ && bases_[curSeq_] > 0.0f && pb_ && pb_->version >= 7 && pb_->seq_tempo_set)
+                pb_->seq_tempo_set(curSeq_, bases_[curSeq_]);
+            sentTo_ = -1;
             curSeq_ = k;
-            if (bases_[slot] <= 0.0f && (k >= 0 || !playing_.load(std::memory_order_relaxed))) bases_[slot] = readSeqTempo(k);
+            gate_.any = false;   // review TD-2: the MPC plays another sequence (its own stored tempo): the wanted tempo goes out again
+            if (bases_[slot] <= 0.0f && (k >= 0 || !playing_.load(std::memory_order_relaxed))) setBase(slot, readSeqTempo(k));
             marksDirty_ = true;
         }
-        if (bases_[slot] <= 0.0f && !playing_.load(std::memory_order_relaxed)) bases_[slot] = readSeqTempo(k);
+        if (bases_[slot] <= 0.0f && !playing_.load(std::memory_order_relaxed)) setBase(slot, readSeqTempo(k));
         if (bases_[slot] > 0.0f) base_.store(bases_[slot], std::memory_order_relaxed);
         // LEARN TEMPO: only while stopped; while playing the button shows STOP FIRST for 1.5 s
         const double now = nowSec();
-        if (changed(kLearnT) && getBool(kLearnT))
+        if (learn)
         {
             echo(kLearnT, 0.0f);
             if (playing_.load(std::memory_order_relaxed)) { stopFirstUntil_ = now + 1.5; setDisp(kLearnState, 1.0f); }
-            else { bases_[slot] = readSeqTempo(k); base_.store(bases_[slot], std::memory_order_relaxed); marksDirty_ = true; }
+            else { setBase(slot, readSeqTempo(k)); base_.store(bases_[slot], std::memory_order_relaxed); marksDirty_ = true; }
         }
         if (getInt(kLearnState) == 1 && now >= stopFirstUntil_) setDisp(kLearnState, 0.0f);
     }
@@ -216,14 +236,16 @@ private:
             else v = conv(get(from));
             echo(to, v);
         }
-        tde::Marks m = marks();
-        for (int i = 0; i < m.n; ++i) m.m[i].bpm = conv(m.m[i].bpm);
-        float c[tde::kMaxCurve];
-        { std::lock_guard<std::mutex> l(dataM_); std::memcpy(c, curveStore_, sizeof c); }
-        for (float& v : c) if (tde::drawn(v)) v = conv(v);
-        setMarks(m);
-        setCurve(c);
-        relData_.store(toRel, std::memory_order_release);   // the audio thread switches its unit only now
+        // review TD-8: marks and curve are converted together and published once, with their new unit
+        {
+            std::lock_guard<std::mutex> l(dataM_);
+            for (int i = 0; i < marksStore_.n; ++i) marksStore_.m[i].bpm = conv(marksStore_.m[i].bpm);
+            for (float& v : curveStore_) if (tde::drawn(v)) v = conv(v);
+        }
+        storeRel_ = toRel;
+        publish();
+        marksDirty_ = curveDirty_ = true;
+        relData_.store(toRel, std::memory_order_release);   // the knob values' unit (the DRIFT / MACRO parameters)
     }
     void mirrorsAll()
     {
@@ -241,6 +263,7 @@ private:
             echo(kRelM, (float)getInt(kRel));
             mirrorsAll();
             relData_.store(rel(), std::memory_order_release);
+            if (storeRel_ != rel()) { storeRel_ = rel(); publish(); }   // review TD-8: the data's unit
             return;
         }
         // the SETUP switch: a touch converts the values through BASE; a project load (kRel restored) does not
@@ -251,7 +274,11 @@ private:
             convertTo(want);
             mirrorsAll();
         }
-        else if (getInt(kRelM) != getInt(kRel)) { echo(kRelM, (float)getInt(kRel)); relData_.store(rel(), std::memory_order_release); mirrorsAll(); }
+        else if (getInt(kRelM) != getInt(kRel))
+        {
+            echo(kRelM, (float)getInt(kRel)); relData_.store(rel(), std::memory_order_release); mirrorsAll();
+            if (storeRel_ != rel()) { storeRel_ = rel(); publish(); }   // review TD-8: a restored switch: the data's unit
+        }
         const bool r = rel();
         for (int k = 0; k < 7; ++k)
         {
@@ -274,6 +301,7 @@ private:
     bool marksDirty_ = true, curveDirty_ = true, gridDirty_ = true;
     struct Touch { float x = 0, y = 0; bool down = false, moved = false; float sx = 0, sy = 0; int target = -1; int lastIdx = -1; };
     Touch mt_, ct_;
+    bool dragShown_ = false, linesPending_ = false;   // review C-2 audit (T Drag)
 
     tde::Marks marks() { std::lock_guard<std::mutex> l(dataM_); return marksStore_; }
     void setMarks(const tde::Marks& m)
@@ -403,6 +431,7 @@ private:
                 --m.n;
                 setMarks(m);
                 select(std::min(s, m.n) > 0 ? std::max(1, s - 1) : 0);
+                shownSel_ = -1;   // review TD-3: the MARK knobs show the mark now selected (also when the number stays 1)
             }
         }
         if (changed(up(uClear)) && getBool(up(uClear)))
@@ -558,6 +587,7 @@ private:
     // ===== send =====================================================================================================
     tde::SendGate gate_;
     uint64_t seenSeq_ = 0;
+    double wantAt_ = -1e9, offSince_ = -1.0;   // review TD-2: the last wanted value's time; since when the MPC tempo is off
     bool pending_ = false;
     float pendingV_ = 0.0f;
     bool tempoApi() const { return pb_ && pb_->version >= kTempoApi && pb_->tempo_set; }
@@ -585,12 +615,20 @@ private:
     void sendPass()
     {
         const uint64_t seq = wantSeq_.load(std::memory_order_acquire);
-        if (seq != seenSeq_) { seenSeq_ = seq; pendingV_ = want_.load(std::memory_order_relaxed); pending_ = true; }
-        if (!pending_ || !tempoApi()) return;
         const double now = nowSec();
+        if (seq != seenSeq_) { seenSeq_ = seq; pendingV_ = want_.load(std::memory_order_relaxed); pending_ = true; wantAt_ = now; }
+        // review TD-2 (user 2026-12-19: tempoDrift wins over a hand change): while a mode sends (a wanted value within
+        // 100 ms), an MPC tempo that stays off the last sent value for 0.5 s gets the wanted value again
+        if (gate_.any && now - wantAt_ < 0.1 && std::fabs(bpmNow_.load(std::memory_order_relaxed) - gate_.last) >= tde::kSendStep)
+        {
+            if (offSince_ < 0.0) offSince_ = now;
+            else if (now - offSince_ >= 0.5) { offSince_ = -1.0; gate_.any = false; pendingV_ = want_.load(std::memory_order_relaxed); pending_ = true; }
+        }
+        else offSince_ = -1.0;
+        if (!pending_ || !tempoApi()) return;
         if (gate_.any && std::fabs(pendingV_ - gate_.last) < tde::kSendStep - 1e-5f) { pending_ = false; return; }
         if (!gate_.want(pendingV_, now)) return;   // the 20 ms gap: try again on the next tick
-        if (pb_->tempo_set(pendingV_) == 1) gate_.sent(pendingV_, now);
+        if (pb_->tempo_set(pendingV_) == 1) { gate_.sent(pendingV_, now); sentTo_ = curSeq_; }   // TD-6: this sequence got a tempo
 #ifdef TD_DIAG
         { char b[96]; std::snprintf(b, sizeof b, "S %.4f sent=%.3f", now, (double)pendingV_); diagSends_.push_back(b); }
 #endif
@@ -635,7 +673,10 @@ private:
         if (statusDirty_)
         {
             statusDirty_ = false;
-            setText(statusText_, tempoApi() ? "paramBridge 0.4.1: ready" : "paramBridge not loaded: tempo not changed", up(uStatus));
+            // review TD-16 (user 2026-12-19): the loaded paramBridge's version
+            const char* v = tempoApi() ? pb_version() : nullptr;
+            // user 2026-12-19: no version part when paramBridge gives none
+            setText(statusText_, tempoApi() ? (v ? std::string("paramBridge ") + v + ": ready" : std::string("paramBridge: ready")) : "paramBridge not loaded: tempo not changed", up(uStatus));
         }
         const double bb = barBeats();
         if (bb != shownBar_) { shownBar_ = bb; gridDirty_ = true; }
@@ -645,6 +686,16 @@ private:
             for (int c = 0; c < kCols; ++c) setDisp(up(uGrid0 + c), (float)gridOf(c));
         }
         const double lb = loopBeats();
+        // review C-2 audit (user 2026-12-19): while a finger is on a timeline the skin hides its 450 column strips (line,
+        // mask, grid; T Drag): each touch move made the MPC redraw them (99 % of a core, measured). The marks still follow
+        // the finger; the columns are drawn again on release
+        const bool dragNow = mt_.down || ct_.down;
+        if (dragNow != dragShown_)
+        {
+            dragShown_ = dragNow;
+            setDisp(kTDrag, dragNow ? 1.0f : 0.0f);
+            if (!dragNow && linesPending_) { linesPending_ = false; marksDirty_ = curveDirty_ = true; }
+        }
         if (marksDirty_)
         {
             marksDirty_ = false;
@@ -662,7 +713,7 @@ private:
                 const double x = (double)c / kCols;   // the column's left edge: a jump AT a mark belongs to that mark
                 lit[c] = hasSel && (m.n == 1 ? true : (segA < segB ? (x > segA && x <= segB) : (x > segA || x <= segB)));
             }
-            drawLine(up(uMCol0), up(uMLo0), v, ok, lit);
+            if (dragNow) linesPending_ = true; else drawLine(up(uMCol0), up(uMLo0), v, ok, lit);
             for (int k = 0; k < kMarksMax; ++k) setDisp(up(uMS0 + k), k < m.n ? (float)m.m[k].shape : 1.0f);
             setDisp(up(uMarkN), (float)m.n);
             for (int k = 0; k < kMarksMax; ++k)
@@ -678,6 +729,7 @@ private:
             setText(selText_, has ? unitText(m.m[s - 1].bpm) : "", up(uSelText));
             setText(countText_, has ? "MARK " + std::to_string(s) + " / " + std::to_string(m.n) : "MARKS " + std::to_string(m.n), up(uMarkCount));
         }
+        if (curveDirty_ && dragNow) { curveDirty_ = false; linesPending_ = true; }
         if (curveDirty_)
         {
             curveDirty_ = false;
@@ -692,7 +744,7 @@ private:
             }
             drawLine(up(uCCol0), up(uCLo0), v, ok, lit);
         }
-        if (tick % 5 == 0)   // the playhead: 20 times per second at most (as driftMod)
+        if (tick % 5 == 0 && getInt(kMode) != tde::kOff)   // the playhead: 20 times per second at most; review TD-10: not in OFF
         {
             if (playing_.load(std::memory_order_relaxed))
             {
@@ -756,6 +808,7 @@ private:
             return;
         }
         driftDirty_ = false;
+        if (getInt(kMode) == tde::kOff) { sweepCol_ = -1; return; }   // review TD-10 (user 2026-12-19): no sweep in OFF
         // noise and chaos: drawn as they run (a sweep over 2 s), as driftMod's LFO picture
         const double now = nowSec() * 1000.0, span = 2000.0;
         if (sweepCol_ < 0) { sweepT0_ = now; sweepCol_ = 0; }

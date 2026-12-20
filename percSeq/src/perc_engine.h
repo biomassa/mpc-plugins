@@ -67,6 +67,7 @@ public:
         if (rngState_ == 0) rngState_ = 1;
     }
     // Start again (transport start, jump, sequence switch): the next tick begins a step at once.
+    // review PAR-4 (user 2026-12-19: keep): a sounding hit is cut here; scalaSeq's restart() lets its note ring
     void restart() { rst_ = 1; prevsub_ = 1.0; act_ = 0; qon_ = 0; }
     void seed(uint32_t s) { rngState_ = s ? s : 1; }
 

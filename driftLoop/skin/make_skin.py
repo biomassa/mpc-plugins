@@ -43,7 +43,7 @@ LX, LY, LW = 300, 64, 680                  # list panel
 LIST_ROWS, LPITCH, LROWH = 10, 46, 42
 LROWS_Y = LY + 56
 VOICE_C = [(0xd9, 0xa6, 0x4d), (0x4d, 0xc8, 0xd9), (0xd9, 0x4d, 0xb8), (0x9c, 0xd9, 0x4d)]   # amber, cyan, magenta, lime
-GREY, WHITE = "ffb8b8bc", "ffffffff"
+WHITE = "ffffffff"   # (light grey labels are white: user 2026-12-19)
 FIXED_MID = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0.5 "
              "displayString '' name '' value 0.5")
 GUARD = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
@@ -108,7 +108,7 @@ def list_panel(tag):
     out.append(image(f"lbg{tag}", "ff26262a", f"{LX} {LY} {LW} {LIST_ROWS * LPITCH + 80}", V))
     out.append(xypad(f"lguard{tag}", GUARD, GUARD, "dl_none.png", f"{LX} {LY} {LW} {LIST_ROWS * LPITCH + 80}", V))
     # the folder shown (or a short note: a file that cannot be loaded)
-    out.append(label(f"ltitle{tag}", "Value", prm("List Title"), f"{LX + 16} {LY + 6} {LW - 96} 40", 28, GREY, vis=V))
+    out.append(label(f"ltitle{tag}", "Value", prm("List Title"), f"{LX + 16} {LY + 6} {LW - 96} 40", 28, WHITE, vis=V))
     for r in range(LIST_ROWS):
         y = LROWS_Y + r * LPITCH
         sel = f"IndexedEnabling/1/2/{prm(f'Row Sel {r + 1}')}"
@@ -264,8 +264,8 @@ def play_tab():
     # ---- field
     c.append(image("fbg", "ff242426", f"{FX} {FY} {FW} {FH}"))
     c.append(image("fcentre", "ff2e2e30", f"{FX + FW // 2} {FY} 1 {FH}"))
-    c.append(label("fl", "Name", f"WithName[L]/{prm('Voice')}", f"{FX + 6} {FY + FH - 30} 30 28", 22, GREY))
-    c.append(label("fr", "Name", f"WithName[R]/{prm('Voice')}", f"{FX + FW - 30} {FY + FH - 30} 30 28", 22, GREY))
+    c.append(label("fl", "Name", f"WithName[L]/{prm('Voice')}", f"{FX + 6} {FY + FH - 30} 30 28", 22, WHITE))
+    c.append(label("fr", "Name", f"WithName[R]/{prm('Voice')}", f"{FX + FW - 30} {FY + FH - 30} 30 28", 22, WHITE))
     for v in range(4):
         x, y = prm(f"Field Pan {v + 1}"), prm(f"Field Level {v + 1}")   # with the modulation (the knob values move with MOD)
         c.append(xypad(f"ring{v}", x, y, f"dl_ring{v}.png", f"{FX - 8} {FY - 8} {FW + 16} {FH + 16}", vis=[focus_is(v)]))
@@ -416,7 +416,7 @@ def env_page(kind, fn):
     for k in range(ECOLS):
         c.append(entry(f"ec{t}_{k}", "Image", {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": strip,
                                                "numFrames": 4 * ELEVELS, "handleName": prm(f"{e}C{k}")},
-                       f"{EX + k * ECOLW} {EY} {ECOLW} {EH}"))
+                       f"{EX + k * ECOLW} {EY} {ECOLW} {EH}", [f"IndexedEnabling/0/2/{prm('E Drag')}"]))   # review C-2 audit
     cnt = prm(e + "Points")
     for v in range(4):
         for k in range(EPTS):
@@ -557,7 +557,7 @@ def pictures():
         if on:
             skin_ui.text_png(os.path.join(OUT, f), w, h, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), size)
         else:
-            skin_ui.text_png(os.path.join(OUT, f), w, h, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), size)
+            skin_ui.text_png(os.path.join(OUT, f), w, h, text, (0x3a, 0x3a, 0x3c), (0xff, 0xff, 0xff), size)
     for text, _, _, _, _ in RESETS:   # PLAY header reset buttons
         tag = text.replace(" ", "")
         skin_ui.text_png(os.path.join(OUT, f"dl_rst{tag}_off.png"), RST_W, 40, text, (0x3a, 0x3a, 0x3c), (0xb4, 0xb2, 0xa9), 24)
@@ -565,9 +565,9 @@ def pictures():
             skin_ui.text_png(os.path.join(OUT, f"dl_rst{tag}_on{v}.png"), RST_W, 40, text, VOICE_C[v], (0x1e, 0x1d, 0x1e), 24)
     for text in ("RESO", "LEARN"):   # resonator on/off
         skin_ui.text_png(os.path.join(OUT, f"dl_on_{text}.png"), 100, 32, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
-        skin_ui.text_png(os.path.join(OUT, f"dl_off_{text}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+        skin_ui.text_png(os.path.join(OUT, f"dl_off_{text}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0xff, 0xff, 0xff), 22)
     skin_ui.text_png(os.path.join(OUT, "dl_rout_stereo.png"), 100, 32, "STEREO", (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
-    skin_ui.text_png(os.path.join(OUT, "dl_rout_mono.png"), 100, 32, "MONO", (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_rout_mono.png"), 100, 32, "MONO", (0x3a, 0x3a, 0x3c), (0xff, 0xff, 0xff), 22)
     for v in range(4):   # small V1-V4 on FX 1
         skin_ui.text_png(os.path.join(OUT, f"dl_vbs{v}_on.png"), 56, 32, f"V{v + 1}", VOICE_C[v], (0x1e, 0x1d, 0x1e), 24)
         skin_ui.text_png(os.path.join(OUT, f"dl_vbs{v}_off.png"), 56, 32, f"V{v + 1}", (0x3a, 0x3a, 0x3c), VOICE_C[v], 24)
@@ -575,13 +575,14 @@ def pictures():
     skin_ui.text_png(os.path.join(OUT, "dl_msclr.png"), 100, 32, "CLEAR", (0x3a, 0x3a, 0x3c), (0xe4, 0xe4, 0xe6), 22)
     skin_ui.text_png(os.path.join(OUT, "dl_msdel.png"), 100, 32, "DELETE", (0x3a, 0x3a, 0x3c), (0xe4, 0xe4, 0xe6), 22)
     skin_ui.text_png(os.path.join(OUT, "dl_msedit_on.png"), 90, 32, "EDIT", (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
-    skin_ui.text_png(os.path.join(OUT, "dl_msedit_off.png"), 90, 32, "EDIT", (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_msedit_off.png"), 90, 32, "EDIT", (0x3a, 0x3a, 0x3c), (0xff, 0xff, 0xff), 22)
     for n, w in enumerate(SNAPS):
         skin_ui.text_png(os.path.join(OUT, f"dl_mssnap{n}.png"), 98, 32, f"SNAP {w}", (0x3a, 0x3a, 0x3c), (0xe4, 0xe4, 0xe6), 20)
-    for k in (1, 2):   # the line in the focused voice's colour (user 2026-12-13)
-        mseg_skin.pictures(OUT, f"ms{k}e", VOICE_C[0], h=MS_H, colours=VOICE_C)
+    # the line in the focused voice's colour (user 2026-12-13); one set for both editors (review DL-19: they were
+    # identical files, each decoded on its own by the MPC)
+    mseg_skin.pictures(OUT, "ms1e", VOICE_C[0], h=MS_H, colours=VOICE_C)
     # MSEG header buttons, 40 px tall (user 2026-12-13): the same words and colours as the 32 px ones
-    hb, on_c, off_c, dark, grey, light = MS_HDR_H, (0xd9, 0xa6, 0x4d), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0x8a, 0x88, 0x85), (0xe4, 0xe4, 0xe6)
+    hb, on_c, off_c, dark, grey, light = MS_HDR_H, (0xd9, 0xa6, 0x4d), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0xff, 0xff, 0xff), (0xe4, 0xe4, 0xe6)
     for k in (1, 2):
         skin_ui.text_png(os.path.join(OUT, f"dl_m40_on_MSEG{k}.png"), 100, hb, f"MSEG {k}", on_c, dark, 22)
         skin_ui.text_png(os.path.join(OUT, f"dl_m40_off_MSEG{k}.png"), 100, hb, f"MSEG {k}", off_c, grey, 22)
@@ -605,7 +606,7 @@ def pictures():
         for text, _, _, _ in page:
             t = text.replace(" ", "")
             skin_ui.text_png(os.path.join(OUT, f"dl_on_{t}.png"), 100, 32, text, (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
-            skin_ui.text_png(os.path.join(OUT, f"dl_off_{t}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+            skin_ui.text_png(os.path.join(OUT, f"dl_off_{t}.png"), 100, 32, text, (0x3a, 0x3a, 0x3c), (0xff, 0xff, 0xff), 22)
     # LFO picture columns: frame = (Unipolar x 4 + voice colour) x levels + level; Bipolar: a bar from the centre line to
     # the level, Unipolar: from the bottom
     strip = Image.new("RGBA", (4, LPH * 8 * LLEVELS), (0, 0, 0, 0))
@@ -621,7 +622,7 @@ def pictures():
     strip.save(os.path.join(OUT, "dl_lfo.png"))
     # Polarity button: BIPOLAR (the default) amber, UNIPOLAR grey, as the resonator's STEREO / MONO button
     skin_ui.text_png(os.path.join(OUT, "dl_pol_bi.png"), 130, 32, "BIPOLAR", (0xd9, 0xa6, 0x4d), (0x1e, 0x1d, 0x1e), 22)
-    skin_ui.text_png(os.path.join(OUT, "dl_pol_uni.png"), 130, 32, "UNIPOLAR", (0x3a, 0x3a, 0x3c), (0x8a, 0x88, 0x85), 22)
+    skin_ui.text_png(os.path.join(OUT, "dl_pol_uni.png"), 130, 32, "UNIPOLAR", (0x3a, 0x3a, 0x3c), (0xff, 0xff, 0xff), 22)
     for k in range(1, 5):   # MOD ENV pages: an empty Amount slot's name line
         skin_ui.text_png(os.path.join(OUT, f"dl_dest{k}_none.png"), 156, 36, f"DEST {k} -", None, (0xff, 0xff, 0xff), 26)
     for k, t in enumerate(("LOOP", "FREE")):
@@ -838,7 +839,7 @@ def mod_env_canvas(k):
     for j in range(ECOLS):   # frames: Unipolar (filled from the bottom), then Bipolar (filled from the centre)
         c.append(entry(f"ec{t}_{j}", "Image", {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": "dl_envqb.png",
                                                "numFrames": 8 * ELEVELS, "handleName": prm(f"{e}C{j}")},
-                       f"{QX + j * ECOLW} {QY} {ECOLW} {QH}"))
+                       f"{QX + j * ECOLW} {QY} {ECOLW} {QH}", [f"IndexedEnabling/0/2/{prm('E Drag')}"]))   # review C-2 audit
     cnt = prm(e + "Points")
     for v in range(4):
         for q in range(EPTS):
@@ -1035,7 +1036,7 @@ def mseg_page(head, t, k, edit_tab, lists):
         extra.append(button(f"mssnap{k}{n}", prm("Snap MS"), f"dl_m40_snap{n}.png", f"dl_m40_snap{n}.png", (n + 1) % len(SNAPS),
                             len(SNAPS), f"{x1 + 560} 1 98 {hb}", [f"IndexedEnabling/{n}/{len(SNAPS)}/{prm('Snap MS')}"]))
     extra += run_button(f"ms{k}", f"MS{k}", MS_HDR_H, f"MS{k} Mode")
-    extra += mseg_skin.editor(f"ms{k}e", P, bip_handle=prm(f"MS{k} Polarity"), bip_step=0, y=MS_Y, h=MS_H, colours=4)
+    extra += mseg_skin.editor(f"ms{k}e", P, bip_handle=prm(f"MS{k} Polarity"), bip_step=0, y=MS_Y, h=MS_H, colours=4, pics="ms1e")
     extra += lists.pad_list(f"msshape{k}", P["Ms Shape"], ["JUMP", "LIN", "EXP", "LOG"], 9, title="SHAPE", visible_when=[on])
     extra += [label(f"msprobe{k}", "Value", prm(f"Ms Probe {k}"), "1240 616 30 12", 12, "00000000")]
     extra += list_panel(f"ms{k}")   # the DEST list (a tap on a DEST line opens it), as on the MOD ENV pages
@@ -1066,7 +1067,7 @@ def bits_page(t):
 
 
 def bits_pictures():
-    amber, blue, grey, dark, dim, light = (0xd9, 0xa6, 0x4d), (0x4D, 0xB6, 0xD9), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0x8a, 0x88, 0x85), (0xe4, 0xe4, 0xe6)
+    amber, blue, grey, dark, dim, light = (0xd9, 0xa6, 0x4d), (0x4D, 0xB6, 0xD9), (0x3a, 0x3a, 0x3c), (0x1e, 0x1d, 0x1e), (0xff, 0xff, 0xff), (0xe4, 0xe4, 0xe6)
     for nm, word in (("copy", "COPY"), ("paste", "PASTE"), ("clear", "CLEAR")):
         skin_ui.text_png(os.path.join(OUT, f"dl_bit{nm}_on.png"), 120, 40, word, amber, dark, 24)
         skin_ui.text_png(os.path.join(OUT, f"dl_bit{nm}_off.png"), 120, 40, word, grey, dim, 24)
@@ -1325,3 +1326,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    skin_ui.touch_pass(OUT)   # 48 px touch areas (user 2026-12-19, review DM-9 / GT-19)

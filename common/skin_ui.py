@@ -37,15 +37,15 @@ QFRAME_TOP = 36                          # 2026-11-24: a Q-Link frame starts thi
                                          # so the MPC's Q badge (about 45 x 34 px) sits above the name
 # SEQ page Q-Link panel (2026-11-22, user): names 24 px light grey, values 34 px white, bank titles light grey
 SEQ_NAME_PX, SEQ_VALUE_PX, SEQ_LEGEND_C = 24, 34, "ffe8e6df"
-FONT_PATHS = ["/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/HelveticaNeue.ttc",
-              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+# text in pictures: Titillium Web (SIL OFL 1.1, common/fonts with its OFL.txt; user 2026-12-19), the MPC's label font,
+# the same on every build machine (was the machine's Helvetica or DejaVu)
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+FONT_REGULAR = os.path.join(FONT_DIR, "TitilliumWeb-Regular.ttf")
+FONT_BOLD = os.path.join(FONT_DIR, "TitilliumWeb-Bold.ttf")
 
 
-def _font(size):
-    for p in FONT_PATHS:
-        if os.path.exists(p):
-            return ImageFont.truetype(p, size)
-    return ImageFont.load_default()
+def _font(size, bold=False):
+    return ImageFont.truetype(FONT_BOLD if bold else FONT_REGULAR, size)
 
 
 def text_png(path, w, h, text, bg, fg, size=22, border=None):
@@ -105,7 +105,7 @@ def _header(prefix, pidx, k, value=True, title=None):
     x, y = slot_xy(k)
     nh = f"WithName[{title}]/Parameter {pidx}" if title else f"Parameter {pidx}"
     # 1.2 sizes: name 34, value 38, each in a full-width box (name left, value right), so nothing is clipped
-    out = [_label(f"{prefix}_name", nh, "Name", f"{x + 15} {y + HEAD_Y} 248 {HEAD_H}", NAME_PX, "ffb8b8bc",
+    out = [_label(f"{prefix}_name", nh, "Name", f"{x + 15} {y + HEAD_Y} 248 {HEAD_H}", NAME_PX, "ffffffff",
                   "left verticallyCentred")]
     if value:
         out.append(_label(f"{prefix}_value", f"Parameter {pidx}", "Value", f"{x + 15} {y + HEAD_Y} 248 {HEAD_H}", VALUE_PX,
@@ -217,7 +217,7 @@ class Lists:
         bg = self._img(f"panel_{pw}x{ph}", pw, ph, "", PANEL_C, (0, 0, 0), border=(0x6a, 0x6a, 0x6c))
         out = [_button(f"{prefix}_panel", f"Parameter {self.lo}", bg, bg, list_id, self.n, f"{px} {py} {pw} {ph}"),
                _label(f"{prefix}_title", f"WithName[{title}]/Parameter {pidx}", "Name", f"{px + 16} {py + 6} {pw - 80} 44", TITLE_PX,
-                      "ffb4b2a9", "left verticallyCentred")]
+                      "ffffffff", "left verticallyCentred")]
         x_img = self._img("close", 44, 44, "X", OFF_C, (0xe4, 0xe4, 0xe6), 24)
         out.append(_button(f"{prefix}_x", f"Parameter {self.lo}", x_img, x_img, 0, self.n, f"{px + pw - 52} {py + 6} 44 44"))
         for i, c in enumerate(choices):
@@ -419,7 +419,7 @@ def xypad(name, xh, yh, img, rect, visible_when=None):
 
 
 def finger_list(tag, header, rows_p, sel_p, tx_p, bar_p, x, y_head, y0, w, rows, none_img, bar_imgs, vis=None,
-                head_px=24, head_colour="ffb8b8bc"):
+                head_px=24, head_colour="ffffffff"):
     """A finger-scrolled list (first built for percSeq's ASSIGN page; logic in common/finger_list.h).
     rows_p / sel_p: parameter index of row 0's text / picked flag (consecutive); tx_p: touch X (Y = tx_p + 1);
     bar_p: position bar piece 0 X (then Y, then piece 1 X ...). Rows are 52 px at a 56 px pitch, 34 px text; the
@@ -462,3 +462,116 @@ def bar_pictures(out_dir, tag):
         Image.new("RGBA", (6, 1 << k), (0x8a, 0x88, 0x85, 255)).save(os.path.join(out_dir, n))   # as percSeq
         bars.append(n)
     return none, bars
+
+
+# ---- 48 px touch areas (user 2026-12-19, review DM-9 / GT-19: the SDK's minimum touch size) -------------------------
+TOUCH_MIN = 48
+TOUCH_NONE = "touch_none.png"
+
+
+def touch_none_picture(out_dir):
+    """The transparent picture of the touch areas (write it once per skin)."""
+    from PIL import Image
+    Image.new("RGBA", (2, 2), (0, 0, 0, 0)).save(os.path.join(out_dir, TOUCH_NONE))
+
+
+def _rect(c):
+    b = c.get("bounds", {})
+    if b.get("boundsType") != "Absolute":
+        return None
+    try:
+        x, y, w, h = (int(float(v)) for v in str(b.get("bounds", "")).split())
+    except ValueError:
+        return None
+    return x, y, w, h
+
+
+def touch_areas(components, minpx=TOUCH_MIN, qlinks=(), with_src=False):
+    """Adds an invisible button of at least minpx x minpx over each visible picture button that is smaller (same
+    parameter, button id and visibility; the picture and its size stay). An area grows evenly on each short side but
+    stops halfway to a separate button, so two areas never overlap. Returns the new entries; with_src: (button, entry)
+    pairs. 2026-12-20: put each entry right after its button (touch_pass), not last: an entry on top of everything took
+    touches through a panel that covers its button (percSeq / scalaSeq LOCK ASSIGN under the ASSIGN panel)."""
+    btns = [(c, _rect(c)) for c in components if c.get("componentData", {}).get("type") == "Button" and _rect(c)]
+    def apart(a, b):   # no overlap at all
+        return a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]
+    out = []
+    for c, r in btns:
+        d = c["componentData"]["data"]
+        if d.get("onImage") == TOUCH_NONE or (r[2] >= minpx and r[3] >= minpx):
+            continue
+        x, y, w, h = r
+        others = [o for _, o in btns if o is not r and apart(o, r)]
+        def grow(need, lo_room, hi_room):
+            g = max(0, need)
+            a = min(g // 2 + g % 2, lo_room); b = min(g // 2, hi_room)
+            return a, b
+        # room on each side: half the gap to the nearest separate button that faces this one
+        up = down = left = right = 10 ** 6
+        for ox, oy, ow, oh in others:
+            if ox < x + w and x < ox + ow:   # same columns: above / below
+                if oy + oh <= y: up = min(up, (y - (oy + oh)) // 2)
+                if oy >= y + h: down = min(down, (oy - (y + h)) // 2)
+            if oy < y + h and y < oy + oh:   # same rows: left / right
+                if ox + ow <= x: left = min(left, (x - (ox + ow)) // 2)
+                if ox >= x + w: right = min(right, (ox - (x + w)) // 2)
+        # the Q-Link rectangles (the SDK checks that no control crosses their edges): an area stays inside the rectangle
+        # its button is in, and out of the rectangles its button is not in
+        up, left = min(up, y), min(left, x)   # the page: 1280 x 628
+        down, right = min(down, max(0, 628 - (y + h))), min(right, max(0, 1280 - (x + w)))
+        crosses = False
+        for q in qlinks:
+            try:
+                qx, qy, qw, qh = (int(float(v)) for v in str(q).split())
+            except ValueError:
+                continue
+            inside = qx <= x and qy <= y and x + w <= qx + qw and y + h <= qy + qh
+            if not inside and not apart((qx, qy, qw, qh), r):
+                crosses = True   # the button itself already crosses the rectangle's edge: no area
+            if inside:
+                up = min(up, y - qy); down = min(down, qy + qh - (y + h)); left = min(left, x - qx); right = min(right, qx + qw - (x + w))
+            elif apart((qx, qy, qw, qh), r):
+                if qx < x + w and x < qx + qw:
+                    if qy + qh <= y: up = min(up, y - (qy + qh))
+                    if qy >= y + h: down = min(down, qy - (y + h))
+                if qy < y + h and y < qy + qh:
+                    if qx + qw <= x: left = min(left, x - (qx + qw))
+                    if qx >= x + w: right = min(right, qx - (x + w))
+        if crosses:
+            continue
+        t, bt = grow(minpx - h, up, down)
+        l, rt = grow(minpx - w, left, right)
+        if t + bt + l + rt == 0:
+            continue   # no room to grow: no copy
+        e = _entry(c["componentData"]["name"] + "_t", "Button",
+                   {**d, "onImage": TOUCH_NONE, "offImage": TOUCH_NONE},
+                   f"{x - l} {y - t} {w + l + rt} {h + t + bt}",
+                   c["bounds"].get("additionalInvalidatingHandles"))
+        out.append((c, e) if with_src else e)
+    return out
+
+
+def touch_pass(out_dir):
+    """Adds the 48 px touch areas (touch_areas) to every tab of out_dir/TUI.json, after the old ones are removed, and
+    writes their transparent picture. Run after the skin is written."""
+    p = os.path.join(out_dir, "TUI.json")
+    head, tabs, tail = split_tabs(open(p).read())
+    added = 0
+    for t in tabs:
+        cd = t.get("componentDefinition", {})
+        comps = [c for c in cd.get("componentsData", [])
+                 if not (c.get("componentData", {}).get("type") == "Button"
+                         and c["componentData"].get("data", {}).get("onImage") == TOUCH_NONE)]
+        new = touch_areas(comps, qlinks=t.get("qlinkBoundsData") or [], with_src=True)
+        after = {id(c): e for c, e in new}
+        merged = []
+        for c in comps:   # each touch area right after its button: the same layer (2026-12-20)
+            merged.append(c)
+            if id(c) in after:
+                merged.append(after[id(c)])
+        cd["componentsData"] = merged
+        added += len(new)
+    with open(p, "w") as f:
+        f.write(head + json.dumps(tabs, indent=1) + tail)
+    touch_none_picture(out_dir)
+    print(f"touch areas: {added} (48 px)")

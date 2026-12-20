@@ -30,7 +30,7 @@
         std::lock_guard<std::mutex> l(slotM_);
         const Slot& s = slots_[(size_t)row];
         if (!s.t.on()) return false;
-        l1 = s.line1; l2 = s.line2;
+        l1 = line1Of(s); l2 = s.line2;   // review PB-15
         return true;
     }
     const char* mxSrcName(int v) { return srcName(v); }
@@ -182,7 +182,7 @@
         if (!s.t.on() || !pb_) return;
         const int keepTrack = brTrack_, keepRow = asRow_;
         const float keepTgt = getNormalised(up(uAsTarget)), keepLay = getNormalised(kAsLayer);
-        brTrack_ = s.t.track;
+        brTrack_ = keys_.trackOf(s.t.track) ? keys_.trackOf(s.t.track) : brTrack_;   // review PB-15
         echo(up(uAsTarget), (float)knobOfInst(s.t.inst));
         echo(kAsLayer, (float)layerStepOf(s.t));
         std::vector<PrEntry> e;
@@ -231,7 +231,7 @@
                 if (e < n)
                 {
                     const Slot& s = sl[(size_t)rlRows_[p][e]];
-                    row = "MOD " + std::to_string(rlRows_[p][e] + 1) + "   " + (s.t.on() ? s.line1 + " " + s.line2 : std::string("None"));
+                    row = "MOD " + std::to_string(rlRows_[p][e] + 1) + "   " + (s.t.on() ? line1Of(s) + " " + s.line2 : std::string("None"));
                     amt = std::to_string((int)std::lround(s.c.amt * 100.0f));
                 }
                 setText(texts[p][r], fit(row, 58), up(t0[p] + r));

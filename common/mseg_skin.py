@@ -36,22 +36,26 @@ def _strip(nm, img, frames, handle, rect, vis=None):
                                 "handleName": handle}, rect, vis)
 
 
-def editor(tag, P, bip_handle=None, vis=None, bip_step=1, y=Y, h=H, colours=1):
+def editor(tag, P, bip_handle=None, vis=None, bip_step=1, y=Y, h=H, colours=1, pics=None):
     """The editor's components. tag: a short unique prefix (also the picture names); P: parameter name -> index;
     bip_handle: a 2-step handle whose step bip_step is BIPOLAR (the centre line), or None; vis: extra visibility
     conditions; y, h: the editor area's top and height (h as the plugin's mseg::Editor); colours: line colours (as the
     plugin's mseg::Editor and pictures())."""
     Y, H = y, h
     v = list(vis or [])
+    pt = pics or tag   # review DL-19: the picture prefix (two editors with the same pictures share one set)
 
     def prm(name):
         return f"Parameter {P[name]}"
 
     c = [_image(f"{tag}bg", "ff141414", f"{X} {Y} {W} {H}", v or None)]
+    # review C-2 (user 2026-12-19): the columns hide while a finger is on the editor (Ms Drag): while a touch pad changes,
+    # the MPC redraws the visible film strips inside its bounds (measured: ~90 % of a core for these 300)
+    cv = v + [f"IndexedEnabling/0/2/{prm('Ms Drag')}"]
     for col in range(COLS):
         r = f"{X + col * COLW} {Y} {COLW} {H}"
-        c.append(_strip(f"{tag}c{col}", f"{tag}_hi.png", (colours + 1) * (LEVELS + 1), f"Parameter {P['MH 0'] + col}", r, v or None))
-        c.append(_strip(f"{tag}l{col}", f"{tag}_lo.png", LEVELS + 1, f"Parameter {P['MLo 0'] + col}", r, v or None))
+        c.append(_strip(f"{tag}c{col}", f"{pt}_hi.png", (colours + 1) * (LEVELS + 1), f"Parameter {P['MH 0'] + col}", r, cv))
+        c.append(_strip(f"{tag}l{col}", f"{pt}_lo.png", LEVELS + 1, f"Parameter {P['MLo 0'] + col}", r, cv))
     # the grid over the line (as tempoDrift): value quarters, the BIPOLAR centre, 1/16 of the pass (quarters brighter)
     for g in (1, 2, 3):
         c.append(_image(f"{tag}hg{g}", "ff2a2a2c", f"{X} {Y + H * g // 4} {W} 1", v or None))
@@ -63,17 +67,17 @@ def editor(tag, P, bip_handle=None, vis=None, bip_step=1, y=Y, h=H, colours=1):
     cnt = prm("Ms Count")
     for k in range(MAXM):   # the dot shows the mark's SHAPE: one marker per shape, shown by MsS k
         for sh in range(4):
-            c.append(xypad(f"{tag}mk{k}_{sh}", f"Parameter {P['MsX 0'] + k}", f"Parameter {P['MsY 0'] + k}", f"{tag}_mk{sh}.png",
+            c.append(xypad(f"{tag}mk{k}_{sh}", f"Parameter {P['MsX 0'] + k}", f"Parameter {P['MsY 0'] + k}", f"{pt}_mk{sh}.png",
                            f"{X - HANDLE // 2} {Y - HANDLE // 2} {W + HANDLE} {H + HANDLE}",
                            v + [f"RangedEnabling/{k + 1}/{MAXM}/{MAXM + 1}/{cnt}",
                                 f"IndexedEnabling/{sh}/4/Parameter {P['MsS 0'] + k}"]))
-    c.append(xypad(f"{tag}sel", prm("Ms Sel X"), prm("Ms Sel Y"), f"{tag}_sel.png",
+    c.append(xypad(f"{tag}sel", prm("Ms Sel X"), prm("Ms Sel Y"), f"{pt}_sel.png",
                    f"{X - SELH // 2} {Y - SELH // 2} {W + SELH} {H + SELH}", v + [f"NonZero/{prm('Ms Sel')}"]))
     c.append(_image(f"{tag}phbg", "ff2e2d33", f"{X} {Y + H + 4} {W} 10", v or None))
-    c.append(xypad(f"{tag}head", prm("Ms Head"), FIXED_Y, f"{tag}_head.png", f"{X - 2} {Y + H + 4} {W + 4} 10", v or None))
-    c.append(xypad(f"{tag}guard", GUARD, GUARD, f"{tag}_none.png", f"0 {Y - 12} 1280 {H + 24}", v or None))
+    c.append(xypad(f"{tag}head", prm("Ms Head"), FIXED_Y, f"{pt}_head.png", f"{X - 2} {Y + H + 4} {W + 4} 10", v or None))
+    c.append(xypad(f"{tag}guard", GUARD, GUARD, f"{pt}_none.png", f"0 {Y - 12} 1280 {H + 24}", v or None))
     c.append(xypad(f"{tag}touch", f"ResetOnGestureEnd/{prm('Ms Touch X')}", f"ResetOnGestureEnd/{prm('Ms Touch Y')}",
-                   f"{tag}_none.png", f"{X - PADM} {Y - PADM} {W + 2 * PADM} {H + 2 * PADM}", v or None))
+                   f"{pt}_none.png", f"{X - PADM} {Y - PADM} {W + 2 * PADM} {H + 2 * PADM}", v or None))
     return c
 
 

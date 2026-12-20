@@ -97,6 +97,10 @@ public:
     }
 
     bool delayRunning() const { return running_; }
+    // review DL-14: nothing to compute (no effect tail, no delay, no Beads tail, no line clearing): the caller may skip
+    // process() for a voice that makes no sound; idleBlock keeps the master ramp where process() would have left it
+    bool idle() const { return !live_ && !running_ && !beads_.busy() && clearPos_ >= len_; }
+    void idleBlock(float master) { rMaster_.begin(master, 1); rMaster_.end(); }
     bool beadsBusy() const { return beads_.busy(); }
 
     // srcL/srcR: the voice before the effects (pad gain and envelope applied); gL/gR: level x pan per frame.
@@ -125,7 +129,8 @@ public:
         if (active) { live_ = anyOn; fade_ = 1.0f; }
         const bool fxRun = anyOn && (active || (live_ && fade_ > 0.0f));
         const bool dlyWanted = s.on[kDly] || ramp_[kDly] > 0.0f;
-        if (dlyWanted && clearPos_ >= len_ && !running_) { running_ = true; quiet_ = 0; tSm_ = s.dTime; }
+        // review DL-15: the delay starts only with sound to delay (a delay left On on a silent voice computed silence)
+        if (dlyWanted && active && clearPos_ >= len_ && !running_) { running_ = true; quiet_ = 0; tSm_ = s.dTime; }
         const bool dlyRun = running_ && clearPos_ >= len_;
         // Beads (after AM, before level / pan): block based, so the frame loop splits around it while it is needed
         const bool beadsCall = beads_.busy() || (s.bs.on && active);
@@ -211,8 +216,13 @@ public:
             if (fxRun)
             {
                 // filter coefficients every 16 frames (smoothed cutoff and damping)
-                if ((ctl_++ & 15) == 0)
+                // review DL-22: only while the filter sounds (tan + exp); off, the smoothed values sit at their targets, and
+                // the first frame on computes them at once
+                const bool fltOn = s.on[kFilt] || ramp_[kFilt] > 0.0f;
+                if (!fltOn) { cut_ = cutT; kSm_ = kT; coefOk_ = false; }
+                else if ((ctl_++ & 15) == 0 || !coefOk_)
                 {
+                    coefOk_ = true;
                     cut_ += (cutT - cut_) * sm16;
                     kSm_ += (kT - kSm_) * sm16;
                     const float g = std::tan(kPi * std::exp(cut_) / fsr);
@@ -352,7 +362,8 @@ public:
             dirty_ = true;
             // stop when Off, faded and the whole line is below -90 dB; the rest is cleared over the next blocks
             quiet_ = peakW < 3e-5f ? quiet_ + n : 0;
-            if (!s.on[kDly] && ramp_[kDly] <= 0.0f && quiet_ >= len_) { running_ = false; clearPos_ = 0; dirty_ = false; }
+            // stop when Off and faded, or when the voice is silent (review DL-15), once the line is quiet
+            if (((!s.on[kDly] && ramp_[kDly] <= 0.0f) || !active) && quiet_ >= len_) { running_ = false; clearPos_ = 0; dirty_ = false; }
         }
     }
 
@@ -414,6 +425,7 @@ private:
     uint32_t ctl_ = 0, rng_ = 0x2545F491u;
     // filter
     float ic1_[2] = {}, ic2_[2] = {}, cut_ = 0.0f, kSm_ = 2.0f, a1_ = 1.0f, a2_ = 0.0f, a3_ = 0.0f;
+    bool coefOk_ = false;   // review DL-22: a1_..a3_ belong to the current cut_ / kSm_
     // dirt
     float tlp_[2] = {}, hold_[2] = {}, amRnd_ = 0.5f;
     double srrPh_ = 1.0, jit_ = 1.0, amPh_ = 0.0;

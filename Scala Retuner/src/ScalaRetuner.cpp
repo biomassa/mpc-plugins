@@ -9,7 +9,7 @@
 // Signal flow
 //   MIDI in (this track) -> per-key lookup in a 128-entry RetuneTable (note + bend)
 //     -> channel allocator (one note per channel, rotating over First Ch .. First Ch+Voices-1)
-//     -> lock-free queue -> worker thread -> ALSA sequencer port -> target tracks
+//     -> lock-free queue -> MIDI thread -> ALSA sequencer port -> target tracks
 //   The audio outputs stay silent.
 //
 // CPU (the MPC is a slow ARM device)
@@ -17,8 +17,9 @@
 //     Per note it does one table lookup and pushes 2 small messages into a ring buffer.
 //   * All maths (log2/pow, Scala parsing, file reading) runs on the worker thread when a
 //     parameter changes, into one of three tables; the audio thread just switches pointer.
-//   * The worker sleeps on a semaphore and wakes only when there are events or changes:
-//     zero CPU while idle. ALSA system calls never run on the audio thread.
+//   * The MIDI thread sends the queued messages; the worker reads files and writes the display. Both sleep on a
+//     semaphore and wake only when there is work (review SR-6: the roll scrolls only while it shows notes).
+//     ALSA system calls never run on the audio thread.
 //
 // Parameters (ids are permanent; append new ones at the end)
 //   0 Velocity  1..200 %  scales outgoing velocity (parameter 0 is nudged by the host: harmless)
@@ -34,8 +35,8 @@
 //  10 In Bend   your bend wheel's range in scale steps: fully up = the pitch of the key that many
 //               steps above; 0 = ignore the wheel
 //  11..         display parameters for the ROLL page (1.2), written by the worker thread:
-//               Grid X, Grid 1..31 (scale degree lines), Trace 1..8 (pitch class of the note on
-//               output channel First Ch + n, 0 = silent), Last Deg, Last Oct, Last Cents.
+//               Grid X, Grid 1..31 (scale degree lines), Trace 1..8 (unused since review SR-5: stay 0),
+//               Last Deg, Last Oct, Last Cents.
 //               The plugin overwrites them; setting them by hand has no effect.
 //  54..69       Col X 1..16: x position of each roll column (constant)
 //  70..197      roll cells, column c (1 = oldest) x voice v: y position of the marker
@@ -47,6 +48,8 @@
 #include "mpc_plugin.h"
 #include "../../common/scala.h"
 #include "../../common/alsa_out.h"
+#include "../../common/rt_util.h"
+#include "../../common/instance_slot.h"
 #include "../../common/scale_files.h"   // the shared tuning folder /storage/Scales (1.3.0)
 #include "../../common/finger_list.h"   // the SCALE / MAPPING lists (1.3.0)
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
@@ -118,71 +121,9 @@ constexpr float kTraceFloor = 0.05f;   // trace value = floor + (1 - floor) * pi
 const char* kBuiltin12 = "! built-in\n12-EDO\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n";
 
 
-// Wakes the worker. sem_post is safe to call from the audio thread; macOS (host_sim only)
-// polls instead.
-class Wakeup
-{
-public:
-#if defined(__linux__)
-    Wakeup() { sem_init(&sem_, 0, 0); }
-    ~Wakeup() { sem_destroy(&sem_); }
-    void post() { sem_post(&sem_); }
-    void wait() { while (sem_wait(&sem_) != 0) {} }
-    void waitMs(int ms)
-    {
-        timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        ts.tv_nsec += (long)ms * 1000000L;
-        if (ts.tv_nsec >= 1000000000L) { ts.tv_sec += 1; ts.tv_nsec -= 1000000000L; }
-        sem_timedwait(&sem_, &ts);
-    }
-private:
-    sem_t sem_;
-#else
-    void post() { flag_.store(true); }
-    void wait()
-    {
-        std::unique_lock<std::mutex> l(m_);
-        cv_.wait_for(l, std::chrono::milliseconds(2), [this] { return flag_.load(); });
-        flag_.store(false);
-    }
-    void waitMs(int) { wait(); }
-private:
-    std::mutex m_;
-    std::condition_variable cv_;
-    std::atomic<bool> flag_{false};
-#endif
-};
+// review SR-3 / SR-10: rt::MsgRing (4096 entries) and rt::Wakeup (monotonic waits of any length) from common/rt_util.h
 
-// Single-producer (audio thread) / single-consumer (worker) queue of 3-byte MIDI messages.
-class MsgRing
-{
-public:
-    bool push(uint8_t a, uint8_t b, uint8_t c)
-    {
-        const uint32_t h = head_.load(std::memory_order_relaxed);
-        if (h - tail_.load(std::memory_order_acquire) >= kSize) return false;   // full: drop
-        uint8_t* m = buf_[h & (kSize - 1)];
-        m[0] = a; m[1] = b; m[2] = c;
-        head_.store(h + 1, std::memory_order_release);
-        return true;
-    }
-    bool pop(uint8_t out[3])
-    {
-        const uint32_t t = tail_.load(std::memory_order_relaxed);
-        if (t == head_.load(std::memory_order_acquire)) return false;
-        const uint8_t* m = buf_[t & (kSize - 1)];
-        out[0] = m[0]; out[1] = m[1]; out[2] = m[2];
-        tail_.store(t + 1, std::memory_order_release);
-        return true;
-    }
-private:
-    static constexpr uint32_t kSize = 2048;   // power of two
-    uint8_t buf_[kSize][3];
-    std::atomic<uint32_t> head_{0}, tail_{0};
-};
-
-std::atomic<int> g_instances{0};
+std::atomic<uint64_t> g_instances{0};   // review SR-4 (user 2026-12-19): the numbers in use (common/instance_slot.h)
 
 } // namespace
 
@@ -254,9 +195,10 @@ public:
         for (int& k : keyChan_) k = -1;
         for (auto& h : hitKey_) h.store(-1);
         rebuild();   // table ready before the first block
-        const int n = g_instances.fetch_add(1);
+        const int n = slot_.take(g_instances);   // review SR-4: the lowest free number (a reload keeps its port name)
         if (n == 0) std::snprintf(clientName_, sizeof clientName_, "Scala Retuner");
         else        std::snprintf(clientName_, sizeof clientName_, "Scala Retuner %d", n + 1);
+        midi_ = std::thread([this] { midiLoop(); });   // review SR-7
         worker_ = std::thread([this] { workerLoop(); });
     }
 
@@ -264,17 +206,21 @@ public:
     {
         quit_.store(true);
         wake_.post();
+        wakeMidi_.post();
         if (worker_.joinable()) worker_.join();
+        if (midi_.joinable()) midi_.join();
     }
 
     void prepare(double, int) override {}
 
-    // Audio thread, after resume or a state load: release whatever we were holding.
-    void reset() override
+    // After resume or a state load. Review SR-14: the framework calls this also from effMainsChanged (UI thread, maybe
+    // during process()), so the work is done by process() at its next block (the ring has one producer).
+    void reset() override { resetReq_.store(true, std::memory_order_release); }
+    void doReset()
     {
         for (int c = 0; c < 16; ++c)
         {
-            if (chans_[c].key >= 0) ring_.push((uint8_t)(0x80 | c), (uint8_t)chans_[c].note, 0);
+            if (chans_[c].key >= 0) out((uint8_t)(0x80 | c), (uint8_t)chans_[c].note, 0);
             chans_[c] = Chan();
         }
         for (int& k : keyChan_) k = -1;
@@ -284,12 +230,36 @@ public:
         dispWheel_.store(0.0f);
         displayDirty_.store(true);
         wake_.post();
+        wakeMidi_.post();
+    }
+    // review SR-3: a full ring drops a message: then All Notes Off (CC 123) goes to every channel that sounded, and
+    // the held notes are forgotten (their note-offs could be among the lost)
+    void out(uint8_t a, uint8_t b, uint8_t c) { if (!ring_.push(a, b, c)) overflow_ = true; }
+    void overflowPass()
+    {
+        if (!overflow_) return;
+        for (int c = 0; c < 16; ++c)
+            if (chans_[c].lastKey >= 0 && !ring_.push((uint8_t)(0xB0 | c), 123, 0)) return;   // no room yet: next block
+        overflow_ = false;
+        ++drops_;
+        for (int c = 0; c < 16; ++c)
+        {
+            if (chans_[c].key >= 0) dispOn_[c].store(false, std::memory_order_relaxed);
+            chans_[c].key = -1;
+            chans_[c].sustained = false;
+            chans_[c].released = ++clock_;
+        }
+        for (int& k : keyChan_) k = -1;
+        displayDirty_.store(true);
+        wakeMidi_.post();
     }
 
     void process(mpc::ProcessContext& ctx) override
     {
         // Outputs are already zeroed: this plugin makes no sound.
         if (ctx.transport.tempoValid && ctx.transport.bpm > 1.0) bpm_.store((float)ctx.transport.bpm, std::memory_order_relaxed);
+        if (resetReq_.exchange(false, std::memory_order_acquire)) doReset();   // review SR-14
+        overflowPass();   // review SR-3
         if (ctx.numMidiEvents == 0) return;
 
         const scala::RetuneTable& t = acquireTable();
@@ -304,17 +274,18 @@ public:
             const int type = e.data[0] & 0xF0;
             if (e.isNoteOn())
             {
-                const int key = e.note();
+                const int key = e.note() & 0x7F;   // review SR-8
                 if (keyChan_[key] >= 0) release(key);
                 const int out = t.note[key];
                 if (out < 0) continue;
                 const int c = pickChannel(first, count);
                 if (chans_[c].key >= 0) release(chans_[c].key);   // steal
                 chans_[c].sustained = false;
-                sendBend(c, scala::bendFor(t, key, wheel_));
-                int vel = (int)std::lround(e.velocity() * velScale);
+                chans_[c].tune(t, key);   // review SR-1: the wheel keeps using the tuning of the note-on
+                sendBend(c, chans_[c].bendAt(wheel_));
+                int vel = (int)std::lround((e.velocity() & 0x7F) * velScale);
                 vel = vel < 1 ? 1 : (vel > 127 ? 127 : vel);
-                ring_.push((uint8_t)(0x90 | c), (uint8_t)out, (uint8_t)vel);
+                this->out((uint8_t)(0x90 | c), (uint8_t)out, (uint8_t)vel);
                 chans_[c].key = key;
                 chans_[c].lastKey = key;
                 chans_[c].note = out;
@@ -329,7 +300,7 @@ public:
             }
             else if (e.isNoteOff())
             {
-                if (keyChan_[e.note()] >= 0) { release(e.note()); sent = true; }
+                if (keyChan_[e.note() & 0x7F] >= 0) { release(e.note() & 0x7F); sent = true; }
             }
             else if (type == 0xE0)
             {
@@ -341,12 +312,12 @@ public:
                 displayDirty_.store(true);
                 // every channel that has sounded, including release tails
                 for (int c = 0; c < 16; ++c)
-                    if (chans_[c].lastKey >= 0) sendBend(c, scala::bendFor(t, chans_[c].lastKey, wheel_));
+                    if (chans_[c].lastKey >= 0) sendBend(c, chans_[c].bendAt(wheel_));   // review SR-1
                 sent = true;
             }
             else if (type == 0xB0)
             {
-                const int cc = e.data[1], val = e.data[2];
+                const int cc = e.data[1] & 0x7F, val = e.data[2] & 0x7F;   // review SR-8
                 if (cc == 120 || cc == 123)
                 {
                     for (int k = 0; k < 128; ++k) if (keyChan_[k] >= 0) release(k);
@@ -360,27 +331,30 @@ public:
                 }
                 else if (cc == 121)
                 {
-                    for (Chan& ch : chans_) ch.bend = 0;   // receivers reset their bend
+                    // review SR-2: whether a receiver resets its bend on CC 121 is not measured: unknown, sent again
+                    for (Chan& ch : chans_) ch.bend = Chan::kUnknown;
                 }
-                for (int c = first; c < first + count; ++c) ring_.push((uint8_t)(0xB0 | c), (uint8_t)cc, (uint8_t)val);
+                for (int c = first; c < first + count; ++c) out((uint8_t)(0xB0 | c), (uint8_t)cc, (uint8_t)val);
                 sent = true;
             }
             else if (type == 0xD0)
             {
-                for (int c = first; c < first + count; ++c) ring_.push((uint8_t)(0xD0 | c), e.data[1], 0);
+                for (int c = first; c < first + count; ++c) out((uint8_t)(0xD0 | c), (uint8_t)(e.data[1] & 0x7F), 0);
                 sent = true;
             }
             else if (type == 0xA0)
             {
-                const int c = keyChan_[e.data[1]];
-                if (c >= 0) { ring_.push((uint8_t)(0xA0 | c), (uint8_t)chans_[c].note, e.data[2]); sent = true; }
+                const int c = keyChan_[e.data[1] & 0x7F];   // review SR-8
+                if (c >= 0) { out((uint8_t)(0xA0 | c), (uint8_t)chans_[c].note, (uint8_t)(e.data[2] & 0x7F)); sent = true; }
             }
         }
-        if (sent) wake_.post();
+        overflowPass();
+        if (sent) { wakeMidi_.post(); wake_.post(); }
     }
 
     void parameterChanged(int index, float) override
     {
+        if (tlWorker_ && (index == kScale || index == kMapping)) return;   // review SR-15: the worker's own knob moves
         if ((index >= kScale && index <= kCurve) || index == kInBend)
         {
             dirty_.store(true);
@@ -432,7 +406,7 @@ public:
         static const char* names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         const int n = (int)std::lround(plain);
         char buf[16];
-        std::snprintf(buf, sizeof buf, "%s%d (%d)", names[n % 12], n / 12 - 1, n);
+        std::snprintf(buf, sizeof buf, "%s%d (%d)", names[n % 12], n / 12 - 2, n);   // the MPC's names: 60 = C3 (user 2026-12-19)
         out = buf;
         return true;
     }
@@ -485,8 +459,19 @@ private:
         int lastKey = -1;        // last input key played here (its tail still follows the wheel)
         bool sustained = false;  // released while the pedal is down: still sounding, keep busy
         int note = 0;            // 12-TET note sent
-        int bend = 0x7FFFFFFF;   // last bend sent (unknown)
+        static constexpr int kUnknown = 0x7FFFFFFF;
+        int bend = kUnknown;     // last bend sent
         uint32_t started = 0, released = 0;
+        // review SR-1: the note-on table's values for this key (a tuning change does not move a sounding note)
+        float resid = 0, up = 0, down = 0, perUp = 0, perDown = 0;
+        void tune(const scala::RetuneTable& t, int key) { resid = t.resid[key]; up = t.up[key]; down = t.down[key]; perUp = t.perSemiUp; perDown = t.perSemiDown; }
+        int bendAt(float w) const
+        {
+            const float semis = resid + (w >= 0.0f ? w * up : -w * down);   // as scala::bendFor
+            const float v = semis >= 0.0f ? semis * perUp : semis * perDown;
+            const int r = (int)(v + (v >= 0.0f ? 0.5f : -0.5f));
+            return r > 8191 ? 8191 : (r < -8192 ? -8192 : r);
+        }
     };
 
     static mpc::PluginInfo makeInfo()
@@ -495,7 +480,7 @@ private:
         info.name         = "Scala Retuner";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 1240;
+        info.version      = 1500;   // 1.5.0 = plugin.json (user 2026-12-19)
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -528,8 +513,8 @@ private:
     {
         if (bend == chans_[c].bend) return;
         const int v = bend + 8192;
-        ring_.push((uint8_t)(0xE0 | c), (uint8_t)(v & 0x7F), (uint8_t)(v >> 7));
-        chans_[c].bend = bend;
+        if (ring_.push((uint8_t)(0xE0 | c), (uint8_t)(v & 0x7F), (uint8_t)(v >> 7))) chans_[c].bend = bend;   // review SR-2
+        else { overflow_ = true; chans_[c].bend = Chan::kUnknown; }
     }
 
     void release(int key)
@@ -537,7 +522,7 @@ private:
         const int c = keyChan_[key];
         keyChan_[key] = -1;
         if (c < 0 || chans_[c].key != key) return;
-        ring_.push((uint8_t)(0x80 | c), (uint8_t)chans_[c].note, 0);
+        out((uint8_t)(0x80 | c), (uint8_t)chans_[c].note, 0);
         chans_[c].key = -1;
         dispOn_[c].store(false, std::memory_order_relaxed);
         displayDirty_.store(true);
@@ -545,37 +530,73 @@ private:
         else chans_[c].released = ++clock_;
     }
 
-    // ----- worker thread ---------------------------------------------------------------------
-    void workerLoop()
+    // ----- MIDI thread (review SR-7: file reads and host reports run on the worker, not here) -------------------
+    void midiLoop()
     {
+#if defined(__linux__)
+        sched_param sp{};
+        sp.sched_priority = 40;
+        pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);   // as the seqs; ignored if not permitted
+#endif
         alsa_.open(clientName_, "MIDI Out");
-        displayDirty_.store(true);
-        bool pending = true;
-        auto lastPush = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-        auto lastNotify = lastPush;
-        auto nextStep = std::chrono::steady_clock::now();
         while (!quit_.load())
         {
-            {
-                // sleep until the next roll step, or less if a display update is pending
-                const auto now = std::chrono::steady_clock::now();
-                long ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(nextStep - now).count();
-                if ((pending || notifyPending_ > 0) && ms > kDisplayMs) ms = kDisplayMs;
-                if (ms > 0) wake_.waitMs((int)ms);
-            }
-            if (std::chrono::steady_clock::now() >= nextStep)
-            {
-                // one roll step = one sixteenth note at the host tempo (the last known tempo when stopped)
-                const float bpm = bpm_.load(std::memory_order_relaxed);
-                nextStep += std::chrono::microseconds((long long)(15.0e6 / (bpm > 1.0f ? bpm : 120.0f)));
-                if (nextStep < std::chrono::steady_clock::now()) nextStep = std::chrono::steady_clock::now();
-                scrollRoll();
-                displayDirty_.store(true);
-            }
+            wakeMidi_.waitMs(50);
             uint8_t m[3];
             int n = 0;
             while (ring_.pop(m)) { deliver(m); ++n; }
             if (n) alsa_.flush();
+        }
+        uint8_t m[3];
+        while (ring_.pop(m)) deliver(m);
+        for (int c = 0; c < 16; ++c) { const uint8_t off[3] = {(uint8_t)(0xB0 | c), 123, 0}; deliver(off); }
+        alsa_.flush();
+        alsa_.close();
+    }
+
+    // ----- worker thread ---------------------------------------------------------------------
+    static thread_local bool tlWorker_;   // review SR-15
+    // review SR-6 (user 2026-12-19): the roll stops while it shows nothing: no cell lit, no note on, no note waiting
+    bool rollIdle() const
+    {
+        for (int c = 0; c < kRollCols; ++c) for (int v = 0; v < kNumTraces; ++v) if (roll_[c][v] != 0.0f) return false;
+        for (int c = 0; c < 16; ++c) if (dispOn_[c].load(std::memory_order_relaxed) || hitKey_[c].load(std::memory_order_relaxed) >= 0) return false;
+        return true;
+    }
+    void workerLoop()
+    {
+        tlWorker_ = true;
+        displayDirty_.store(true);
+        bool pending = true, idle = false;
+        auto lastPush = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+        auto lastNotify = lastPush;
+        auto nextStep = std::chrono::steady_clock::now();
+        auto stepLen = [this] {
+            const float bpm = bpm_.load(std::memory_order_relaxed);
+            return std::chrono::microseconds((long long)(15.0e6 / (bpm > 1.0f ? bpm : 120.0f)));
+        };
+        while (!quit_.load())
+        {
+            {
+                // sleep until the next roll step, or less if a display update is pending; no steps while idle
+                const auto now = std::chrono::steady_clock::now();
+                long ms = idle ? 1000000L : (long)std::chrono::duration_cast<std::chrono::milliseconds>(nextStep - now).count();
+                if ((pending || notifyPending_ > 0 || displayDirty_.load()) && ms > kDisplayMs) ms = kDisplayMs;
+                if (ms >= 1000000L) wake_.wait();
+                else if (ms > 0) wake_.waitMs((int)ms);
+            }
+            const bool nowIdle = rollIdle();
+            if (idle && !nowIdle) nextStep = std::chrono::steady_clock::now() + stepLen();   // a note: the roll starts again
+            idle = nowIdle;
+            if (!idle && std::chrono::steady_clock::now() >= nextStep)
+            {
+                // one roll step = one sixteenth note at the host tempo (the last known tempo when stopped)
+                nextStep += stepLen();
+                if (nextStep < std::chrono::steady_clock::now()) nextStep = std::chrono::steady_clock::now();
+                scrollRoll();
+                ++rollSteps_;
+                displayDirty_.store(true);
+            }
             listPass();   // 1.3: list touches first (a pick moves the knob, the rebuild below loads the file)
             if (dirty_.exchange(false)) { rebuild(); displayDirty_.store(true); }
             listShowPass();
@@ -598,11 +619,6 @@ private:
                 if (now - lastNotify >= std::chrono::milliseconds(kDisplayMs)) { notifyPass(); lastNotify = now; }
             }
         }
-        uint8_t m[3];
-        while (ring_.pop(m)) deliver(m);
-        for (int c = 0; c < 16; ++c) { const uint8_t off[3] = {(uint8_t)(0xB0 | c), 123, 0}; deliver(off); }
-        alsa_.flush();
-        alsa_.close();
     }
 
     static constexpr int kDisplayMs = 10;
@@ -614,21 +630,7 @@ private:
         dispSize_.store(t.size);
         setDisplay(kGridX, 0.5f);
         for (int g = 0; g < scala::RetuneTable::kMaxGrid; ++g) setDisplay(kGrid0 + g, t.grid[g]);
-        const float w = dispWheel_.load(std::memory_order_relaxed);
-        const int first = getInt(kFirstCh) - 1;
-        for (int i = 0; i < kNumTraces; ++i)
-        {
-            const int c = first + i;
-            float v = 0.0f;
-            if (c < 16 && dispOn_[c].load(std::memory_order_relaxed))
-            {
-                const int key = dispKey_[c].load(std::memory_order_relaxed);
-                float pc = t.pc[key] + (w >= 0.0f ? w * t.up[key] : -w * t.down[key]) / t.periodSemis;
-                pc -= std::floor(pc);
-                v = kTraceFloor + (1.0f - kTraceFloor) * pc;
-            }
-            setDisplay(kTrace0 + i, v);
-        }
+        const int first = getInt(kFirstCh) - 1;   // review SR-5: Trace 1-8 are not written (no widget shows them)
         const int key = lastKey_.load(std::memory_order_relaxed);
         if (key >= 0 && t.note[key] >= 0)
         {
@@ -673,6 +675,7 @@ private:
     }
     void setDisplay(int i, float norm)
     {
+        norm = std::max(0.0f, std::min(1.0f, norm));   // review SR-9: the stored value is clamped; compare like with like
         if (std::fabs(getNormalised(i) - norm) < 1e-6f) return;
         setNormalised(i, norm);
         if (!toNotify_[i]) { toNotify_[i] = true; ++notifyPending_; }
@@ -771,6 +774,7 @@ private:
         scala::Scale scale;
         scala::Mapping map;
         bool useKbm = false;
+        int newScale = -1, newMap = -1;
         {
             std::lock_guard<std::mutex> l(srcMutex_);
             if (stateSync_.exchange(false))   // a project's scale / mapping: knobs and lit rows follow the saved names
@@ -787,24 +791,29 @@ private:
             const int mi = scales::entryOfStep(getInt(kMapping), (int)maps_.size());
             if (getInt(kScale) != si + 1) setDisplayPlain(kScale, (float)(si + 1));
             if (getInt(kMapping) != mi + 1) setDisplayPlain(kMapping, (float)(mi + 1));
-            if (si != appliedScale_)
+            newScale = si != appliedScale_ ? si : -1;
+            newMap = mi != appliedMap_ ? mi : -1;
+        }
+        // review SR-15: the files are read without srcMutex_ (the UI thread's formatValue does not wait for the card)
+        std::string sText, mText;
+        const bool sOk = newScale > 0 && mpc::readTextFile(scales_[(size_t)newScale].path, sText);
+        const bool mOk = newMap > 0 && mpc::readTextFile(maps_[(size_t)newMap].path, mText);
+        {
+            std::lock_guard<std::mutex> l(srcMutex_);
+            if (newScale >= 0)
             {
-                appliedScale_ = si;
-                std::string text;
-                if (si > 0 && mpc::readTextFile(scales_[(size_t)si].path, text))
-                { scaleName_ = scales_[(size_t)si].name; scaleText_ = text; scLit_ = si; }
+                appliedScale_ = newScale;
+                if (sOk) { scaleName_ = scales_[(size_t)newScale].name; scaleText_.swap(sText); scLit_ = newScale; }
                 else   // the built-in 12-EDO (also when a file cannot be read: then no row is lit)
-                { scaleName_ = scales::builtin12Name(); scaleText_ = kBuiltin12; scLit_ = si == 0 ? 0 : -1; }
+                { scaleName_ = scales::builtin12Name(); scaleText_ = kBuiltin12; scLit_ = newScale == 0 ? 0 : -1; }
                 textNotify(kScName);
                 listsDirty_ = showSc_ = true;
             }
-            if (mi != appliedMap_)
+            if (newMap >= 0)
             {
-                appliedMap_ = mi;
-                std::string text;
-                if (mi > 0 && mpc::readTextFile(maps_[(size_t)mi].path, text))
-                { mapName_ = maps_[(size_t)mi].name; mapText_ = text; mpLit_ = mi; }
-                else { mapName_.clear(); mapText_.clear(); mpLit_ = mi == 0 ? 0 : -1; }
+                appliedMap_ = newMap;
+                if (mOk) { mapName_ = maps_[(size_t)newMap].name; mapText_.swap(mText); mpLit_ = newMap; }
+                else { mapName_.clear(); mapText_.clear(); mpLit_ = newMap == 0 ? 0 : -1; }
                 textNotify(kMpName);
                 listsDirty_ = showMp_ = true;
             }
@@ -862,11 +871,18 @@ private:
     std::string gridIds_[scala::RetuneTable::kMaxGrid], gridNames_[scala::RetuneTable::kMaxGrid];
     std::string traceIds_[kNumTraces], traceNames_[kNumTraces];
 
-    MsgRing ring_;
-    Wakeup wake_;
-    alsa::Output alsa_;
+    rt::MsgRing ring_;
+    rt::Wakeup wake_, wakeMidi_;   // review SR-7: the worker and the MIDI thread
+    alsa::Output alsa_;            // MIDI thread
     char clientName_[48] = {};
-    std::thread worker_;
+    std::thread worker_, midi_;
+    islot::Slot slot_;                    // review SR-4: the instance number, given back after the destructor
+    std::atomic<bool> resetReq_{false};   // review SR-14
+    bool overflow_ = false;               // review SR-3 (audio thread)
+public:
+    int drops_ = 0;                       // review SR-3: overflows handled (audio thread; tests)
+    std::atomic<int> rollSteps_{0};       // review SR-6 (tests)
+private:
 
 #ifdef SCALA_RETUNER_TEST
 public:
@@ -876,5 +892,7 @@ public:
     const scala::RetuneTable& tableForTest() { return tables_[published_.load()]; }
 #endif
 };
+
+thread_local bool ScalaRetuner::tlWorker_ = false;
 
 MPC_PLUGIN_ENTRY(ScalaRetuner)

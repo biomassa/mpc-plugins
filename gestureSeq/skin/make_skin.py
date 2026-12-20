@@ -51,7 +51,7 @@ LABEL_X, LABEL_W = 10, 48
 SLOT_X0 = (64, 630)        # the two slots of a row
 FADERS_Y = (40, 190, 340, 490)   # row tops (a fader is 107 px tall)
 EXPR_Y = FADERS_Y          # 0.2.0: four rows X, Y, Z, R (was 44, 244, 444 for three)
-GREY, WHITE, DARK = "ffb8b8bc", "ffffffff", "ff1e1d1e"
+WHITE, DARK = "ffffffff", "ff1e1d1e"   # (light grey labels are white: user 2026-12-19)
 
 
 def prm(name):
@@ -175,13 +175,7 @@ def fill_png(name, w, h, rgb, alpha=255):
 
 
 def font(size, bold=False):
-    from PIL import ImageFont
-    for path, idx in (("/System/Library/Fonts/Helvetica.ttc", 1 if bold else 0),
-                      ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else
-                       "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0)):
-        if os.path.exists(path):
-            return ImageFont.truetype(path, size, index=idx)
-    return ImageFont.load_default()
+    return skin_ui._font(size, bold)   # Titillium Web (common/fonts; user 2026-12-19)
 
 
 def text_pic(name, w, h, text, rgb, size, bold=False, align="centre", bg=None):
@@ -205,8 +199,8 @@ def text_pic(name, w, h, text, rgb, size, bold=False, align="centre", bg=None):
 
 
 def number_pic(n):
-    """A ruler step number (user: Helvetica 20 px grey, as the mock-up G3), left-aligned, centred in the ruler."""
-    return text_pic(f"gsq_n{n}.png", NUMW, RH, str(n), hexc("8a8885"), 20, False, "left")
+    """A ruler step number (user: Helvetica 20 px; white since 2026-12-19, no dark grey text), left-aligned, centred in the ruler."""
+    return text_pic(f"gsq_n{n}.png", NUMW, RH, str(n), hexc("ffffff"), 20, False, "left")   # white (user 2026-12-19: no dark grey text)
 
 
 def xpark_rect(base_x, w, y, h):
@@ -230,7 +224,7 @@ def seq_tab(lists):
     # ---- header (mock-up G3): names 24 px grey, values 30 px white
     x = GX
     for lab, pname, nw, vw in (("BIT", "Bit", 58, 40), ("NOTE", "Note Text", 70, 70), ("DEG", "Deg Text", 58, 50)):
-        c.append(label(f"h_{lab}", f"WithName[{lab}]/{prm(pname)}", "Name", f"{x} 2 {nw} 40", 24, "ffb8b8bc"))
+        c.append(label(f"h_{lab}", f"WithName[{lab}]/{prm(pname)}", "Name", f"{x} 2 {nw} 40", 24, "ffffffff"))
         c.append(skin_ui._label(f"v_{lab}", prm(pname), "Value", f"{x + nw} 2 {vw} 40", 30, WHITE, "left verticallyCentred", style="Bold"))
         x += nw + vw + 8
     for k, (pname, t) in enumerate((("Page Prev", "<"), ("Page Next", ">"))):
@@ -466,7 +460,7 @@ def tune_tab(lists, none, bars):
         c.append(button(f"lt_{lab}", prm(pname), on, off, 1, 1, f"{cols[k]} {by} 200 64"))
     c.append(label("legend1", prm("Legend 1"), "Value", f"{cols[2]} {by - 6} 430 36", 26, WHITE))
     c.append(label("legend2", prm("Legend 2"), "Value", f"{cols[2]} {by + 30} 430 36", 26, WHITE))
-    c.append(label("lightstatus", prm("Lights"), "Value", f"{cols[0]} {by + 80} 890 36", 26, "ffb4b2a9"))
+    c.append(label("lightstatus", prm("Lights"), "Value", f"{cols[0]} {by + 80} 890 36", 26, "ffffffff"))
     guard = ("Fixed/displayRange 0 1 valueRange 0 1 fineIncrement 0 coarseIncrement 0 defaultValue 0 "
              "displayString '' name '' value 0")
     children = under + [skin_ui.xypad("guard", guard, guard, none, "0 0 1280 628")] + c
@@ -603,7 +597,7 @@ def target_layer(name, op):
 def knob_definition(params, tmp):
     """The kit's knobUni definition and picture from a one-knob page (gen_ui writes a definition only for the widgets
     a page uses)."""
-    ui = {"kit": "mono", "qlinkGroups": "rows", "style": {"muted": "ffb8b8bc"},
+    ui = {"kit": "mono", "qlinkGroups": "rows", "style": {"muted": "ffffffff"},
           "pages": [{"name": "K", "controls": [{"param": "Target", "widget": "knob"}] + ["empty"] * 15}]}
     d = os.path.join(tmp, "knob")
     os.makedirs(d, exist_ok=True)
@@ -803,3 +797,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    skin_ui.touch_pass(OUT)   # 48 px touch areas (user 2026-12-19, review DM-9 / GT-19)

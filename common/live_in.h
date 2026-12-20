@@ -93,10 +93,12 @@ inline const Segment* openReader(int id)
     return s;
 }
 
-inline void closeSegment(const Segment* s, bool writer)
+// review C-8 (user 2026-12-19): the last writer removes the name, so the 10.6 MB segment goes away once nothing maps it
+// (driftLoop lets go of a segment with no writer and maps the next one; see its recPass)
+inline void closeSegment(const Segment* s, bool writer, int id = 0)
 {
     if (!s) return;
-    if (writer) const_cast<Segment*>(s)->h.writers.fetch_sub(1);
+    if (writer && const_cast<Segment*>(s)->h.writers.fetch_sub(1) == 1) shm_unlink(segName(id));
     munmap(const_cast<Segment*>(s), sizeof(Segment));
 }
 

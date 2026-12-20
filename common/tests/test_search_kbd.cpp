@@ -86,6 +86,15 @@ int main()
         CHECK(!skbd::matches("Swing", "ST") && skbd::matches("Max Steps", "ST") && !skbd::matches("St", "STEP"),
               "no match when the text is not in the name");
     }
+    // review C-6: a new keyboard has room for kMaxText characters, so typing never allocates (no reserve by the caller)
+    {
+        skbd::Keyboard k;
+        const char* before = k.text.data();
+        const size_t cap = k.text.capacity();
+        for (int i = 0; i < skbd::kMaxText + 3; ++i) tap(k, 0);   // 'Q' 27 times: stops at kMaxText
+        CHECK(cap >= (size_t)skbd::kMaxText && k.text.data() == before && (int)k.text.size() == skbd::kMaxText,
+              "a full search text without a reallocation");
+    }
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;
 }

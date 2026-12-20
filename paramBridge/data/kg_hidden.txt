@@ -1,0 +1,40 @@
+# Keygroup track, program target: these registry ids store a value but do nothing on a keygroup program (measured
+# 2026-12-20). The MPC's own screen, Q-Links and automation use the hidden id on the right (not in the registry; found in
+# the app's own id -> name table, data from notes/mpc-plugins/kg-hidden-tree-3.11.0.12.txt). paramBridge writes and reads
+# the hidden id at target 258 instead. All 34 measured on the MPC: read = screen, write shown on screen. One value for
+# all keygroups of the program (two-keygroup test).
+# registry id  hidden id  # name
+514 555  # Filter Cutoff
+515 556  # Filter Resonance
+516 557  # Filter Env Depth
+519 558  # Amp Env Attack
+520 559  # Amp Env Decay
+521 560  # Amp Env Release
+528 561  # Amp Env Hold
+529 562  # Amp Env Sustain
+531 563  # Filter Env Attack
+532 564  # Filter Env Hold
+533 565  # Filter Env Decay
+534 566  # Filter Env Sustain
+535 567  # Filter Env Release
+543 574  # Pitch Env Attack
+544 575  # Pitch Env Hold
+545 576  # Pitch Env Decay
+546 577  # Pitch Env Sustain
+547 578  # Pitch Env Release
+552 582  # Pitch Env Depth
+1079 584  # Vel To Filter Attack
+1080 585  # Velocity To Filter Depth
+1081 586  # Vel To Filter Cutoff
+1082 587  # Filter Type
+1084 588  # LFO To Pitch
+1085 589  # LFO To Filter
+1086 590  # LFO To Amp
+1088 592  # LFO Wave
+1089 593  # LFO Rate
+1090 594  # LFO Sync
+1092 596  # Velocity To Pitch
+1093 597  # Velocity To Amp Attack
+1094 598  # Velocity To Amp
+1095 599  # Velocity To Pan
+1091 595  # LFO Reset

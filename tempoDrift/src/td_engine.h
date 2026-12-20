@@ -142,6 +142,7 @@ struct Settings
     // RELATIVE (user 2026-12-12): the values above (centre, depth, low, high) and the marks / curve are percent of BASE.
     // base: the BASE of the current MPC sequence (kept by the control thread: taken once per sequence, LEARN TEMPO).
     bool rel = false;
+    bool dataRel = false;   // review TD-8: the unit of the published marks / curve (handed over with them)
     float base = 120.0f;
 };
 
@@ -185,7 +186,7 @@ struct Engine
         const bool playing = t.playing && t.ppqValid;
         const bool start = t.playing && !wasPlaying;
         const bool stopNow = !t.playing && wasPlaying;
-        const bool wrap = t.playing && wasPlaying && t.ppqValid && t.ppq < lastPpq - 1e-6;   // the MPC's loop went back
+        bool wrap = false;   // the MPC's loop went back (set below; review TD-1)
         wasPlaying = t.playing;
         lastPpq = t.ppq;
         haveOut = false;
@@ -197,7 +198,14 @@ struct Engine
         {
             const double adv = prevDt * prevBpm / 60.0;          // the beats of the block that just played
             const bool tempoChanged = std::fabs(bpmNow - prevBpm) > 1e-6;
-            if (!tempoChanged && std::fabs(t.ppq - (prevPpq + adv)) > kJumpBeats) beat = t.ppq;   // a loop jump / a moved playhead
+            // review TD-1: a wrap is the MPC position clearly behind where elapsed time x the current tempo puts it (a
+            // tempo step down rescales the position back a little; it is no wrap)
+            const double expect = (prevPpq * 60.0 / prevBpm + prevDt) * bpmNow / 60.0;
+            wrap = t.ppq < expect - kJumpBeats;
+            // review TD-5: the jump test compares with the rescaled expectation, so a loop jump in a block with a tempo change
+            // is seen too (before, a tempo change skipped the test: about one block in seven during a ramp)
+            (void)tempoChanged;
+            if (std::fabs(t.ppq - expect) > kJumpBeats) beat = t.ppq;   // a loop jump / a moved playhead
             else beat += adv;                                    // counting (a tempo change: the MPC position is rescaled)
         }
         prevPpq = t.ppq; prevBpm = bpmNow; prevDt = dt;
@@ -207,7 +215,7 @@ struct Engine
         switch (s.mode)
         {
             case kMarks:
-                if (playing && marksAt(marks, pos, loopBeats, &v)) { out = toBpm(s.rel, base, v); haveOut = true; }
+                if (playing && marksAt(marks, pos, loopBeats, &v)) { out = toBpm(s.dataRel, base, v); haveOut = true; }
                 break;
             case kCurve:
                 if (playing && curveAt(curve, curvePts < curveCount(loopBeats) ? curvePts : curveCount(loopBeats), pos, loopBeats, &v))
@@ -217,7 +225,7 @@ struct Engine
                     const double tau = s.smooth * beatSec;
                     if (!smoothValid || tau <= 1e-6) { smoothV = v; smoothValid = true; }
                     else smoothV += (float)((v - smoothV) * (1.0 - std::exp(-dt / tau)));
-                    out = toBpm(s.rel, base, smoothV);
+                    out = toBpm(s.dataRel, base, smoothV);
                     haveOut = true;
                 }
                 break;

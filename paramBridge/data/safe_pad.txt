@@ -1,0 +1,164 @@
+# Drum pad (inst 0..127 on a drum track): ids that may be read / written (review 2026-12-20).
+# The MPC's own Q-Link '+' menu (Pads > A01 > Edit, read on screen 2026-12-20; Mixer per user guide 3.11 p.320):
+id:517  # Pan (pad)
+id:518  # Level
+id:522
+id:523
+id:524
+id:525  # Send 1-4 (pad)
+id:526  # Pad Mute
+id:527  # Pad Solo
+id:1146
+id:1147
+id:1148
+id:1149  # Insert Enable 1-4 (write-tested; 326-329 do not store on a pad)
+Pad X Position
+Pad Y Position
+Tuning
+Filter Cutoff
+Filter Resonance
+Filter Env Depth
+Amp Env Attack
+Amp Env Decay
+Amp Env Release
+Amp Env Hold
+Amp Env Sustain
+Filter Env Attack
+Filter Env Hold
+Filter Env Decay
+Filter Env Sustain
+Filter Env Release
+Amp Env Attack Curve
+Amp Env Decay Curve
+Amp Env Release Curve
+Filter Env Attack Curve
+Filter Env Decay Curve
+Filter Env Release Curve
+Pitch Env Attack
+Pitch Env Hold
+Pitch Env Decay
+Pitch Env Sustain
+Pitch Env Release
+Pitch Env Decay Mode
+Pitch Env Attack Curve
+Pitch Env Decay Curve
+Pitch Env Release Curve
+Pitch Env Depth
+Pitch Env Type
+Ramp 1 Time
+Ramp 2 Time
+Note Counter 1 Size
+Note Counter 2 Size
+Velocity Scaling
+DrumFX 1
+DrumFX 2
+DrumFX 3
+DrumFX 4
+DrumFX 5
+DrumFX 6
+DrumFX 7
+DrumFX 8
+DrumFX Type1
+DrumFX Type2
+DrumFX Type3
+DrumFX Type4
+DrumFX Type5
+DrumFX Type6
+DrumFX Type7
+DrumFX Type8
+Vel To Filter Attack
+Velocity To Filter Depth
+Vel To Filter Cutoff
+Filter Type
+LFO To Pitch
+LFO To Filter
+LFO To Amp
+LFO To Pan
+LFO Wave
+LFO Rate
+LFO Sync
+Velocity To Pitch
+Velocity To Amp Attack
+Velocity To Amp
+Velocity To Pan
+Velocity to Start
+Attack Random
+Decay Random
+Cutoff Random
+Resonance Random
+Total Random Amount
+LFO Level
+LFO Delay
+LFO Fade In
+LFO 2 Level
+LFO 2 Delay
+LFO 2 Fade In
+LFO 2 Wave
+LFO 2 Rate
+LFO 2 Sync
+LFO 2 Reset
+Global Drift Speed
+Voice Drift Speed
+LFO Delay Sync
+LFO 2 Delay Sync
+LFO Fade In Sync
+LFO 2 Fade In Sync
+Articulation 1 Speed
+Articulation 2 Speed
+Articulation 3 Speed
+Articulation 4 Speed
+Articulation 1 Dynamics
+Articulation 2 Dynamics
+Articulation 3 Dynamics
+Articulation 4 Dynamics
+Articulation 1 Stereo
+Articulation 2 Stereo
+Articulation 3 Stereo
+Articulation 4 Stereo
+Articulation 1 Speed Scale
+Articulation 2 Speed Scale
+Articulation 3 Speed Scale
+Articulation 4 Speed Scale
+Layer n Play Offset
+Layer n Level
+Layer n Sample Pan
+Layer n Semi Tune
+Layer n Fine Tune
+Layer n Reverse
+Layer n Offset
+Layer n Loop Xfade Type
+Layer n Slice Tail Length
+Layer n Slice Tail Start
+Layer n Pitch Random
+Layer n Level Random
+Layer n Pan Random
+Layer n Offset Random
+# Osc block (menu names Osc Decay / Start Phase / Precision / Fuzz / Unused = registry Osc Param 1-7):
+ids:3224-3279  # Osc Param 1-7 of layers 1-8
+# Not in the menu, write-tested on an empty pad (stored a value, no crash), kept (user 2026-12-20):
+Layer Crossfade Mode
+Layer Crossfade X
+Layer Crossfade Y
+Layer n Top Left
+Layer n Top Right
+Layer n Bottom Left
+Layer n Bottom Right
+Amp Env Decay Mode
+Filter Env Decay Mode
+Layer n Slice Increment
+Layer n Slice Cycle Length
+Layer n Root Note
+Layer n Vel Start
+Layer n Vel End
+# Write-tested with a sample on the pad (Layer 1 stored; all 8 layers kept):
+Layer n Osc Mode
+id:1134
+id:1135
+id:1136
+id:1137
+id:3127
+id:3128
+id:3129
+id:3130  # Layer 1-8 Loop Mode (the first id set; 3368-3375 did not store)
+# Left out (measured 2026-12-20, user decision): RAW values, not 0..1: Layer n Sample, Start, End, Loop, Loop Xfade, Slice Num Repeats,
+# Oscillator; Layer n Random Seed reads a new random number on every read. Layer n Slice: waiting for the measurement with slices.

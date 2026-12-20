@@ -152,6 +152,90 @@ int main()
         CHECK(r.p.testSeq(0)->notes.empty(), "UNDO again: the REC take is gone");
     }
 
+    // --- review GS-6: the UNDO copies count; the oldest UNDO step goes when bits + UNDO do not fit the pool ----------
+    {
+        Rig r;
+        auto big = [](int n) { auto s = std::make_shared<gs::Seq>(); s->fad.resize((size_t)n); return s; };
+        r.p.testSetSeq(0, big(100000));
+        auto b = big(100000), c = big(100000);
+        r.p.testPushUndo(b); r.p.testPushUndo(c);
+        r.p.testPublish();
+        CHECK(r.p.testUndoSize() == 1 && r.p.testUndoAt(0) == c.get(), "GS-6: the oldest UNDO step went (%zu left)", r.p.testUndoSize());
+        r.p.testPushUndo(c);   // the same copy twice counts once
+        r.p.testPublish();
+        CHECK(r.p.testUndoSize() == 2, "GS-6: one copy in two UNDO steps counts once (%zu)", r.p.testUndoSize());
+    }
+    // --- review GS-4: a long DUB with more notes than the take buffer holds goes on (the store has room) --------------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);   // a 4-step take
+        r.frames = 256;
+        r.press(GestureSeq::kTestDub);
+        r.runTo(recStart + 4 * kStep + 64);
+        const double pass = 4 * kStep, t0 = recStart + 4 * kStep;
+        int passes = 0;
+        for (int k = 0; k < 90 && r.p.testRecMode() == gs::kDub; ++k, ++passes)
+            for (int j = 0; j < 200; ++j)
+            {
+                const double at = t0 + k * pass + 300 + j * 100;
+                r.directAt(0x92, 61 + j % 40, 100, at);
+                r.directAt(0x82, 61 + j % 40, 0, at + 50);
+            }
+        CHECK(passes == 90 && r.p.testRecMode() == gs::kDub, "GS-4: DUB goes on past the take buffer size (%d passes, mode %d)", passes, r.p.testRecMode());
+        r.runTo(t0 + 90 * pass - 500);   // the last pass ends before the punch-out
+        r.press(GestureSeq::kTestDub);
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        size_t got = 0;
+        bool sane = true;
+        for (const gs::Note& n : r.p.testSeq(0)->notes)
+            if (n.key >= 61 && n.key < 101) { ++got; sane = sane && n.start >= 0 && n.start < 4.0f && n.len > 0 && n.len < 0.1f; }
+        CHECK(got == 18000 && sane, "GS-4: all 18000 notes arrive, each with its own time and length (%zu, sane %d)", got, (int)sane);
+    }
+    // --- review GS-7: segments dropped because the ring was full (control thread stalled) give their room back --------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);   // a 4-step take
+        r.frames = 512;
+        r.press(GestureSeq::kTestDub);
+        r.runTo(recStart + 4 * kStep + 64);
+        const double pass = 4 * kStep;
+        double t0 = recStart + 4 * kStep;
+        for (int k = 0; k < 300; ++k)   // 300 passes, one short note each, no control pass
+        {
+            r.sinceCtl = -1000000;
+            r.directAt(0x92, 70, 100, t0 + k * pass + 2000);
+            r.sinceCtl = -1000000;
+            r.directAt(0x82, 70, 0, t0 + k * pass + 4000);
+        }
+        r.sinceCtl = -1000000;
+        r.runTo(t0 + 300 * pass + 6000);
+        for (int i = 0; i < 4; ++i) r.ctl();
+        CHECK(r.p.testPending() <= 1, "GS-7: after the merge nothing dropped stays counted (%llu pending)", (unsigned long long)r.p.testPending());
+        r.block();
+        std::string st; r.p.formatValue(kSeqStatus, 0, st);
+        CHECK(st.find("Memory full") != std::string::npos && r.p.testRecMode() == 0, "GS-7: recording stopped, status Memory full ('%s', mode %d)", st.c_str(), r.p.testRecMode());
+    }
+    // --- review GS-3: DUB passes with nothing played do not merge and republish the bit ------------------------------
+    {
+        Rig r;
+        double noteAt;
+        const double recStart = recordOne(r, noteAt);
+        r.press(GestureSeq::kTestDub);
+        r.runTo(recStart + 8 * kStep + 64);
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testRecMode() == gs::kDub, "GS-3: DUB running");
+        const uint32_t uid0 = r.p.testSeq(0)->uid;
+        r.runTo(recStart + 8 * kStep + 3 * 12 * kStep + 64);   // three empty passes
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testSeq(0)->uid == uid0, "GS-3: no merge for empty DUB passes (uid %u -> %u)", uid0, r.p.testSeq(0)->uid);
+        r.press(GestureSeq::kTestDub);   // punch out: the last pass still makes its UNDO step
+        r.block();
+        for (int i = 0; i < 3; ++i) r.ctl();
+        CHECK(r.p.testRecMode() == 0, "GS-3: DUB ended");
+    }
     // --- 3. DUB: a note held over the loop end is cut there and goes on as a new note from step 1 ------------------
     {
         Rig r;

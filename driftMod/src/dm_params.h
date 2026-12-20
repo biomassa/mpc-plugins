@@ -4,9 +4,9 @@
 //
 // 0            Seen (hidden; the MPC asks for its text while a driftMod page is on screen; harmless when nudged)
 // 1..108       LFO 1-4, 27 each (automatable): Rate, Div, Sync, Shape, 12 SHAPE PARAMs, Phase, Bipolar, Gate,
-//              Restart, Reset, Vel, Onset, Release, Amt 1, Amt 2, Note
+//              Restart, Reset, Vel, Onset, Release, Note
 // 109..228     envelope-style modulators 0-11, 10 each (automatable): MSEG 1-8 ("M#"), then ENV 1-4 ("E#"): Time, Div,
-//              Sync, Mode, Sus Pt, Bipolar, Vel, Amt 1, Amt 2, Note
+//              Sync, Mode, Sus Pt, Bipolar, Vel, Note
 // 229..        UI: selectors, mirrors of the shown LFO / envelope / MSEG (not automatable), display columns, texts,
 //              the ASSIGN panel, OVERVIEW, SETUP.
 //
@@ -27,14 +27,14 @@ constexpr int envOfE(int e) { return kM + e; }   // ENV e (0..3) -> envelope-sty
 constexpr int modOfL(int l) { return kEnv + l; } // LFO l (0..3) -> modulator
 constexpr int kSeen = 0;
 // ---- LFO block ----
-constexpr int kL0 = 1, kLS = 27;
+constexpr int kL0 = 1, kLS = 25;
 enum LfoField { lRate = 0, lDiv, lSync, lShape, lSP0, lPhase = lSP0 + kSPs, lBipolar, lGate, lRestart, lReset, lVel,
-                lOnset, lRelease, lAmt1, lAmt2, lNote, kLfoFields };
+                lOnset, lRelease, lNote, kLfoFields };   // review DM-7: Amt 1 / 2 removed (the MATRIX routes)
 static_assert(kLfoFields == kLS, "LFO block size");
 constexpr int lp(int i, int f) { return kL0 + i * kLS + f; }
 // ---- ENV block ----
-constexpr int kE0 = kL0 + kL * kLS, kES = 10;
-enum EnvField { eTime = 0, eDiv, eSync, eMode, eSus, eBipolar, eVel, eAmt1, eAmt2, eNote, kEnvFields };
+constexpr int kE0 = kL0 + kL * kLS, kES = 8;
+enum EnvField { eTime = 0, eDiv, eSync, eMode, eSus, eBipolar, eVel, eNote, kEnvFields };   // review DM-7: Amt 1 / 2 removed
 static_assert(kEnvFields == kES, "ENV block size");
 constexpr int ep(int i, int f) { return kE0 + i * kES + f; }
 
@@ -52,31 +52,25 @@ inline int spShape(int slot)   // the shape of SHAPE PARAM slot 0..11
 
 // ---- UI block ----
 constexpr int kU0 = kE0 + kEnv * kES;
-constexpr int kBandW = 160;   // CENTRE fader: bar width in pixels (skin/make_skin.py BANDW)
 constexpr int kLCols = 62, kLLevels = 41;     // LFO picture: columns, levels per column
 constexpr int kECols = 150, kELevels = 80;    // envelope canvas: columns, levels
 constexpr int kPts = 16;
 constexpr int kTrRows = 4, kPrRows = 9, kBar = 10;   // TRACK 4 rows: LAYER sits under it (user 2026-12-16)   // ASSIGN panel lists, position bar pieces
-constexpr int kOvSlots = kMods * 2;           // OVERVIEW slot texts (16 modulators x 2)
 enum UiField {
     uLSel = 0, uESel, uMSel,         // the LFO (1-4), ENV (1-4) and MSEG (1-8) shown
     // LFO page mirrors (the shown LFO)
     uMRate, uMShape, uMSP, uMSPName, uMPhase, uMSync, uMGate, uMRestart, uMReset, uMVel, uMOnset, uMRelease,
-    uMLAmt1, uMLAmt2, uMLBipolar,
+    uMLBipolar,
     uLSlotT0,                       // the MATRIX row list (user 2026-12-18): row 1 / 2 text, row 1 / 2 AMT
     uLAdd = uLSlotT0 + 4,           // + ADD
     uLCol0,                         // LFO picture columns
     // ENV page mirrors (the shown envelope)
-    uMTime = uLCol0 + kLCols, uMESync, uMMode, uMSus, uMEBipolar, uMEVel, uMClear, uMEAmt1, uMEAmt2,
+    uMTime = uLCol0 + kLCols, uMESync, uMMode, uMSus, uMEBipolar, uMEVel, uMClear,
     uESlotT0, uEAdd = uESlotT0 + 4,
     uMCount, uMX0, uMY0 = uMX0 + kPts, uETouchX = uMY0 + kPts, uETouchY, uEHead,
     uECol0, // envelope columns
-    // OVERVIEW
-    uOvLit0 = uECol0 + kECols,      // 16: modulator m lit (M1-M8, E1-E4, L1-L4)
-    uOvText0 = uOvLit0 + kMods,     // 32: modulator m slot k
-    uOvPick = uOvText0 + kOvSlots,  // a touch on a modulator's button: m + 1 (0 = none)
-    // SETUP
-    uLearn, uStatus,
+    // SETUP (review DM-7: the OVERVIEW parameters are removed)
+    uLearn = uECol0 + kECols, uStatus,
     // ASSIGN panel
     uAsOpen, uAsTitle, uAsTarget, uAsLearn, uAsPopulate, uAsCentre,
     uTrRow0, uTrSel0 = uTrRow0 + kTrRows, uTrTX = uTrSel0 + kTrRows, uTrTY, uTrQS, uTrBar0,   // bar piece k: x = uTrBar0 + 2k, y = + 2k + 1
@@ -84,18 +78,12 @@ enum UiField {
     uListOpen = uPrBar0 + 2 * kBar,                      // the SHAPE pop-up list (common/skin_ui.py)
     uTargetOn,                      // the TARGET knob is shown (not on plugin / CV tracks)
     uCentreOn,                      // the CENTRE knob is shown (the slot has a target; user 2026-12-10)
-    // CENTRE faders in the SLOT fields of the LFO and ENV pages (user 2026-12-12): the centre of slot 1 / 2, the reach
-    // band of the slot's AMOUNT (low / high end in bar pixels, 0..kBandW) and "the slot has a target" (fader shown)
-    uLCtr0, uECtr0 = uLCtr0 + 2,
-    uLBand0 = uECtr0 + 2,           // slot 1 low, slot 1 high, slot 2 low, slot 2 high
-    uEBand0 = uLBand0 + 4,
-    uLCtrOn0 = uEBand0 + 4, uECtrOn0 = uLCtrOn0 + 2,
     // RUN / GATE (user 2026-12-12): the mirrors of the shown LFO's RUN, the shown envelope's RUN and GATE
-    uMRun = uECtrOn0 + 2, uMERun, uMEGate,
+    uMRun, uMERun, uMEGate,   // review DM-7: the CENTRE fader parameters are removed
     // MSEG page mirrors (the shown MSEG; user 2026-12-13): as the ENV page's, with their own SLOT fields
-    uSTime, uSSync, uSMode, uSSus, uSBip, uSVel, uSAmt1, uSAmt2,
+    uSTime, uSSync, uSMode, uSSus, uSBip, uSVel,
     uSSlotT0, uSAdd = uSSlotT0 + 4,
-    uSCtr0, uSBand0 = uSCtr0 + 2, uSCtrOn0 = uSBand0 + 4, uSRun = uSCtrOn0 + 2, uSGate,
+    uSRun, uSGate,
     kUiFields
 };
 constexpr int up(int f) { return kU0 + f; }
@@ -156,7 +144,9 @@ constexpr int rlBar(int page) { return rlX(page) + 2; }
 constexpr int kQh0 = kRl0 + 3 * kRlPage;
 enum { qhEnv0 = 0, qhLfo0 = qhEnv0 + 4, qhMs0 = qhLfo0 + 9, qhMx0 = qhMs0 + 2, kQhFields = qhMx0 + 12 };
 constexpr int qh(int f) { return kQh0 + f; }
-constexpr int kNumParams = kQh0 + kQhFields;
+constexpr int kMsDrag = kQh0 + kQhFields;   // review C-2: 1 while a finger is on the MSEG editor (hides the curve)
+constexpr int kEDrag = kMsDrag + 1;   // review C-2 audit: 1 while a finger is on the ENV canvas (hides the curve)
+constexpr int kNumParams = kEDrag + 1;
 // the parameters a session holds: all LFO, envelope and MSEG settings except the pad notes, and RUN / GATE
 inline bool inSession(int i)
 {

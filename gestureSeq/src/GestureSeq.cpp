@@ -49,6 +49,7 @@
 // Parameters: see the enum. Ids are permanent; append new ones at the end.
 
 #include "mpc_plugin.h"
+#include "../../common/instance_slot.h"
 #include "../../common/scala.h"
 #include "../../common/alsa_out.h"
 #include "../../common/alsa_in.h"
@@ -57,6 +58,7 @@
 #include "../../common/finger_list.h"
 #include "../../common/scale_files.h"   // 0.3.0: the lists (built-in 12-EDO / Linear first)
 #include "../../common/param_bridge_api.h"
+#include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/seq_bus.h"
 #include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 #include "../../common/mod_matrix.h"   // the MATRIX rows (user 2026-12-17)
@@ -283,7 +285,7 @@ inline int bendOf(const MpeTable& t, int key, int note, float pads)
     return r > 8191 ? 8191 : (r < -8192 ? -8192 : r);
 }
 
-std::atomic<int> g_instances{0};
+std::atomic<uint64_t> g_instances{0};   // review PS-14 / MPE-7: the numbers in use (common/instance_slot.h)
 // the SEQ page clipboards, shared by all gestureSeq instances (control threads only)
 std::mutex g_gsClipMutex;
 gs::NoteClip g_gsNoteClip;
@@ -522,13 +524,14 @@ public:
         for (auto& h : hz_) h.store(nullptr);
 
         pb_ = pb_load();
-        const int n = g_instances.fetch_add(1);
+        const int n = slot_.take(g_instances);
         if (n == 0) std::snprintf(clientName_, sizeof clientName_, "gestureSeq");
         else        std::snprintf(clientName_, sizeof clientName_, "gestureSeq %d", n + 1);
         midiThread_ = std::thread([this] { midiLoop(); });
 #ifndef GESTURESEQ_TEST
         inThread_ = std::thread([this] { inLoop(); });
         ctlThread_ = std::thread([this] { ctlLoop(); });   // the tests call ctlTick() themselves
+        sendThread_ = std::thread([this] { sendLoop(); });   // review MPE-6 / DM-2: the modulation on its own thread
         linnThread_ = std::thread([this] { linnLoop(); });
 #endif
     }
@@ -539,6 +542,7 @@ public:
         wake_.post();
         if (midiThread_.joinable()) midiThread_.join();
         if (ctlThread_.joinable()) ctlThread_.join();
+        if (sendThread_.joinable()) sendThread_.join();
         if (linnThread_.joinable()) linnThread_.join();
         if (inThread_.joinable()) inThread_.join();
         seqBus_.close();
@@ -609,7 +613,9 @@ public:
         store_ = &acquireStore();
         if (!btnInit_) initButtons();
 
-        if (!playing && wasPlaying_) transportStopped();
+        // review GS-5: take this block's sequence (from the store slot held in stUse_) before a stop punches out; curSeq_
+        // still pointed at the previous block's slot, which the control thread may have republished and freed
+        if (!playing && wasPlaying_) { syncSeq(); transportStopped(); }
         syncSeq();
         const bool ignoreJumps = getInt(kMpcJump) == 1;
         if (playing && !wasPlaying_) transportStarted(ignoreJumps);
@@ -694,6 +700,7 @@ public:
         engA_.store(eng_, std::memory_order_relaxed);
         bitWaitA_.store(pendSeq_ != eng_ ? pendSeq_ + 1 : seqBus_.follow.waiting ? seqBus_.follow.seq + 1 : 0, std::memory_order_relaxed);
         recPos_ += frames_ * dU_;
+        if (dropStop_) { dropStop_ = false; stickyStatus_ = 1; if (recMode_) punchOut(0); }   // review GS-7: as running out of room
         statusCode_.store(statusNow(), std::memory_order_relaxed);
         for (int s = 0; s < kLoopSlots; ++s) hz_[s].store(loop_[s].on ? loop_[s].seq : nullptr);
         sampleCount_ += (uint64_t)frames_;
@@ -775,11 +782,16 @@ public:
                 recEv(ch, 0xB0, 74, (uint8_t)val, off);
                 sent |= chanCC74(ch, val);
             }
-            else if (ch == 0 && (cc == 99 || cc == 98 || cc == 6 || cc == 38))   // a LinnStrument NRPN reply
+            // a LinnStrument NRPN reply: CC 99, 98, 6, 38. Review GS-1 / MPE-1: CC 6 is NRPN data only inside an open reply
+            // (after 99 and 98); otherwise it is fader 6 (the faders send CC 1-8 on channel 1)
+            else if (ch == 0 && (cc == 99 || cc == 98 || cc == 38 || (cc == 6 && nrOpen_ == 2)))
             {
-                if (cc == 99) nr_[0] = val; else if (cc == 98) nr_[1] = val; else if (cc == 6) nr_[2] = val;
-                else
+                if (cc == 99) { nr_[0] = val; nrOpen_ = 1; }
+                else if (cc == 98) { nr_[1] = val; nrOpen_ = nrOpen_ == 1 ? 2 : 0; }
+                else if (cc == 6) { nr_[2] = val; nrOpen_ = 3; }
+                else if (nrOpen_ == 3)
                 {
+                    nrOpen_ = 0;
                     const int prm = (nr_[0] << 7) | nr_[1];
                     if (prm >= 0 && prm < kLinnParams)
                     {
@@ -908,6 +920,8 @@ public:
     // State: the scale and mapping texts (the project keeps its tuning when files change) and the slot targets.
     void saveExtraState(std::vector<uint8_t>& out) override
     {
+        // review GS-14: each lock only as long as its part needs (the save held both while it wrote up to 262144 items)
+        {
         std::lock_guard<std::mutex> l(textMutex_);
         out.insert(out.end(), {'S', 'M', 'P', '1'});
         for (const std::string* s : {&scaleName_, &scaleText_, &mapName_, &mapText_}) putStr(out, *s);
@@ -920,12 +934,20 @@ public:
             out.insert(out.end(), {c.src, c.via, c.shp, (uint8_t)(c.bip ? 1 : 0)});
             for (float f : {c.amt, c.mn, c.mx, c.vamt, c.samt}) { uint32_t u; std::memcpy(&u, &f, 4); put32(out, u); }
         }
-        // gestureSeq: the 32 sequences
-        std::lock_guard<std::mutex> l2(storeMutex_);
+        }
+        // gestureSeq: the 32 sequences. Under the lock only the pointers (a sequence is never changed in place: every edit
+        // makes a new one), then written without the lock; a loaded project still waiting is copied
+        gs::SeqPtr snap[gs::kSeqs];
+        std::vector<gs::Seq> staged;
+        {
+            std::lock_guard<std::mutex> l2(storeMutex_);
+            if (stagePending_) staged = staged_;
+            for (int q = 0; q < gs::kSeqs; ++q) snap[q] = master_[q];
+        }
         out.insert(out.end(), {'G', 'S', 'Q', '1'});
         put32(out, (uint32_t)gs::kSeqs);
         for (int q = 0; q < gs::kSeqs; ++q)
-            gs::saveSeq(out, stagePending_ && q < (int)staged_.size() ? staged_[(size_t)q] : *master_[q]);
+            gs::saveSeq(out, q < (int)staged.size() ? staged[(size_t)q] : *snap[q]);
         if (parked_.load())   // user 2026-12-12: saved while the assign panel is open: the real Min / Max of the parked knobs
         {
             for (int j = 0; j < kParkSlots; ++j) { put32(out, (uint32_t)parkMin_[j].load()); put32(out, (uint32_t)parkMax_[j].load()); }
@@ -1037,7 +1059,7 @@ private:
         info.name         = "gestureSeq";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 200;             // 0.2.0
+        info.version      = 500;   // 0.5.0 = plugin.json (review GS-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -1685,10 +1707,35 @@ private:
         }
         echoA(kRec, 0); echoA(kDub, 0);
     }
+    // review GS-4: the take buffers are two-region rings. A segment's items are contiguous; the closed segments still
+    // waiting for the control thread hold their ranges. takeLimit: where the open segment (from start) must stop, the
+    // start of the first waiting range above it (the buffer end if none). It grows as the control thread merges.
+    // (Before, the buffers started again only when nothing waited, which never happens during DUB.)
+    static void segRange(const gs::Segment& g, int a, uint32_t& st, uint32_t& n)
+    {
+        if (a == 0) { st = g.n0; n = g.nN; } else if (a == 1) { st = g.e0; n = g.eN; } else { st = g.f0; n = g.fN; }
+    }
+    uint32_t takeLimit(int a, uint32_t start) const
+    {
+        uint32_t lim = a == 0 ? gs::kTakeNotes : a == 1 ? gs::kTakeEvs : gs::kTakeFads;
+        const uint32_t head = segHead_.load(std::memory_order_relaxed);
+        for (uint32_t i = segTail_.load(std::memory_order_acquire); i != head; ++i)
+        {
+            uint32_t st, n;
+            segRange(segRing_[i % kSegRing], a, st, n);
+            if (n > 0 && st >= start && st < lim) lim = st;
+        }
+        return lim;
+    }
+    // where the next segment starts in buffer a: after the last one, or at 0 when more room is there
+    uint32_t takeStart(int a, uint32_t cur) const
+    {
+        const uint32_t lin = takeLimit(a, cur) - cur, wrap = takeLimit(a, 0);
+        return wrap > lin ? 0 : cur;
+    }
     void openSeg(int kind, double pos, bool cont)
     {
-        if (!segOpen_ && segTail_.load(std::memory_order_acquire) == segHead_.load(std::memory_order_relaxed))
-            tn_ = te_ = tf_ = 0;   // every closed segment is merged: the buffer starts again
+        tn_ = takeStart(0, tn_); te_ = takeStart(1, te_); tf_ = takeStart(2, tf_);   // review GS-4
         seg_ = gs::Segment();
         seg_.kind = kind; seg_.seq = eng_; seg_.take = takeId_; seg_.len = (float)len_;
         seg_.n0 = tn_; seg_.e0 = te_; seg_.f0 = tf_;
@@ -1718,12 +1765,17 @@ private:
         seg_.nN = tn_ - seg_.n0; seg_.eN = te_ - seg_.e0; seg_.fN = tf_ - seg_.f0;
         seg_.end = (float)endPos; seg_.final = final; seg_.discard = discard;
         if (seg_.kind == gs::kDub) seg_.len = (float)len_;
+        // review GS-3: an empty DUB pass (nothing played, not the last, not discarded) is not merged: the merge copied the
+        // whole bit and published it, so the audio thread rescanned every note and the SEQ page cancelled a drag
+        const bool empty = seg_.nN == 0 && seg_.eN == 0 && seg_.fN == 0;
         const uint32_t h = segHead_.load(std::memory_order_relaxed);
-        if (h - segTail_.load(std::memory_order_acquire) < (uint32_t)kSegRing)
+        if (empty && seg_.kind == gs::kDub && !final && !discard) {}
+        else if (h - segTail_.load(std::memory_order_acquire) < (uint32_t)kSegRing)
         {
             segRing_[h % kSegRing] = seg_;
             segHead_.store(h + 1, std::memory_order_release);
         }
+        else { recorded_ -= (uint64_t)seg_.nN + seg_.eN + seg_.fN; dropStop_ = true; }   // review GS-7: a dropped segment gives its room back; recording stops next block with "Memory full" (user 2026-12-19)
         segOpen_ = false;
     }
     // where a live message at sample offset off lands in the take
@@ -1743,7 +1795,7 @@ private:
     }
     void newTakeNote(int ch, int key, int vel, double p, bool snap)
     {
-        if (!room(1, tn_ < gs::kTakeNotes)) return;
+        if (!room(1, tn_ < takeLimit(0, seg_.n0))) return;
         gs::TNote& n = tNotes_[tn_];
         n = gs::TNote();
         n.start = n.end = (float)p;
@@ -1772,7 +1824,7 @@ private:
     void recEv(int ch, uint8_t st, uint8_t d1, uint8_t d2, int off)
     {
         if (!recMode_ || openTake_[ch] < 0) return;
-        if (!room(1, te_ < gs::kTakeEvs)) return;
+        if (!room(1, te_ < takeLimit(1, seg_.e0))) return;
         gs::TEv& e = tEvs_[te_++];
         e.t = (float)recWhere(off); e.note = (uint32_t)openTake_[ch]; e.st = st; e.d1 = d1; e.d2 = d2;
         ++recorded_;
@@ -1780,7 +1832,7 @@ private:
     void recFader(int f, int val, int off)
     {
         if (!recMode_) return;
-        if (!room(1, tf_ < gs::kTakeFads)) return;
+        if (!room(1, tf_ < takeLimit(2, seg_.f0))) return;
         const double p = recWhere(off);
         gs::TFad& e = tFads_[tf_++];
         e.t = (float)p; e.f = (uint8_t)f; e.val = (uint8_t)val;
@@ -1810,6 +1862,29 @@ private:
         }
         stPub_.store(w);
         storeUsed_.store(used, std::memory_order_relaxed);
+        trimUndo(used);
+    }
+    // review GS-6 (user 2026-12-19): the UNDO copies count too: while the bits and the UNDO copies (each copy once, not
+    // a current bit) do not fit the pool, the oldest UNDO step goes. Recording and edits check the bits only, so UNDO
+    // never blocks them.
+    uint32_t undoUsed_ = 0;
+    void trimUndo(uint32_t used)
+    {
+        for (;;)
+        {
+            uint32_t u = 0;
+            for (size_t k = 0; k < undo_.size(); ++k)
+            {
+                const gs::Seq* x = undo_[k].get();
+                bool counted = false;
+                for (int q = 0; q < gs::kSeqs && !counted; ++q) counted = master_[q].get() == x;
+                for (size_t j = 0; j < k && !counted; ++j) counted = undo_[j].get() == x;
+                if (!counted && x) u += x->used();
+            }
+            undoUsed_ = u;
+            if ((uint64_t)used + u <= gs::kPool || undo_.empty()) return;
+            undo_.erase(undo_.begin());
+        }
     }
     void mergeSegment(const gs::Segment& g)
     {
@@ -2033,6 +2108,17 @@ private:
         }
         if (pb_ && watching_) pb_->watch_end();
     }
+    // review MPE-6 / DM-2 (user 2026-12-19: a second thread): the 100 Hz modulation goes out on its own thread, so the
+    // control thread's blocking paramBridge calls (LEARN, the track and plugin lists, up to about 1 s) do not freeze it
+    std::atomic<bool> resendAll_{false};   // every value goes out again (set by the control thread)
+    void sendLoop()
+    {
+        while (!quit_.load())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kTickMs));
+            if (pb_) bridgePass();
+        }
+    }
 public:
     // one control step (public for the tests)
     void ctlTick(int tick)
@@ -2040,7 +2126,9 @@ public:
         seqBus_.tick();   // seqSwitch: the bus and this seq's time stamp
         if (dirty_.exchange(false)) rebuild();
         uiPass();
-        if (pb_) bridgePass();
+#ifdef GESTURESEQ_TEST
+        if (pb_) bridgePass();   // the tests drive the sends here; otherwise sendLoop does
+#endif
         if (tick % 5 == 0) { learnPass(); fetchPass(); }
         listPass();   // the PARAM list for voice 1's track, TARGET, LAYER and the search (user 2026-12-16)
         refreshTexts();
@@ -2086,7 +2174,7 @@ private:
     {
         int sent = 0, i = notifyCursor_ % kNumAll;
         for (int k = 0; k < kNumAll && sent < kMaxNotify; ++k, i = (i + 1) % kNumAll)
-            if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
+            if (notify_[i].load(std::memory_order_relaxed) && notify_[i].exchange(false, std::memory_order_acquire))   /* review DM-14 / PS-8 / GS-8: read first, write only a set flag */ { notifyHostParameterChanged(i); ++sent; }
         notifyCursor_ = i;
         return sent;
     }
@@ -2166,6 +2254,8 @@ private:
         if (changed(kLightSend) && getInt(kLightSend) == 1) { echo(kLightSend, 0); linnJob_.store(kJobSend); }
         if (changed(kLightDefault) && getInt(kLightDefault) == 1) { echo(kLightDefault, 0); linnJob_.store(kJobDefault); }
         if (changed(kSendConfig) && getInt(kSendConfig) == 1) { echo(kSendConfig, 0); linnJob_.store(kJobConfig); }
+        if (fadersEcho_.exchange(false, std::memory_order_acq_rel) && getInt(kFaders) != fadersShown_.load())
+            echo(kFaders, (float)fadersShown_.load());   // the LinnStrument's split read: no user touch
         if (changed(kFaders) && getInt(kFaders) != fadersShown_.load()) linnJob_.store(getInt(kFaders) == 1 ? kJobFadersOn : kJobFadersOff);
         for (int i : {kPattern, kPrimes, kHarm, kSubharm}) if (changed(i)) legendDirty_ = true;
         if (legendDirty_) { legendDirty_ = false; updateLegend(); }
@@ -2177,7 +2267,7 @@ private:
             slotsChanged_.store(true);
             statusAssign();
         }
-        for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
+        for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); resendAll_.store(true, std::memory_order_release); }
         // user 2026-12-12: while the assign panel is open, knob 1 (Min) and knob 2 (Max) of the first slot of each row
         // (X1, Y1, Z1, R1, F1.1-F8.1) rest in the middle and scroll the PARAM list: knob 1 one row, knob 2 one page per
         // step. The real Min / Max come back when the panel closes.
@@ -2215,7 +2305,7 @@ private:
                 }
         bool mm = false;
         for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) { slotDirty_[s] = textsDirty_ = true; mm = true; } }
-        if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; mm = true; }
+        if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; resendAll_.store(true, std::memory_order_release); mm = true; }
         if (mm) rowsChanged();
         mxPass();   // the MATRIX page (user 2026-12-17; common/matrix_ui.inc)
     }
@@ -2310,7 +2400,36 @@ private:
         setDisp(kSrNoMatch, noMatch ? 1.0f : 0.0f);
         listsDirty_ = true;
     }
+    // review MPE-6 / DM-3 (user 2026-12-19): the list is made again only when what it depends on changes (the first
+    // track's type, plugin and parameter count, PAD / KG, LAYER, the search text, the layer table); a scroll step reuses
+    // it. The two calls below keep it live (a plugin change shows at once); the costly part (4096 ids, every name) is
+    // skipped when nothing changed.
+    struct EntriesKey { int first = -1, tgt = -1, layer = -1, np = -2; bool layers = false; std::string ty, pn, search; };
+    EntriesKey entriesKey_;
+    std::vector<PrEntry> entriesCache_;
+    bool entriesNoMatch_ = false, entriesValid_ = false;
+    unsigned entriesBuilds_ = 0;   // how often the list was made (the tests read it)
     void buildEntries(std::vector<PrEntry>& e, bool& noMatch)
+    {
+        EntriesKey k;
+        k.first = getInt(kFirstTrack);
+        char ty[16] = {0}, pn[64] = {0};
+        if (pb_->track_info(k.first, ty, sizeof ty, pn, sizeof pn) != 0) { e.clear(); entriesValid_ = false; return; }
+        k.ty = ty; k.pn = pn;
+        k.np = std::strcmp(ty, "plugin") == 0 ? pb_->plug_param_count(k.first) : -1;
+        k.tgt = getInt(kAsTarget); k.layer = getInt(kAsLayer); k.layers = layersReady_.load(); k.search = kbd_.text;
+        const bool same = entriesValid_ && k.first == entriesKey_.first && k.tgt == entriesKey_.tgt && k.layer == entriesKey_.layer
+                          && k.np == entriesKey_.np && k.layers == entriesKey_.layers && k.ty == entriesKey_.ty && k.pn == entriesKey_.pn
+                          && k.search == entriesKey_.search;
+        if (!same)
+        {
+            entriesCache_.clear(); entriesNoMatch_ = false;
+            buildEntriesNow(entriesCache_, entriesNoMatch_);
+            entriesKey_ = k; entriesValid_ = true; ++entriesBuilds_;
+        }
+        e = entriesCache_; noMatch = entriesNoMatch_;
+    }
+    void buildEntriesNow(std::vector<PrEntry>& e, bool& noMatch)
     {
         const int first = getInt(kFirstTrack);
         char ty[16] = {0}, pn[64] = {0};
@@ -2341,7 +2460,8 @@ private:
                     const int f = pb_->param_flags(id);
                     if (f < 0) continue;
                     const bool padList = (f & PB_PF_LISTED) && id >= 512 && id <= 553;
-                    if (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER))) continue;
+                    if (pbl::safeLists(pb_) ? (!pbl::ok(pb_, ty, tgt, id) || (f & PB_PF_LAYER))   // API 9: the safe lists (2026-12-20)
+                        : (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER)))) continue;
                     char nm[96] = {0};
                     pb_->param_name(id, nm, sizeof nm, nullptr, nullptr);
                     e.push_back({tgt, id, nm[0] && !std::strchr(nm, '%') ? std::string(nm) : "id " + std::to_string(id)});
@@ -2350,9 +2470,11 @@ private:
                 for (size_t f = 0; f < fams_.size(); ++f)
                 {
                     const int id = L >= 9 ? fams_[f][0] : fams_[f][std::min(8, L) - 1];
-                    if (id) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
+                    if (id && pbl::ok(pb_, ty, tgt, id)) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
                 }
         }
+        else if (drumKg && pbl::safeLists(pb_))   // Prog, API 9: paramBridge's program list (2026-12-20)
+            pbl::progList(pb_, ty, [&](int id, const std::string& n) { e.push_back({PB_INST_PROG, id, n}); });
         else if (std::strcmp(ty, "drum") == 0 || (drumKg && layersOk()))   // Prog: the program parameters
             for (int i = 0; i < pb_->param_table_count(); ++i)
             {
@@ -2415,7 +2537,7 @@ private:
     std::array<int16_t, 4096> famOf_{};
     std::vector<std::array<int16_t, 8>> fams_;
     std::vector<std::string> famNames_;   // a family's name without "Layer n "
-    bool layersReady_ = false;
+    std::atomic<bool> layersReady_{false};   // set after the table (the send thread reads it)
     int layerStepOf(int id) const { if (id & kAllLayers) return 9; return layerOfId(id); }
     std::string layerName(int id, const std::string& name) const   // "L2 Level", "All Layers Level", or the plain name
     {
@@ -2586,7 +2708,8 @@ private:
     // stay absolute: one row with AMT 100 sends Min + (Max - Min) x as before) and the sum is clamped to 0..1.
     void bridgePass()
     {
-        if (rtGen_ != rowsGen_) rebuildRt();
+        if (resendAll_.exchange(false, std::memory_order_acquire)) for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f;
+        if (rtGen_ != rowsGen_.load()) rebuildRt();
         const int first = getInt(kFirstTrack), count = getInt(kVoices);
         const int smoothTicks = (getInt(kSmooth) + kTickMs - 1) / kTickMs;   // 10 ms -> 1 step ... 50 ms -> 5 steps
         const bool direct = getInt(kInput) == 0;
@@ -2635,7 +2758,8 @@ private:
                 if (val == lastSent_[j][v]) continue;
                 const int tid = lead.id;
                 bool ok = false;
-                if (tid & kAllLayers) { for (int n = 1; n <= 8; ++n) if (const int lid = layerId(tid, n)) ok = pb_->set(first + v, lead.inst, lid, val) || ok; }   // user 2026-12-16
+                // user 2026-12-16: all 8 layers. Review MPE-6: sent only when every layer took it (a full queue: all again next tick)
+                if (tid & kAllLayers) { ok = true; bool anyL = false; for (int n = 1; n <= 8; ++n) if (const int lid = layerId(tid, n)) { anyL = true; ok = pb_->set(first + v, lead.inst, lid, val) && ok; } ok = ok && anyL; }
                 else ok = pb_->set(first + v, lead.inst, tid, val);
                 if (ok) lastSent_[j][v] = val;
 #ifdef GESTURESEQ_TEST
@@ -2900,8 +3024,11 @@ private:
     enum { kJobNone = 0, kJobSend, kJobDefault, kJobConfig, kJobFadersOn, kJobFadersOff };
     static constexpr int kSplitOn = 200, kSplitCur = 201, kSplitPoint = 202, kSpecial = 35, kRight = 100, kNoteLights = 247;
     static constexpr int kSlot = 2;
+    // review MPE-3: once the plugin closes, nothing more is sent and nothing waits (a SEND of 600 messages held the
+    // host's close for 1.2 s, SEND CONFIG for about 2 s)
     void linnOut(uint8_t a, uint8_t b, uint8_t c)
     {
+        if (quit_.load(std::memory_order_relaxed)) return;
         linnRing_.push(a, b, c);
         wake_.post();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -2950,7 +3077,7 @@ private:
         }
         else if (on == 0 && (cur == 1 ? rf : lf)) for (int c = 0; c < 25; ++c) dark_[c] = true;
         fadersShown_ = on == 1 && rf ? 1 : 0;
-        if (getInt(kFaders) != fadersShown_.load()) echo(kFaders, (float)fadersShown_.load());
+        fadersEcho_.store(true, std::memory_order_release);   // review MPE-5: the control thread echoes it (lastSeen_ is its own)
     }
     bool readSplit()
     {
@@ -3027,6 +3154,7 @@ private:
             const int val = std::atoi(text.c_str() + vp + 8);
             pos = vp + 8;
             if (prm < 200 || prm > 270 || prm == 234 || prm == 243 || prm == 245) continue;   // globals only, never these
+            if (quit_.load(std::memory_order_relaxed)) return;   // review MPE-3
             setNRPN(prm, val);
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             ++count;
@@ -3038,7 +3166,8 @@ private:
     {
         if (on) { setNRPN(kSplitOn, 1); setNRPN(kSpecial + kRight, 2); setNRPN(kRight + 1, 1); }
         else { setNRPN(kSpecial + kRight, 0); setNRPN(kSplitOn, 0); }
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        for (int t = 0; t < 300 && !quit_.load(std::memory_order_relaxed); t += 10) std::this_thread::sleep_for(std::chrono::milliseconds(10));   // review MPE-3
+        if (quit_.load(std::memory_order_relaxed)) return;
         if (!readSplit()) { setLinnText(configStatus_, kConfigStatus, "no answer from LinnStrument"); return; }
         setLinnText(configStatus_, kConfigStatus, fadersShown_.load() ? "faders on" : "faders off");
         std::vector<int> v;
@@ -3067,12 +3196,20 @@ private:
     void linnLoop()
     {
         auto lastPoll = std::chrono::steady_clock::now();
+        auto lastFind = lastPoll - std::chrono::seconds(1);
+        int client = -1;
         while (!quit_.load())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             const int job = linnJob_.exchange(kJobNone);
-            const int client = alsa::Output::findClient("LinnStrument");
-            linnClient_.store(client);
+            // review MPE-4: the client list is read every 500 ms, and at once for a job (it was read every 20 ms)
+            const auto now = std::chrono::steady_clock::now();
+            if (job != kJobNone || now - lastFind >= std::chrono::milliseconds(500))
+            {
+                lastFind = now;
+                client = alsa::Output::findClient("LinnStrument");
+                linnClient_.store(client);
+            }
             if (client < 0)
             {
                 if (job == kJobSend || job == kJobDefault) setLinnText(lightStatus_, kLightStatus, "LinnStrument not found");
@@ -3179,7 +3316,9 @@ private:
     std::atomic<int> linnClient_{-1}, linnJob_{0};
     std::atomic<int> replyVal_[kLinnParams];
     std::atomic<unsigned> replyGen_[kLinnParams];
+    std::atomic<bool> fadersEcho_{false};   // review MPE-5: the LinnStrument thread asks the control thread for an echo
     int nr_[3] = {0, 0, 0};                                   // audio thread: NRPN reply being received
+    int nrOpen_ = 0;   // audio thread: 0 none, 1 after CC 99, 2 after 98 (CC 6 is NRPN data), 3 after 6 (waits for 38)
     bool dark_[25] = {};                                      // LinnStrument thread: fader columns left dark
     std::vector<int> lastSplit_;
     std::atomic<int> fadersShown_{0};
@@ -3194,7 +3333,8 @@ private:
     rt::Wakeup wake_;
     alsa::Output alsa_;
     char clientName_[48] = {};
-    std::thread midiThread_, ctlThread_;
+    islot::Slot slot_;   // review PS-14 / MPE-7: the instance number, given back after the destructor
+    std::thread midiThread_, ctlThread_, sendThread_;
     seqbus::Client seqBus_;   // seqSwitch
 
     // ---- gestureSeq: the recorder ----
@@ -3238,6 +3378,7 @@ private:
     gs::Segment segRing_[kSegRing];
     std::atomic<uint32_t> segHead_{0}, segTail_{0};
     uint64_t recorded_ = 0;
+    bool dropStop_ = false;   // review GS-7: a segment was dropped (ring full): stop recording at the end of the block
     std::atomic<uint64_t> consumed_{0};
     std::atomic<int> statusCode_{0}, undoReq_{0};
     std::atomic<const gs::Seq*> hz_[kLoopSlots];             // loop notes' sequences (hazards)
@@ -3330,6 +3471,7 @@ public:
     void testStore() { storePass(); }
     gs::SeqPtr testSeq(int q) { std::lock_guard<std::mutex> l(storeMutex_); return master_[q]; }
     int testRecMode() const { return recMode_; }
+    uint64_t testPending() const { return recorded_ - consumed_.load(); }   // review GS-7: recorded, not yet merged
     int testArmed() const { return armed_; }
     // the SEQ page
     void testPut(int q, gs::Seq v)
@@ -3350,6 +3492,11 @@ public:
     int testViewLow() const { return viewLow(); }
     float testRowY(int r) const { return rowY_[r]; }
     size_t testUndoSize() const { return undo_.size(); }
+    // review GS-6: a bit, an UNDO step and a publish, as the control thread does them
+    void testSetSeq(int q, gs::SeqPtr p) { std::lock_guard<std::mutex> l(storeMutex_); master_[q] = std::move(p); }
+    void testPushUndo(gs::SeqPtr p) { undo_.push_back(std::move(p)); }
+    void testPublish() { std::lock_guard<std::mutex> l(storeMutex_); publish(); }
+    const gs::Seq* testUndoAt(size_t k) { return undo_[k].get(); }
     bool testPasteArmed() const { return pasteArmed_; }
     float testPlayLp() const { return playLp_.load(); }
     void testScale(const std::string& text) { { std::lock_guard<std::mutex> l(textMutex_); scaleName_ = "t"; scaleText_ = text; } rebuild(); }

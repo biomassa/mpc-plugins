@@ -14,8 +14,8 @@ import os
 import skin_ui
 
 AMBER, GREY, FIELD, BORDER = (0xd9, 0xa6, 0x4d), (0x3a, 0x3a, 0x3c), (0x26, 0x26, 0x28), (0x6a, 0x6a, 0x6c)
-DARK, LIGHT, DIM = (0x1e, 0x1d, 0x1e), (0xe4, 0xe4, 0xe6), (0x8a, 0x88, 0x85)
-LABEL = "ffb8b8bc"
+DARK, LIGHT, DIM = (0x1e, 0x1d, 0x1e), (0xe4, 0xe4, 0xe6), (0xff, 0xff, 0xff)   # DIM: white (user 2026-12-19: no dark grey text)
+LABEL = "ffffffff"
 # key geometry: as common/search_kbd.h
 KX, KY, KW, KH, KG = 20, 150, 58, 64, 4
 ROW_OFF = (0, 31, 62)
@@ -60,7 +60,7 @@ def search_entries(tag, P, field, done, none_img, img="sr"):
     pics[f"{img}_srdone.png"] = (dw, dh, "DONE", AMBER, DARK, 22)
     out = [_image(f"{tag}srf", f"{fx} {fy} {fw} {fh}", f"{img}_srfield.png"),
            skin_ui._label(f"{tag}srph", f"WithName[SEARCH]/{prm('Search Text')}", "Name", f"{fx + 12} {fy} {fw - 20} {fh}", 28,
-                          "ff8a8885", "left verticallyCentred", [empty]),
+                          "ffffffff", "left verticallyCentred", [empty]),
            skin_ui._label(f"{tag}srtx", prm("Search Text"), "Value", f"{fx + 12} {fy} {fw - 20} {fh}", 28, "ffffffff",
                           "left verticallyCentred"),
            # the field is a button: a tap opens (or closes) the keyboard. Field and DONE are 40 px pictures; their touch
@@ -92,7 +92,7 @@ def search_entries(tag, P, field, done, none_img, img="sr"):
 def no_match(tag, P, rect):
     """The dim "no match" line in the PARAM list's second row (shown while nothing matches)."""
     prm = lambda n: f"Parameter {P[n]}"
-    return skin_ui._label(f"{tag}srnm", f"WithName[no match]/{prm('Search No Match')}", "Name", rect, 34, "ff8a8885",
+    return skin_ui._label(f"{tag}srnm", f"WithName[no match]/{prm('Search No Match')}", "Name", rect, 34, "ffffffff",
                           "left verticallyCentred", [f"IndexedEnabling/1/2/{prm('Search No Match')}"])
 
 

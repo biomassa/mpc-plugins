@@ -1,0 +1,31 @@
+# Keygroup (inst 0..127 on a keygroup track): ids that may be read / written (review 2026-12-20).
+# The MPC's own Q-Link '+' menu (Keygroups > Keygroup 1 > Mixer / Edit, read on screen 2026-12-20):
+id:517  # Pan
+id:518  # Level
+id:522
+id:523
+id:524
+id:525  # Send 1-4
+id:526  # Pad Mute
+id:527  # Pad Solo
+id:1146
+id:1147
+id:1148
+id:1149  # Insert Enable 1-4 (write-tested on a keygroup; 326-329 do not store there)
+Layer n Play Offset
+Layer n Level
+Layer n Sample Pan
+Layer n Semi Tune
+Layer n Fine Tune
+Layer n Reverse
+Layer n Offset
+Layer n Loop Xfade Type
+Layer n Slice Tail Length
+Layer n Slice Tail Start
+Layer n Pitch Random
+Layer n Level Random
+Layer n Pan Random
+Layer n Offset Random
+# Osc block: the menu names them Osc Decay, Osc Start Phase, Osc Precision, Osc Fuzz, Osc Unused x3 (registry: Osc Param 1-7)
+ids:3224-3279  # Osc Param 1-7 of layers 1-8
+# Left out: Layer n Loop Xfade (raw frames), Layer n Slice (waiting for the measurement with slices).

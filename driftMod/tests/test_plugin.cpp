@@ -13,6 +13,7 @@
 
 static int fails = 0, checks = 0;
 #define CHECK(c, msg) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, msg); } } while (0)
+#define CHECKF(c, ...) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 static bool near(double a, double b, double e = 1e-3) { return std::fabs(a - b) <= e; }
 
 // ---- fake paramBridge: tracks 1 plugin percSeq (3 params), 2 drum, 3 keygroup, 4 plugin driftMod ----
@@ -21,9 +22,13 @@ static std::vector<Set> g_sets;
 static std::map<std::tuple<int, int, int>, float> g_vals;
 static int g_watchArmed = 0, g_pollReady = 0;
 static int g_wTr, g_wIn, g_wId;
-static int f_set(int t, int i, int id, float v) { g_sets.push_back({t, i, id, v}); g_vals[{t, i, id}] = v; return 1; }
+static int g_setFail = 0;   // review DM-1: the next n set() calls find the queue full (return 0, nothing queued)
+static std::mutex g_setM;   // review DM-2: the send thread calls set()
+static int f_set(int t, int i, int id, float v) { std::lock_guard<std::mutex> l(g_setM); if (g_setFail > 0) { --g_setFail; return 0; } g_sets.push_back({t, i, id, v}); g_vals[{t, i, id}] = v; return 1; }
 static int f_get(int t, int i, int id, float* v) { auto it = g_vals.find({t, i, id}); *v = it == g_vals.end() ? 0.25f : it->second; return 0; }
 static int f_count() { return 4; }
+static std::atomic<bool> g_slowCount{false};   // review DM-2: track_count blocks 400 ms (a slow paramBridge call)
+static int f_countSlow() { if (g_slowCount.load()) std::this_thread::sleep_for(std::chrono::milliseconds(400)); return 4; }
 static int f_info(int t, char* ty, int tl, char* pl, int pll)
 {
     const char* T[4] = {"plugin", "drum", "keygroup", "plugin"};
@@ -88,6 +93,133 @@ static PbApi g_api6 = {6, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tc
 static void touchSeq(DriftMod& p, int fx, int fy, std::initializer_list<std::pair<float, float>> pts);
 // the Q-Links while the TARGET panel is open on the ENV page (user 2026-12-18, as on MATRIX): knob 1 TRACK, 2 PARAM,
 // 3 TARGET, 4 LAYER of the active bank (ENV: 13 MODE, 14 TIME, 15 SYNC, 16 SUS POINT); the page values stay
+// review DM-1: a value that could not be queued (paramBridge queue full) is sent again, not marked as sent
+static void testQueueFull()
+{
+    DriftMod p;
+    p.testSetBridge(&g_api);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    {
+        std::lock_guard<std::mutex> l(p.slotM_);
+        p.slots_[0].t = {1, 256, 4100}; p.slots_[0].centre = 0.3f; p.slots_[0].c = dmx::RowCfg();   // no SOURCE: a constant 0.3
+    }
+    p.rowsChanged();
+    g_sets.clear();
+    g_setFail = 1000;
+    ticks(p, 3);
+    g_setFail = 0;
+    ticks(p, 3);
+    bool got = false;
+    for (auto& e : g_sets) if (e.id == 4100 && near(e.v, 0.3)) got = true;
+    CHECK(got, "DM-1: the value lost to a full queue arrives when the queue has room");
+    // review DM-16: a 1/1000 dead band; the ends always arrive
+    auto centre = [&](float c) { { std::lock_guard<std::mutex> l(p.slotM_); p.slots_[0].centre = c; } p.rowsChanged(); g_sets.clear(); ticks(p, 3); return g_sets.size(); };
+    CHECK(centre(0.3004f) == 0, "DM-16: a change below 0.001 is not sent");
+    CHECK(centre(0.3012f) >= 1, "DM-16: a change of 0.001 or more is sent");
+    centre(0.9995f);
+    CHECK(centre(1.0f) >= 1, "DM-16: the end value 1 always goes out");
+}
+// review DM-2: the modulation goes on while the control thread waits in a slow paramBridge call (here POPULATE's
+// track_count, 400 ms): the sends run on their own thread
+static void testSendThread()
+{
+    PbApi api = g_api; api.track_count = f_countSlow;
+    DriftMod p;
+    p.prepare(44100, 128);
+    p.reset();
+    p.testSetBridgeLive(&api);
+    p.set(lp(0, lGate), 2); p.set(lp(0, lRate), 0.9f);   // LFO 1 ALWAYS, fast
+    {
+        std::lock_guard<std::mutex> l(p.slotM_);
+        p.slots_[0].t = {1, 256, 4100}; p.slots_[0].centre = 0.0f;
+        p.slots_[0].c = dmx::RowCfg(); p.slots_[0].c.src = (uint8_t)(kEnv + 1); p.slots_[0].c.amt = 0.5f;   // SOURCE LFO 1 (not clipped)
+    }
+    p.rowsChanged();
+    static float l[128], r[128]; float* o[2] = {l, r};
+    auto audio = [&](int ms) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (std::chrono::steady_clock::now() < end)
+        {
+            mpc::ProcessContext c; c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.sampleRate = 44100;
+            p.process(c);
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        }
+    };
+    auto count = [&] { std::lock_guard<std::mutex> lk(g_setM); int n = 0; for (auto& e : g_sets) n += e.id == 4100; return n; };
+    audio(200);
+    p.set(up(uAsOpen), 1); audio(60);   // POPULATE works in the open panel
+    g_slowCount.store(true);
+    p.set(up(uAsPopulate), 1);
+    audio(60);   // the control thread is now inside track_count
+    const int n0 = count();
+    audio(250);
+    const int n1 = count();
+    g_slowCount.store(false);
+    audio(300);
+    std::printf("   DM-2: %d sends in 250 ms while the control thread waits\n", n1 - n0);
+    CHECK(n1 - n0 >= 10, "DM-2: sends go on while the control thread waits");
+}
+// API 9 (2026-12-20): the PARAM list offers only what paramBridge's safe lists allow: on a drum pad the PAD_OK ids,
+// at Prog the drum program ids. The fake: API 6's registry with the bits; g9TuningSafe = false takes Tuning off.
+static bool g9TuningSafe = true;
+static int f_pname9(int id, char* o, int ol, int* lo, int* hi)
+{
+    if (id == 1110) { std::snprintf(o, (size_t)ol, "Global Semi Tune"); return 0; }
+    return f_pname6(id, o, ol, lo, hi);
+}
+static int f_flags9(int id)
+{
+    if (id == 1110) return PB_PF_PROG_DRUM_OK;
+    const int f = f_flags6(id);
+    if (f < 0 || (id == 513 && !g9TuningSafe)) return f;
+    return (f & PB_PF_INSTRUMENT) ? f | PB_PF_PAD_OK | PB_PF_KEYGROUP_OK : f;
+}
+static void testSafeLists9()
+{
+    static PbApi a9 = g_api6;
+    a9.version = 9; a9.param_flags = f_flags9; a9.param_name = f_pname9;
+    DriftMod p;
+    p.testSetBridge(&a9);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    p.set(up(uEAdd), 1); ticks(p, 1);
+    p.set(up(uAsPopulate), 1); ticks(p, 2);
+    auto names = [&] { std::string s; for (auto& e : p.prEntries_) s += e.name + "|"; return s; };
+    p.brTrack_ = 2; p.targetFromSlot(); p.set(up(uAsTarget), 128); p.set(kAsLayer, 0); p.listsDirty_ = true; ticks(p, 2);   // drum, Prog
+    std::printf("   API 9 Prog list: %s\n", names().c_str());
+    CHECK(names() == "Global Semi Tune|", "API 9: Prog lists paramBridge's drum program ids");
+    p.set(up(uAsTarget), 5); p.listsDirty_ = true; ticks(p, 2);   // A06, LAYER 0
+    std::printf("   API 9 pad list: %s\n", names().c_str());
+    CHECK(names() == "Tuning|Mute Group|", "API 9: a pad: its safe ids");
+    g9TuningSafe = false;
+    p.kbd_.text = ""; p.set(up(uAsTarget), 6); p.listsDirty_ = true; ticks(p, 2);   // A07: the list is made again
+    std::printf("   API 9 pad list without Tuning: %s\n", names().c_str());
+    CHECK(names() == "Mute Group|", "API 9: an id off the pad list is not offered");
+    g9TuningSafe = true;
+}
+// review DM-3: the PARAM list is made again only when what it shows changes, not for a scroll step
+static void testListCache()
+{
+    DriftMod p;
+    p.testSetBridge(&g_api6);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    p.set(up(uEAdd), 1); ticks(p, 1);
+    p.set(up(uAsPopulate), 1); ticks(p, 2);
+    p.brTrack_ = 4; p.targetFromSlot(); p.listsDirty_ = true; ticks(p, 1);   // the plugin track with 724 parameters
+    const unsigned b0 = p.entriesBuilds_;
+    const size_t n0 = p.prEntries_.size();
+    for (int k = 0; k < 5; ++k) { p.prL_.scroll = k; p.listsDirty_ = true; ticks(p, 1); }
+    CHECK(p.entriesBuilds_ == b0 && p.prEntries_.size() == n0 && n0 > 100, "DM-3: scroll steps reuse the list");
+    p.brTrack_ = 1; p.targetFromSlot(); p.listsDirty_ = true; ticks(p, 1);
+    CHECK(p.entriesBuilds_ == b0 + 1, "DM-3: another track makes it again");
+    p.kbd_.text = "S"; p.listsDirty_ = true; ticks(p, 1);
+    CHECK(p.entriesBuilds_ == b0 + 2, "DM-3: a search key makes it again");
+}
 static void testPageQlinks()
 {
     DriftMod p;
@@ -412,6 +544,77 @@ static void testSessions()
     CHECK(!o.slotOf(0).t.on(), "an older state is ignored (the defaults stay)");
 }
 
+// review PB-15 (user 2026-12-19): a target follows its track by name; nothing is sent while the track is gone
+struct FTr { std::string name, type, plug; uint64_t uid; };
+static std::vector<FTr> g_ftr;
+static int f8_count() { return (int)g_ftr.size(); }
+static int f8_info(int t, char* ty, int tl, char* pl, int pll)
+{
+    if (t < 1 || t > (int)g_ftr.size()) return -1;
+    std::snprintf(ty, (size_t)tl, "%s", g_ftr[(size_t)t - 1].type.c_str()); std::snprintf(pl, (size_t)pll, "%s", g_ftr[(size_t)t - 1].plug.c_str());
+    return 0;
+}
+static int f8_name(int t, char* o, int n, uint64_t* uid)
+{
+    if (t < 1 || t > (int)g_ftr.size()) return -1;
+    std::snprintf(o, (size_t)n, "%s", g_ftr[(size_t)t - 1].name.c_str());
+    if (uid) *uid = g_ftr[(size_t)t - 1].uid;
+    return 0;
+}
+static void testTrackKeys()
+{
+    static PbApi a8 = g_api6;
+    a8.version = 8; a8.track_count = f8_count; a8.track_info = f8_info; a8.track_name = f8_name;
+    a8.plug_param_count = [](int) { return 3; };
+    a8.plug_param_name = [](int, int k, char* o, int ol) { const char* n[3] = {"Swing", "Max Steps", "Restart"}; std::snprintf(o, (size_t)ol, "%s", n[k % 3]); return 0; };
+    a8.plug_param_automatable = [](int, int) { return 1; };
+    g_ftr = {{"Drum 001", "drum", "", 1}, {"MIDI 001", "midi", "", 2}, {"Plugin 001", "plugin", "percSeq", 3}};
+    DriftMod p;
+    p.testSetBridge(&a8);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    p.populateReq_ = true; p.fetchPass();
+    p.asRow_ = 0; p.brTrack_ = 3;
+    p.buildEntriesNow(p.prEntries_);
+    p.pickParam(2);   // Max Steps of track 3
+    auto setCentre = [&](float c) { { std::lock_guard<std::mutex> l(p.slotM_); p.slots_[0].centre = c; p.slots_[0].c = dmx::RowCfg(); } p.rowsChanged(); };
+    auto setsTo = [&](int track) { std::lock_guard<std::mutex> l(g_setM); int n = 0; for (auto& e : g_sets) n += e.track == track && e.id == PB_PLUG_ID_BASE + 1; return n; };
+    auto line = [&] { std::string l1, l2; p.mxTarget(0, l1, l2); return l1; };
+    setCentre(0.3f);
+    { std::lock_guard<std::mutex> l(g_setM); g_sets.clear(); }
+    ticks(p, 3);
+    CHECKF(setsTo(3) >= 1 && line() == "3 percSeq", "PB-15: sends to track 3 ('%s')", line().c_str());
+    // track 2 deleted: the target is now track 2
+    g_ftr.erase(g_ftr.begin() + 1);
+    ticks(p, 60);
+    { std::lock_guard<std::mutex> l(g_setM); g_sets.clear(); }
+    setCentre(0.4f); ticks(p, 3);
+    CHECKF(setsTo(2) >= 1 && setsTo(3) == 0 && line() == "2 percSeq", "PB-15: after the delete: track 2 ('%s')", line().c_str());
+    CHECKF(p.trackName_[1] == "percSeq" && p.trackCount_ == 2 && p.plugNames_[1].size() == 3, "PB-15: the TRACK / PARAM lists follow the delete ('%s', %d tracks)", p.trackName_[1].c_str(), p.trackCount_);
+    // its track deleted: nothing sent, "? Plugin 001"; back (a new id): the value goes out
+    g_ftr.erase(g_ftr.begin() + 1);
+    ticks(p, 60);
+    { std::lock_guard<std::mutex> l(g_setM); g_sets.clear(); }
+    setCentre(0.5f); ticks(p, 3);
+    { std::lock_guard<std::mutex> l(g_setM); CHECKF(g_sets.empty() && line() == "? Plugin 001", "PB-15: gone: %d sets, '%s'", (int)g_sets.size(), line().c_str()); }
+    g_ftr.push_back({"Plugin 001", "plugin", "percSeq", 77});
+    ticks(p, 60);
+    CHECKF(setsTo(2) >= 1 && line() == "2 percSeq", "PB-15: back: track 2 ('%s')", line().c_str());
+    // the table travels with the project: reloaded where the track is track 1
+    std::vector<uint8_t> st;
+    p.saveExtraState(st);
+    g_ftr = {{"Plugin 001", "plugin", "percSeq", 500}, {"Drum 001", "drum", "", 501}};
+    DriftMod q;
+    q.testSetBridge(&a8);
+    q.prepare(44100, 128);
+    q.loadExtraState(st.data(), st.size());
+    q.reset();
+    { std::lock_guard<std::mutex> l(g_setM); g_sets.clear(); }
+    ticks(q, 60);
+    { std::lock_guard<std::mutex> l(g_setM); int n1 = 0; for (auto& e : g_sets) n1 += e.track == 1 && e.id == PB_PLUG_ID_BASE + 1; CHECKF(n1 >= 1, "PB-15: reloaded: track 1 by name (%d sets)", n1); }
+}
+
 int main()
 {
     DriftMod p;
@@ -729,6 +932,21 @@ int main()
     CHECK(p.envStore_[envOfE(3)].n == 3, "double tap removes it");
     p.set(up(uMClear), 1); ticks(p, 1);
     CHECK(p.envStore_[envOfE(3)].n == 2 && near(p.envStore_[envOfE(3)].y[0], 1.0), "CLEAR: flat 100 % (Unipolar)");
+    // review C-2 audit (user 2026-12-19): while a finger is on the canvas E Drag is on and the columns wait; drawn on release
+    {
+        const int col = kECols / 2;
+        const float before = p.getNormalised(up(uECol0 + col));
+        int on = 0, ch = 0;
+        for (int k = 0; k <= 8; ++k)
+        {
+            p.setNormalised(up(uETouchX), cx(0.5f)); p.setNormalised(up(uETouchY), cy(0.2f + 0.05f * k)); ticks(p, 1);
+            on += p.getBool(kEDrag); ch += p.getNormalised(up(uECol0 + col)) != before;
+        }
+        p.setNormalised(up(uETouchX), 0.0f); p.setNormalised(up(uETouchY), 0.0f); ticks(p, 2);
+        CHECK(on == 9 && ch == 0, "C-2 audit: during a canvas drag E Drag is on and the columns wait");
+        CHECK(!p.getBool(kEDrag) && p.getNormalised(up(uECol0 + col)) != before, "C-2 audit: on release E Drag is off and the columns are drawn");
+        p.set(up(uMClear), 1); ticks(p, 1);
+    }
 
     // ---- SETUP LEARN: 16 notes in order ----
     p.set(up(uLearn), 1); ticks(p, 1);
@@ -837,6 +1055,11 @@ int main()
         CHECK(r.getInt(lRunP(0)) == 1 && r.getInt(eRunP(0)) == 1 && r.getInt(eGateP(0)) == 2, "first pass: a stored RUN PLAY / GATE ALWAYS stays");
     }
     testLayerLists();
+    testSendThread();
+    testListCache();
+    testSafeLists9();
+    testQueueFull();
+    testTrackKeys();
     testPageQlinks();
     testHelpersAll();
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);

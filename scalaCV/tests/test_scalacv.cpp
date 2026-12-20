@@ -15,13 +15,22 @@ struct Set { int track, inst, id; float value; };
 static std::mutex g_mx;
 static std::vector<Set> g_sets;
 static std::vector<std::string> g_types = {"drum", "cv", "plugin"};   // track 2 is a CV track
-static bool g_bridge = true;
+static std::atomic<bool> g_bridge{true};
+static int g_failId = -1, g_failN = 0;          // review CV-3: this many set() calls to this id fail (queue full)
+static std::atomic<int> g_slowInfoMs{0};       // review CV-2: track_info blocks this long
 
-static int fSet(int t, int inst, int id, float v) { std::lock_guard<std::mutex> l(g_mx); g_sets.push_back({t, inst, id, v}); return 1; }
+static int fSet(int t, int inst, int id, float v)
+{
+    std::lock_guard<std::mutex> l(g_mx);
+    if (id == g_failId && g_failN > 0) { --g_failN; return 0; }
+    g_sets.push_back({t, inst, id, v});
+    return 1;
+}
 static int fGet(int, int, int, float*) { return -1; }
 static int fCount() { std::lock_guard<std::mutex> l(g_mx); return (int)g_types.size(); }
 static int fInfo(int t, char* type, int tl, char* plug, int pl)
 {
+    if (const int ms = g_slowInfoMs.load()) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
     std::lock_guard<std::mutex> l(g_mx);
     if (t < 1 || t > (int)g_types.size()) return -1;
     std::snprintf(type, tl, "%s", g_types[t - 1].c_str());
@@ -121,6 +130,17 @@ int main()
         v.noteOn(0, 66, 127); v.allOff(); v.noteOn(0, 67, 127);
         CHECK(g.round(v.out[0], 1) == 1, "a note after all notes off in the same block plays");
     }
+    // ---- review CV-1: the first CV track at 35 (above the 32 of the CV Track list): found, and no endless readout writes
+    {
+        { std::lock_guard<std::mutex> l(g_mx); g_types.assign(40, "drum"); g_types[34] = "cv"; }
+        ScalaCV p;
+        settle();
+        const int n0 = p.testPubs_.load();
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const int n1 = p.testPubs_.load();
+        CHECK(p.displayText(kFound) == "TRACK 35" && n1 - n0 <= 1, "CV-1: found %s, %d readout writes in 300 ms", p.displayText(kFound).c_str(), n1 - n0);
+        { std::lock_guard<std::mutex> l(g_mx); g_types = {"drum", "cv", "plugin"}; }
+    }
     // ---- 4. the plugin with the fake paramBridge ---------------------------------------------------------------
     {
         ScalaCV p;
@@ -196,6 +216,102 @@ int main()
         settle();
         CHECK(p.displayText(kStatus) == "NO PARAMBRIDGE" && p.displayText(kFound) == "", "no paramBridge");
         g_bridge = true;
+    }
+    // ---- review 2026-12-19, group 1: CV-2, CV-3, CV-4, CV-5, CV-7, CV-9 -------------------------------------------
+    {
+        // CV-9: a voice is read as one note (note, velocity and channel of the same note-on)
+        {
+            Voices v;
+            std::atomic<bool> stop{false};
+            std::thread w([&] { int k = 0; while (!stop.load()) { const int n = (k++ & 1) ? 20 : 90; v.noteOn(0, n, n); } });
+            int mixed = 0;
+            for (int i = 0; i < 2000000; ++i) { const VoiceSnap s = v.out[0].snap(); if (s.note >= 0 && s.note != s.vel) ++mixed; }
+            stop.store(true);
+            w.join();
+            CHECK(mixed == 0, "CV-9: %d mixed readings", mixed);
+        }
+        // CV-7: paramBridge that loads later is picked up at the next check
+        {
+            g_bridge = false;
+            ScalaCV p;
+            settle();
+            CHECK(p.displayText(kStatus) == "NO PARAMBRIDGE", "CV-7: no paramBridge at first");
+            g_bridge = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+            CHECK(p.displayText(kStatus) == "OK" && p.displayText(kFound) == "TRACK 2", "CV-7: loaded at the next check (%s)", p.displayText(kStatus).c_str());
+        }
+        ScalaCV p;
+        settle();
+        take();
+        // CV-4: pitch before gate, also when the gate is on the lower output (CV 1 = V1 GATE, CV 5 = V1 PITCH)
+        p.set(kCv1, 2); p.set(kCv1 + 4, 1);
+        settle(); take();
+        block(p, {mpc::MidiEvent::noteOn(0, 60, 100)});
+        auto s = take();
+        int iPitch = -1, iGate = -1;
+        for (int i = 0; i < (int)s.size(); ++i) { if (s[i].id == 1416 + 5 && iPitch < 0) iPitch = i; if (s[i].id == 1416 + 1 && iGate < 0) iGate = i; }
+        CHECK(iPitch >= 0 && iGate > iPitch, "CV-4: pitch (%d) queued before gate (%d)", iPitch, iGate);
+        p.set(kCv1, 1); p.set(kCv1 + 4, 2);   // back: CV 1 pitch, CV 5 gate
+        settle(); take();
+
+        // CV-5: no sender wakes from blocks without notes when no gate step waits
+        block(p);
+        const int posts = p.testPosts_.load();
+        for (int k = 0; k < 5; ++k) block(p);
+        CHECK(p.testPosts_.load() == posts, "CV-5: %d wakes from 5 quiet blocks", p.testPosts_.load() - posts);
+        block(p, {mpc::MidiEvent::noteOff(0, 60)});
+        CHECK(p.testPosts_.load() == posts + 1, "CV-5: a note wakes the sender");
+        take();
+
+        // CV-3 (b): a retrigger low that did not go out is sent again, then the high
+        block(p, {mpc::MidiEvent::noteOn(0, 60, 100)});
+        take();
+        { std::lock_guard<std::mutex> l(g_mx); g_failId = 1416 + 5; g_failN = 1; }
+        block(p, {mpc::MidiEvent::noteOn(0, 62, 100)});   // legato: low for one block
+        CHECK(countTo(take(), 5) == 0, "CV-3: the low did not go out");
+        block(p);
+        s = take();
+        CHECK(countTo(s, 5) == 1 && lastTo(s, 5) == 0.0f, "CV-3: the low is sent again (%d, %f)", countTo(s, 5), lastTo(s, 5));
+        block(p);
+        CHECK(lastTo(take(), 5) == 1.0f, "CV-3: then the high");
+        // CV-3 (c): an output that gets its source back sends afresh
+        p.set(kCv1 + 1, 3);   // CV 2 = V1 VEL
+        block(p); take();
+        p.set(kCv1 + 1, 0); block(p);
+        p.set(kCv1 + 1, 3); block(p);
+        CHECK(countTo(take(), 2) == 1, "CV-3: a new source sends its value again");
+
+        // CV-5 follow-up: a held gate follows a Gate -> Vel change without an audio block
+        p.set(kGateVel, kExp);
+        block(p, {mpc::MidiEvent::noteOn(0, 61, 64)});
+        block(p, {bend(5, 0)});   // a MIDI event: the sender takes this block
+        take();
+        p.set(kGateVel, kOff);    // no block after this
+        settle();
+        CHECK(lastTo(take(), 5) == 1.0f, "CV-5: the held gate goes to 5 V when Gate -> Vel is OFF");
+        block(p, {mpc::MidiEvent::noteOff(0, 61)});
+        take();
+
+        // CV-2: a slow track check does not hold the CV values back
+        g_slowInfoMs = 400;
+        p.set(kCvTrack, 0);   // AUTO: a new check (tracks 1 and 2: 800 ms on the checker thread)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        block(p, {mpc::MidiEvent::noteOn(0, 64, 100)});
+        s = take();
+        CHECK(countTo(s, 1) >= 1, "CV-2: values go out during a slow check (%d)", countTo(s, 1));
+        g_slowInfoMs = 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(900));
+        CHECK(p.displayText(kFound) == "TRACK 2", "CV-2: AUTO finds track 2");
+        take();
+    }
+    // CV-3 (a): closing the plugin sets the gates it drives to 0
+    {
+        ScalaCV* p = new ScalaCV;
+        settle();
+        block(*p, {mpc::MidiEvent::noteOn(0, 60, 100)});
+        CHECK(lastTo(take(), 5) == 1.0f, "CV-3: gate high");
+        delete p;
+        CHECK(lastTo(take(), 5) == 0.0f, "CV-3: closing sets the gate to 0");
     }
     std::printf(g_fail ? "FAILED (%d)\n" : "PASSED\n", g_fail);
     return g_fail ? 1 : 0;

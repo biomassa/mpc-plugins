@@ -75,7 +75,7 @@ def strip(nm, img, frames, handle, rect, vis=None):
                                 "handleName": handle}, rect, vis)
 
 
-def name_label(nm, text, any_param, rect, px=34, colour="ffb8b8bc", vis=None):
+def name_label(nm, text, any_param, rect, px=34, colour="ffffffff", vis=None):
     """A fixed text (Text labels do not draw on the G2: a Name label with WithName)."""
     return _label(nm, f"WithName[{text}]/{prm(any_param)}", "Name", rect, px, colour, "left verticallyCentred", vis)
 
@@ -87,7 +87,7 @@ def value_label(nm, param, rect, px=34, colour="ffffffff", just="left vertically
 def toggle(nm, param, text_on, text_off, rect, lit=AMBER, size=22):
     x, y, w, h = (int(v) for v in rect.split())
     on = pic(f"dm_{nm}_on.png", w, h, text_on, lit, DARK, size)
-    off = pic(f"dm_{nm}_off.png", w, h, text_off, GREYB, (0x8a, 0x88, 0x85), size)
+    off = pic(f"dm_{nm}_off.png", w, h, text_off, GREYB, (0xff, 0xff, 0xff), size)
     return _button(nm, prm(param), on, off, 1, 1, rect)
 
 
@@ -101,32 +101,6 @@ def selector(tag, param, colour, x0, n=8, w=64, step=70, h=32, y=0):
     return out
 
 
-BANDW = 160        # CENTRE fader bar width (src/dm_params.h kBandW)
-MARKW, MARKH = 4, 26
-
-
-def slot_field(tag, k, title, t0, assign, pg, n):
-    """SLOT k field (row 4): name, ASSIGN button, a box with the target on one line ("1 driftLoop V4 Level") and the
-    CENTRE fader of slot n (1 / 2) under it (user 2026-12-12): the reach band of the slot's AMOUNT in the dim page colour,
-    the centre as a bright page-colour marker, the target's value text right of the bar. A touch jumps the centre to the
-    finger. Hidden while the slot has no target."""
-    x, y = slot_xy(k)
-    P_ = pg.upper()
-    box = pic("dm_field.png", 248, 52, "", (0x30, 0x30, 0x34), (0, 0, 0))
-    btn_on = pic("dm_assign_on.png", 116, 38, "ASSIGN", AMBER, DARK, 22)
-    on = [f"IndexedEnabling/1/2/{prm(f'{P_} Ctr On {n}')}"]
-    bx, by = x + 23, y + 80
-    lo, hi = prm(f"{P_} Band {n} Lo"), prm(f"{P_} Band {n} Hi")
-    return [name_label(f"{tag}n", title, t0, f"{x + 15} {y + 4} 130 40"),
-            _button(f"{tag}a", prm(assign), btn_on, btn_on, 1, 1, f"{x + 147} {y + 4} 116 38"),
-            image(f"{tag}b", "0", f"{x + 15} {y + 50} 248 52", img=box),
-            value_label(f"{tag}l1", None, f"{x + 23} {y + 51} 236 24", 18, handle=f"Parameter {P[t0]}"),
-            image(f"{tag}ct", "ff141414", f"{bx} {by} {BANDW} 14", vis=on),
-            strip(f"{tag}ch", f"dm_band_{pg}.png", BANDW + 1, hi, f"{bx} {by} {BANDW} 14", vis=on),
-            strip(f"{tag}cl", "dm_bandmask.png", BANDW + 1, lo, f"{bx} {by} {BANDW} 14", vis=on),
-            xypad(f"{tag}cm", prm(f"{P_} Centre {n}"), FIXED_Y, f"dm_ctr_{pg}.png",
-                  f"{bx - MARKW // 2} {by - (MARKH - 14) // 2} {BANDW + MARKW} {MARKH}", on),
-            value_label(f"{tag}cv", f"{P_} Centre {n}", f"{bx + BANDW + 6} {y + 75} {248 - BANDW - 14} 24", 18, vis=on)]
 
 
 def block(head, key):
@@ -161,21 +135,6 @@ def entry_of(tab, param):
     raise KeyError(param)
 
 
-def polar_value(tab, bip_param, tag):
-    """VALUE follows the polarity (user 2026-12-13): the centre-zero knob while BIPOLAR, a copy with the unipolar
-    knob (0 at the left end) while UNIPOLAR (bip_param: 1 = BIPOLAR)."""
-    e = next(x for x in tab["componentDefinition"]["componentsData"]
-             if any(m["value"].endswith(prm("Value")) for m in x.get("handle remapping", {}).get("map", [])))
-    u = json.loads(json.dumps(e))
-    u["componentData"]["name"] = f"{tag}valueUni"
-    u["componentData"]["type"] = "knobUni"
-    for x, step in ((e, 1), (u, 0)):
-        x["bounds"]["version"] = 2
-        x["bounds"]["additionalInvalidatingHandles"] = (x["bounds"].get("additionalInvalidatingHandles") or []) + [f"IndexedEnabling/{step}/2/{prm(bip_param)}"]
-    cd = tab["componentDefinition"]["componentsData"]
-    cd.insert(cd.index(e) + 1, u)
-
-
 def rename(tab, param, text):
     """A generated control's name shown as text (the value is unchanged; ui-reference 7.2 WithName)."""
     e = entry_of(tab, param)
@@ -193,7 +152,7 @@ def dynamic_name(head, tab, param, text_param, comp="knobUni"):
     e = entry_of(tab, param)
     e["componentData"]["type"] = comp + "NoName"
     sx, sy = (float(v) for v in e["bounds"]["bounds"].split()[:2])
-    return [value_label(f"dn{P[param]}", text_param, f"{sx + 110:g} {sy + 12:g} 156 36", 26, "ffb8b8bc")]
+    return [value_label(f"dn{P[param]}", text_param, f"{sx + 110:g} {sy + 12:g} 156 36", 26, "ffffffff")]
 
 
 def knob_entry(nm, param, k, comp="knobUni", title=None, vis=None):
@@ -219,8 +178,9 @@ def env_canvas():
     for g in (1, 2, 3):
         c.append(image(f"egrid{g}", "ff2a2a2c", f"{QX} {QY + QH * g // 4} {QW} 1"))
     c.append(image("emid", "ff3a3a3c", f"{QX} {QY + QH // 2} {QW} 1", vis=[f"IndexedEnabling/1/2/{prm('E Bipolar')}"]))
-    for j in range(ECOLS):
-        c.append(strip(f"ec{j}", "dm_envcol.png", 2 * ELEVELS, prm(f"EC {j}"), f"{QX + j * ECOLW} {QY} {ECOLW} {QH}"))
+    for j in range(ECOLS):   # review C-2 audit: hidden while a finger is on the canvas (E Drag)
+        c.append(strip(f"ec{j}", "dm_envcol.png", 2 * ELEVELS, prm(f"EC {j}"), f"{QX + j * ECOLW} {QY} {ECOLW} {QH}",
+                       vis=[f"IndexedEnabling/0/2/{prm('E Drag')}"]))
     cnt = prm("Points")
     for q in range(PTS):
         vis = [] if q < 2 else [f"RangedEnabling/{q - 1}/14/15/{cnt}"]
@@ -241,15 +201,17 @@ def env_canvas():
 def panel(tag, head, lists):
     """The ASSIGN panel over the LFO / ENV page (approved E_assign.png), while Assign Open = On."""
     op = f"IndexedEnabling/1/2/{prm('Assign Open')}"
-    bg = pic("dm_panel_bg.png", 1280, 628, "", (0x26, 0x26, 0x28), (0, 0, 0))
     xim = pic("dm_close.png", 44, 44, "X", GREYB, LIGHT, 24)
     lrn_on = pic("dm_plearn_on.png", 248, 56, "LEARN", AMBER, DARK, 28)
     lrn_off = pic("dm_plearn_off.png", 248, 56, "LEARN", GREYB, LIGHT, 28)
     pop_on = pic("dm_ppop_on.png", 248, 56, "POPULATE", AMBER, DARK, 28)
     pop = pic("dm_ppop.png", 248, 56, "POPULATE", GREYB, LIGHT, 28)
     none, bars = skin_ui.bar_pictures(OUT, "dm")
-    kids = [_button(f"{tag}pbg", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
-            value_label(f"{tag}ptitle", "Assign Title", "38 0 900 44", 34, "ffb4b2a9"),
+    # review C-13 (user 2026-12-19): the background is a colour rectangle (it was a one-colour 1280 x 628 picture); the
+    # transparent button over it keeps taps off the page below (a button reacts over its whole bounds, measured)
+    kids = [image(f"{tag}pbgc", "ff262628", "0 0 1280 628"),
+            _button(f"{tag}pbg", prm("Assign Open"), "dm_none.png", "dm_none.png", 1, 2, "0 0 1280 628"),
+            value_label(f"{tag}ptitle", "Assign Title", "38 0 900 44", 34, "ffffffff"),
             matrix_skin.base_label(f"{tag}pbase", "440 0 300 44", MX_BASE, prm("Assign Title"))]   # user 2026-12-18
     x0, y0 = slot_xy(0)
     kids.append(knob_entry(f"{tag}ptgt", "Target", 0, title="TARGET", vis=[f"IndexedEnabling/1/2/{prm('Target On')}"]))
@@ -334,20 +296,6 @@ def pictures():
             y0, y1 = min(yv, base), max(yv, base)
             d.rectangle([1, top + y0, LCOLW - 3, top + y1], fill=CYAN + (255,))
     st.save(os.path.join(OUT, "dm_lfocol.png"))
-    # CENTRE fader (user 2026-12-12): band strips (frame k = the first k pixels in the dim page colour), the mask strip
-    # (frame k = the first k pixels in the bar colour, drawn over the band up to its low end) and the page-colour markers
-    for pg, col in (("l", CYAN), ("e", AMBER), ("s", LIME)):
-        st = Image.new("RGBA", (BANDW, 14 * (BANDW + 1)), (0, 0, 0, 0))
-        d = ImageDraw.Draw(st)
-        for k in range(1, BANDW + 1):
-            d.rectangle([0, k * 14 + 2, k - 1, k * 14 + 11], fill=col + (0x66,))
-        st.save(os.path.join(OUT, f"dm_band_{pg}.png"))
-        Image.new("RGBA", (MARKW, MARKH), col + (255,)).save(os.path.join(OUT, f"dm_ctr_{pg}.png"))
-    st = Image.new("RGBA", (BANDW, 14 * (BANDW + 1)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(st)
-    for k in range(1, BANDW + 1):
-        d.rectangle([0, k * 14, k - 1, k * 14 + 13], fill=(0x14, 0x14, 0x14, 255))
-    st.save(os.path.join(OUT, "dm_bandmask.png"))
 
 
 def compact_def(head, name):
@@ -395,25 +343,19 @@ def seg(tag, param, words, title, x, y, w=A_W, vis=None, colour=LIME):
     return out
 
 
-def slot_field_c(tag, n, x, y):
-    """A compact SLOT field of the MSEG page: SLOT n and ASSIGN on one line, the target, the CENTRE fader."""
-    box = pic("dm_field_c.png", B_W - 12, 22, "", (0x30, 0x30, 0x34), (0, 0, 0))
-    btn = pic("dm_assign_c.png", 116, 34, "ASSIGN", LIME, DARK, 22)
-    on = [f"IndexedEnabling/1/2/{prm(f'M Ctr On {n}')}"]
-    bx, by = x + 10, y + 64
-    return [name_label(f"{tag}n", f"SLOT {n}", f"M Slot Text {2 * n - 1}", f"{x + 6} {y + 2} 120 34", 26),
-            _button(f"{tag}a", prm(f"M Assign {n}"), btn, btn, 1, 1, f"{x + B_W - 122} {y + 2} 116 34"),
-            image(f"{tag}b", "0", f"{x + 6} {y + 38} {B_W - 12} 22", img=box),
-            value_label(f"{tag}l1", f"M Slot Text {2 * n - 1}", f"{x + 10} {y + 38} {B_W - 20} 22", 18),
-            image(f"{tag}ct", "ff141414", f"{bx} {by} {BANDW} 14", vis=on),
-            strip(f"{tag}ch", "dm_band_s.png", BANDW + 1, prm(f"M Band {n} Hi"), f"{bx} {by} {BANDW} 14", vis=on),
-            strip(f"{tag}cl", "dm_bandmask.png", BANDW + 1, prm(f"M Band {n} Lo"), f"{bx} {by} {BANDW} 14", vis=on),
-            xypad(f"{tag}cm", prm(f"M Centre {n}"), FIXED_Y, "dm_ctr_s.png",
-                  f"{bx - MARKW // 2} {by - (MARKH - 14) // 2} {BANDW + MARKW} {MARKH}", on),
-            value_label(f"{tag}cv", f"M Centre {n}", f"{bx + BANDW + 6} {by - 5} {B_W - BANDW - 26} 24", 18, vis=on)]
-
-
 RL_Y, RL_X, RL_W, RL_PITCH, RL_ROWH = 488, 180, 1060, 64, 60   # the row list (src kRlRows / kRlPitch)
+
+
+def hide_under_panel(entries):
+    """Measured on the MPC (2026-12-19): with the TARGET panel open, a tap or a drag on it also reached the page's
+    buttons under it (ENV + ADD opened a new row from a CENTRE drag; the ENV MODE button took a POPULATE tap). The
+    page's own entries are hidden while the panel is open (the panel covers them, so nothing visible changes)."""
+    closed = f"IndexedEnabling/0/2/{prm('Assign Open')}"
+    for e in entries:
+        b = e["bounds"]
+        b["version"] = 2
+        b["additionalInvalidatingHandles"] = b.get("additionalInvalidatingHandles", []) + [closed]
+    return entries
 
 
 def row_list(tag, pre, which, colour):
@@ -449,14 +391,14 @@ def mseg_page(head, t, lists):
     hb = MS_HDR_H
     off, on = f"IndexedEnabling/0/2/{prm('Ms Edit')}", f"IndexedEnabling/1/2/{prm('Ms Edit')}"
     mode = prm("M Mode")
-    x = [value_label("mshdr", None, f"20 1 100 {hb}", 28, "ffb8b8bc", handle=f"WithPrefix[MSEG ]/{prm('MSEG Sel')}")]
+    x = [value_label("mshdr", None, f"20 1 100 {hb}", 28, "ffffffff", handle=f"WithPrefix[MSEG ]/{prm('MSEG Sel')}")]
     x += selector("m", "MSEG Sel", LIME, 125, n=8, w=52, step=56, h=hb, y=1)
     x += [_button("msbip", prm("M Bipolar"), pic("dm_msbip_on.png", 130, hb, "BIPOLAR", LIME, DARK, 22),
-                  pic("dm_msbip_off.png", 130, hb, "UNIPOLAR", GREYB, (0x8a, 0x88, 0x85), 22), 1, 1, f"580 1 130 {hb}"),
+                  pic("dm_msbip_off.png", 130, hb, "UNIPOLAR", GREYB, (0xff, 0xff, 0xff), 22), 1, 1, f"580 1 130 {hb}"),
           _button("msclr", prm("Ms Clear"), pic("dm_msclr.png", 100, hb, "CLEAR", GREYB, LIGHT, 22),
                   "dm_msclr.png", 1, 1, f"718 1 100 {hb}"),
           _button("msedit", prm("Ms Edit"), pic("dm_msedit_on.png", 90, hb, "EDIT", LIME, DARK, 22),
-                  pic("dm_msedit_off.png", 90, hb, "EDIT", GREYB, (0x8a, 0x88, 0x85), 22), 1, 1, f"826 1 90 {hb}"),
+                  pic("dm_msedit_off.png", 90, hb, "EDIT", GREYB, (0xff, 0xff, 0xff), 22), 1, 1, f"826 1 90 {hb}"),
           _button("msdel", prm("Ms Delete"), pic("dm_msdel.png", 100, hb, "DELETE", GREYB, LIGHT, 22),
                   "dm_msdel.png", 1, 1, f"924 1 100 {hb}")]
     snaps = ["OFF", "1/4", "1/8", "1/16", "1/32"]
@@ -481,7 +423,7 @@ def mseg_page(head, t, lists):
           knob_c(head, "msmark", "Mark", "MARK", ax[3], ROW_A, vis=[on])]
     # row B: the MATRIX line (user 2026-12-17; the SLOT fields, AMOUNT 1 / 2 and the TARGET panel moved to MATRIX)
     x += row_list("ms", "M", "mxlinem", LIME)   # the MATRIX row list (user 2026-12-18)
-    x += panel("msp", head, lists) + seen()
+    x = hide_under_panel(x) + panel("msp", head, lists) + seen()
     skin_ui.add_to_tab(t, x)
     g = 2   # frame margin: the cells are 4 px apart
     t["qlinkBoundsData"] = [f"{ax[0] - g} {ROW_A - g} {ax[3] + A_W + 2 * g - ax[0]} {ROW_H + 2 * g}",   # bank 1: cells 1-4 of row A
@@ -512,11 +454,13 @@ def main():
     QH_IDS = [f"qhe{k}" for k in range(1, 5)] + [f"qhl{k}" for k in range(1, 10)] + ["qhs1", "qhs2"] + [f"qhx{k}" for k in range(1, 13)]
     QH_NAMES = ["Mode", "Time", "E Sync", "Sus Point", "Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel",
                 "Release", "M Vel", "M Run"] + ["SOURCE", "AMT", "VIA AMT"] * 4
-    tailp = plist[-len(QH_NAMES):]
-    assert [p["name"] for p in tailp] == QH_NAMES, "the Q-Link helpers are not the last parameters"
+    AFTER = ["Ms Drag", "E Drag"]   # parameters appended after the helpers (review C-2)
+    tailp = plist[-len(QH_NAMES) - len(AFTER):-len(AFTER)]
+    assert [p["name"] for p in tailp] == QH_NAMES, "the Q-Link helpers are not followed by just AFTER"
+    assert [p["name"] for p in plist[-len(AFTER):]] == AFTER, "unexpected parameters after the Q-Link helpers"
     for k, p in enumerate(tailp):
         QLH[QH_IDS[k]] = p["index"]
-    for p in plist[:-len(QH_NAMES)]:
+    for p in plist[:-len(QH_NAMES) - len(AFTER)] + plist[-len(AFTER):]:
         P[p["name"]] = p["index"]
         choices[p["name"]] = p.get("choices") or []
     tmp = tempfile.mkdtemp()
@@ -548,26 +492,26 @@ def main():
         rename(env, "Sus Point", "SUS POINT")
         rename(env, "Time", "TIME")
         x = []
-        x += [value_label("ehdr", None, "20 0 110 32", 28, "ffb8b8bc", handle=f"WithPrefix[ENV ]/{prm('ENV Sel')}")]
+        x += [value_label("ehdr", None, "20 0 110 32", 28, "ffffffff", handle=f"WithPrefix[ENV ]/{prm('ENV Sel')}")]
         x += selector("e", "ENV Sel", AMBER, 140, n=4)
         x += [toggle("ebip", "E Bipolar", "BIPOLAR", "UNIPOLAR", "730 0 150 32"),
               toggle("eclr", "Clear", "CLEAR", "CLEAR", "890 0 110 32"),
               toggle("evel", "E Vel", "VEL", "VEL", "1010 0 110 32"),
               # RUN FREE / PLAY, LOOP mode only (user 2026-12-12)
               _button("erun", prm("E Run"), pic("dm_erun_on.png", 140, 32, "RUN PLAY", AMBER, DARK, 22),
-                      pic("dm_erun_off.png", 140, 32, "RUN FREE", GREYB, (0x8a, 0x88, 0x85), 22), 1, 1, "1130 0 140 32", [loop])]
+                      pic("dm_erun_off.png", 140, 32, "RUN FREE", GREYB, (0xff, 0xff, 0xff), 22), 1, 1, "1130 0 140 32", [loop])]
         x += env_canvas()
         x += lists.pad_list("emode", P["Mode"], ["ONE", "SUS", "LOOP"], 8, title="MODE")
         x += lists.pad_list("esync", P["E Sync"], offon, 10, title="SYNC")
         x += lists.pad_list("egate", P["E Gate"], ["PAD", "LATCH", "ALWAYS"], 11, title="GATE", visible_when=[loop])
         x += row_list("e", "E", "mxlinee", AMBER)   # the MATRIX row list (user 2026-12-18)
-        x += panel("ep", head, lists) + seen()
+        x = hide_under_panel(x) + panel("ep", head, lists) + seen()
         skin_ui.add_to_tab(env, x)
         q(1, 8, "Mode"); q(1, 10, "E Sync")
         # ---- LFO (function key 2) ----
         for nm, t in (("Rate", "RATE"), ("Phase", "PHASE"), ("Onset", "ONSET"), ("Release", "RELEASE")):
             rename(lfo, nm, t)
-        x = [value_label("lhdr", None, "20 0 110 32", 28, "ffb8b8bc", handle=f"WithPrefix[LFO ]/{prm('LFO Sel')}")]
+        x = [value_label("lhdr", None, "20 0 110 32", 28, "ffffffff", handle=f"WithPrefix[LFO ]/{prm('LFO Sel')}")]
         x += selector("l", "LFO Sel", CYAN, 140, n=4)
         x += [toggle("lrun", "Run", "RUN PLAY", "RUN FREE", "800 0 140 32", lit=CYAN),   # user 2026-12-12
               toggle("lrst", "Reset", "RESET", "RESET", "950 0 140 32", lit=CYAN),
@@ -581,11 +525,11 @@ def main():
         x += lfo_picture()
         x += row_list("l", "L", "mxlinel", CYAN)   # the MATRIX row list (user 2026-12-18)
         x += lists.popup_panel("lshapep", P["Shape"], choices["Shape"], 1, "SHAPE")
-        x += panel("lp", head, lists) + seen()
+        x = hide_under_panel(x) + panel("lp", head, lists) + seen()
         skin_ui.add_to_tab(lfo, x)
         q(2, 1, "Shape"); q(2, 4, "Sync"); q(2, 5, "Gate"); q(2, 6, "Restart"); q(2, 7, "Vel")
         qmap[2]["Q-Link 5"] = -1   # Q-Link 5 unassigned (it was LAYER with the panel; user 2026-12-17)
-        # ---- SESSION (function key 3, user 2026-12-12): 32 buttons (4 x 8) as seqSwitch: the playing session amber, a
+        # ---- BITS (was SESSION; function key 4, user 2026-12-12): 32 buttons (4 x 8) as seqSwitch: the playing session amber, a
         # session waiting for the bar line blue, the others grey; header: SESSION n, COPY, PASTE, CLEAR (COPY one touch;
         # PASTE and CLEAR modes, lit while on: a bit button pastes into / clears its bit; user 2026-12-15); the knob on Q-Link 13 ----
         BLUE = (0x4D, 0xB6, 0xD9)
@@ -619,10 +563,10 @@ def main():
         for r in range(4):
             for c, f in enumerate(("Source", "Amt", "Target", "Via Amt")):   # SOURCE, AMT, TARGET, VIA AMT (as the MPC)
                 qmap[5][f"Q-Link {13 - 4 * r + c}"] = int(mxp(f"Mx{r + 1} {f}").split()[1])
-        # ---- SETUP (function key 5): LEARN and the paramBridge status in the header ----
+        # ---- SETUP (function key 6): LEARN and the paramBridge status in the header ----
         x0, _ = slot_xy(0)
         skin_ui.add_to_tab(setup, [toggle("learn", "Learn", "LEARN", "LEARN", f"{x0 - 3} 0 130 32", size=24),
-                                   value_label("status", "Status", f"{x0 + 140} 0 600 32", 26, "ffb8b8bc")] + seen())
+                                   value_label("status", "Status", f"{x0 + 140} 0 600 32", 26, "ffffffff")] + seen())
         # Q-Link frames: one full-width rectangle per bank row (the injected pads and SLOT fields are in the banks too)
         row = [f"13 {y - 10} 1258 127" for y in skin_ui.SLOT_Y]
         y2, y3 = skin_ui.SLOT_Y[2] - 10, skin_ui.SLOT_Y[3] - 10
@@ -736,3 +680,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    skin_ui.touch_pass(OUT)   # 48 px touch areas (user 2026-12-19, review DM-9 / GT-19)

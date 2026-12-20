@@ -38,6 +38,7 @@
 // Parameters: see the enum. Ids are permanent; append new ones at the end.
 
 #include "mpc_plugin.h"
+#include "../../common/instance_slot.h"
 #include "../../common/scala.h"
 #include "../../common/alsa_out.h"
 #include "../../common/alsa_in.h"
@@ -46,6 +47,7 @@
 #include "../../common/finger_list.h"
 #include "../../common/scale_files.h"   // 0.3.0: the lists (built-in 12-EDO / Linear first)
 #include "../../common/param_bridge_api.h"
+#include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 #include "../../common/mod_matrix.h"   // the MATRIX rows (user 2026-12-17)
 #include "linn_lights.h"
@@ -211,7 +213,7 @@ inline int bendOf(const MpeTable& t, int key, int note, float pads)
     return r > 8191 ? 8191 : (r < -8192 ? -8192 : r);
 }
 
-std::atomic<int> g_instances{0};
+std::atomic<uint64_t> g_instances{0};   // review PS-14 / MPE-7: the numbers in use (common/instance_slot.h)
 
 } // namespace
 
@@ -351,13 +353,14 @@ public:
         rebuild();
 
         pb_ = pb_load();
-        const int n = g_instances.fetch_add(1);
+        const int n = slot_.take(g_instances);
         if (n == 0) std::snprintf(clientName_, sizeof clientName_, "scalaMPE");
         else        std::snprintf(clientName_, sizeof clientName_, "scalaMPE %d", n + 1);
         midiThread_ = std::thread([this] { midiLoop(); });
 #ifndef SCALAMPE_TEST
         inThread_ = std::thread([this] { inLoop(); });
         ctlThread_ = std::thread([this] { ctlLoop(); });   // the tests call ctlTick() themselves
+        sendThread_ = std::thread([this] { sendLoop(); });   // review MPE-6 / DM-2: the modulation on its own thread
         linnThread_ = std::thread([this] { linnLoop(); });
 #endif
     }
@@ -368,6 +371,7 @@ public:
         wake_.post();
         if (midiThread_.joinable()) midiThread_.join();
         if (ctlThread_.joinable()) ctlThread_.join();
+        if (sendThread_.joinable()) sendThread_.join();
         if (linnThread_.joinable()) linnThread_.join();
         if (inThread_.joinable()) inThread_.join();
     }
@@ -475,11 +479,16 @@ public:
                     const int v = in_[ch].voice;
                     if (v >= 0) { sendCC74(v, val); srcY_[v].store(val / 127.0f, std::memory_order_relaxed); sent = true; }
                 }
-                else if (ch == 0 && (cc == 99 || cc == 98 || cc == 6 || cc == 38))   // a LinnStrument NRPN reply
+                // a LinnStrument NRPN reply: CC 99, 98, 6, 38. Review GS-1 / MPE-1: CC 6 is NRPN data only inside an open reply
+                // (after 99 and 98); otherwise it is fader 6 (the faders send CC 1-8 on channel 1)
+                else if (ch == 0 && (cc == 99 || cc == 98 || cc == 38 || (cc == 6 && nrOpen_ == 2)))
                 {
-                    if (cc == 99) nr_[0] = val; else if (cc == 98) nr_[1] = val; else if (cc == 6) nr_[2] = val;
-                    else
+                    if (cc == 99) { nr_[0] = val; nrOpen_ = 1; }
+                    else if (cc == 98) { nr_[1] = val; nrOpen_ = nrOpen_ == 1 ? 2 : 0; }
+                    else if (cc == 6) { nr_[2] = val; nrOpen_ = 3; }
+                    else if (nrOpen_ == 3)
                     {
+                        nrOpen_ = 0;
                         const int prm = (nr_[0] << 7) | nr_[1];
                         if (prm >= 0 && prm < kLinnParams)
                         {
@@ -696,7 +705,7 @@ private:
         info.name         = "scalaMPE";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 210;             // 0.2.1
+        info.version      = 500;   // 0.5.0 = plugin.json (review MPE-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -912,13 +921,26 @@ private:
         }
         if (pb_ && watching_) pb_->watch_end();
     }
+    // review MPE-6 / DM-2 (user 2026-12-19: a second thread): the 100 Hz modulation goes out on its own thread, so the
+    // control thread's blocking paramBridge calls (LEARN, the track and plugin lists, up to about 1 s) do not freeze it
+    std::atomic<bool> resendAll_{false};   // every value goes out again (set by the control thread)
+    void sendLoop()
+    {
+        while (!quit_.load())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kTickMs));
+            if (pb_) bridgePass();
+        }
+    }
 public:
     // one control step (public for the tests)
     void ctlTick(int tick)
     {
         if (dirty_.exchange(false)) rebuild();
         uiPass();
-        if (pb_) bridgePass();
+#ifdef SCALAMPE_TEST
+        if (pb_) bridgePass();   // the tests drive the sends here; otherwise sendLoop does
+#endif
         if (tick % 5 == 0) { learnPass(); fetchPass(); }
         listPass();   // the PARAM list for voice 1's track, TARGET, LAYER and the search (user 2026-12-16)
         refreshTexts();
@@ -961,7 +983,7 @@ private:
     {
         int sent = 0, i = notifyCursor_;
         for (int k = 0; k < kNumAll && sent < kMaxNotify; ++k, i = (i + 1) % kNumAll)
-            if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
+            if (notify_[i].load(std::memory_order_relaxed) && notify_[i].exchange(false, std::memory_order_acquire))   /* review DM-14 / PS-8 / GS-8: read first, write only a set flag */ { notifyHostParameterChanged(i); ++sent; }
         notifyCursor_ = i;
         return sent;
     }
@@ -1041,6 +1063,8 @@ private:
         if (changed(kLightSend) && getInt(kLightSend) == 1) { echo(kLightSend, 0); linnJob_.store(kJobSend); }
         if (changed(kLightDefault) && getInt(kLightDefault) == 1) { echo(kLightDefault, 0); linnJob_.store(kJobDefault); }
         if (changed(kSendConfig) && getInt(kSendConfig) == 1) { echo(kSendConfig, 0); linnJob_.store(kJobConfig); }
+        if (fadersEcho_.exchange(false, std::memory_order_acq_rel) && getInt(kFaders) != fadersShown_.load())
+            echo(kFaders, (float)fadersShown_.load());   // the LinnStrument's split read: no user touch
         if (changed(kFaders) && getInt(kFaders) != fadersShown_.load()) linnJob_.store(getInt(kFaders) == 1 ? kJobFadersOn : kJobFadersOff);
         for (int i : {kPattern, kPrimes, kHarm, kSubharm}) if (changed(i)) legendDirty_ = true;
         if (legendDirty_) { legendDirty_ = false; updateLegend(); }
@@ -1052,7 +1076,7 @@ private:
             slotsChanged_.store(true);
             statusAssign();
         }
-        for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; }
+        for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); resendAll_.store(true, std::memory_order_release); }
         // user 2026-12-12: while the assign panel is open, knob 1 (Min) and knob 2 (Max) of the first slot of each row
         // (X1, Y1, Z1, R1, F1.1-F8.1) rest in the middle and scroll the PARAM list: knob 1 one row, knob 2 one page per
         // step. The real Min / Max come back when the panel closes.
@@ -1090,7 +1114,7 @@ private:
                 }
         bool mm = false;
         for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) { slotDirty_[s] = textsDirty_ = true; mm = true; } }
-        if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f; mm = true; }
+        if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; resendAll_.store(true, std::memory_order_release); mm = true; }
         if (mm) rowsChanged();
         mxPass();   // the MATRIX page (user 2026-12-17; common/matrix_ui.inc)
     }
@@ -1185,7 +1209,36 @@ private:
         setDisp(kSrNoMatch, noMatch ? 1.0f : 0.0f);
         listsDirty_ = true;
     }
+    // review MPE-6 / DM-3 (user 2026-12-19): the list is made again only when what it depends on changes (the first
+    // track's type, plugin and parameter count, PAD / KG, LAYER, the search text, the layer table); a scroll step reuses
+    // it. The two calls below keep it live (a plugin change shows at once); the costly part (4096 ids, every name) is
+    // skipped when nothing changed.
+    struct EntriesKey { int first = -1, tgt = -1, layer = -1, np = -2; bool layers = false; std::string ty, pn, search; };
+    EntriesKey entriesKey_;
+    std::vector<PrEntry> entriesCache_;
+    bool entriesNoMatch_ = false, entriesValid_ = false;
+    unsigned entriesBuilds_ = 0;   // how often the list was made (the tests read it)
     void buildEntries(std::vector<PrEntry>& e, bool& noMatch)
+    {
+        EntriesKey k;
+        k.first = getInt(kFirstTrack);
+        char ty[16] = {0}, pn[64] = {0};
+        if (pb_->track_info(k.first, ty, sizeof ty, pn, sizeof pn) != 0) { e.clear(); entriesValid_ = false; return; }
+        k.ty = ty; k.pn = pn;
+        k.np = std::strcmp(ty, "plugin") == 0 ? pb_->plug_param_count(k.first) : -1;
+        k.tgt = getInt(kAsTarget); k.layer = getInt(kAsLayer); k.layers = layersReady_.load(); k.search = kbd_.text;
+        const bool same = entriesValid_ && k.first == entriesKey_.first && k.tgt == entriesKey_.tgt && k.layer == entriesKey_.layer
+                          && k.np == entriesKey_.np && k.layers == entriesKey_.layers && k.ty == entriesKey_.ty && k.pn == entriesKey_.pn
+                          && k.search == entriesKey_.search;
+        if (!same)
+        {
+            entriesCache_.clear(); entriesNoMatch_ = false;
+            buildEntriesNow(entriesCache_, entriesNoMatch_);
+            entriesKey_ = k; entriesValid_ = true; ++entriesBuilds_;
+        }
+        e = entriesCache_; noMatch = entriesNoMatch_;
+    }
+    void buildEntriesNow(std::vector<PrEntry>& e, bool& noMatch)
     {
         const int first = getInt(kFirstTrack);
         char ty[16] = {0}, pn[64] = {0};
@@ -1216,7 +1269,8 @@ private:
                     const int f = pb_->param_flags(id);
                     if (f < 0) continue;
                     const bool padList = (f & PB_PF_LISTED) && id >= 512 && id <= 553;
-                    if (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER))) continue;
+                    if (pbl::safeLists(pb_) ? (!pbl::ok(pb_, ty, tgt, id) || (f & PB_PF_LAYER))   // API 9: the safe lists (2026-12-20)
+                        : (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER)))) continue;
                     char nm[96] = {0};
                     pb_->param_name(id, nm, sizeof nm, nullptr, nullptr);
                     e.push_back({tgt, id, nm[0] && !std::strchr(nm, '%') ? std::string(nm) : "id " + std::to_string(id)});
@@ -1225,9 +1279,11 @@ private:
                 for (size_t f = 0; f < fams_.size(); ++f)
                 {
                     const int id = L >= 9 ? fams_[f][0] : fams_[f][std::min(8, L) - 1];
-                    if (id) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
+                    if (id && pbl::ok(pb_, ty, tgt, id)) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
                 }
         }
+        else if (drumKg && pbl::safeLists(pb_))   // Prog, API 9: paramBridge's program list (2026-12-20)
+            pbl::progList(pb_, ty, [&](int id, const std::string& n) { e.push_back({PB_INST_PROG, id, n}); });
         else if (std::strcmp(ty, "drum") == 0 || (drumKg && layersOk()))   // Prog: the program parameters
             for (int i = 0; i < pb_->param_table_count(); ++i)
             {
@@ -1290,7 +1346,7 @@ private:
     std::array<int16_t, 4096> famOf_{};
     std::vector<std::array<int16_t, 8>> fams_;
     std::vector<std::string> famNames_;   // a family's name without "Layer n "
-    bool layersReady_ = false;
+    std::atomic<bool> layersReady_{false};   // set after the table (the send thread reads it)
     int layerStepOf(int id) const { if (id & kAllLayers) return 9; return layerOfId(id); }
     std::string layerName(int id, const std::string& name) const   // "L2 Level", "All Layers Level", or the plain name
     {
@@ -1461,7 +1517,8 @@ private:
     // stay absolute: one row with AMT 100 sends Min + (Max - Min) x as before) and the sum is clamped to 0..1.
     void bridgePass()
     {
-        if (rtGen_ != rowsGen_) rebuildRt();
+        if (resendAll_.exchange(false, std::memory_order_acquire)) for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f;
+        if (rtGen_ != rowsGen_.load()) rebuildRt();
         const int first = getInt(kFirstTrack), count = getInt(kVoices);
         const int smoothTicks = (getInt(kSmooth) + kTickMs - 1) / kTickMs;   // 10 ms -> 1 step ... 50 ms -> 5 steps
         const bool direct = getInt(kInput) == 0;
@@ -1510,7 +1567,8 @@ private:
                 if (val == lastSent_[j][v]) continue;
                 const int tid = lead.id;
                 bool ok = false;
-                if (tid & kAllLayers) { for (int n = 1; n <= 8; ++n) if (const int lid = layerId(tid, n)) ok = pb_->set(first + v, lead.inst, lid, val) || ok; }   // user 2026-12-16
+                // user 2026-12-16: all 8 layers. Review MPE-6: sent only when every layer took it (a full queue: all again next tick)
+                if (tid & kAllLayers) { ok = true; bool anyL = false; for (int n = 1; n <= 8; ++n) if (const int lid = layerId(tid, n)) { anyL = true; ok = pb_->set(first + v, lead.inst, lid, val) && ok; } ok = ok && anyL; }
                 else ok = pb_->set(first + v, lead.inst, tid, val);
                 if (ok) lastSent_[j][v] = val;
 #ifdef SCALAMPE_TEST
@@ -1775,8 +1833,11 @@ private:
     enum { kJobNone = 0, kJobSend, kJobDefault, kJobConfig, kJobFadersOn, kJobFadersOff };
     static constexpr int kSplitOn = 200, kSplitCur = 201, kSplitPoint = 202, kSpecial = 35, kRight = 100, kNoteLights = 247;
     static constexpr int kSlot = 2;
+    // review MPE-3: once the plugin closes, nothing more is sent and nothing waits (a SEND of 600 messages held the
+    // host's close for 1.2 s, SEND CONFIG for about 2 s)
     void linnOut(uint8_t a, uint8_t b, uint8_t c)
     {
+        if (quit_.load(std::memory_order_relaxed)) return;
         linnRing_.push(a, b, c);
         wake_.post();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -1825,7 +1886,7 @@ private:
         }
         else if (on == 0 && (cur == 1 ? rf : lf)) for (int c = 0; c < 25; ++c) dark_[c] = true;
         fadersShown_ = on == 1 && rf ? 1 : 0;
-        if (getInt(kFaders) != fadersShown_.load()) echo(kFaders, (float)fadersShown_.load());
+        fadersEcho_.store(true, std::memory_order_release);   // review MPE-5: the control thread echoes it (lastSeen_ is its own)
     }
     bool readSplit()
     {
@@ -1902,6 +1963,7 @@ private:
             const int val = std::atoi(text.c_str() + vp + 8);
             pos = vp + 8;
             if (prm < 200 || prm > 270 || prm == 234 || prm == 243 || prm == 245) continue;   // globals only, never these
+            if (quit_.load(std::memory_order_relaxed)) return;   // review MPE-3
             setNRPN(prm, val);
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             ++count;
@@ -1913,7 +1975,8 @@ private:
     {
         if (on) { setNRPN(kSplitOn, 1); setNRPN(kSpecial + kRight, 2); setNRPN(kRight + 1, 1); }
         else { setNRPN(kSpecial + kRight, 0); setNRPN(kSplitOn, 0); }
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        for (int t = 0; t < 300 && !quit_.load(std::memory_order_relaxed); t += 10) std::this_thread::sleep_for(std::chrono::milliseconds(10));   // review MPE-3
+        if (quit_.load(std::memory_order_relaxed)) return;
         if (!readSplit()) { setLinnText(configStatus_, kConfigStatus, "no answer from LinnStrument"); return; }
         setLinnText(configStatus_, kConfigStatus, fadersShown_.load() ? "faders on" : "faders off");
         std::vector<int> v;
@@ -1942,12 +2005,20 @@ private:
     void linnLoop()
     {
         auto lastPoll = std::chrono::steady_clock::now();
+        auto lastFind = lastPoll - std::chrono::seconds(1);
+        int client = -1;
         while (!quit_.load())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             const int job = linnJob_.exchange(kJobNone);
-            const int client = alsa::Output::findClient("LinnStrument");
-            linnClient_.store(client);
+            // review MPE-4: the client list is read every 500 ms, and at once for a job (it was read every 20 ms)
+            const auto now = std::chrono::steady_clock::now();
+            if (job != kJobNone || now - lastFind >= std::chrono::milliseconds(500))
+            {
+                lastFind = now;
+                client = alsa::Output::findClient("LinnStrument");
+                linnClient_.store(client);
+            }
             if (client < 0)
             {
                 if (job == kJobSend || job == kJobDefault) setLinnText(lightStatus_, kLightStatus, "LinnStrument not found");
@@ -2054,7 +2125,9 @@ private:
     std::atomic<int> linnClient_{-1}, linnJob_{0};
     std::atomic<int> replyVal_[kLinnParams];
     std::atomic<unsigned> replyGen_[kLinnParams];
-    int nr_[3] = {0, 0, 0};                                   // audio thread: NRPN reply being received
+    std::atomic<bool> fadersEcho_{false};   // review MPE-5: the LinnStrument thread asks the control thread for an echo
+    int nr_[3] = {0, 0, 0};
+    int nrOpen_ = 0;   // audio thread: 0 none, 1 after CC 99, 2 after 98 (CC 6 is NRPN data), 3 after 6 (waits for 38)                                   // audio thread: NRPN reply being received
     bool dark_[25] = {};                                      // LinnStrument thread: fader columns left dark
     std::vector<int> lastSplit_;
     std::atomic<int> fadersShown_{0};
@@ -2069,7 +2142,8 @@ private:
     rt::Wakeup wake_;
     alsa::Output alsa_;
     char clientName_[48] = {};
-    std::thread midiThread_, ctlThread_;
+    islot::Slot slot_;   // review PS-14 / MPE-7: the instance number, given back after the destructor
+    std::thread midiThread_, ctlThread_, sendThread_;
 
 #ifdef SCALAMPE_TEST
 public:
@@ -2079,6 +2153,9 @@ public:
     std::vector<TestSet> testSets_;
     const MpeTable& tableForTest() { return tables_[published_.load()]; }
     void testLinnJob(int job) { linnClient_.store(99); if (job == 1) jobSend(); else if (job == 3) jobConfig(); }
+    void testQuit() { quit_.store(true); }   // review MPE-3: as the destructor's first step
+    unsigned testEntriesBuilds() const { return entriesBuilds_; }   // review MPE-6
+    void testListReq() { listReq_ = true; }
     int testReply(int prm) { return replyVal_[prm].load(); }
     void testPattern(int col[8][25], int rows[8]) { buildPattern(col, rows); }
     void testLegend() { updateLegend(); }

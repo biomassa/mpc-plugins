@@ -68,6 +68,7 @@ enum Rel {
     kRelM,                       // the SETUP switch: a touch converts the values (a load / automation of kRel does not)
     kLearnT,                     // LEARN TEMPO (header button; user 2026-12-12)
     kLearnState,                 // 1 = "STOP FIRST" is shown (LEARN TEMPO touched while playing)
+    kTDrag,                      // review C-2 audit: 1 while a finger is on the MARKS / CURVE timeline (hides its columns)
     kRelEnd
 };
 constexpr int kNumParams = kRelEnd;

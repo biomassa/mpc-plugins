@@ -32,7 +32,7 @@ import skin_ui  # noqa: E402
 
 AMBER, BLUE, GREY = (0xD9, 0xA6, 0x4D), (0x4D, 0xB6, 0xD9), (0x3A, 0x3A, 0x3C)
 DARK, LIGHT = (0x1E, 0x1D, 0x1E), (0xE4, 0xE4, 0xE6)
-TEXT_GREY = "ff9a9a9c"
+TEXT_GREY = "ffffffff"   # white (user 2026-12-19: no dark grey text; the name stays)
 N = 32
 BW, BH, GX, GY, X0, Y0 = 146, 128, 8, 10, 23, 70   # sequence buttons
 NUM_PX = 38                                          # numbers on the buttons

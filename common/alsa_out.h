@@ -67,6 +67,7 @@ public:
     bool open(const char* clientName, const char* portName)
     {
 #if MPC_HAVE_ALSA
+        if (seq_) return true;   // review C-10: open once (as Input::open)
         lib_ = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
         if (!lib_) return false;
         if (!sym(open_, "snd_seq_open") || !sym(close_, "snd_seq_close") ||
@@ -130,13 +131,14 @@ public:
     // Send one message straight to another client's port (not to our subscribers), e.g. to set up a
     // MIDI controller. scalaMPE 2026-12-02: works with the LinnStrument port while the MPC app runs (its raw
     // MIDI device is busy then).
-    void sendTo(const uint8_t* m, int client, int port)
+    // review GT-13: true when ALSA took the event (false: no client, an unknown message, or an ALSA error)
+    bool sendTo(const uint8_t* m, int client, int port)
     {
         SeqEvent ev;
-        if (client < 0 || !makeEvent(m, ev)) return;
+        if (client < 0 || !seq_ || !makeEvent(m, ev)) return false;
         ev.dest.client = (uint8_t)client;
         ev.dest.port = (uint8_t)port;
-        output_(seq_, &ev);
+        return output_(seq_, &ev) >= 0;
     }
 
     // The sequencer client number whose name starts with `name` (from /proc/asound/seq/clients), or -1.
@@ -162,7 +164,8 @@ public:
         return found;
     }
 
-    void flush() { if (seq_) drain_(seq_); }
+    // review GT-13: true when the queued events went out (false: an ALSA error; they may be lost)
+    bool flush() { return seq_ && drain_(seq_) >= 0; }
 
     void close()
     {

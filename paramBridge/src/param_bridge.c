@@ -1,4 +1,4 @@
-// paramBridge 0.6.0: control MPC parameters directly, without MIDI Learn.
+// paramBridge 0.8.0: control MPC parameters directly, without MIDI Learn.
 //
 // MIT licence, see LICENSE in the repository root.
 //
@@ -57,7 +57,7 @@
 
 typedef struct AEffect AEffect;
 
-#define PB_VERSION      "0.7.0"
+#define PB_VERSION      "0.8.0"
 #define PB_MPC_VERSION  "3.11.0.12"
 #define PB_DEFAULT_SOCK "/run/paramBridge.sock"
 #define PB_DISABLE_FILE "/data/mpc-addins/paramBridge/disabled"
@@ -67,6 +67,7 @@ static const unsigned char pb_build_id[20] = { 0x85, 0x90, 0xa2, 0x35, 0x11, 0xe
                                                0x68, 0xab, 0x0e, 0xd2, 0xa0, 0xcd, 0xdb, 0xf2, 0x7c, 0x44 };
 
 #define OFF_TRACK_PROG  0xc08
+#define OFF_TRACK_NAME  0x870   // review PB-15: the track's name, a juce::String (text pointer); measured on 3.11.0.12 (32 Track objects)
 #define OFF_APS         7056
 #define OFF_PROG_PLUGIN 0x2f10
 #define OFF_JUCE_EFFECT 0x148
@@ -127,7 +128,19 @@ static int recently_written(int track, int inst, int id, uint64_t now)
 // =====================================================================================================
 
 static int armed;
-static pthread_mutex_t g_work = PTHREAD_MUTEX_INITIALIZER;   // held for every call into the MPC app
+// held for every call into the MPC app. Review PB-8: an error-checking mutex (set up in pb_init). If an API call comes
+// back on a thread that already holds it (the MPC's setter calling a plugin that calls paramBridge, while paramBridge's
+// thread applies a set), the call fails with its error value instead of hanging that thread for ever.
+static pthread_mutex_t g_work = PTHREAD_MUTEX_INITIALIZER;
+static void logf_(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+static int work_lock(void)
+{
+    const int e = pthread_mutex_lock(&g_work);
+    if (e == 0) return 0;
+    static _Atomic int logged;
+    if (!atomic_exchange(&logged, 1)) logf_("an API call while this thread holds paramBridge's lock (error %d): refused", e);
+    return 1;
+}
 
 static AEffect* effect_of_juce(uintptr_t juce);
 
@@ -143,11 +156,16 @@ static Map maps[PB_MAPS];
 static int nmaps;
 static uintptr_t own_lo, own_hi;
 
+// review PB-13: odd while load_maps() rewrites the table. The tempo job reads the table on the MPC's main thread without
+// g_work; it checks the generation before and after and does its check again if a reload ran meanwhile.
+static _Atomic unsigned maps_gen;
+
 static void load_maps(void)
 {
+    atomic_fetch_add(&maps_gen, 1);
     nmaps = 0;
     FILE* f = fopen("/proc/self/maps", "r");
-    if (!f) return;
+    if (!f) { atomic_fetch_add(&maps_gen, 1); return; }
     char line[512];
     while (nmaps < PB_MAPS && fgets(line, sizeof line, f)) {
         unsigned long lo, hi, off, ino;
@@ -165,6 +183,7 @@ static void load_maps(void)
         snprintf(m->path, sizeof m->path, "%s", p);
     }
     fclose(f);
+    atomic_fetch_add(&maps_gen, 1);
     Dl_info di;
     own_lo = own_hi = 0;
     if (dladdr((void*)&load_maps, &di) && di.dli_fname)
@@ -188,10 +207,18 @@ static Map* map_of(uintptr_t a)
     return NULL;
 }
 
+// review PB-12: the process id is read once (getpid() was a system call per read)
+static pid_t self_pid(void)
+{
+    static pid_t pid;
+    if (!pid) pid = getpid();
+    return pid;
+}
+
 static int safe_read(uintptr_t addr, void* buf, size_t n)
 {
     struct iovec l = { buf, n }, r = { (void*)addr, n };
-    return process_vm_readv(getpid(), &l, 1, &r, 1, 0) == (ssize_t)n;
+    return process_vm_readv(self_pid(), &l, 1, &r, 1, 0) == (ssize_t)n;
 }
 
 static uintptr_t rd_ptr(uintptr_t a)
@@ -413,7 +440,7 @@ static int track_list_valid(void)
         loc[i].iov_base = &first[i]; loc[i].iov_len = 8;
         rem[i].iov_base = (void*)w[i]; rem[i].iov_len = 8;
     }
-    ssize_t got = process_vm_readv(getpid(), loc, n, rem, n, 0);
+    ssize_t got = process_vm_readv(self_pid(), loc, n, rem, n, 0);
     if (got < (ssize_t)((size_t)run_len * 8)) return 0;
     for (int i = 0; i < run_len; ++i) if (first[i] != trk_vptr) return 0;
     // One more Track right after the run means the list grew in place, unless that track is already in the list (a stale
@@ -493,6 +520,16 @@ static const char* resolve_track(int track_no, Target* t)
     return NULL;
 }
 
+// review PB-7: the track slot and its program are still the ones resolved (one system call). Long call loops check it
+// every so often, so a project load or a removed track stops them before they call into freed objects.
+static int target_still(const Target* t)
+{
+    uintptr_t got[2] = { 0, 0 };
+    struct iovec l[2] = { { &got[0], 8 }, { &got[1], 8 } };
+    struct iovec rv[2] = { { (void*)(run_addr + (uintptr_t)(t->track_no - 1) * 8), 8 }, { (void*)(t->track + OFF_TRACK_PROG), 8 } };
+    return run_addr && t->track_no >= 1 && process_vm_readv(self_pid(), l, 2, rv, 2, 0) == 16 && got[0] == t->track && got[1] == t->prog;
+}
+
 // JUCE plugin object on a PluginProgram (0 if none).
 static uintptr_t plugin_obj(const Target* t)
 {
@@ -533,6 +570,19 @@ static const char* strip_len_prefix(const char* cls)
     return cls;
 }
 
+// review PB-15: a track's name (Track+0x870, juce::String) and its session id (the Track object's address)
+static int track_name_of(uintptr_t trk, char* out, size_t n)
+{
+    char nm[64];
+    const uintptr_t sp = rd_ptr(trk + OFF_TRACK_NAME);
+    if (!sp || !safe_read(sp, nm, sizeof nm)) return -1;
+    size_t k = 0;
+    while (k < sizeof nm && (unsigned char)nm[k] >= 32 && nm[k] != 127) k++;
+    if (k == 0 || k == sizeof nm || nm[k] != 0) return -1;
+    snprintf(out, n, "%s", nm);
+    return 0;
+}
+
 static void plugin_name(const Target* t, char* out, size_t n)
 {
     uintptr_t j = plugin_obj(t);
@@ -557,6 +607,12 @@ static void plugin_name(const Target* t, char* out, size_t n)
     else snprintf(out, n, "?");
 }
 
+static int safe_target(const Target* t, int inst, int id);   // review 2026-12-20 (defined with the id tables)
+static int fan_of(const Target* t, int inst, int id);
+static void fan_set(int fan, ApsSetFn set, ApsGetFn get, uintptr_t aps, int inst, int id, float v);
+static float fan_get(int fan, ApsGetFn get, uintptr_t aps, int inst, int id);
+#define T_SET(t, inst, id, v) fan_set(fan_of(&(t), inst, id), (t).set, (t).get, (t).aps, inst, id, v)
+#define T_GET(t, inst, id) fan_get(fan_of(&(t), inst, id), (t).get, (t).aps, inst, id)
 static const char* track_type(const char* cls)
 {
     if (strcmp(cls, "11DrumProgram") == 0) return "drum";
@@ -595,8 +651,9 @@ static int tokenize(char* s, char** tok)
 static int parse_int(const char* s, int* out)
 {
     char* e;
+    errno = 0;
     long v = strtol(s, &e, 10);
-    if (!*s || *e) return 0;
+    if (!*s || *e || errno == ERANGE || v < -2147483647L - 1 || v > 2147483647L) return 0;   // review PB-18: in int range
     *out = (int)v;
     return 1;
 }
@@ -645,6 +702,7 @@ static const char* resolve_param(const Target* t, int inst_idx, const char* word
             if (!p->effect) return "parameter names need a VST plugin, use the index";
             int found = -1, count = 0;
             for (int i = 0; i < p->effect->numParams; ++i) {
+                if ((i & 255) == 255 && !target_still(t)) return "the project changed";   // review PB-7
                 char nm[256] = { 0 };
                 p->effect->dispatcher(p->effect, effGetParamName, i, 0, nm, 0);
                 if (strcasecmp(nm, word) == 0) { if (found < 0) found = i; count++; }
@@ -685,7 +743,7 @@ static const char* parse_value(const Param* p, const char* s, float* out)
         if (!p->table || p->table->lo == p->table->hi) return "no display range for this parameter, use 0..1";
         v = (v - p->table->lo) / (double)(p->table->hi - p->table->lo);
     }
-    if (v < 0.0 || v > 1.0) return "value out of range 0..1";
+    if (!(v >= 0.0 && v <= 1.0)) return "value out of range 0..1";   // review PB-3: also NaN
     *out = (float)v;
     return NULL;
 }
@@ -715,6 +773,8 @@ typedef struct {
     int track_no, inst, id;
     uintptr_t track, prog, aps;
     ApsSetFn set;
+    ApsGetFn get;
+    int fan;   // keygroup fan-out (fan_of)
     float from, to;
     uint64_t t0, dur;
     int curve;   // 0 lin, 1 exp (starts slow), 2 log (starts fast)
@@ -756,15 +816,15 @@ static void ramps_tick(void)
         uintptr_t got[2] = { 0, 0 };
         struct iovec l[2] = { { &got[0], 8 }, { &got[1], 8 } };
         struct iovec rv[2] = { { (void*)(run_addr + (uintptr_t)(r->track_no - 1) * 8), 8 }, { (void*)(r->track + OFF_TRACK_PROG), 8 } };
-        if (process_vm_readv(getpid(), l, 2, rv, 2, 0) != 16 || got[0] != r->track || got[1] != r->prog) { r->active = 0; continue; }
+        if (process_vm_readv(self_pid(), l, 2, rv, 2, 0) != 16 || got[0] != r->track || got[1] != r->prog) { r->active = 0; continue; }
         float f = r->dur ? (float)((double)(now - r->t0) / (double)r->dur) : 1.0f;
         if (f >= 1.0f) {
-            r->set((void*)r->aps, r->inst, r->id, r->to);
+            fan_set(r->fan, r->set, r->get, r->aps, r->inst, r->id, r->to);
             note_write(r->track_no, r->inst, r->id);
             r->active = 0;
             continue;
         }
-        r->set((void*)r->aps, r->inst, r->id, r->from + (r->to - r->from) * shape(r->curve, f));
+        fan_set(r->fan, r->set, r->get, r->aps, r->inst, r->id, r->from + (r->to - r->from) * shape(r->curve, f));
         note_write(r->track_no, r->inst, r->id);
     }
 }
@@ -823,16 +883,18 @@ static void cmd_tracks(Out* o)
         Target t;
         const char* err = resolve_track(n, &t);
         if (err) { out_add(o, "TRACK n=%d type=none\n", n); count++; continue; }
+        char tn[64] = "";   // review PB-15: the track name
+        track_name_of(t.track, tn, sizeof tn);
         if (is_master_class(t.prog_cls)) continue;   // master tracks (submixes, returns, outputs) are not listed
         const char* type = track_type(t.prog_cls);
         if (strcmp(t.prog_cls, "13PluginProgram") == 0) {
             char pn[128];
             plugin_name(&t, pn, sizeof pn);
-            out_add(o, "TRACK n=%d type=plugin plugin=\"%s\"\n", n, pn);
+            out_add(o, "TRACK n=%d type=plugin plugin=\"%s\" name=\"%s\"\n", n, pn, tn);
         } else if (type) {
-            out_add(o, "TRACK n=%d type=%s\n", n, type);
+            out_add(o, "TRACK n=%d type=%s name=\"%s\"\n", n, type, tn);
         } else {
-            out_add(o, "TRACK n=%d type=other class=\"%s\"\n", n, strip_len_prefix(t.prog_cls));
+            out_add(o, "TRACK n=%d type=other class=\"%s\" name=\"%s\"\n", n, strip_len_prefix(t.prog_cls), tn);
         }
         count++;
     }
@@ -854,6 +916,7 @@ static void cmd_params(Out* o, char** tok, int nt)
         const char* filter = nt >= 4 ? tok[3] : NULL;
         int count = 0;
         for (int i = 0; i < e->numParams; ++i) {
+            if ((i & 255) == 255 && !target_still(&t)) { out_add(o, "ERR the project changed\n"); return; }   // review PB-7
             char nm[256] = { 0 }, d[256] = { 0 };
             e->dispatcher(e, effGetParamName, i, 0, nm, 0);
             if (!contains_ci(nm, filter)) continue;
@@ -883,7 +946,9 @@ static const char* parse_tpp(char** tok, int nt, int need, Target* t, Param* p)
     if (!parse_inst(tok[2], &inst_idx)) return "bad target, use A01..H16, prog, plug or a number";
     const char* err = resolve_track(track_no, t);
     if (err) return err;
-    return resolve_param(t, inst_idx, tok[3], p);
+    err = resolve_param(t, inst_idx, tok[3], p);
+    if (!err && !safe_target(t, p->inst, p->id)) return "not a safe parameter for this track type";   // review 2026-12-20
+    return err;
 }
 
 static void cmd_get(Out* o, char** tok, int nt)
@@ -892,7 +957,7 @@ static void cmd_get(Out* o, char** tok, int nt)
     Param p;
     const char* err = parse_tpp(tok, nt, 4, &t, &p);
     if (err) { out_add(o, "ERR %s\n", err); return; }
-    float v = t.get((void*)t.aps, p.inst, p.id);
+    float v = T_GET(t, p.inst, p.id);
     char d[300];
     format_display(&p, v, d, sizeof d);
     out_add(o, "OK value=%.6f display=%s\n", v, d);
@@ -909,7 +974,7 @@ static void cmd_set(Out* o, char** tok, int nt)
     if (err) { out_add(o, "ERR %s\n", err); return; }
     int r = ramp_find(t.track_no, p.inst, p.id);
     if (r >= 0) ramps[r].active = 0;   // a new SET replaces a running ramp
-    t.set((void*)t.aps, p.inst, p.id, v);
+    T_SET(t, p.inst, p.id, v);
     note_write(t.track_no, p.inst, p.id);
     out_add(o, "OK\n");
 }
@@ -943,7 +1008,7 @@ static void cmd_ramp(Out* o, char** tok, int nt)
     if (slot < 0) { out_add(o, "ERR too many ramps\n"); return; }
     Ramp* r = &ramps[slot];
     r->active = 0;
-    float from = t.get((void*)t.aps, p.inst, p.id);   // replaces a running ramp from where it is now
+    float from = T_GET(t, p.inst, p.id);   // replaces a running ramp from where it is now
     r->track_no = t.track_no;
     r->inst = p.inst;
     r->id = p.id;
@@ -951,6 +1016,8 @@ static void cmd_ramp(Out* o, char** tok, int nt)
     r->prog = t.prog;
     r->aps = t.aps;
     r->set = t.set;
+    r->get = t.get;
+    r->fan = fan_of(&t, p.inst, p.id);
     r->from = from;
     r->to = to;
     r->t0 = now_ns();
@@ -987,6 +1054,18 @@ static int cmp_u64(const void* a, const void* b)
     return x < y ? -1 : x > y;
 }
 
+static void q_drain(void);
+// review PB-2: WATCH and LATENCY run on the server thread for up to 120 s / 51 s; they keep draining the set() queue and
+// ticking the ramps (every 10 ms), so plugins are not stopped meanwhile. Caller holds g_work.
+static void keep_serving(uint64_t* last)
+{
+    const uint64_t now = now_ns();
+    if (now - *last < (uint64_t)RAMP_TICK_MS * 1000000ull) return;
+    *last = now;
+    q_drain();
+    ramps_tick();
+}
+
 static void cmd_latency(Out* o, char** tok, int nt)
 {
     Target t;
@@ -998,25 +1077,34 @@ static void cmd_latency(Out* o, char** tok, int nt)
     if (err) { out_add(o, "ERR %s\n", err); return; }
     int reps = 1;
     if (nt >= 6 && (!parse_int(tok[5], &reps) || reps < 1 || reps > 50)) { out_add(o, "ERR repeats 1..50\n"); return; }
-    float orig = t.get((void*)t.aps, p.inst, p.id);
+    float orig = T_GET(t, p.inst, p.id);
+    uint64_t served = now_ns();
     uint64_t us[50];
     int n = 0, timeouts = 0;
     for (int i = 0; i < reps; ++i) {
         float target = (i % 2 == 0) ? v : orig;
-        if (fabsf(target - t.get((void*)t.aps, p.inst, p.id)) < 1e-6f) target = (i % 2 == 0) ? orig : v;
+        if (fabsf(target - T_GET(t, p.inst, p.id)) < 1e-6f) target = (i % 2 == 0) ? orig : v;
         uint64_t t0 = now_ns();
-        t.set((void*)t.aps, p.inst, p.id, target);
+        T_SET(t, p.inst, p.id, target);
+        note_write(t.track_no, p.inst, p.id);   // review PB-18
         int seen = 0;
         while (now_ns() - t0 < 1000000000ull) {
-            if (fabsf(t.get((void*)t.aps, p.inst, p.id) - target) < 1e-4f) { seen = 1; break; }
+            if (fabsf(T_GET(t, p.inst, p.id) - target) < 1e-4f) { seen = 1; break; }
             struct timespec ts = { 0, 100000 };
             nanosleep(&ts, NULL);
+            keep_serving(&served);   // review PB-2
+            if (!target_still(&t)) { out_add(o, "ERR the project changed\n"); return; }   // review PB-7
         }
         if (seen) us[n++] = (now_ns() - t0) / 1000ull; else timeouts++;
-        struct timespec gap = { 0, 20000000 };   // 20 ms between tries
-        nanosleep(&gap, NULL);
+        for (int k = 0; k < 2; ++k) {   // 20 ms between tries
+            struct timespec gap = { 0, 10000000 };
+            nanosleep(&gap, NULL);
+            keep_serving(&served);   // review PB-2
+        }
+        if (!target_still(&t)) { out_add(o, "ERR the project changed\n"); return; }   // review PB-7
     }
-    t.set((void*)t.aps, p.inst, p.id, orig);   // back where it was
+    T_SET(t, p.inst, p.id, orig);   // back where it was
+    note_write(t.track_no, p.inst, p.id);
     if (!n) { out_add(o, "ERR value never showed within 1 s\n"); return; }
     qsort(us, (size_t)n, sizeof us[0], cmp_u64);
     out_add(o, "OK n=%d min_us=%llu median_us=%llu max_us=%llu timeouts=%d\n", n, (unsigned long long)us[0],
@@ -1045,8 +1133,14 @@ static void cmd_watch(Out* o, char** tok, int nt)
         poll_us += (now_ns() - p0) / 1000ull;
         polls++;
         if (rc != 0) break;
-        struct timespec ts = { 0, 50000000 };
-        nanosleep(&ts, NULL);
+        for (int k = 0; k < 5; ++k) {   // 50 ms between polls; review PB-2: the queue and the ramps go on meanwhile
+            struct timespec ts = { 0, 10000000 };
+            nanosleep(&ts, NULL);
+            uint64_t last = 0;
+            pthread_mutex_lock(&g_work);
+            keep_serving(&last);
+            pthread_mutex_unlock(&g_work);
+        }
     }
     api_watch_end();
     pthread_mutex_lock(&g_work);
@@ -1105,7 +1199,9 @@ typedef int (*PostFn)(void* enqueuer, void* job, uintptr_t tag);
 
 typedef void (*PropSetFn)(void* property, float value);
 typedef float (*ClampFn)(const void* storage, const float* value);
-typedef struct { uintptr_t factory; float bpm; int direct; } TempoJobData;
+// direct: 0 = the MPC's tempo setter (undo step), 1 = the current sequence's tempo property (no undo step), 2 = sequence
+// slot idx's tempo property (API 7, review TD-6; no undo step)
+typedef struct { uintptr_t factory; float bpm; int direct; int idx; } TempoJobData;
 typedef struct { void (*invoke)(void*); int (*manage)(int, void*, void*); TempoJobData data; } TempoJob;
 
 static uintptr_t exe_base;          // load base of the MPC app (set at start-up)
@@ -1124,19 +1220,40 @@ static void tempo_job_invoke(void* storage)
     pthread_getname_np(pthread_self(), tn, sizeof tn);
     if (!d->direct) {
         set_tempo_fn((void*)d->factory, d->bpm);
-        atomic_fetch_add(&tempo_ran, 1);
-        logf_("tempo %.3f set on thread %ld \"%s\"", (double)d->bpm, (long)syscall(SYS_gettid), tn);
+        const long n = atomic_fetch_add(&tempo_ran, 1) + 1;
+        if (n == 1 || n % 1000 == 0) logf_("tempo %.3f set on thread %ld \"%s\" (%ld tempo jobs)", (double)d->bpm, (long)syscall(SYS_gettid), tn, n);   // review PB-5
         return;
     }
-    // Read the current sequence again here (on the MPC's thread): the user may have changed it after the post.
-    uintptr_t seq = rd_ptr(rd_ptr(d->factory + OFF_CF_PROJECT) + OFF_PJ_SEQUENCE);
-    uintptr_t inv = seq ? rd_ptr(seq + OFF_SQ_CLAMP + OFF_FN_INVOKER) : 0;
-    Map* mi = inv ? map_of(inv) : NULL;
-    if (!is_class(seq, "8Sequence") || !mi || !mi->x) { logf_("tempo %.3f direct: no current sequence", (double)d->bpm); return; }
+    // Read the sequence again here (on the MPC's thread): the user may have changed it after the post. The checks read
+    // the maps table without g_work: done again if a reload ran meanwhile (review PB-13).
+    uintptr_t seq = 0, inv = 0;
+    int ok = 0;
+    for (int tries = 0; tries < 3 && !ok; ++tries) {
+        const unsigned g0 = atomic_load(&maps_gen);
+        if (g0 & 1) continue;
+        const uintptr_t pj = rd_ptr(d->factory + OFF_CF_PROJECT);
+        if (d->direct == 2) {   // TD-6: sequence slot idx
+            uintptr_t arr = pj ? rd_ptr(pj + OFF_PJ_SEQS) : 0;
+            int32_t used = 0;
+            seq = arr && safe_read(pj + OFF_PJ_SEQS + 12, &used, sizeof used) && d->idx >= 0 && d->idx < used && used <= 4096
+                  ? rd_ptr(arr + 8 * (uintptr_t)d->idx) : 0;
+        } else {
+            seq = pj ? rd_ptr(pj + OFF_PJ_SEQUENCE) : 0;
+        }
+        inv = seq ? rd_ptr(seq + OFF_SQ_CLAMP + OFF_FN_INVOKER) : 0;
+        Map* mi = inv ? map_of(inv) : NULL;
+        const int good = is_class(seq, "8Sequence") && mi && mi->x;
+        if (atomic_load(&maps_gen) != g0) continue;
+        if (!good) break;
+        ok = 1;
+    }
+    if (!ok) { logf_("tempo %.3f direct: no sequence%s", (double)d->bpm, d->direct == 2 ? " in that slot" : ""); return; }
     float v = ((ClampFn)inv)((const void*)(seq + OFF_SQ_CLAMP), &d->bpm);
     prop_set_fn((void*)(seq + OFF_SQ_TEMPO), v);
-    atomic_fetch_add(&tempo_ran, 1);
-    logf_("tempo %.3f (clamped %.3f) set direct on thread %ld \"%s\"", (double)d->bpm, (double)v, (long)syscall(SYS_gettid), tn);
+    const long n = atomic_fetch_add(&tempo_ran, 1) + 1;
+    if (n == 1 || n % 1000 == 0 || d->direct == 2)   // review PB-5: the first job and every 1000th; slot sets are rare
+        logf_("tempo %.3f (clamped %.3f) set direct%s on thread %ld \"%s\" (%ld tempo jobs)", (double)d->bpm, (double)v,
+              d->direct == 2 ? " on a sequence slot" : "", (long)syscall(SYS_gettid), tn, n);
 }
 
 static int tempo_job_manage(int op, void* src, void* dst)
@@ -1160,8 +1277,10 @@ static int factory_ok(uintptr_t o)
 // One pass over the writable memory for the CommandFactory (about as long as the track search, once per app run).
 static uintptr_t find_factory(void)
 {
+    static uint64_t failed_at;   // review PB-6: as the track search, a failed search waits PB_RETRY_NS
     if (cf_obj && factory_ok(cf_obj)) return cf_obj;
     cf_obj = 0;
+    if (failed_at && now_ns() - failed_at < PB_RETRY_NS) return 0;
     load_maps();
     uint8_t* buf = mmap(NULL, PB_CHUNK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (buf == MAP_FAILED) return 0;
@@ -1192,6 +1311,8 @@ static uintptr_t find_factory(void)
         }
     }
     munmap(buf, PB_CHUNK);
+    failed_at = cf_obj ? 0 : now_ns();
+    if (!cf_obj) logf_("no command factory found; searching again in 5 s");
     return cf_obj;
 }
 
@@ -1278,11 +1399,17 @@ static const char* seq_tempo_read(int idx, float* bpm)
 
 // Posts one tempo job to the MPC's main-thread queue (as the Q-Link tempo knob). NULL = queued, else an error text.
 // Caller holds g_work.
-static const char* tempo_post(double v, int direct)
+static const char* tempo_post_job(double v, int direct, int idx);
+static const char* tempo_post(double v, int direct) { return tempo_post_job(v, direct, -1); }
+static const char* tempo_post_job(double v, int direct, int idx)
 {
     uintptr_t cf = find_factory();
     if (!cf) return "no command factory found";
     const char* err = direct ? tempo_prop_setter() : tempo_setter();
+    if (!err && direct == 2) {   // TD-6: the slot must hold a sequence now (it is read again on the MPC's thread)
+        float cur;
+        err = seq_tempo_read(idx, &cur);
+    }
     if (err) return err;
     uintptr_t tq = rd_ptr(cf + OFF_CF_QUEUES);
     uintptr_t enq = tq + OFF_TQ_ENQUEUER;
@@ -1292,7 +1419,7 @@ static const char* tempo_post(double v, int direct)
     PostFn post = (PostFn)rd_ptr(vt + 8 * SLOT_POST);
     Map* mp = map_of((uintptr_t)post);
     if (!mp || !mp->x) return "tempo queue not recognised";
-    TempoJob job = { tempo_job_invoke, tempo_job_manage, { cf, (float)v, direct } };
+    TempoJob job = { tempo_job_invoke, tempo_job_manage, { cf, (float)v, direct, idx } };
     int ok = post((void*)enq, &job, (uintptr_t)&tempo_tag_anchor & ~(uintptr_t)3) & 0xff;
     tempo_job_manage(1, &job.data, NULL);
     return ok ? NULL : "tempo queue full";
@@ -1331,6 +1458,10 @@ static void cmd_seq(Out* o)
     out_add(o, "OK seq=%d tempo=%.3f\n", k + 1, (double)t);
 }
 
+#ifdef PB_HOOKLOG
+#include "../test/pb_probe.inc"   // research probe, not in the normal build
+#endif
+
 static void handle_line(char* line, Out* o)
 {
     char* tok[MAXTOK];
@@ -1348,6 +1479,9 @@ static void handle_line(char* line, Out* o)
     else if (strcasecmp(c, "WATCH") == 0) cmd_watch(o, tok, nt);
     else if (strcasecmp(c, "TEMPO") == 0) cmd_tempo(o, tok, nt);
     else if (strcasecmp(c, "SEQ") == 0) cmd_seq(o);
+#ifdef PB_HOOKLOG
+    else if (probe_command(c, o, tok, nt)) {}
+#endif
     else out_add(o, "ERR unknown command\n");
 }
 
@@ -1429,20 +1563,96 @@ static void q_drain(void)
     tempo_api_drain();
     int track, inst, id;
     float v;
+    Target t;
+    int have = 0;   // review PB-12: a full resolve once per track per drain; the next sets check it with one system call
     while (q_pop(&track, &inst, &id, &v)) {
+        if (!isfinite(v)) continue;   // review PB-3 (api_set refuses it already)
         if (v < 0.f) v = 0.f;
         if (v > 1.f) v = 1.f;
-        Target t;
-        if (resolve_track(track, &t)) continue;
+        if (!(have && t.track_no == track && target_still(&t))) {
+            have = 0;
+            if (resolve_track(track, &t)) continue;
+            have = 1;
+        }
+        if (inst == INST_PLUG) {   // review PB-4: a VST plugin's index must exist
+            AEffect* e = effect_of_juce(plugin_obj(&t));
+            if (e && id - PLUG_ID_BASE >= e->numParams) continue;
+        }
+        if (!safe_target(&t, inst, id)) continue;   // review 2026-12-20
         int r = ramp_find(track, inst, id);
         if (r >= 0) ramps[r].active = 0;
-        t.set((void*)t.aps, inst, id, v);
+        T_SET(t, inst, id, v);
         note_write(track, inst, id);
     }
 }
 
+// review PB-4: a target the MPC knows: pad 0..127, plugin (256, id 4096 + index) or program (257, an MPC id)
+#define PB_ID_LIMIT 32768   // the table's ids are 0..28672
+static short kg_hid[PB_ID_LIMIT];   // keygroup program: registry id -> hidden id, 0 = none (built in build_id_bits)
+static uint8_t id_known[PB_ID_LIMIT / 8];   // built in pb_init: one bit per MPC id in the table
+static uint8_t id_safe[PB_ID_LIMIT];   // review 2026-12-20: PB_F_PAD_OK | PB_F_KGI_OK | PB_F_PD_OK | PB_F_PK_OK per id
+static void build_id_bits(void)
+{
+    for (int i = 0; i < PB_NPARAMS; ++i)
+        if (pb_params[i].id >= 0 && pb_params[i].id < PB_ID_LIMIT) {
+            id_known[pb_params[i].id / 8] |= (uint8_t)(1u << (pb_params[i].id % 8));
+            id_safe[pb_params[i].id] |= (uint8_t)(pb_params[i].flags & (PB_F_PAD_OK | PB_F_KGI_OK | PB_F_PD_OK | PB_F_PK_OK | PB_F_KG_FAN));
+    for (int i = 0; i < PB_NKG_HIDDEN; ++i)
+        if (pb_kg_hidden[i][0] >= 0) kg_hid[pb_kg_hidden[i][0]] = pb_kg_hidden[i][1];
+        }
+}
+// Measured 2026-12-20 on 3.11.0.12: ONE READ of id 1008 ("DrumFX 9") on a drum pad crashed the MPC app; the MPC's getters
+// and setters do not check the id against the program type. On drum and keygroup tracks only the ids of the safe lists
+// (tools/gen_table.py: the MPC's own Q-Link menus plus write-tested ids) are read or written; plugin parameters and the
+// other track types are as before.
+static int safe_target(const Target* t, int inst, int id)
+{
+    if (inst == INST_PLUG) return 1;
+    const char* ty = track_type(t->prog_cls);
+    if (!ty) return 1;
+    const int drum = strcmp(ty, "drum") == 0, kg = strcmp(ty, "keygroup") == 0;
+    if (!drum && !kg) return 1;
+    if (id < 0 || id >= PB_ID_LIMIT) return 0;
+    const uint8_t f = id_safe[id];
+    if (inst == INST_PROG) return (f & (drum ? PB_F_PD_OK : PB_F_PK_OK)) != 0;
+    if (inst >= 0 && inst < 128) return (f & (drum ? PB_F_PAD_OK : PB_F_KGI_OK)) != 0;
+    return 0;
+}
+// Measured 2026-12-20: on a keygroup track, 33 program-level ids (Filter Cutoff, the envelopes, LFO, velocity amounts) store
+// a value but do nothing. The MPC's own screen, Q-Links and automation use other ids (555..599, not in the registry) at
+// target 258; one value for all keygroups of the program. paramBridge swaps the id (pb_kg_hidden, data/kg_hidden.txt).
+#define INST_KG_HIDDEN 258
+static int fan_of(const Target* t, int inst, int id)
+{
+    if (inst != INST_PROG || id < 0 || id >= PB_ID_LIMIT || !kg_hid[id]) return 0;
+    return strcmp(t->prog_cls, "15KeygroupProgram") == 0 ? kg_hid[id] : 0;
+}
+#define ID_TRACK_MUTE 256
+#define ID_TRACK_SOLO 257
+static void fan_set(int hid, ApsSetFn set, ApsGetFn get, uintptr_t aps, int inst, int id, float v)
+{
+    (void)get;
+    // Measured 2026-12-20: track Mute / Solo switch only at exactly 1.0 (0.6 and 0.75 are ignored): round at 0.5.
+    if (inst == INST_PROG && (id == ID_TRACK_MUTE || id == ID_TRACK_SOLO)) v = v >= 0.5f ? 1.f : 0.f;
+    if (hid) set((void*)aps, INST_KG_HIDDEN, hid, v);
+    else set((void*)aps, inst, id, v);
+}
+static float fan_get(int hid, ApsGetFn get, uintptr_t aps, int inst, int id)
+{
+    return hid ? get((void*)aps, INST_KG_HIDDEN, hid) : get((void*)aps, inst, id);
+}
+static int valid_target(int inst, int id)
+{
+    if (inst == INST_PLUG) return id >= PLUG_ID_BASE && id < PLUG_ID_BASE + 4096;
+    if (!((inst >= 0 && inst < 128) || inst == INST_PROG)) return 0;
+    return id >= 0 && id < PB_ID_LIMIT && (id_known[id / 8] >> (id % 8) & 1);
+}
+
+static _Atomic int server_up = 1;   // review PB-10: 0 when the server thread could not start (nothing drains the queue)
+
 static int api_set(int track, int inst, int id, float value)
 {
+    if (!atomic_load(&server_up) || !isfinite(value) || !valid_target(inst, id)) return 0;   // review PB-3 / PB-4 / PB-10
     if (!q_push(track, inst, id, value)) return 0;
     uint64_t one = 1;
     if (q_efd >= 0) { ssize_t w = write(q_efd, &one, 8); (void)w; }
@@ -1451,10 +1661,16 @@ static int api_set(int track, int inst, int id, float value)
 
 static int api_get(int track, int inst, int id, float* value)
 {
-    pthread_mutex_lock(&g_work);
+    if (!value || !valid_target(inst, id)) return -1;   // review PB-4
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     Target t;
     int ok = resolve_track(track, &t) == NULL;
-    if (ok) *value = t.get((void*)t.aps, inst, id);
+    if (ok && inst == INST_PLUG) {   // review PB-4: a VST plugin's index must exist
+        AEffect* e = effect_of_juce(plugin_obj(&t));
+        if (e && id - PLUG_ID_BASE >= e->numParams) ok = 0;
+    }
+    if (ok && !safe_target(&t, inst, id)) ok = 0;   // review 2026-12-20
+    if (ok) *value = T_GET(t, inst, id);
     pthread_mutex_unlock(&g_work);
     return ok ? 0 : -1;
 }
@@ -1472,7 +1688,7 @@ static int normal_track_count_locked(void)
 
 static int api_track_count(void)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return 0;   // review PB-8: re-entry (see work_lock)
     int n = normal_track_count_locked();
     pthread_mutex_unlock(&g_work);
     return n;
@@ -1480,7 +1696,7 @@ static int api_track_count(void)
 
 static int api_track_info(int track, char* type, int tl, char* plugin, int pl)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     Target t;
     int rc = -1;
     if (track >= 1 && track <= normal_track_count_locked() && !resolve_track(track, &t)) {
@@ -1505,7 +1721,7 @@ static AEffect* track_effect_locked(int track)
 
 static int api_plug_param_count(int track)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     AEffect* e = track_effect_locked(track);
     int n = e ? e->numParams : -1;
     pthread_mutex_unlock(&g_work);
@@ -1514,7 +1730,7 @@ static int api_plug_param_count(int track)
 
 static int api_plug_param_automatable(int track, int index)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     AEffect* e = track_effect_locked(track);
     int rc = -1;
     if (e && index >= 0 && index < e->numParams) rc = vst_automatable(e, index);
@@ -1524,7 +1740,7 @@ static int api_plug_param_automatable(int track, int index)
 
 static int api_plug_param_name(int track, int index, char* out, int n)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     AEffect* e = track_effect_locked(track);
     int rc = -1;
     if (e && index >= 0 && index < e->numParams && out && n > 0) {
@@ -1569,6 +1785,10 @@ static int api_param_flags(int id)
             int f = 0;
             if (pb_params[i].flags & PB_F_LISTED) f |= PB_PF_LISTED;
             if (pb_params[i].flags & PB_F_KG) f |= PB_PF_INSTRUMENT;
+            if (pb_params[i].flags & PB_F_PAD_OK) f |= PB_PF_PAD_OK;   // API 9 (review 2026-12-20)
+            if (pb_params[i].flags & PB_F_KGI_OK) f |= PB_PF_KEYGROUP_OK;
+            if (pb_params[i].flags & PB_F_PD_OK) f |= PB_PF_PROG_DRUM_OK;
+            if (pb_params[i].flags & PB_F_PK_OK) f |= PB_PF_PROG_KEYGROUP_OK;
             const char* n = pb_params[i].name;
             if (strncmp(n, "Layer ", 6) == 0 && n[6] >= '1' && n[6] <= '8' && n[7] == ' ') f |= PB_PF_LAYER;
             return f;
@@ -1592,10 +1812,10 @@ static int api_param_name(int id, char* out, int n, int* lo, int* hi)
 static int api_display(int track, int inst, int id, float v, char* out, int n)
 {
     if (!out || n <= 0) return -1;
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     Target t;
     int rc = -1;
-    if (!resolve_track(track, &t)) {
+    if (!resolve_track(track, &t) && safe_target(&t, inst, id)) {   // review 2026-12-20
         Param p;
         memset(&p, 0, sizeof p);
         p.inst = inst;
@@ -1634,6 +1854,14 @@ static int api_display(int track, int inst, int id, float v, char* out, int n)
 #define W_KEYGROUPS 16        // LEARN watches keygroups 1-16
 #define W_SETTLE_NS 300000000ull   // 0.3.4: a value that changes in the first 0.3 s changes by itself: ignored
 static uint64_t w_t0;
+// review PB-9: one LEARN at a time. The owner is the thread that took the snapshot; another thread's watch_begin /
+// watch_poll gets -1 (it simply tries again) while the owner polled within W_OWNER_NS; watch_end counts only from the
+// owner. A plugin that went away without watch_end frees the snapshot after W_OWNER_NS.
+#define W_OWNER_NS 2000000000ull
+static long w_owner;
+static uint64_t w_seen;
+static long my_tid(void) { return (long)syscall(SYS_gettid); }
+static int w_other_owner(void) { return w_owner && w_owner != my_tid() && now_ns() - w_seen < W_OWNER_NS; }
 typedef struct { int16_t track, inst; int32_t id; float v; uint8_t noisy; } WItem;
 static WItem w_items[W_MAX];
 static int w_n;
@@ -1646,7 +1874,10 @@ static void w_add(int track, int inst, int id, float v)
 
 static int api_watch_begin(void)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
+    if (w_other_owner()) { pthread_mutex_unlock(&g_work); return -1; }   // review PB-9
+    w_owner = my_tid();
+    w_seen = now_ns();
     w_n = 0;
     int nt = normal_track_count_locked();
     for (int tr = 1; tr <= nt; ++tr) {
@@ -1654,8 +1885,10 @@ static int api_watch_begin(void)
         if (resolve_track(tr, &t)) continue;
         void* a = (void*)t.aps;
         if (strcmp(t.prog_cls, "11DrumProgram") == 0)
-            for (int pad = 0; pad < 128; ++pad)
-                for (int id = 512; id <= 553; ++id) w_add(tr, pad, id, t.get(a, pad, id));
+            for (int pad = 0; pad < 128; ++pad) {
+                if ((pad & 15) == 15 && !target_still(&t)) break;   // review PB-7
+                for (int id = 512; id <= 553; ++id) if (safe_target(&t, pad, id)) w_add(tr, pad, id, t.get(a, pad, id));
+            }
         if (strcmp(t.prog_cls, "13PluginProgram") == 0) {
             uintptr_t j = plugin_obj(&t);
             if (j) {
@@ -1663,6 +1896,7 @@ static int api_watch_begin(void)
                 int np = e ? e->numParams : 256;
                 if (np > 4095) np = 4095;
                 for (int i = 0; i < np; ++i) {
+                    if ((i & 255) == 255 && !target_still(&t)) break;   // review PB-7
                     if (e && !vst_automatable(e, i)) continue;   // 0.4.1: not an automation target (display, setup)
                     w_add(tr, INST_PLUG, PLUG_ID_BASE + i, t.get(a, INST_PLUG, PLUG_ID_BASE + i));
                 }
@@ -1671,16 +1905,17 @@ static int api_watch_begin(void)
         // Keygroup tracks: keygroups 1-16, every per-keygroup parameter (PB_F_KG)
         const int is_kg = strcmp(t.prog_cls, "15KeygroupProgram") == 0, is_cv = strcmp(t.prog_cls, "9CVProgram") == 0;
         if (is_kg)
-            for (int k = 0; k < W_KEYGROUPS; ++k)
+            for (int k = 0; k < W_KEYGROUPS && target_still(&t); ++k)   // review PB-7
                 for (int i = 0; i < PB_NPARAMS; ++i)
-                    if (pb_params[i].flags & PB_F_KG) w_add(tr, k, pb_params[i].id, t.get(a, k, pb_params[i].id));
+                    if ((pb_params[i].flags & PB_F_KG) && safe_target(&t, k, pb_params[i].id)) w_add(tr, k, pb_params[i].id, t.get(a, k, pb_params[i].id));
         // program level: the listed ids (as before); keygroup and CV tracks: every other id too (CV Out, LFO, Env ...)
         for (int i = 0; i < PB_NPARAMS; ++i) {
             int id = pb_params[i].id;
             if (id >= 512 && id <= 553) continue;   // pad ids: per pad above
             if (!(pb_params[i].flags & PB_F_LISTED) && !is_cv && !is_kg) continue;
             if (is_kg && (pb_params[i].flags & PB_F_KG)) continue;   // per keygroup above
-            w_add(tr, INST_PROG, id, t.get(a, INST_PROG, id));
+            if (!safe_target(&t, INST_PROG, id)) continue;   // review 2026-12-20
+            w_add(tr, INST_PROG, id, T_GET(t, INST_PROG, id));   // keygroup program: the hidden id
         }
     }
     w_epoch = project_epoch;
@@ -1693,8 +1928,10 @@ static int api_watch_begin(void)
 // 1 = found (track, inst, id, value), 0 = nothing moved yet, -1 = the project changed (call watch_begin again).
 static int api_watch_poll(int* track, int* inst, int* id, float* value)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     int rc = 0;
+    if (w_owner != my_tid()) { rc = -1; goto done; }   // review PB-9: not (or no longer) the owner: watch_begin again
+    w_seen = now_ns();
     if (!ensure_tracks() || project_epoch != w_epoch) { rc = -1; goto done; }
     int last_tr = -1;
     Target t;
@@ -1702,8 +1939,9 @@ static int api_watch_poll(int* track, int* inst, int* id, float* value)
     for (int k = 0; k < w_n; ++k) {
         WItem* w = &w_items[k];
         if (w->track != last_tr) { last_tr = w->track; tok = resolve_track(w->track, &t) == NULL; }
+        else if ((k & 1023) == 1023 && tok && !target_still(&t)) { rc = -1; goto done; }   // review PB-7: the project changed
         if (!tok) continue;
-        float v = t.get((void*)t.aps, w->inst, w->id);
+        float v = T_GET(t, w->inst, w->id);
         if (fabsf(v - w->v) > 1e-4f) {
             // Not a move by the user: a value that changes by itself (in the first 0.3 s
             // or before), or one that paramBridge wrote in the last second
@@ -1723,8 +1961,8 @@ done:
 
 static void api_watch_end(void)
 {
-    pthread_mutex_lock(&g_work);
-    w_n = 0;
+    if (work_lock()) return;   // review PB-8: re-entry (see work_lock)
+    if (w_owner == my_tid() || !w_other_owner()) { w_n = 0; w_owner = 0; }   // review PB-9: only the owner ends it
     pthread_mutex_unlock(&g_work);
 }
 
@@ -1732,14 +1970,14 @@ static void api_watch_end(void)
 // long as the track search). tempo_set never blocks: the latest value is posted by paramBridge's thread.
 static int api_tempo_get(double* bpm)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     const char* e = tempo_read(bpm);
     pthread_mutex_unlock(&g_work);
     return e ? -1 : 0;
 }
 static int api_tempo_set(float bpm)
 {
-    if (!isfinite(bpm)) return 0;
+    if (!isfinite(bpm) || !atomic_load(&server_up)) return 0;   // review PB-10
     uint32_t b;
     memcpy(&b, &bpm, sizeof b);
     atomic_store(&tempo_api_bits, b);
@@ -1753,7 +1991,7 @@ static int api_tempo_set(float bpm)
 static int api_seq_current(void)
 {
     int k = -1;
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     const char* e = seq_read(&k);
     pthread_mutex_unlock(&g_work);
     return e ? -1 : k;
@@ -1762,22 +2000,54 @@ static int api_seq_current(void)
 // Version 5: the stored tempo of sequence slot idx (0..); 0 = ok, -1 = not found. May block (first call).
 static int api_seq_tempo(int idx, float* bpm)
 {
-    pthread_mutex_lock(&g_work);
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
     const char* e = seq_tempo_read(idx, bpm);
     pthread_mutex_unlock(&g_work);
     return e ? -1 : 0;
+}
+
+// Version 7 (review TD-6): sets the stored tempo of sequence slot idx (0..), also of a sequence that is not current,
+// without an undo step, clamped by the MPC (20..999), on the MPC's main thread. 1 = queued, 0 = refused (not a number,
+// no such sequence, not found). May block (first call: the CommandFactory search).
+static int api_seq_tempo_set(int idx, float bpm)
+{
+    if (!isfinite(bpm) || idx < 0) return 0;
+    if (work_lock()) return 0;   // review PB-8: re-entry (see work_lock)
+    const char* e = tempo_post_job(bpm, 2, idx);
+    pthread_mutex_unlock(&g_work);
+    if (e) logf_("seq_tempo_set %d %.3f: %s", idx + 1, (double)bpm, e);
+    return e ? 0 : 1;
+}
+
+static int api_track_name(int track, char* out, int out_len, uint64_t* uid)
+{
+    if (!out || out_len <= 0) return -1;
+    out[0] = 0;
+    if (work_lock()) return -1;   // review PB-8: re-entry (see work_lock)
+    Target t;
+    int rc = -1;
+    if (track >= 1 && track <= normal_track_count_locked() && !resolve_track(track, &t) && !track_name_of(t.track, out, (size_t)out_len)) {
+        if (uid) *uid = (uint64_t)t.track;
+        rc = 0;
+    }
+    pthread_mutex_unlock(&g_work);
+    return rc;
 }
 
 static const PbApi pb_api = {
     PB_API_VERSION, api_set, api_get, api_track_count, api_track_info, api_plug_param_count,
     api_plug_param_name, api_param_table_count, api_param_table_entry, api_display,
     api_watch_begin, api_watch_poll, api_watch_end, api_param_name, api_plug_param_automatable,
-    api_tempo_get, api_tempo_set, api_seq_current, api_seq_tempo, api_param_flags,
+    api_tempo_get, api_tempo_set, api_seq_current, api_seq_tempo, api_param_flags, api_seq_tempo_set, api_track_name,
 };
+
+// 0.8.0 (review TD-16): the library's version text, for a plugin's status line (look it up with dlsym; older libraries
+// do not have it)
+__attribute__((visibility("default"))) const char* paramBridge_version(void) { return PB_VERSION; }
 
 __attribute__((visibility("default"))) const PbApi* paramBridge_api(int version)
 {
-    if (!armed || version < 2 || version > PB_API_VERSION) return NULL;   // 0.3.4: API 3 extends API 2; 0.4.1: API 4 extends 3; 5 extends 4; 6 extends 5
+    if (!armed || version < 2 || version > PB_API_VERSION) return NULL;   // 0.3.4: API 3 extends API 2; 0.4.1: API 4 extends 3; 5 extends 4; 6 extends 5; 7 extends 6; 8 extends 7; 9 extends 8
     return &pb_api;
 }
 
@@ -1785,18 +2055,30 @@ __attribute__((visibility("default"))) const PbApi* paramBridge_api(int version)
 // Part 8: socket server
 // =====================================================================================================
 
-typedef struct { int fd; char in[2048]; size_t n; } Client;
+typedef struct { int fd; char in[2048]; size_t n; int skip; } Client;
 
 static char sock_path[108] = PB_DEFAULT_SOCK;
 
-static void write_all(int fd, const char* p, size_t n)
+// review PB-16 / PB-1: client sockets are non-blocking; a client that does not read for 1 s loses the rest of the
+// answer (the server thread drains the queue and ticks the ramps, it must not wait on a client). MSG_NOSIGNAL: a
+// closed client never raises SIGPIPE in the MPC app.
+static int write_all(int fd, const char* p, size_t n)
 {
+    const uint64_t t0 = now_ns();
     while (n) {
-        ssize_t k = write(fd, p, n);
-        if (k < 0) { if (errno == EINTR) continue; return; }
+        ssize_t k = send(fd, p, n, MSG_NOSIGNAL);
+        if (k < 0) {
+            if (errno == EINTR) continue;
+            if (errno != EAGAIN && errno != EWOULDBLOCK) return -1;
+            if (now_ns() - t0 > 1000000000ull) return -1;
+            struct pollfd pw = { fd, POLLOUT, 0 };
+            poll(&pw, 1, 50);
+            continue;
+        }
         p += k;
         n -= (size_t)k;
     }
+    return 0;
 }
 
 static void* server_thread(void* arg)
@@ -1804,18 +2086,21 @@ static void* server_thread(void* arg)
     (void)arg;
     pthread_setname_np(pthread_self(), "paramBridge");
     int ls = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (ls < 0) { logf_("socket() failed"); return NULL; }
+    if (ls < 0) { logf_("socket() failed"); atomic_store(&server_up, 0); return NULL; }
     struct sockaddr_un sa;
     memset(&sa, 0, sizeof sa);
     sa.sun_family = AF_UNIX;
     snprintf(sa.sun_path, sizeof sa.sun_path, "%s", sock_path);
     unlink(sock_path);
-    if (bind(ls, (struct sockaddr*)&sa, sizeof sa) != 0 || listen(ls, 8) != 0) {
+    const mode_t um = umask(0117);   // review PB-18: the socket is 0660 from the start (was: chmod after bind)
+    const int bound = bind(ls, (struct sockaddr*)&sa, sizeof sa) == 0;
+    umask(um);
+    if (!bound || listen(ls, 8) != 0) {
         logf_("bind/listen %s failed", sock_path);
         close(ls);
+        atomic_store(&server_up, 0);   // review PB-10
         return NULL;
     }
-    chmod(sock_path, 0660);
     logf_("listening on %s", sock_path);
 
     Client cl[MAX_CLIENTS];
@@ -1855,11 +2140,11 @@ static void* server_thread(void* arg)
         }
         if (r <= 0) continue;
         if (pf[0].revents & POLLIN) {
-            int fd = accept4(ls, NULL, NULL, SOCK_CLOEXEC);
+            int fd = accept4(ls, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);   // review PB-16
             if (fd >= 0) {
                 int placed = 0;
                 for (int i = 0; i < MAX_CLIENTS; ++i)
-                    if (cl[i].fd < 0) { cl[i].fd = fd; cl[i].n = 0; placed = 1; break; }
+                    if (cl[i].fd < 0) { cl[i].fd = fd; cl[i].n = 0; cl[i].skip = 0; placed = 1; break; }
                 if (!placed) { write_all(fd, "ERR too many clients\n", 21); close(fd); }
             }
         }
@@ -1869,22 +2154,30 @@ static void* server_thread(void* arg)
             for (int i = 0; i < MAX_CLIENTS; ++i) if (cl[i].fd == pf[k].fd) c = &cl[i];
             if (!c) continue;
             ssize_t n = read(c->fd, c->in + c->n, sizeof c->in - 1 - c->n);
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
             if (n <= 0) { close(c->fd); c->fd = -1; continue; }
             c->n += (size_t)n;
             for (;;) {
                 char* nl = memchr(c->in, '\n', c->n);
                 if (!nl) {
-                    if (c->n >= sizeof c->in - 1) c->n = 0;   // overlong line: drop it
+                    if (c->n >= sizeof c->in - 1) { c->n = 0; c->skip = 1; }   // overlong line: drop it, up to its end (PB-18)
                     break;
                 }
                 *nl = 0;
+                if (c->skip) {   // review PB-18: the tail of an overlong line is not a command
+                    c->skip = 0;
+                    size_t used = (size_t)(nl - c->in) + 1;
+                    memmove(c->in, nl + 1, c->n - used);
+                    c->n -= used;
+                    continue;
+                }
                 if (nl > c->in && nl[-1] == '\r') nl[-1] = 0;
                 o.len = 0;
                 o.buf[0] = 0;
                 pthread_mutex_lock(&g_work);
                 handle_line(c->in, &o);
                 pthread_mutex_unlock(&g_work);
-                if (o.len) write_all(c->fd, o.buf, o.len);
+                if (o.len && write_all(c->fd, o.buf, o.len) != 0) { close(c->fd); c->fd = -1; break; }   // review PB-16
                 size_t used = (size_t)(nl - c->in) + 1;
                 memmove(c->in, nl + 1, c->n - used);
                 c->n -= used;
@@ -1935,6 +2228,7 @@ static int exe_build_id_matches(void)
             memcpy(&ds, note + p + 4, 4);
             memcpy(&nt, note + p + 8, 4);
             size_t q = p + 12 + ((nn + 3) & ~3u);
+            if (q > filesz) break;   // review PB-18: the name must lie inside the note
             if (nt == 3 && nn == 4 && memcmp(note + p + 12, "GNU", 4) == 0 && ds == 20 && q + 20 <= filesz)
                 return memcmp(note + q, pb_build_id, 20) == 0;
             p = q + ((ds + 3) & ~3u);
@@ -1961,10 +2255,20 @@ __attribute__((constructor)) static void pb_init(void)
     const char* sp = getenv("PARAMBRIDGE_SOCK");    // tests only
     if (test && sp && *sp) snprintf(sock_path, sizeof sock_path, "%s", sp);
 
+    {   // review PB-8: error-checking g_work (before any thread starts)
+        pthread_mutexattr_t ma;
+        pthread_mutexattr_init(&ma);
+        pthread_mutexattr_settype(&ma, PTHREAD_MUTEX_ERRORCHECK);
+        pthread_mutex_init(&g_work, &ma);
+        pthread_mutexattr_destroy(&ma);
+    }
     q_init();
+    build_listed();   // review PB-11: before any thread can call param_table_count()
+    build_id_bits();  // review PB-4
     q_efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     armed = 1;
     pthread_t th;
     if (pthread_create(&th, NULL, server_thread, NULL) == 0) pthread_detach(th);
+    else { atomic_store(&server_up, 0); logf_("server thread not started: set() and tempo_set() refused"); }   // review PB-10
     logf_("paramBridge %s armed", PB_VERSION);
 }

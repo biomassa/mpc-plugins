@@ -78,7 +78,11 @@ inline std::string noteName(int n)
     return b;
 }
 
+// One consistent reading of a VoiceOut (review CV-9).
+struct VoiceSnap { int note = -1, chan = 0, vel = 0; bool gate = false; unsigned seq = 0, cut = 0; };
+
 // What the audio thread publishes per voice; the sender thread reads it.
+// Review CV-9: the fields change together under a sequence count (odd while written); snap() reads them as one.
 struct VoiceOut {
     std::atomic<int> note{-1};       // -1 = never played
     std::atomic<int> chan{0};        // the channel of the note (its pitch bend)
@@ -86,6 +90,23 @@ struct VoiceOut {
     std::atomic<bool> gate{false};
     std::atomic<unsigned> seq{0};    // +1 on every note-on (the sender restarts the gate)
     std::atomic<unsigned> cut{0};    // +1 on all notes off / a mode change (the sender drops a pending pulse)
+    std::atomic<unsigned> ver{0};
+
+    void begin() { ver.store(ver.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); }
+    void end() { ver.store(ver.load(std::memory_order_relaxed) + 1, std::memory_order_release); }
+    VoiceSnap snap() const
+    {
+        VoiceSnap s;
+        for (;;) {   // the audio thread writes a voice in well under a microsecond
+            const unsigned v0 = ver.load(std::memory_order_acquire);
+            s.note = note.load(std::memory_order_relaxed); s.chan = chan.load(std::memory_order_relaxed);
+            s.vel = vel.load(std::memory_order_relaxed); s.gate = gate.load(std::memory_order_relaxed);
+            s.seq = seq.load(std::memory_order_relaxed); s.cut = cut.load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (!(v0 & 1u) && ver.load(std::memory_order_relaxed) == v0) break;
+        }
+        return s;
+    }
 };
 
 // Audio thread only: held notes per voice, the mode, pitch bend per channel.
@@ -106,7 +127,7 @@ public:
 
     void allOff()
     {
-        for (int v = 0; v < kVoices; ++v) { n_[v] = 0; out[v].gate.store(false); out[v].cut.fetch_add(1); }
+        for (int v = 0; v < kVoices; ++v) { n_[v] = 0; out[v].begin(); out[v].gate.store(false); out[v].cut.fetch_add(1); out[v].end(); }
     }
 
     void noteOn(int ch, int note, int vel)
@@ -117,9 +138,11 @@ public:
         if (n_[v] == kStack) { for (int i = 1; i < kStack; ++i) held_[v][i - 1] = held_[v][i]; --n_[v]; }
         held_[v][n_[v]++] = {note, ch, vel};
         VoiceOut& o = out[v];
+        o.begin();
         o.note.store(note); o.chan.store(ch); o.vel.store(vel);
         o.seq.fetch_add(1);
         o.gate.store(true);
+        o.end();
     }
 
     void noteOff(int ch, int note)
@@ -130,9 +153,13 @@ public:
         remove(v, ch, note);
         if (!wasTop) return;
         VoiceOut& o = out[v];
-        if (n_[v] == 0) { o.gate.store(false); return; }
-        const Held& h = held_[v][n_[v] - 1];   // fall back to the newest held note, gate stays on
-        o.note.store(h.note); o.chan.store(h.ch); o.vel.store(h.vel);
+        o.begin();
+        if (n_[v] == 0) o.gate.store(false);
+        else {
+            const Held& h = held_[v][n_[v] - 1];   // fall back to the newest held note, gate stays on
+            o.note.store(h.note); o.chan.store(h.ch); o.vel.store(h.vel);
+        }
+        o.end();
     }
 
     void pitchBend(int ch, int value) { bend[ch & 15].store(value); }
@@ -158,11 +185,12 @@ private:
 // round(): the value to send this round for a gate that is on at `high` (0..1).
 class GateSend {
 public:
-    float round(const VoiceOut& o, float high)
+    float round(const VoiceOut& o, float high) { return round(o.snap(), high); }
+    float round(const VoiceSnap& o, float high)
     {
-        const unsigned c = o.cut.load();
-        const unsigned s = o.seq.load();
-        const bool on = o.gate.load();
+        const unsigned c = o.cut;
+        const unsigned s = o.seq;
+        const bool on = o.gate;
         if (c != cut_) {   // all notes off: low now, no pending pulse; a note-on after it in the same block still counts
             cut_ = c;
             phase_ = 0;
@@ -179,6 +207,8 @@ public:
         return on ? high : 0.0f;
     }
     void reset(const VoiceOut& o) { seen_ = o.seq.load(); cut_ = o.cut.load(); phase_ = 0; sentHigh_ = false; }
+    bool busy() const { return phase_ == 1; }
+    float level(float high) const { return sentHigh_ ? high : 0.0f; }   // the gate as last stepped, at today's level   // review CV-5: the high after a retrigger low needs the next block
 
 private:
     unsigned seen_ = 0, cut_ = 0;

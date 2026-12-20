@@ -22,20 +22,25 @@ public:
     {
         if (!pbTried_) { pbTried_ = true; pb_ = pb_load(); statusDirty_ = true; }   // NULL: no paramBridge; driftMod sends nothing
         applyStaged();
+        if (pb_) keys_.refresh(pb_, tick * 0.01);   // review PB-15: targets follow their tracks (every 0.5 s)
+        if (keys_.gen() != keysGen_) { keysGen_ = keys_.gen(); slotTextDirty_ = true; }
+        if (keys_.listGen() != listGen_) { listGen_ = keys_.listGen(); if (populated_) populateReq_ = true; }   // review PB-15: lists follow (user 2026-12-20)
         uiPass();
         noteLearnPass();
         if (pb_)
         {
             buildLayers();   // the keygroup layer families, once (also without POPULATE: a loaded project's targets)
+            pbReady_.store(true, std::memory_order_release);   // review DM-2: the send thread may start
             if (tick % 5 == 0) learnPass();
             fetchPass();
-            sendPass();
+            if (testMode_.load()) sendPass();   // the tests drive the sends here; otherwise the send thread does
         }
         displayPass(tick);
         notifyPass();
         padPass();
     }
     void testSetBridge(const PbApi* api) { testMode_.store(true); pb_ = api; pbTried_ = true; statusDirty_ = true; }
+    void testSetBridgeLive(const PbApi* api) { pb_ = api; pbTried_ = true; statusDirty_ = true; }   // review DM-2: the real threads run
     Slot slotOf(int j) { std::lock_guard<std::mutex> l(slotM_); return slots_[j]; }
 
 private:
@@ -50,6 +55,20 @@ private:
             ctlTick(++tick);
         }
         if (pb_ && watching_) pb_->watch_end();
+    }
+    // review DM-2 (user 2026-12-19: a second thread): the modulation goes out on its own thread every tick, so the
+    // control thread's blocking paramBridge calls (POPULATE, LEARN, display / get, up to about 1 s) do not freeze it.
+    // It uses only set() (never blocks), the rows under slotM_ and the audio thread's outputs.
+    std::atomic<bool> pbReady_{false};
+    std::atomic<uint32_t> resend_{0};   // slots whose value must go out again (bit j), set by the control thread
+    void sendLoop()
+    {
+        while (!quit_.load())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kTickMs));
+            if (testMode_.load() || !pbReady_.load(std::memory_order_acquire)) continue;
+            sendPass();
+        }
     }
 
     // ---- screen reports (as gestureSeq: only changes, at most kMaxNotify per tick, round robin) ----
@@ -82,7 +101,7 @@ private:
     {
         int sent = 0, i = notifyCursor_ % kNumParams;
         for (int k = 0; k < kNumParams && sent < kMaxNotify; ++k, i = (i + 1) % kNumParams)
-            if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
+            if (notify_[i].load(std::memory_order_relaxed) && notify_[i].exchange(false, std::memory_order_acquire))   /* review DM-14 / PS-8 / GS-8: read first, write only a set flag */ { notifyHostParameterChanged(i); ++sent; }
         notifyCursor_ = i;
     }
 
@@ -106,7 +125,7 @@ private:
             for (int m = 0; m < kM; ++m) msStore_[m] = stagedMs_[(size_t)m];
         }
         publishEnvs();
-        for (float& v : lastVal_) v = -1.0f;
+        resend_.store(~0u, std::memory_order_release);   // every value goes out again (send thread)
         rowsChanged();
         mxAfterLoad();   // MATRIX: the picker closed, restored touch values are no touch (2026-12-17)
         // SESSIONS: the project's sessions, or (an older project) session 1 = its settings, 2-32 default
@@ -128,9 +147,8 @@ private:
     // ---- texts (under textM_; formatValue reads them) ----
     mutable std::mutex textM_;
     std::string statusText_ = "NO PARAMBRIDGE", titleText_, targetKnobText_ = "Prog", centreText_;
-    std::string lSlotText_[4], eSlotText_[4], sSlotText_[4], ovText_[kOvSlots], trRowText_[kTrRows], prRowText_[kPrRows];
+    std::string lSlotText_[4], eSlotText_[4], sSlotText_[4], trRowText_[kTrRows], prRowText_[kPrRows];
     std::string trQsText_, prQsText_;
-    std::string ctrText_[6];   // CENTRE faders: L slot 1, 2, E slot 1, 2, M slot 1, 2 (the target's own value text)
     bool statusDirty_ = true;
     void setText(std::string& s, const std::string& v, int idx)
     {
@@ -142,17 +160,25 @@ private:
     // ---- what is shown ----
     int shownL_ = -1, shownE_ = -1, shownM_ = -1;   // the LFO 0-3, the envelope-style item of ENV (8-11), the MSEG 0-7
     bool picDirty_ = true, canvasDirty_ = true, slotTextDirty_ = true;
+    tkey::Table keys_;      // review PB-15: target track keys (control thread; trackOf from the send thread too)
+    uint32_t keysGen_ = 0, listGen_ = 0;
+    // review PB-15: the track line with today's number ("3 percSeq"), or "? <track name>" when the track is gone
+    std::string line1Of(const Slot& s) const
+    {
+        if (!s.t.on()) return s.line1;
+        if (keys_.gone(s.t.track)) return tkey::goneLine(keys_, s.t.track);
+        const size_t sp = s.line1.find(' ');
+        return std::to_string(keys_.trackOf(s.t.track)) + (sp == std::string::npos ? std::string() : s.line1.substr(sp));
+    }
     void allDirty() { shownL_ = shownE_ = shownM_ = -1; picDirty_ = canvasDirty_ = slotTextDirty_ = true; }
     int lsel() const { return std::max(0, std::min(kL - 1, getInt(up(uLSel)))); }
     int esel() const { return envOfE(std::max(0, std::min(kE - 1, getInt(up(uESel))))); }   // the envelope-style item 8-11
     int msel() const { return std::max(0, std::min(kM - 1, getInt(up(uMSel)))); }
     static std::string modName(int m) { return m < kM ? "M" + std::to_string(m + 1) : m < kEnv ? "E" + std::to_string(m - kM + 1) : "L" + std::to_string(m - kEnv + 1); }
     // the mirrors of an envelope-style page: ENV (the shown envelope) and MSEG (the shown MSEG; user 2026-12-13)
-    struct EnvUi { int time, sync, mode, sus, bip, vel, amt1, amt2, slotT0, add, ctr0, band0, ctrOn0, run, gate; bool env; };
-    static constexpr EnvUi kEnvUi{uMTime, uMESync, uMMode, uMSus, uMEBipolar, uMEVel, uMEAmt1, uMEAmt2, uESlotT0, uEAdd,
-                                  uECtr0, uEBand0, uECtrOn0, uMERun, uMEGate, true};
-    static constexpr EnvUi kMsUi{uSTime, uSSync, uSMode, uSSus, uSBip, uSVel, uSAmt1, uSAmt2, uSSlotT0, uSAdd,
-                                 uSCtr0, uSBand0, uSCtrOn0, uSRun, uSGate, false};
+    struct EnvUi { int time, sync, mode, sus, bip, vel, slotT0, add, run, gate; bool env; };
+    static constexpr EnvUi kEnvUi{uMTime, uMESync, uMMode, uMSus, uMEBipolar, uMEVel, uESlotT0, uEAdd, uMERun, uMEGate, true};
+    static constexpr EnvUi kMsUi{uSTime, uSSync, uSMode, uSSus, uSBip, uSVel, uSSlotT0, uSAdd, uSRun, uSGate, false};
 
     // mirrors <- real parameters
     void mirrorsFromLfo(int i)
@@ -375,69 +401,6 @@ private:
     // ---- CENTRE faders in the SLOT fields (user 2026-12-12) ----
     // f 0..5 = L slot 1, 2, E slot 1, 2, M slot 1, 2. A touch sets the centre of the slot's target (all slots on that
     // target share it). The fader follows a centre that changes elsewhere (assign, LEARN, project load, another slot).
-    // The band shows how far this slot's AMOUNT reaches from the centre: BIPOLAR centre +- |AMOUNT|, UNIPOLAR from the
-    // centre towards the sign of AMOUNT (dm_engine.h mix: value = centre + amount * output), clipped to 0..1.
-    struct CtrShown { int track = -1, inst = -1, id = -1; float centre = -1.0f; };
-    CtrShown ctrShown_[6];
-    // fader f: its modulator, its parameters (centre, shown, band) and the modulator's AMOUNT / BIPOLAR
-    struct CtrF { int m, pc, pon, pband; };
-    CtrF ctrF(int f, int li, int ei, int mi) const
-    {
-        const int pg = f / 2, k = f % 2;
-        if (pg == 0) return {modOfL(li), up(uLCtr0 + k), up(uLCtrOn0 + k), up(uLBand0 + 2 * k)};
-        if (pg == 1) return {ei, up(uECtr0 + k), up(uECtrOn0 + k), up(uEBand0 + 2 * k)};
-        return {mi, up(uSCtr0 + k), up(uSCtrOn0 + k), up(uSBand0 + 2 * k)};
-    }
-    void centrePass(int li, int ei, int mi)
-    {
-        // first the touches of all six faders, then what they show (a touch on one fader shows on the others at once)
-        for (int f = 0; f < 6; ++f)
-        {
-            const CtrF c = ctrF(f, li, ei, mi);
-            const int k = f % 2, j = c.m * dme::kSlots + k, pc = c.pc;
-            const Slot s = slotOf(j);
-            const CtrShown& was = ctrShown_[f];
-            if (!s.t.on() || was.track != s.t.track || was.inst != s.t.inst || was.id != s.t.id) continue;
-            if (changed(pc))
-            {
-                const float c = getNormalised(pc);
-                std::lock_guard<std::mutex> l(slotM_);
-                for (Slot& o : slots_) if (o.t.same(s.t)) o.centre = c;
-            }
-        }
-        for (int f = 0; f < 6; ++f)
-        {
-            const CtrF c = ctrF(f, li, ei, mi);
-            const bool lfo = c.m >= kEnv;
-            const int k = f % 2, j = c.m * dme::kSlots + k, pc = c.pc, pon = c.pon, pband = c.pband, i = lfo ? c.m - kEnv : c.m;
-            Slot s = slotOf(j);
-            setDisp(pon, s.t.on() ? 1.0f : 0.0f);
-            if (!s.t.on()) { ctrShown_[f] = CtrShown(); continue; }
-            // a newly shown target or a centre changed elsewhere: the fader takes the centre (its old value is no touch)
-            if (getNormalised(pc) != s.centre) echoNorm(pc, s.centre);
-            else lastSeen_[pc] = getNormalised(pc);
-            // the band
-            const bool bip = lfo ? getBool(lp(i, lBipolar)) : getBool(ep(i, eBipolar));
-            const float a = (lfo ? get(lp(i, k ? lAmt2 : lAmt1)) : get(ep(i, k ? eAmt2 : eAmt1))) / 100.0f * (bip ? 0.5f : 1.0f);   // as the engine
-            float lo = bip ? s.centre - std::fabs(a) : std::min(s.centre, s.centre + a);
-            float hi = bip ? s.centre + std::fabs(a) : std::max(s.centre, s.centre + a);
-            lo = std::max(0.0f, std::min(1.0f, lo)); hi = std::max(0.0f, std::min(1.0f, hi));
-            setDisp(pband, (float)std::lround(lo * kBandW));
-            setDisp(pband + 1, (float)std::lround(hi * kBandW));
-            // the text: the target's own display of the centre, read only when the target or the centre changed
-            CtrShown& sh = ctrShown_[f];
-            if (sh.track != s.t.track || sh.inst != s.t.inst || sh.id != s.t.id || sh.centre != s.centre)
-            {
-                sh.track = s.t.track; sh.inst = s.t.inst; sh.id = s.t.id; sh.centre = s.centre;
-                char b[48] = {0};
-                const int id = s.t.id & kAllLayers ? layerId(s.t.id, 1) : s.t.id;
-                std::string t;
-                if (pb_ && id > 0 && pb_->display(s.t.track, s.t.inst, id, s.centre, b, sizeof b) == 0 && b[0]) t = b;
-                else { std::snprintf(b, sizeof b, "%.2f", s.centre); t = b; }
-                setText(ctrText_[f], t, pc);
-            }
-        }
-    }
     void lfoMirrorPass(int i)
     {
         // the user moved a mirror: write the real parameter (SYNC last: it re-reads all mirrors)
@@ -465,11 +428,8 @@ private:
             if (sl >= 0) writeReal(lp(i, lSP0 + sl), getNormalised(up(uMSP))); else echoNorm(up(uMSP), 0.0f);
             picDirty_ = true;
         }
-        // user 2026-12-10: while the ASSIGN panel is open, the row-4 knobs AMOUNT 1 / 2 turn PARAM by a page (user 2026-12-12;
-        // was TRACK) and CENTRE; the amounts keep their values
-        if (getBool(up(uAsOpen))) routeRow4(up(uMLAmt1), up(uMLAmt2), lp(i, lAmt1));
         static const int pairs[][2] = {{uMPhase, lPhase}, {uMGate, lGate}, {uMRestart, lRestart}, {uMReset, lReset}, {uMVel, lVel},
-                                       {uMOnset, lOnset}, {uMRelease, lRelease}, {uMLAmt1, lAmt1}, {uMLAmt2, lAmt2}, {uMLBipolar, lBipolar}};
+                                       {uMOnset, lOnset}, {uMRelease, lRelease}, {uMLBipolar, lBipolar}};
         for (auto& p : pairs)
             if (changed(up(p[0]))) { writeReal(lp(i, p[1]), getNormalised(up(p[0]))); if (p[1] == lPhase || p[1] == lBipolar) picDirty_ = true; }
         if (syncMoved) { writeRealPlain(lp(i, lSync), getBool(up(uMSync)) ? 1.0f : 0.0f); mirrorsFromLfo(i); picDirty_ = true; return; }
@@ -487,10 +447,7 @@ private:
             if (getBool(ep(i, eSync))) writeRealPlain(ep(i, eDiv), (float)divOf(v)); else writeReal(ep(i, eTime), v);
             textNotify(up(u.time));
         }
-        // user 2026-12-10: while the ASSIGN panel is open, the row-4 knobs AMOUNT 1 / 2 turn PARAM by a page (user 2026-12-12;
-        // was TRACK) and CENTRE; the amounts keep their values
-        if (getBool(up(uAsOpen))) routeRow4(up(u.amt1), up(u.amt2), ep(i, eAmt1));
-        const int pairs[][2] = {{u.mode, eMode}, {u.sus, eSus}, {u.bip, eBipolar}, {u.vel, eVel}, {u.amt1, eAmt1}, {u.amt2, eAmt2}};
+        const int pairs[][2] = {{u.mode, eMode}, {u.sus, eSus}, {u.bip, eBipolar}, {u.vel, eVel}};
         for (auto& p : pairs)
             if (changed(up(p[0]))) { writeReal(ep(i, p[1]), getNormalised(up(p[0]))); if (u.env && (p[1] == eBipolar || p[1] == eSus)) canvasDirty_ = true; }
         if (u.env && changed(up(uMClear)) && getBool(up(uMClear)))   // ENV CLEAR: the polarity's default line (as driftLoop); timing stays
@@ -504,35 +461,6 @@ private:
         bool moved = false;
         for (int f = 0; f < kES; ++f) if (changed(ep(i, f))) moved = true;
         if (moved) mirrorsFromEnv(u, i);
-    }
-
-    // the panel is open: a turn of AMOUNT 1 scrolls PARAM one page (the shown rows; user 2026-12-12), a turn of AMOUNT 2 moves CENTRE; both amounts are
-    // put back. Returns true when it handled a turn. a1: AMOUNT 1 mirror, a2: AMOUNT 2 mirror, real1: Amt 1 (Amt 2 = +1)
-    // The two knobs rest in the middle while the panel is open (so they can turn both ways at any amount); closing the
-    // panel shows the amounts again (uiPass).
-    bool routeRow4(int a1, int a2, int real1)
-    {
-        (void)real1;
-        bool done = false;
-        if (getNormalised(a1) != lastSeen_[a1])
-        {
-            const float d = getNormalised(a1) - lastSeen_[a1];
-            echoNorm(a1, 0.5f);
-            if (d != 0.0f) { prL_.scroll += (d > 0 ? 1 : -1) * kPrRows; prL_.clampScroll(); listsDirty_ = true; }
-            done = true;
-        }
-        if (getNormalised(a2) != lastSeen_[a2])
-        {
-            const float d = getNormalised(a2) - lastSeen_[a2];
-            (void)d;
-            echoNorm(a2, 0.5f);   // knob 4 rests: CENTRE is a fader on the page now (user 2026-12-12)
-            done = true;
-        }
-        return done;
-    }
-    void parkRow4()   // the panel opened: the row-4 knobs rest in the middle
-    {
-        for (int a : {uMLAmt1, uMLAmt2, uMEAmt1, uMEAmt2, uSAmt1, uSAmt2}) echoNorm(up(a), 0.5f);
     }
 
     // ---- envelope canvas (as driftLoop: tap = add, drag = move, double tap = remove) ----
@@ -551,6 +479,7 @@ private:
         publishEnvs();
         if (i == shownE_) pointsToMirrors(i);
     }
+    bool eDragShown_ = false;
     void canvasTouch(int i)
     {
         const float tx = getNormalised(up(uETouchX)), ty = getNormalised(up(uETouchY));
@@ -639,7 +568,7 @@ private:
         x.hi0 = ms(msHi0); x.lo0 = ms(msLo0); x.x0 = ms(msX0); x.y0 = ms(msY0); x.s0 = ms(msS0); x.count = ms(msCount);
         x.sel = ms(msSel); x.selX = ms(msSelX); x.selY = ms(msSelY); x.touchX = ms(msTouchX); x.touchY = ms(msTouchY);
         x.head = ms(msHead); x.value = ms(msValue); x.shape = ms(msShape); x.pos = ms(msPos); x.mark = ms(msMark);
-        x.del = ms(msDel); x.clr = ms(msClr); x.countText = ms(msCountText);
+        x.del = ms(msDel); x.clr = ms(msClr); x.countText = ms(msCountText); x.drag = kMsDrag;
         return x;
     }
     static constexpr float kMsEditorH = 310.0f;   // the editor's height on the MSEG page (skin MS_H; 310 since the row list, user 2026-12-18)
@@ -724,7 +653,7 @@ private:
         asRow_ = std::max(0, std::min(kSlotsAll - 1, row));
         setText(titleText_, "MOD " + std::to_string(asRow_ + 1) + " TARGET", up(uAsTitle));   // as the MPC (user 2026-12-17)
         const Slot s = slotOf(slotIndex());
-        if (s.t.on()) brTrack_ = s.t.track;
+        if (s.t.on() && keys_.trackOf(s.t.track)) brTrack_ = keys_.trackOf(s.t.track);   // review PB-15
         learnArmed_ = false;
         echo(up(uAsLearn), 0);
         echo(up(uAsOpen), 1);
@@ -746,7 +675,7 @@ private:
         if (ty == "plugin") k = 129;
         else if (ty == "drum" || ty == "keygroup")
         {
-            const bool here = s.t.on() && s.t.track == brTrack_;
+            const bool here = s.t.on() && keys_.trackOf(s.t.track) == brTrack_;
             k = here ? knobOfInst(s.t.inst) : (k >= 129 ? 128 : k);
             if (here) echo(kAsLayer, (float)layerStepOf(s.t));
         }
@@ -846,7 +775,7 @@ private:
         if (r - 1 >= (int)prEntries_.size()) return;
         const PrEntry e = prEntries_[(size_t)r - 1];
         if (e.id < 0) return;   // a hint row ("use LEARN")
-        assign({brTrack_, e.inst, e.id}, trackLine(brTrack_, e.inst), slotName(e.id, e.name));
+        assign({keys_.keyOf(pb_, brTrack_), e.inst, e.id}, trackLine(brTrack_, e.inst), slotName(e.id, e.name));   // review PB-15: a key
     }
     std::string trackLine(int track, int inst) const
     {
@@ -882,7 +811,7 @@ private:
         {
             float v = 0.5f;
             const int id = t.id & kAllLayers ? layerId(t.id, 1) : t.id;
-            if (id > 0 && pb_->get(t.track, t.inst, id, &v) == 0) centre = std::max(0.0f, std::min(1.0f, v));
+            if (id > 0 && keys_.trackOf(t.track) && pb_->get(keys_.trackOf(t.track), t.inst, id, &v) == 0) centre = std::max(0.0f, std::min(1.0f, v));
         }
         {
             std::lock_guard<std::mutex> l(slotM_);
@@ -897,7 +826,7 @@ private:
                 if (!still) restore_.push_back({old, oldC});
             }
         }
-        lastVal_[slotIndex()] = -1.0f;
+        resend_.fetch_or(1u << slotIndex(), std::memory_order_release);   // this slot's value goes out again (send thread)
         if (!t.on()) asFreeIfBare();
         rowsChanged();
         listsDirty_ = true;
@@ -918,7 +847,7 @@ private:
         {
             char b[48] = {0};
             const int id = s.t.id & kAllLayers ? layerId(s.t.id, 1) : s.t.id;
-            if (pb_ && id > 0 && pb_->display(s.t.track, s.t.inst, id, getNormalised(up(uAsCentre)), b, sizeof b) == 0 && b[0]) t = b;
+            if (pb_ && id > 0 && keys_.trackOf(s.t.track) && pb_->display(keys_.trackOf(s.t.track), s.t.inst, id, getNormalised(up(uAsCentre)), b, sizeof b) == 0 && b[0]) t = b;
             else { std::snprintf(b, sizeof b, "%.2f", getNormalised(up(uAsCentre))); t = b; }
         }
         setText(centreText_, t, up(uAsCentre));
@@ -955,6 +884,7 @@ private:
         }
         trackCount_ = n;
         populated_ = true;
+        ++popGen_;   // review DM-3: the lists are made again
         echo(up(uAsPopulate), 0);
         buildLayers();
         if (brTrack_ > n) brTrack_ = 1;
@@ -963,7 +893,30 @@ private:
         prShowSlot_ = true;
     }
     // the PARAM list entries for the browsed track and TARGET
+    // review DM-3 (user 2026-12-19): the list is made again only when what it depends on changes (track, its type,
+    // PAD / KG, LAYER, the search text, a POPULATE, the layer table); a scroll step or a panel knob reuses it
+    struct EntriesKey { int track = -1, tgt = -1, layer = -1; unsigned pop = 0; bool layers = false; std::string type, search; };
+    EntriesKey entriesKey_;
+    std::vector<PrEntry> entriesCache_;
+    bool entriesValid_ = false;
+    unsigned popGen_ = 0;   // +1 at each POPULATE
+    unsigned entriesBuilds_ = 0;   // how often the list was made (the tests read it)
     void buildEntries(std::vector<PrEntry>& e)
+    {
+        EntriesKey k;
+        k.track = brTrack_; k.tgt = getInt(up(uAsTarget)); k.layer = getInt(kAsLayer); k.pop = popGen_;
+        k.layers = layersReady_.load(); k.type = typeOf(brTrack_); k.search = kbd_.text;
+        const bool same = entriesValid_ && k.track == entriesKey_.track && k.tgt == entriesKey_.tgt && k.layer == entriesKey_.layer
+                          && k.pop == entriesKey_.pop && k.layers == entriesKey_.layers && k.type == entriesKey_.type && k.search == entriesKey_.search;
+        if (!same)
+        {
+            buildEntriesNow(entriesCache_);
+            entriesKey_ = k; entriesValid_ = true;
+            ++entriesBuilds_;
+        }
+        if (&e != &entriesCache_) e = entriesCache_;
+    }
+    void buildEntriesNow(std::vector<PrEntry>& e)
     {
         e.clear();
         const std::string& ty = typeOf(brTrack_);
@@ -991,7 +944,8 @@ private:
                     const int f = pb_->param_flags(id);
                     if (f < 0) continue;
                     const bool padList = (f & PB_PF_LISTED) && id >= 512 && id <= 553;   // today's pad list (drums)
-                    if (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER))) continue;
+                    if (pbl::safeLists(pb_) ? (!pbl::ok(pb_, ty.c_str(), inst, id) || (f & PB_PF_LAYER))   // API 9: the safe lists (2026-12-20)
+                        : (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER)))) continue;
                     char nm[96] = {0};
                     pb_->param_name(id, nm, sizeof nm, nullptr, nullptr);
                     std::string s = nm[0] ? nm : "id " + std::to_string(id);
@@ -1003,7 +957,7 @@ private:
                 for (size_t f = 0; f < fams_.size(); ++f)
                 {
                     const int id = L == 9 ? fams_[f][0] : fams_[f][L - 1];
-                    if (id) e.push_back({inst, L == 9 ? (id | kAllLayers) : id, famNames_[f]});
+                    if (id && pbl::ok(pb_, ty.c_str(), inst, id)) e.push_back({inst, L == 9 ? (id | kAllLayers) : id, famNames_[f]});
                 }
             searchFilter(e);
             return;
@@ -1011,6 +965,12 @@ private:
         if ((ty == "drum" || ty == "keygroup") && pb_)
         {
             const int inst = instOfKnob(getInt(up(uAsTarget)));
+            if (inst == PB_INST_PROG && pbl::safeLists(pb_))   // API 9: paramBridge's program list (2026-12-20)
+            {
+                pbl::progList(pb_, ty.c_str(), [&](int id, const std::string& n) { e.push_back({inst, id, n}); });
+                searchFilter(e);
+                return;
+            }
             for (int i = 0; i < pb_->param_table_count(); ++i)
             {
                 int id = 0; const char* nm = nullptr;
@@ -1026,7 +986,7 @@ private:
         }
         // keygroup, CV, MIDI, audio: LEARN only (as the seqs); the slot's learned parameter if it is on this track
         const Slot s = const_cast<DriftMod*>(this)->slotOf(slotIndex());
-        if (s.t.on() && s.t.track == brTrack_) e.push_back({s.t.inst, s.t.id, s.line2});
+        if (s.t.on() && keys_.trackOf(s.t.track) == brTrack_) e.push_back({s.t.inst, s.t.id, s.line2});
         else e.push_back({-1, -1, "use LEARN"});
     }
     // the search keeps the entries whose name contains the text (any case); none: the list is empty and the dim
@@ -1068,7 +1028,7 @@ private:
         const Slot s = slotOf(slotIndex());
         int hi = s.t.on() ? -1 : 0;
         for (int k = 0; k < (int)prEntries_.size() && s.t.on(); ++k)
-            if (s.t.track == brTrack_ && prEntries_[k].inst == s.t.inst && prEntries_[k].id == s.t.id) { hi = k + 1; break; }
+            if (keys_.trackOf(s.t.track) == brTrack_ && prEntries_[k].inst == s.t.inst && prEntries_[k].id == s.t.id) { hi = k + 1; break; }
         prL_.rows = kPrRows;
         prL_.count = (int)prEntries_.size() + 1;
         if (prShowSlot_) { prShowSlot_ = false; prL_.scroll = hi > 0 ? hi : 0; }
@@ -1111,10 +1071,10 @@ private:
         if (in == PB_INST_PLUG) pb_->plug_param_name(tr, pid - PB_PLUG_ID_BASE, nm, sizeof nm);
         else if (pb_->version >= 3) pb_->param_name(pid, nm, sizeof nm, nullptr, nullptr);
         std::string name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : "id " + std::to_string(pid));
-        if (tr >= 1 && tr <= 64 && trackType_[tr - 1].empty()) { trackType_[tr - 1] = ty; trackName_[tr - 1] = pn[0] ? pn : ty; }
+        if (tr >= 1 && tr <= 64) { trackType_[tr - 1] = ty; trackName_[tr - 1] = pn[0] ? pn : ty; }   // review PB-15: also a stale entry
         brTrack_ = tr;
         if (in >= 0 && in < 128 && layerOfId(pid) > 0) { const size_t sp = name.find(' ', 6); if (sp != std::string::npos) name = name.substr(sp + 1); }
-        assign({tr, in, pid}, trackLine(tr, in), slotName(pid, name));
+        assign({keys_.keyOf(pb_, tr), in, pid}, trackLine(tr, in), slotName(pid, name));   // review PB-15: a key
         learnArmed_ = false;
         echo(up(uAsLearn), 0);
         pb_->watch_end(); watching_ = false;
@@ -1127,7 +1087,7 @@ private:
     std::array<int16_t, 4096> famOf_{};
     std::vector<std::array<int16_t, 8>> fams_;
     std::vector<std::string> famNames_;   // a family's name without "Layer n " (the LAYER lists, user 2026-12-16)
-    bool layersReady_ = false;
+    std::atomic<bool> layersReady_{false};   // set after the table (the send thread reads it)
     // LAYER (user 2026-12-16): the step of a target: 0 pad / keygroup (or Prog), 1-8 layer n, 9 all layers
     int layerStepOf(const dme::Target& t) const
     {
@@ -1161,7 +1121,7 @@ private:
         const Slot s = slotOf(slotIndex());
         const int L = getInt(kAsLayer);
         const int inst = instOfKnob(getInt(up(uAsTarget)));
-        if (!s.t.on() || s.t.track != brTrack_ || s.t.inst != inst || layerOfId(s.t.id) == 0 || L == 0) return;
+        if (!s.t.on() || keys_.trackOf(s.t.track) != brTrack_ || s.t.inst != inst || layerOfId(s.t.id) == 0 || L == 0) return;
         const int base = s.t.id & (kAllLayers - 1);
         dme::Target t = s.t;
         t.id = L == 9 ? (layerId(base, 1) | kAllLayers) : layerId(base, L);
@@ -1200,10 +1160,17 @@ private:
     // ===== mix and send (every 10 ms, only changes; user 2026-12-09) ==============================================
     float lastVal_[kSlotsAll];
     dme::Target lastKey_[kSlotsAll];
-    void pbSend(const dme::Target& t, float v)
+    // review DM-1: true when every set() was queued (0 = the queue was full and the change is lost)
+    // review PB-15: t.track is a key (common/track_keys.h); a gone track sends nothing and counts as not sent (the value
+    // goes out when the track is back)
+    bool pbSend(const dme::Target& t, float v)
     {
-        if (t.id & kAllLayers) { for (int n = 1; n <= 8; ++n) pb_->set(t.track, t.inst, layerId(t.id, n), v); }
-        else pb_->set(t.track, t.inst, t.id, v);
+        const int tr = keys_.trackOf(t.track);
+        if (!tr) return false;
+        bool ok = true;
+        if (t.id & kAllLayers) { for (int n = 1; n <= 8; ++n) ok = (pb_->set(tr, t.inst, layerId(t.id, n), v) == 1) && ok; }
+        else ok = pb_->set(tr, t.inst, t.id, v) == 1;
+        return ok;
     }
     // the rows in a compact form for the 10 ms pass, rebuilt when a row changed (rowsGen_): no locks, no strings, no
     // allocation per tick. lead[j]: the first row on the same target (its value is sent); next[j]: the next one on it.
@@ -1226,11 +1193,13 @@ private:
             for (int k = j + 1; k < kSlotsAll; ++k)
                 if (rt_[(size_t)k].t.on() && rt_[(size_t)k].t.same(r.t)) { rt_[(size_t)k].lead = (int8_t)j; rt_[(size_t)last].next = (int8_t)k; last = k; }
         }
-        rtGen_ = rowsGen_;
+        rtGen_ = rowsGen_.load();
     }
     void sendPass()
     {
-        if (rtGen_ != rowsGen_) rebuildRt();
+        if (const uint32_t r = resend_.exchange(0, std::memory_order_acquire))
+            for (int j = 0; j < kSlotsAll; ++j) if (r & (1u << j)) lastVal_[j] = -1.0f;
+        if (rtGen_ != rowsGen_.load()) rebuildRt();
         std::vector<std::pair<dme::Target, float>> rest;
         { std::lock_guard<std::mutex> l(slotM_); if (!restore_.empty()) rest.swap(restore_); }
         // the sources as 0..1 (a BIPOLAR modulator enters as 0..1, user 2026-12-17)
@@ -1246,7 +1215,7 @@ private:
         {
             bool used = false;
             for (int j = 0; j < kSlotsAll; ++j) if (rt_[(size_t)j].t.on() && covers(rt_[(size_t)j].t, r.first)) used = true;
-            if (!used) pbSend(r.first, r.second);
+            if (!used && !pbSend(r.first, r.second)) { std::lock_guard<std::mutex> l(slotM_); restore_.push_back(r); }   // again next pass
         }
         for (int j = 0; j < kSlotsAll; ++j)
         {
@@ -1261,8 +1230,9 @@ private:
             v = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
             if (!lastKey_[j].same(lead.t)) { lastKey_[j] = lead.t; lastVal_[j] = -1.0f; }
             if (v == lastVal_[j]) continue;
-            pbSend(lead.t, v);
-            lastVal_[j] = v;
+            // review DM-16 (user 2026-12-19): a 1/1000 dead band (the 0-1000 scale of our seqs); 0 and 1 always go out
+            if (lastVal_[j] >= 0.0f && std::fabs(v - lastVal_[j]) < 0.001f && v != 0.0f && v != 1.0f) continue;
+            if (pbSend(lead.t, v)) lastVal_[j] = v;   // review DM-1: a lost value is sent again next pass
         }
     }
     // does slot target a write parameter r? (the same target, or an All Layers target of r's family)
@@ -1320,8 +1290,10 @@ private:
             while (c != col) { c = (c + 1) % kLCols; setDisp(up(uLCol0 + c), (float)colFrame(v, bip)); }
             sweepCol_ = col;
         }
-        // envelope canvas
-        if (canvasDirty_)
+        // envelope canvas. Review C-2 audit (user 2026-12-19): while a finger is on the canvas the skin hides the 150 columns
+        // (E Drag; each touch move made the MPC redraw them: 82 % of a core measured) and they are drawn on release
+        if (et_.down != eDragShown_) { eDragShown_ = et_.down; setDisp(kEDrag, et_.down ? 1.0f : 0.0f); }
+        if (canvasDirty_ && !et_.down)
         {
             canvasDirty_ = false;
             dme::EnvSet e;
@@ -1353,24 +1325,33 @@ private:
     uint32_t padSent_[16] = {};
     bool padValid_[16] = {};
     double padLastWrite_[16] = {};
-    static int findPadFd()
+    // review DM-10 / DL-9: one handle is checked with 3 system calls; the search over all handles runs only while none
+    // is known, and the known one is checked again before writing (the app can reuse a handle number for another file)
+    static bool isPadFd(int fd)
     {
 #ifdef __linux__
-        for (int fd = 3; fd < 1024; ++fd)
-        {
             char link[48], path[128];
             std::snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
             const ssize_t n = readlink(link, path, sizeof path - 1);
-            if (n <= 0) continue;
+            if (n <= 0) return false;
             path[n] = 0;
-            if (std::strncmp(path, "/dev/snd/midiC", 14) != 0) continue;
+            if (std::strncmp(path, "/dev/snd/midiC", 14) != 0) return false;
             const int fl = fcntl(fd, F_GETFL);
-            if (fl < 0 || (fl & O_ACCMODE) == O_RDONLY) continue;
+            if (fl < 0 || (fl & O_ACCMODE) == O_RDONLY) return false;
             snd_rawmidi_info inf;
             std::memset(&inf, 0, sizeof inf);
-            if (ioctl(fd, SNDRV_RAWMIDI_IOCTL_INFO, &inf) != 0) continue;
-            if (inf.stream == SNDRV_RAWMIDI_STREAM_OUTPUT && inf.subdevice == 0 && std::strstr((const char*)inf.name, "MPC")) return fd;
-        }
+            if (ioctl(fd, SNDRV_RAWMIDI_IOCTL_INFO, &inf) != 0) return false;
+            if (inf.stream == SNDRV_RAWMIDI_STREAM_OUTPUT && inf.subdevice == 0 && std::strstr((const char*)inf.name, "MPC")) return true;
+        return false;
+#else
+        (void)fd;
+        return false;
+#endif
+    }
+    static int findPadFd()
+    {
+#ifdef __linux__
+        for (int fd = 3; fd < 1024; ++fd) if (isPadFd(fd)) return fd;
 #endif
         return -1;
     }
@@ -1401,19 +1382,21 @@ private:
         padOwnerSeen().store(mine);
         if (t - padFdCheck_ >= 2000.0 || padFd_ < 0)
         {
-            if (t - padFdCheck_ >= 2000.0) { padFdCheck_ = t; padFd_ = findPadFd(); }
+            if (t - padFdCheck_ >= 2000.0) { padFdCheck_ = t; padFd_ = padFd_ >= 0 && isPadFd(padFd_) ? padFd_ : findPadFd(); }
             if (padFd_ < 0) return;
         }
         if (t - padFull_ >= 1000.0) { padFull_ = t; for (bool& b : padValid_) b = false; }
         const uint32_t held = padHeld_.load(std::memory_order_relaxed);
         if (padTouched_.exchange(0, std::memory_order_relaxed)) padTouchUntil_ = t + 400.0;
         const bool hot = held != 0 || t < padTouchUntil_;   // the MPC repaints hit pads: paint all 16 every 30 ms meanwhile
+        bool fdOk = false;   // review DL-9: the handle is checked once per pass, before the first write
         for (int p = 0; p < 16; ++p)
         {
             const uint32_t c = padColour(p);
             if (padValid_[p] && padSent_[p] == c && (!hot || t - padLastWrite_[p] < 30.0)) continue;
             const uint8_t m[12] = {0xF0, 0x47, 0x7F, 0x00, 0x65, 0x00, 0x04, (uint8_t)p, (uint8_t)(c >> 16 & 0x7F), (uint8_t)(c >> 8 & 0x7F), (uint8_t)(c & 0x7F), 0xF7};
 #ifdef __linux__
+            if (!fdOk && !(fdOk = isPadFd(padFd_))) { padFd_ = -1; return; }
             if (::write(padFd_, m, sizeof m) != (ssize_t)sizeof m) { padFd_ = -1; return; }
 #else
             (void)m;
@@ -1421,4 +1404,3 @@ private:
             padSent_[p] = c; padValid_[p] = true; padLastWrite_[p] = t;
         }
     }
-    std::atomic<bool> lfoOpen_[kL];

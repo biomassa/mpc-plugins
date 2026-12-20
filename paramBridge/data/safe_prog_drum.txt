@@ -1,0 +1,11 @@
+# Program of a drum track (inst 257): ids that may be read / written. MPC Q-Link '+' menu (read on screen) + track mixer + write-tested ids.
+id:7  # Volume  (track mixer, guide p.319)
+id:10  # Pan  (track mixer, guide p.319)
+id:91  # Send 1  (track mixer, guide p.319)
+id:92  # Send 2  (track mixer, guide p.319)
+id:93  # Send 3  (track mixer, guide p.319)
+id:94  # Send 4  (track mixer, guide p.319)
+id:256  # Mute  (track mixer, guide p.319)
+id:257  # Solo  (track mixer, guide p.319)
+id:1110  # Global Semi Tune
+id:1111  # Global Fine Tune

@@ -1,13 +1,14 @@
 // driftLoop - a free-running (not tempo-synced) 4-voice looper instrument for the MPC, by blackdingus.
 //
 // Loosely based on the Max patch oual_qroccss (Philip Meyer, 2024, after an anonymous 2007 original).
-// MVP = barebones player (no live input, no effects yet).
 //
 // Signal flow (audio thread, per voice):
-//   sample (Content/Samples, loaded once at start) -> loop [start, start+length) with Rand Pos jitter per wrap
-//   -> speed (cents, optional snap to the tuning's degrees) and direction (Fwd / Rev / Ping-pong)
-//   -> 10 ms crossfade at the loop wrap -> gate (10 ms fade, pads 1-4: Latch or Hold) -> level, pan
-//   -> sum -> master.
+//   a WAV file (Content/Samples, internal storage or a drive) or a live REC buffer (driftLoop In) -> loop [start, start+length)
+//   with Rand Pos jitter per wrap -> VARI (speed in cents, optional snap to the tuning's degrees; Fwd / Rev /
+//   Ping-pong) or STRETCH (Bungee: Pitch and Time apart) -> crossfade at the loop wrap -> pad attack / release
+//   -> AMP / PAN envelopes -> the voice's effects (DriftFx.h: filter, drive, crush, sample-rate reduction, AM,
+//   resonator, Beads, tape delay) -> level, pan -> sum -> master. MOD (DriftMod.h: 2 LFOs, 2 envelopes, 2 MSEGs per
+//   voice) moves the voice's parameters.
 //
 // Threads:
 //   audio   process(): MIDI (pads), voices. Reads the per-voice parameters once per block.
@@ -67,7 +68,6 @@ constexpr int kLevels = 40;           // heights per column film strip (per colo
 constexpr int kListRows = 10;         // rows of the sample list panel
 constexpr int kTnRows = 9;            // rows of the TUNING list (SETUP page, 0.4.0)
 constexpr float kMinLoopSec = 0.050f; // shortest loop 50 ms
-constexpr float kGateSec = 0.010f;    // gate fade (no click on pad on/off)
 constexpr int kEnvPts = 16;           // envelope with 2-16 breakpoints
 constexpr int kEnvCols = 150;         // envelope page columns (skin: 8 px each)
 constexpr int kEnvLevels = 80;        // heights per envelope column film strip
@@ -135,14 +135,13 @@ enum ParamIndex
     kNote0,                                // SETUP: the note of voice 1-4 (measured pads 1-4 on a plugin track: 72 74 76 77)
     kXfade = kNote0 + kVoices,             // crossfade at loop wraps and ping-pong turns, all voices (0-200 ms, 20)
     kEnv0,                                 // per voice: envelope block (see ef*)
-    kEnvSync0 = kEnv0 + kVoices * (2 + 2 * kEnvPts + 3),   // per voice: Loop / Free
+    kEnvSync0 = kEnv0 + kVoices * (2 + 2 * kEnvPts),   // per voice: Loop / Free
     kEnvTime0 = kEnvSync0 + kVoices,       // per voice: Free time per envelope pass, 0.05-30 s
     kListQ = kEnvTime0 + kVoices,          // Q-Link 10: opens the sample list / scrolls it
     kAtt0,                                 // per voice: pad attack 0-10 s (default 100 ms)
     kRel0 = kAtt0 + kVoices,               // per voice: pad release 0-10 s (default 500 ms)
     kPEnv0 = kRel0 + kVoices,              // per voice: PAN envelope block (= amp block + sync + time)
-    kPStereo0 = kPEnv0 + kVoices * (2 + 2 * kEnvPts + 3 + 2),   // display: the voice's sample is stereo
-    kRT0 = kPStereo0 + kVoices,            // per envelope and voice: RATE (Loop) / TIME (Free) on one knob (index e * 4 + v)
+    kRT0 = kPEnv0 + kVoices * (2 + 2 * kEnvPts + 2),   // per envelope and voice: RATE (Loop) / TIME (Free) on one knob (index e * 4 + v); review DL-20: P# Stereo removed
     kListTitle = kRT0 + 2 * kVoices,       // display: the list panel's folder (text)
     kGNote0,                               // SETUP: gesture pad note of voice 1-4 (measured pads 5-8: 79 81 83 84)
     kGState0 = kGNote0 + kVoices,          // display: gesture state of voice 1-4 (Off / Rec / Play)
@@ -191,7 +190,7 @@ enum ParamIndex
     kProbe0 = kLfoPolV0 + kVoices * 2,
     // live recording (REC page, input from the 'driftLoop In' effect): mirrors of the focused voice (not automatable),
     // then voices 1-4 (MODE ... FADE; REC itself is not saved), then the display
-    kRecM0 = kProbe0 + 16,
+    kRecM0 = kProbe0 + 15,   // review DL-20: 15 page probes (14 tabs + REC; the 16th was spare)
     kRecV0 = kRecM0 + 7,
     kRecLamp = kRecV0 + kVoices * 7,   // display: the REC button lit (blinks while SYNC waits for the bar)
     kWHead,                            // display: write head position in the waveform view (0..1)
@@ -239,7 +238,9 @@ enum ParamIndex
     kBitCur, kBitWait, kBitPick, kBitCopy, kBitPaste, kBitClear,
     // paste / clear feedback (user 2026-12-16): 0 none, 1-32 bit n got the copy (lime), 33-64 bit n - 32 cleared (red), 1 s
     kBitFlash,
-    kNumParams = kBitFlash + 1
+    kMsDrag,   // review C-2: 1 while a finger is on the MSEG editor (the skin hides the curve)
+    kEDrag,    // the same for the AMP ENV / PAN ENV / ENV 1-2 canvases (review C-2 audit)
+    kNumParams = kEDrag + 1
 };
 // REC fields: the mirror block and each voice block (the voice block's cRec is unused: REC is not saved)
 enum RecField { cRec = 0, cMode, cSync, cFb, cIn, cBuf, cFade, kCF };
@@ -271,17 +272,15 @@ inline double timeOf(float p) { return p <= 0.5f ? 2.0 * std::max(0.0f, p) : std
 constexpr float kSpeedStop = -2400.0f - 4800.0f / 9.0f;   // the knob's left end (a plain value, not cents)
 inline double stopZoneRatio(float c) { return 0.25 * std::max(0.0, (double)(c - kSpeedStop)) / (-2400.0 - kSpeedStop); }
 inline int vp(int v, int f) { return kVoice0 + v * kVF + f; }
-// envelope block of voice v: count, rate, x[16], y[16], playhead, touch x, touch y (its 150 picture columns are an
-// internal array, vCol_: no page shows them, and the MPC ignores parameters past about 4000)
-constexpr int kEnvBlock = 2 + 2 * kEnvPts + 3;
+// envelope block of voice v: count, rate, x[16], y[16] (its 150 picture columns are an internal array, vCol_: no page
+// shows them). Review DL-20: the per-voice playhead and touch X / Y are removed (the pages show the focused voice's
+// mirrors: AE / PE Head, Touch X / Y)
+constexpr int kEnvBlock = 2 + 2 * kEnvPts;
 inline int ep(int v) { return kEnv0 + v * kEnvBlock; }
 [[maybe_unused]] inline int eCount(int v) { return ep(v); }
 [[maybe_unused]] inline int eRate(int v) { return ep(v) + 1; }
 [[maybe_unused]] inline int eX(int v, int k) { return ep(v) + 2 + k; }
 [[maybe_unused]] inline int eY(int v, int k) { return ep(v) + 2 + kEnvPts + k; }
-inline int eHead(int v) { return ep(v) + 2 + 2 * kEnvPts; }
-[[maybe_unused]] inline int eTX(int v) { return eHead(v) + 1; }
-[[maybe_unused]] inline int eTY(int v) { return eHead(v) + 2; }
 // MOD parameters
 inline int lm(int k, int f) { return kModM0 + k * kLF + f; }                    // LFO k mirror
 inline int qm(int k, int f) { return kModM0 + 2 * kLF + k * kQF + f; }         // ENV k mirror
@@ -318,9 +317,6 @@ inline int gCount(int e, int v) { return e >= 2 ? qv(v, e - 2, qCount) : eBase(e
 inline int gRate(int e, int v) { return eBase(e, v) + 1; }
 inline int gX(int e, int v, int k) { return e >= 2 ? qv(v, e - 2, qX0 + k) : eBase(e, v) + 2 + k; }
 inline int gY(int e, int v, int k) { return e >= 2 ? qv(v, e - 2, qY0 + k) : eBase(e, v) + 2 + kEnvPts + k; }
-inline int gHead(int e, int v) { return eBase(e, v) + 2 + 2 * kEnvPts; }
-inline int gTX(int e, int v) { return gHead(e, v) + 1; }
-inline int gTY(int e, int v) { return gHead(e, v) + 2; }
 inline int gSync(int e, int v) { return e == 0 ? kEnvSync0 + v : eBase(e, v) + kEnvBlock; }
 inline int gTime(int e, int v) { return e == 0 ? kEnvTime0 + v : eBase(e, v) + kEnvBlock + 1; }
 inline int mp(int f) { return kMirror0 + f; }
@@ -383,18 +379,25 @@ struct Sample
     int frames_ = 0;
     bool st_ = false;            // stereo
     bool live = false;           // a REC buffer (its data changes while it plays)
+    // review DL-17: a number of its own (a new Sample can get a freed one's address): the waveform cache key
+    const uint64_t gen = [] { static std::atomic<uint64_t> n{0}; return ++n; }();
     std::vector<float> peak;     // max |x| per block of kPeakBlock frames (for the waveform)
     static constexpr int kPeakBlock = 256;
     int len() const { return __atomic_load_n(&frames_, __ATOMIC_RELAXED); }
     void setLen(int n) { __atomic_store_n(&frames_, n, __ATOMIC_RELAXED); }
     bool stereo() const { return __atomic_load_n(&st_, __ATOMIC_RELAXED); }
     void setStereo(bool b) { __atomic_store_n(&st_, b, __ATOMIC_RELAXED); }
+    // review DL-27 (user 2026-12-19): 4-point cubic Hermite (Catmull-Rom) between samples i and i + 1 (was linear); the
+    // outer points are clamped at the ends
     inline float at(const std::vector<float>& ch, double pos) const
     {
         if (pos < 0.0 || pos >= frames_ - 1) return 0.0f;
         const int i = (int)pos;
         const float f = (float)(pos - i);
-        return ch[(size_t)i] + (ch[(size_t)i + 1] - ch[(size_t)i]) * f;
+        const float y0 = ch[(size_t)(i > 0 ? i - 1 : 0)], y1 = ch[(size_t)i], y2 = ch[(size_t)i + 1];
+        const float y3 = ch[(size_t)(i + 2 < frames_ ? i + 2 : i + 1)];
+        const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        return ((c3 * f + c2) * f + c1) * f + y1;
     }
 };
 
@@ -412,9 +415,6 @@ public:
         const std::vector<FileEntry> builtIn = listContent("Samples", ".wav");
         scales_ = scales::scaleList(rt::sharedScalesDir());
 
-#ifdef DL_MEASURE
-        mCt_[0] = nowMs();   // load timing: constructor start
-#endif
         // ---- parameters (order = ParamIndex; ids never change) ----
         addParam(mpc::floatParam("master", "Master", -60, 6, 0, "dB", 1));
         addParam(mpc::choiceParam("focus", "Voice", {"1", "2", "3", "4"}, 0));
@@ -455,9 +455,6 @@ public:
             // a new envelope is flat at 100 % (two points), as the patch's function editor
             for (int k = 0; k < kEnvPts; ++k) addDisp(mpc::floatParam((id + "x" + std::to_string(k)).c_str(), (nm + "X" + std::to_string(k)).c_str(), 0, 1, k == 0 ? 0.0f : 1.0f, "", 4));
             for (int k = 0; k < kEnvPts; ++k) addDisp(mpc::floatParam((id + "y" + std::to_string(k)).c_str(), (nm + "Y" + std::to_string(k)).c_str(), 0, 1, 1, "", 4));
-            addDisp(mpc::floatParam((id + "head").c_str(), (nm + "Head").c_str(), 0, 1, 0, "", 4));
-            addDisp(mpc::floatParam((id + "tx").c_str(), (nm + "Touch X").c_str(), 0, 1, 0, "", 4));
-            addDisp(mpc::floatParam((id + "ty").c_str(), (nm + "Touch Y").c_str(), 0, 1, 0, "", 4));
         }
         for (int v = 0; v < kVoices; ++v)
             addParam(mpc::choiceParam(("e" + std::to_string(v + 1) + "sync").c_str(), ("E" + std::to_string(v + 1) + " Sync").c_str(), {"Loop", "Free"}, 0));
@@ -475,13 +472,9 @@ public:
             addParam(mpc::choiceParam((id + "rate").c_str(), (nm + "Rate").c_str(), {"1/8", "1/4", "1/2", "1", "2", "4", "8"}, 3));
             for (int k = 0; k < kEnvPts; ++k) addDisp(mpc::floatParam((id + "x" + std::to_string(k)).c_str(), (nm + "X" + std::to_string(k)).c_str(), 0, 1, k == 0 ? 0.0f : 1.0f, "", 4));
             for (int k = 0; k < kEnvPts; ++k) addDisp(mpc::floatParam((id + "y" + std::to_string(k)).c_str(), (nm + "Y" + std::to_string(k)).c_str(), 0, 1, 0.5f, "", 4));
-            addDisp(mpc::floatParam((id + "head").c_str(), (nm + "Head").c_str(), 0, 1, 0, "", 4));
-            addDisp(mpc::floatParam((id + "tx").c_str(), (nm + "Touch X").c_str(), 0, 1, 0, "", 4));
-            addDisp(mpc::floatParam((id + "ty").c_str(), (nm + "Touch Y").c_str(), 0, 1, 0, "", 4));
             addParam(mpc::choiceParam((id + "sync").c_str(), (nm + "Sync").c_str(), {"Loop", "Free"}, 0));
             addParam(mpc::logParam((id + "time").c_str(), (nm + "Time").c_str(), 0.05f, 30.0f, 2.0f, "s", 2));
         }
-        for (int v = 0; v < kVoices; ++v) addDisp(mpc::choiceParam(("pst" + std::to_string(v + 1)).c_str(), ("P" + std::to_string(v + 1) + " Stereo").c_str(), {"Off", "On"}, 0));
         for (int e = 0; e < 2; ++e)
             for (int v = 0; v < kVoices; ++v)
             {
@@ -587,7 +580,7 @@ public:
         for (int v = 0; v < kVoices; ++v)
             for (int k = 0; k < 2; ++k)
                 addParam(mpc::choiceParam(("v" + std::to_string(v + 1) + "ml" + std::to_string(k + 1) + "pol").c_str(), ("V" + std::to_string(v + 1) + " L" + std::to_string(k + 1) + " Polarity").c_str(), {"Bipolar", "Unipolar"}, 0));
-        for (int k = 0; k < 16; ++k) addDisp(mpc::intParam(("probe" + std::to_string(k + 1)).c_str(), ("Page Probe " + std::to_string(k + 1)).c_str(), 0, 1000, 0));
+        for (int k = 0; k < 15; ++k) addDisp(mpc::intParam(("probe" + std::to_string(k + 1)).c_str(), ("Page Probe " + std::to_string(k + 1)).c_str(), 0, 1000, 0));
         static_assert(kCF == 7, "REC block size");
         addRecParams(-1);   // REC mirrors (focused voice)
         for (int v = 0; v < kVoices; ++v) addRecParams(v);
@@ -664,10 +657,9 @@ public:
         addDisp(mpc::boolParam("bitpaste", "Bit Paste", false));
         addDisp(mpc::boolParam("bitclear", "Bit Clear", false));
         addDisp(mpc::intParam("bitflash", "Bit Flash", 0, 2 * kBits, 0));   // paste / clear feedback (user 2026-12-16)
+        addDisp(mpc::boolParam("msdrag", "Ms Drag", false));   // review C-2: a finger on the MSEG editor (the curve hides)
+        addDisp(mpc::boolParam("edrag", "E Drag", false));     // the same for the envelope canvases
         limitAutomation();
-#ifdef DL_MEASURE
-        mCt_[1] = nowMs();   // parameters added
-#endif
         buildDests();
         {   // each LFO its own random numbers, Perlin seed and chaos start: new random ones for each instance (never repeats)
             std::random_device rd;
@@ -689,29 +681,17 @@ public:
         // a new instance: voices 1-4 get the plugin's samples 1-4 (constructor: file I/O allowed here)
         for (int v = 0; v < kVoices && v < (int)builtIn.size(); ++v) assignVoice(v, "content:" + builtIn[(size_t)v].name + ".wav", false);
         browseTo(builtIn.empty() ? std::string() : mpc::contentPath("Samples"));
-#ifdef DL_MEASURE
-        mCt_[2] = nowMs();   // samples loaded
-#endif
         tnL_.rows = kTnRows;
         tnL_.count = (int)scales_.size();
         loadTuning(0);   // the built-in 12-EDO (a project's state may replace it)
         lastScale_ = getInt(kTuning);
         allocStretch();
-#ifdef DL_MEASURE
-        mCt_[3] = nowMs();   // STRETCH engines
-#endif
         for (dfx::Voice& fx : fx_) fx.alloc(44100.0);   // the delay lines (prepare re-allocates for another rate)
-#ifdef DL_MEASURE
-        mCt_[4] = nowMs();   // effects
-#endif
         for (int v = 0; v < kVoices; ++v) { str_[v].mode = getInt(sStretch(v)); str_[v].mix = (float)str_[v].mode; }
         for (std::atomic<int>& r : lenReq_) r.store(-1);
         { std::lock_guard<std::mutex> g(regM()); reg().push_back(this); }
         saver_ = std::thread([this] { saverLoop(); });
         worker_ = std::thread([this] { workerLoop(); });
-#ifdef DL_MEASURE
-        mCt_[5] = nowMs();   // constructor end
-#endif
     }
 
     ~DriftLoop() override
@@ -724,6 +704,7 @@ public:
         saveCv_.notify_one();
         if (saver_.joinable()) saver_.join();   // a take's file is finished first
         livein::closeSegment(seg_.load(), false);
+        livein::closeSegment(segOld_, false);   // review C-8
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -731,11 +712,7 @@ public:
     // ------------------------------------------------------------------------------------------------
     void prepare(double sr, int) override
     {
-#ifdef DL_MEASURE
-        if (mPrep_.load() == 0) { mPrep_.store(nowMs()); mFmtAtPrep_.store(mFmtW_.load()); }
-#endif
         sr_ = sr > 0 ? sr : 44100.0;
-        gateStep_ = (float)(1.0 / (kGateSec * sr_));
         for (dfx::Voice& fx : fx_) fx.alloc(sr_);   // no-op at the same rate
     }
 
@@ -760,55 +737,9 @@ public:
 
         // pads (MIDI): voice gates; the block is short, so events act at the block start
         const int chSel = getInt(kMidiCh);
-#ifdef DL_MEASURE
-        const double mT0 = nowMs();
-        if (mFirstBlock_.load() == 0) { mFirstBlock_.store(mT0); mFmtAtBlock_.store(mFmtW_.load()); }
-        {
-            const double last = mLastStart_.exchange(mT0);
-            if (last > 0) { const double g = mT0 - last; if (g > mGapMax_.load()) mGapMax_.store(g); if (g > 2.5 * n / 44.1) mGaps_.fetch_add(1); }
-            mFrames_.store(n);
-        }
-        struct ProcTimer { DriftLoop* p; double t0; ~ProcTimer() { const double d = nowMs() - t0; if (d > p->mProcMax_.load()) p->mProcMax_.store(d); } } mTimer{this, mT0};
-        if (const livein::Segment* sg = mSeg_.load(std::memory_order_acquire))   // live input test: what driftLoop In wrote
-        {
-            const int64_t nowN = livein::nowNs();
-            const uint64_t w = sg->h.writePos.load(std::memory_order_acquire);
-            const double since = (double)(nowN - sg->h.lastProcessNs.load(std::memory_order_relaxed)) * 1e-6;
-            if (mSegLastW_ > 0 || w > 0)
-            {
-                const int64_t adv = (int64_t)(w - mSegLastW_);
-                mSegAdvMin_ = std::min(mSegAdvMin_, adv); mSegAdvMax_ = std::max(mSegAdvMax_, adv);
-                mSegSinceMin_ = std::min(mSegSinceMin_, since); mSegSinceMax_ = std::max(mSegSinceMax_, since);
-                const uint64_t from = w - (uint64_t)std::min<int64_t>(std::max<int64_t>(adv, 0), 4096);
-                for (uint64_t k = from; k < w; ++k)
-                {
-                    const uint32_t i = (uint32_t)(k % livein::kCapacity);
-                    mSegPeak_ = std::max(mSegPeak_, std::max(std::fabs(sg->l[i]), std::fabs(sg->r[i])));
-                }
-                ++mSegBlocks_;
-            }
-            mSegLastW_ = w;
-        }
-#endif
         const bool learning = getInt(kLearn) == 1;
         int vnote[kVoices];
         for (int v = 0; v < kVoices; ++v) vnote[v] = getInt(kNote0 + v);
-#ifdef DL_MEASURE   // measurement build only (2026-11-30): pad notes and transport fields, logged by the worker
-        {
-            const mpc::Transport& tr = ctx.transport;
-            mTr_[0].store(tr.valid); mTr_[1].store(tr.playing); mTr_[2].store(tr.cycling); mTr_[3].store(tr.tempoValid); mTr_[4].store(tr.ppqValid);
-            mBpm_.store(tr.bpm); mPpq_.store(tr.ppqPos); mBar_.store(tr.barStartPpq); mCs_.store(tr.cycleStartPpq); mCe_.store(tr.cycleEndPpq);
-            if (tr.ppqValid && mLastPpq_ >= 0 && tr.ppqPos < mLastPpq_ - 1e-6) { mJumpFrom_.store(mLastPpq_); mJumpTo_.store(tr.ppqPos); mJumps_.fetch_add(1); }
-            mLastPpq_ = tr.ppqValid ? tr.ppqPos : -1;
-            for (int e = 0; e < ctx.numMidiEvents; ++e)
-            {
-                const mpc::MidiEvent& ev = ctx.midi[e];
-                const uint32_t w = mMidiW_.load(std::memory_order_relaxed);
-                mMidi_[w & 255] = {ev.data[0], ev.data[1], ev.data[2]};
-                mMidiW_.store(w + 1, std::memory_order_release);
-            }
-        }
-#endif
         for (int e = 0; e < ctx.numMidiEvents; ++e)
         {
             const mpc::MidiEvent& ev = ctx.midi[e];
@@ -892,10 +823,14 @@ public:
             const mpc::Transport& tr = ctx.transport;
             const bool playing = tr.valid && tr.playing;
             bool resetEvt = false;
-            if (playing) resetEvt = !wasPlaying_ || (tr.ppqValid && lastPpq_ >= 0.0 && tr.ppqPos < lastPpq_ - 1e-6);
+            const double bpm = tr.tempoValid && tr.bpm > 1.0 ? tr.bpm : 120.0;
+            // review (user 2026-12-19, as tempoDrift TD-1): the MPC position is elapsed time x the current tempo, so a slower
+            // tempo moves it back a little; a wrap is the position clearly behind where that puts it
+            const double expect = (lastPpq_ * 60.0 / lastBpm_ + lastDt_) * bpm / 60.0;
+            if (playing) resetEvt = !wasPlaying_ || (tr.ppqValid && lastPpq_ >= 0.0 && tr.ppqPos < expect - 0.05);
             wasPlaying_ = playing;
             lastPpq_ = tr.ppqValid ? tr.ppqPos : -1.0;
-            const double bpm = tr.tempoValid && tr.bpm > 1.0 ? tr.bpm : 120.0;
+            lastBpm_ = bpm; lastDt_ = ctx.numFrames / (sr_ > 0 ? sr_ : 44100.0);
             const double barBeats = tr.timeSigDenominator > 0 ? tr.timeSigNumerator * 4.0 / tr.timeSigDenominator : 4.0;
             bpm_.store(bpm, std::memory_order_relaxed); barBeats_.store(barBeats, std::memory_order_relaxed);
             {   // BITS (user 2026-12-14, as driftMod): a seqSwitch command at its time; the knob / buttons at the next bar
@@ -955,17 +890,8 @@ public:
         // then calls loadExtraState): the worker holds still meanwhile (see workerLoop)
         if (std::this_thread::get_id() != workerId_) foreign_.fetch_add(1, std::memory_order_relaxed);
         bool envTouchParam = false;
-        for (int e = 0; e < 2; ++e) for (int v = 0; v < kVoices; ++v) if (index == gTX(e, v) || index == gTY(e, v)) envTouchParam = true;
         for (int e = 0; e < 2; ++e) if (index == mTX(e) || index == mTY(e)) envTouchParam = true;   // AMP ENV / PAN ENV
         for (int k = 0; k < 2; ++k) if (index == qcTX(k) || index == qcTY(k)) envTouchParam = true;   // MOD ENV 1 / 2
-#ifdef DL_MEASURE
-        if (index >= kProbe0 && index < kProbe0 + 16)
-        {
-            const uint32_t w = mFmtW_.load(std::memory_order_relaxed);
-            mFmt_[w & 4095] = {-1000 - index, plain};   // a write to a probe: index < 0, the value in place of the time
-            mFmtW_.store(w + 1, std::memory_order_release);
-        }
-#endif
         if (!envTouchParam && index != kFTouchX && index != kFTouchY && index != kWTouchX && index != kWTouchY && index != kLTouchX && index != kLTouchY) return;
         const uint32_t w = ringW_.load(std::memory_order_relaxed);
         ring_[w & (kRing - 1)] = {index, plain};
@@ -1004,13 +930,6 @@ public:
             return false;
         }
         if (index == kSeen) seenAt_.store(nowMs(), std::memory_order_relaxed);   // a page of this instance is on screen
-#ifdef DL_MEASURE   // which texts the MPC asks for, and when (page detection test)
-        {
-            const uint32_t w = mFmtW_.load(std::memory_order_relaxed);
-            mFmt_[w & 4095] = {index, nowMs()};
-            mFmtW_.store(w + 1, std::memory_order_release);
-        }
-#endif
         char b[96];
         int v = -1, f = -1;
         if (index >= kMirror0 && index < kVoice0) { f = index - kMirror0; v = focus(); }
@@ -1399,6 +1318,9 @@ public:
         restoredAt_.store(nowMs()); loadedAt_.store(nowMs());   // hold the worker from the start of the load (not after the parse)
         setNormalised(kRecClr, 0.0f); setNormalised(cm(cRec), 0.0f); setNormalised(kReload, 0.0f);
         setNormalised(kQClr0, 0.0f); setNormalised(kQClr0 + 1, 0.0f);   // taps, not settings (REC never starts from a project)
+        // review DL-8: REC of every voice ends with the old project (it re-armed on the new project's sample); a running
+        // take stops with its fade and is saved, as on any sample change
+        for (int v = 0; v < kVoices; ++v) { recWant_[v].store(0); forceStop_[v].store(1, std::memory_order_release); }
         size_t p = 1;
         std::string staged[kVoices];
         for (int v = 0; v < kVoices; ++v)
@@ -1512,7 +1434,7 @@ private:
         info.name = "driftLoop";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'D', 'l');
-        info.version = 700;   // 0.7.0
+        info.version = 800;   // 0.8.0
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -1930,10 +1852,13 @@ private:
     {
         mod_[v].trig[0] = mod_[v].trig[1] = true;   // a voice start starts its ONCE MOD envelopes
         Voice& vo = voices_[v];
-        if (getInt(vp(v, fEntry)) == 1 && vo.smp)   // Restart: from the loop start (the end when reversed)
+        // review DL-2: the voice's current sample (vo.smp is set only by the VARI path: in STRETCH it can point at a sample
+        // the worker freed after a sample change or a project load)
+        const Sample* cur = sampleOf(v);
+        if (getInt(vp(v, fEntry)) == 1 && cur)   // Restart: from the loop start (the end when reversed)
         {
             double a, b;
-            loopFrames(v, *vo.smp, a, b);
+            loopFrames(v, *cur, a, b);
             vo.a = a; vo.b = b; vo.fading = false;
             const int d = getInt(vp(v, fDir));
             vo.dir = d == 1 ? -1 : 1;
@@ -2833,6 +2758,7 @@ private:
         recFinish(v, n);   // the frames the voice's render did not write (silent, STRETCH)
         const bool mon = monitor(v, n, active);
         lastGL_[v] = gainL_[n - 1]; lastGR_[v] = gainR_[n - 1];
+        if (!active && !mon && fx_[v].idle()) { fx_[v].idleBlock(master); return; }   // review DL-14: an off voice
         const Sample* s = sampleOf(v);
         dfx::Settings st;
         fxSettings(v, st, snap);
@@ -2980,6 +2906,7 @@ private:
     // 70 us, so a burst in one pass nearly empties its audio buffer (clicks). All reports now trickle: a pass every
     // kNotifyMs with at most kMaxNotify reports (about 600 per second); the limits above stay as upper bounds.
     static constexpr int kNotifyMs = 10, kMaxNotify = 6;
+    static constexpr int kColReserve = 2;   // review DL-3: report slots per pass kept for waiting columns
     int otherCursor_ = 0;
     int waveCursor_ = 0;
     static constexpr int kEnvReports = 90;   // envelope columns per pass (all 4 voices together), same precaution
@@ -3002,21 +2929,23 @@ private:
     bool shown(int pg) const { const int p = page_.load(std::memory_order_relaxed); return p == 0 || p == pg; }
     void notifyH(int i)
     {
-#ifdef DL_MEASURE
-        ++mNotPass_; ++mNotSec_;
-#endif
         notifyHostParameterChanged(i);
     }
     void flush()
     {
-#ifdef DL_MEASURE
-        mNotPassMax_ = std::max(mNotPassMax_, mNotPass_); mNotPass_ = 0;
-#endif
         colReports_ = 0; maxOtherReports_ = std::max(maxOtherReports_, otherReports_); otherReports_ = 0;
-        // one budget for the whole pass (kMaxNotify): the other values first (round robin), then the columns
+        // one budget for the whole pass (kMaxNotify): the other values first (round robin), then the columns.
+        // Review DL-3: while a column waits, the other values get at most kMaxNotify - kColReserve, so playing gestures
+        // (pan / level every 5 ms) cannot starve the waveform and picture columns
+        bool colWaits = false;
+        for (int k = 0; k < kCols && !colWaits; ++k) colWaits = dirty_[kWave0 + k];
+        for (int k = 0; k < 4 * kEnvCols + 2 * kLfoCols && !colWaits; ++k)
+            colWaits = dirty_[k < 2 * kEnvCols ? mCol(k / kEnvCols, k % kEnvCols) : k < 4 * kEnvCols ? qcCol((k - 2 * kEnvCols) / kEnvCols, k % kEnvCols)
+                                                                                                    : kLfoCol0 + (k - 4 * kEnvCols)];
         int budget = kMaxNotify;
-        for (int k = 0, i = otherCursor_; k < kNumParams && budget > 0; ++k, i = (i + 1) % kNumParams)
-            if (dirty_[i] && !isColumn(i)) { dirty_[i] = false; notifyH(i); ++otherReports_; --budget; otherCursor_ = (i + 1) % kNumParams; }
+        int others = colWaits ? kMaxNotify - kColReserve : kMaxNotify;
+        for (int k = 0, i = otherCursor_; k < kNumParams && others > 0; ++k, i = (i + 1) % kNumParams)
+            if (dirty_[i] && !isColumn(i)) { dirty_[i] = false; notifyH(i); ++otherReports_; --budget; --others; otherCursor_ = (i + 1) % kNumParams; }
         int sent = 0;
         for (int k = 0; k < kCols && sent < std::min(kWaveReports, budget); ++k)
         {
@@ -3123,15 +3052,33 @@ private:
                     g.tm.push_back(getNormalised(sTime(v)));
                 }
             }
-            else if (g.state == 2 && g.x.size() >= 2)
+            else if (g.state == 2)
             {
-                const double pos = std::fmod((now - g.t0) / kGestStep, (double)g.x.size());
-                const size_t i0 = (size_t)pos, i1 = (i0 + 1) % g.x.size();
-                const float f = (float)(pos - (double)i0);
-                setVoiceN(v, fPan, g.x[i0] + (g.x[i1] - g.x[i0]) * f);
-                setVoiceN(v, fLevel, g.y[i0] + (g.y[i1] - g.y[i0]) * f);
-                if (g.hasSpeed && g.sp.size() == g.x.size()) setSpeedSlot(v, g.sp[i0] + (g.sp[i1] - g.sp[i0]) * f);
-                if (g.hasTime && g.tm.size() == g.x.size()) setTimeN(v, g.tm[i0] + (g.tm[i1] - g.tm[i0]) * f);
+                // review DL-6: read under gestM_ (a project load resizes these vectors on the UI thread while this pass
+                // runs on purpose during the load hold), then apply outside the lock
+                float px = 0, py = 0, ps = 0, pt = 0;
+                bool ok = false, hs = false, ht = false;
+                {
+                    std::lock_guard<std::mutex> l(gestM_);
+                    if (g.state == 2 && g.x.size() >= 2 && g.y.size() == g.x.size())
+                    {
+                        const double pos = std::fmod((now - g.t0) / kGestStep, (double)g.x.size());
+                        const size_t i0 = (size_t)pos, i1 = (i0 + 1) % g.x.size();
+                        const float f = (float)(pos - (double)i0);
+                        px = g.x[i0] + (g.x[i1] - g.x[i0]) * f;
+                        py = g.y[i0] + (g.y[i1] - g.y[i0]) * f;
+                        hs = g.hasSpeed && g.sp.size() == g.x.size(); if (hs) ps = g.sp[i0] + (g.sp[i1] - g.sp[i0]) * f;
+                        ht = g.hasTime && g.tm.size() == g.x.size(); if (ht) pt = g.tm[i0] + (g.tm[i1] - g.tm[i0]) * f;
+                        ok = true;
+                    }
+                }
+                if (ok)
+                {
+                    setVoiceN(v, fPan, px);
+                    setVoiceN(v, fLevel, py);
+                    if (hs) setSpeedSlot(v, ps);
+                    if (ht) setTimeN(v, pt);
+                }
             }
             if (display) show(kGState0 + v, (float)g.state);
             gestMask_[v].store(g.state == 2 ? (1 | (g.hasSpeed ? 2 : 0) | (g.hasTime ? 4 : 0)) : 0, std::memory_order_relaxed);
@@ -3236,6 +3183,16 @@ private:
             // the knobs show the value with the modulation; a turn sets the centre (the voice's own value)
             if (f != mirFocus_ || (k == fSpeed && modeChanged) || (k == kWidthPair && routChanged) || syncForced(k))
             {
+                // a knob turn that came in the same pass as the switch of its partner (STRETCH, Reso Out, Sync, an LFO
+                // SHAPE for the PW fader): the turn goes to the new partner, it is not lost
+                if (f == mirFocus_ && mn != seen_[m])
+                {
+                    seen_[m] = mn;
+                    const float c = std::max(0.0f, std::min(1.0f, voiceN(m, vpi, mn) - dOffOf(vpi)));
+                    if (vn != c) showN(vpi, c);
+                    seen_[vpi] = getNormalised(vpi);
+                    continue;
+                }
                 showN(m, mirN(m, vpi, gdN(vpi))); seen_[vpi] = vn;
                 // another voice: report the mirror also when its value is the same, so its text follows (the Sample name,
                 // a Length in seconds of another sample; user 2026-12-15: SAMPLE kept the first voice's name)
@@ -3291,9 +3248,8 @@ private:
             if (h != lastHdr_) { lastHdr_ = h; bump(kHdrSpd); }
             const Sample* sm; double v0, v1, a, b;
             bool rg = false;
-            if (view(sm, v0, v1, a, b))
-            {
-                loopFrames(f, *sm, a, b, 2);
+            if (view(sm, v0, v1, a, b))   // a, b: the knob loop (review DL-4, user 2026-12-19: the markers do not follow MOD;
+            {                                // moving them redrew the 240 waveform strips under them, +39 % of a core measured)
                 const double w = v1 - v0;
                 if (rollingOf(f, *sm))   // ROLLING: the region bar under the waveform (the ring view does not move)
                 {
@@ -3366,7 +3322,7 @@ private:
     float modOff_[kVoices][dmod::kDests] = {};   // normalised offset of each destination for this block
     int16_t destOf_[kNumParams];                 // parameter -> voice x kDests + destination, or -1 (constructor)
     bool wasPlaying_ = false;
-    double lastPpq_ = -1.0;
+    double lastPpq_ = -1.0, lastBpm_ = 120.0, lastDt_ = 0.0;   // review: the wrap check (as tempoDrift TD-1)
     std::atomic<int> gestMask_[kVoices] = {};    // worker -> audio: a playing gesture's parameters (1 pan / level, 2 Speed / Pitch, 4 Time)
     std::atomic<float> modEnvPh_[kVoices][2] = {};   // display: MOD ENV positions
     // MSEG 1-2 (user 2026-12-13): the marks per voice; the worker writes msStore_ and publishes a copy (3 buffers, as
@@ -3380,6 +3336,9 @@ private:
     std::atomic<bool> msRun_[kVoices][2] = {};
     void msPublish()
     {
+        // review DL-12: the UI thread (a project load) and the worker both publish: one at a time, or both could pick the
+        // same buffer; msM_ also guards msStore_, which this copies (no caller holds it here)
+        std::lock_guard<std::mutex> l(msM_);
         const int pub = msPub_.load(), use = msUse_.load();
         int b = 0;
         while (b == pub || b == use) ++b;
@@ -3799,7 +3758,6 @@ private:
                 if (ph <= x[k]) { const float dx = x[k] - x[k - 1]; val = dx > 1e-6f ? y[k - 1] + (y[k] - y[k - 1]) * (ph - x[k - 1]) / dx : y[k]; break; }
             vCol_[e][v][c] = (unsigned char)std::lround(std::max(0.0f, std::min(1.0f, val)) * (kEnvLevels - 1));
         }
-        if (e == 1) show(kPStereo0 + v, stereo_[v].load() ? 1.0f : 0.0f);
     }
 
     void listTouch(float x, float y, bool down, bool pressed)
@@ -3864,8 +3822,9 @@ private:
         {
             out.push_back({"none", "0", 3});
             for (int gg = 1; gg < dmod::kGroups; ++gg) out.push_back({dmod::groupName(gg), std::to_string(gg), 4});
-            static const char* src[4] = {"LFO 1", "LFO 2", "ENV 1", "ENV 2"};
-            title = std::string(src[s2]) + " DEST " + std::to_string(j + 1);
+            // review DL-1: the MSEG pages send slots 17-24 (s2 = 4, 5); the list had only 4 names
+            static const char* src[6] = {"LFO 1", "LFO 2", "ENV 1", "ENV 2", "MSEG 1", "MSEG 2"};
+            title = std::string(src[std::max(0, std::min(5, s2))]) + " DEST " + std::to_string(j + 1);
         }
         else
         {
@@ -4021,18 +3980,24 @@ private:
         double secs = 0;
         if (!wavInfo(abs, secs)) { err = "cannot read " + displayName(abs); return nullptr; }
         if (secs > kMaxSampleSec + 0.5) { err = displayName(abs) + ": over 5 min"; return nullptr; }
-        ::dsp::WavData w;
-        if (!::dsp::loadWav(abs, w) || w.channels.empty() || w.channels[0].size() < 4) { err = "cannot read " + displayName(abs); return nullptr; }
-        auto s = std::make_shared<Sample>();
-        s->name = displayName(abs);
-        s->l = std::move(w.channels[0]);
-        if (w.channels.size() > 1) s->r = std::move(w.channels[1]);
-        s->rate = w.sampleRate > 0 ? w.sampleRate : 44100.0;
-        s->setLen((int)s->l.size());
-        s->setStereo(!s->r.empty());
-        buildPeaks(*s);
-        cache_[abs] = s;
-        return s;
+        // review DL-13 (user 2026-12-19: fail safely, no fixed limit): the kernel refuses an allocation larger than the
+        // memory it can find (overcommit 0, no swap, measured on the G2); the voice then stays as a failed load
+        try
+        {
+            ::dsp::WavData w;
+            if (!::dsp::loadWav(abs, w) || w.channels.empty() || w.channels[0].size() < 4) { err = "cannot read " + displayName(abs); return nullptr; }
+            auto s = std::make_shared<Sample>();
+            s->name = displayName(abs);
+            s->l = std::move(w.channels[0]);
+            if (w.channels.size() > 1) s->r = std::move(w.channels[1]);
+            s->rate = w.sampleRate > 0 ? w.sampleRate : 44100.0;
+            s->setLen((int)s->l.size());
+            s->setStereo(!s->r.empty());
+            buildPeaks(*s);
+            cache_[abs] = s;
+            return s;
+        }
+        catch (const std::bad_alloc&) { err = displayName(abs) + ": not enough memory"; return nullptr; }
     }
 
     // give voice v the file at `stored`; false (and a status text) when it cannot be loaded
@@ -4095,8 +4060,6 @@ private:
         for (; ringR_ != w; ++ringR_)
         {
             const Ev& e = ring_[ringR_ & (kRing - 1)];
-            int ev = -1, ee = 0;
-            for (int g = 0; g < 2; ++g) for (int v = 0; v < kVoices; ++v) if (e.idx == gTX(g, v) || e.idx == gTY(g, v)) { ev = v; ee = g; }
             int me = -1;   // AMP ENV / PAN ENV / MOD ENV canvas: edits the voice that has the focus when the finger goes down
             auto mtx = [](int g) { return g < 2 ? mTX(g) : qcTX(g - 2); };
             auto mty = [](int g) { return g < 2 ? mTY(g) : qcTY(g - 2); };
@@ -4113,8 +4076,8 @@ private:
                 envTouch(me, mtVoice_[me], m.x, m.y, m.down, pr);
                 continue;
             }
-            Touch* t = ev >= 0 ? &et_[ee][ev] : (e.idx == kFTouchX || e.idx == kFTouchY) ? &ft_ : (e.idx == kWTouchX || e.idx == kWTouchY) ? &wt_ : &lt_;
-            if ((ev >= 0 && e.idx == gTX(ee, ev)) || e.idx == kFTouchX || e.idx == kWTouchX || e.idx == kLTouchX) t->x = e.v; else t->y = e.v;
+            Touch* t = (e.idx == kFTouchX || e.idx == kFTouchY) ? &ft_ : (e.idx == kWTouchX || e.idx == kWTouchY) ? &wt_ : &lt_;
+            if (e.idx == kFTouchX || e.idx == kWTouchX || e.idx == kLTouchX) t->x = e.v; else t->y = e.v;
             const bool atRest = t->x == 0.0f && t->y == 0.0f;
             const bool both = t->x != 0.0f && t->y != 0.0f;   // one axis at 0 = the lift has begun (measured)
             // only three events reach the gestures: press (both axes set), move (both set while down) and lift
@@ -4123,8 +4086,7 @@ private:
             if (!t->down && both) { t->down = true; pressed = true; }
             else if (t->down && atRest) t->down = false;
             else if (!(t->down && both)) continue;
-            if (ev >= 0) envTouch(ee, ev, t->x, t->y, t->down, pressed);
-            else if (t == &ft_) fieldTouch(t->x, t->y, t->down, pressed);
+            if (t == &ft_) fieldTouch(t->x, t->y, t->down, pressed);
             else if (t == &wt_) waveTouch(t->x, t->down, pressed);
             else listTouch(t->x, (1.0f - t->y) * listPadH(), t->down, pressed);
         }
@@ -4203,14 +4165,24 @@ private:
     // ---- display ----
     int lastScale_ = -1;
     int lastListScroll_ = -1;
+    double circleMs_ = -1e9;   // review DL-18: the last field circle refresh
+    uint64_t wGen_ = 0; int wLen_ = -1, wF_ = -1; double wV0_ = 0, wV1_ = 0; float wCol_[kCols] = {};   // review DL-17: the waveform cache
+    double msHeadMs_ = -1e9;   // review DL-5: the last MSEG playhead update
 
     void displayPass()
     {
         for (int v = 0; v < kVoices; ++v) show(kOn0 + v, playing_[v].load() ? 1.0f : 0.0f);
         const int f = focus();
         show(kFocusOn, playing_[f].load() ? 1.0f : 0.0f);
-        for (int v = 0; v < kVoices; ++v)   // field circles without MOD on Level / Pan (with MOD: modDisplayPass, 15 per second)
-            if (dOffOf(vp(v, fPan)) == 0.0f && dOffOf(vp(v, fLevel)) == 0.0f) { showN(kFPan0 + v, getNormalised(vp(v, fPan))); showN(kFLvl0 + v, getNormalised(vp(v, fLevel))); }
+        // field circles without MOD on Level / Pan (with MOD: modDisplayPass, 15 per second). Review DL-18 (user 2026-12-18):
+        // also 15 per second here (this pass runs every 30 ms); a finger drag on a circle draws at once (touch code)
+        const double tNow = nowMs();
+        if (tNow - circleMs_ >= 66.0)
+        {
+            circleMs_ = tNow;
+            for (int v = 0; v < kVoices; ++v)
+                if (dOffOf(vp(v, fPan)) == 0.0f && dOffOf(vp(v, fLevel)) == 0.0f) { showN(kFPan0 + v, getNormalised(vp(v, fPan))); showN(kFLvl0 + v, getNormalised(vp(v, fLevel))); }
+        }
 
         const Sample* s; double v0, v1, a, b;
         // the waveform is always drawn: the MPC asks for the PLAY probe only once, at load (measured), so a return to PLAY
@@ -4219,7 +4191,13 @@ private:
         {
             const double w = v1 - v0;
             // the start / end markers: modDisplayPass (with the modulation)
-            // waveform columns: max |x| per column, colour of the focused voice
+            // waveform columns: max |x| per column, colour of the focused voice. Review DL-17: the columns are computed
+            // again only when the sample, its length, the view or the colour changed (a REC buffer: always); otherwise
+            // the kept values are shown (show() skips equal values; a value set elsewhere is put back)
+            const bool same = !s->live && s->gen == wGen_ && s->len() == wLen_ && v0 == wV0_ && v1 == wV1_ && f == wF_;
+            if (same) { for (int c = 0; c < kCols; ++c) show(kWave0 + c, wCol_[c]); }
+            else { wGen_ = s->gen; wLen_ = s->len(); wV0_ = v0; wV1_ = v1; wF_ = f; }
+            if (!same)
             for (int c = 0; c < kCols; ++c)
             {
                 const double c0 = v0 + w * c / kCols, c1 = v0 + w * (c + 1) / kCols;
@@ -4239,20 +4217,25 @@ private:
                     }
                 }
                 const int h = std::max(0, std::min(kLevels - 1, (int)std::lround(std::sqrt(std::min(1.0f, pk)) * (kLevels - 1))));
-                show(kWave0 + c, (float)(f * kLevels + h));
+                wCol_[c] = (float)(f * kLevels + h);
+                show(kWave0 + c, wCol_[c]);
             }
         }
         else
         {
             for (int c = 0; c < kCols; ++c) show(kWave0 + c, (float)(f * kLevels));
+            wGen_ = 0;   // review DL-17: the next sample is computed
         }
 
         for (int e = 0; e < 2; ++e) for (int v = 0; v < kVoices; ++v) envDisplay(e, v);
+        // review C-2 audit (user 2026-12-19): while a finger is on an envelope canvas the skin hides its 150 columns (E Drag;
+        // each touch move made the MPC redraw them) and they are drawn on release
+        show(kEDrag, (mt_[0].down || mt_[1].down || mt_[2].down || mt_[3].down) ? 1.0f : 0.0f);
         for (int e = 0; e < 2; ++e)   // AMP ENV / PAN ENV: the focused voice's shape (columns carry its colour)
         {
             show(mCount(e), (float)getInt(gCount(e, f)));
             for (int k = 0; k < kEnvPts; ++k) { show(mX(e, k), get(gX(e, f, k))); show(mY(e, k), get(gY(e, f, k))); }
-            if (shown(3 + e)) for (int c = 0; c < kEnvCols; ++c) show(mCol(e, c), (float)(f * kEnvLevels + vCol_[e][f][c]));
+            if (shown(3 + e) && !mt_[e].down) for (int c = 0; c < kEnvCols; ++c) show(mCol(e, c), (float)(f * kEnvLevels + vCol_[e][f][c]));
             show(mStereo(e), stereo_[f].load() ? 1.0f : 0.0f);
         }
 
@@ -4263,7 +4246,7 @@ private:
             envRead(2 + k, f, np, x, y);
             show(qm(k, qCount), (float)np);
             for (int q = 0; q < kEnvPts; ++q) { show(qm(k, qX0 + q), get(qv(f, k, qX0 + q))); show(qm(k, qY0 + q), get(qv(f, k, qY0 + q))); }
-            if (shown(7 + k))
+            if (shown(7 + k) && !mt_[2 + k].down)
             for (int c = 0; c < kEnvCols; ++c)
             {
                 const float val = dmod::envAt(np, x, y, (c + 0.5f) / kEnvCols);
@@ -4431,7 +4414,7 @@ private:
         x.hi0 = mse(zHi0); x.lo0 = mse(zLo0); x.x0 = mse(zX0); x.y0 = mse(zY0); x.s0 = mse(zS0); x.count = mse(zCount);
         x.sel = mse(zSel); x.selX = mse(zSelX); x.selY = mse(zSelY); x.touchX = mse(zTouchX); x.touchY = mse(zTouchY);
         x.head = mse(zHead); x.value = mse(zValue); x.shape = mse(zShape); x.pos = mse(zPos); x.mark = mse(zMark);
-        x.del = mse(zDel); x.clr = mse(zClr); x.countText = mse(zCountText);
+        x.del = mse(zDel); x.clr = mse(zClr); x.countText = mse(zCountText); x.drag = kMsDrag;
         return x;
     }
     MsHost msHost_{*this};
@@ -4489,7 +4472,12 @@ private:
             { std::lock_guard<std::mutex> l(msM_); msStore_[f][k] = mk; }
             msPublish();
         }
-        msEditor_.head(msRun_[f][k].load(std::memory_order_relaxed), msPh_[f][k].load(std::memory_order_relaxed));
+        // review DL-5: the playhead 20 times a second (as driftMod's MSEG page; this pass runs every 5 ms)
+        if (nowMs() - msHeadMs_ >= 50.0)
+        {
+            msHeadMs_ = nowMs();
+            msEditor_.head(msRun_[f][k].load(std::memory_order_relaxed), msPh_[f][k].load(std::memory_order_relaxed));
+        }
     }
     // ===== BITS (user 2026-12-14, notes/mpc-plugins/driftloop-bits-decisions.md) =====================================
     // 32 bits. A bit holds the voices' settings (bitIdx: not the Sample, SETUP, REC / MONITOR, the mirrors, the display),
@@ -4721,100 +4709,6 @@ private:
     int lastListQ_ = -1;
 
     std::atomic<uint32_t> blocks_{0};
-#ifdef DL_MEASURE
-    std::atomic<bool> mTr_[5] = {};
-    std::atomic<double> mBpm_{0}, mPpq_{0}, mBar_{0}, mCs_{0}, mCe_{0}, mJumpFrom_{0}, mJumpTo_{0};
-    std::atomic<int> mJumps_{0};
-    double mLastPpq_ = -1;
-    struct MRec { uint8_t a, b, c; };
-    MRec mMidi_[256] = {};
-    std::atomic<uint32_t> mMidiW_{0};
-    uint32_t mMidiR_ = 0; int mJumpsSeen_ = 0; double mLastLog_ = 0; FILE* mLog_ = nullptr;
-    void measurePass(double t)
-    {
-        if (mLog_ && !mLoadLogged_ && mFirstBlock_.load() > 0)   // load timing, once: constructor phases, prepare, first audio block
-        {
-            mLoadLogged_ = true;
-            std::fprintf(mLog_, "%.3f LOAD constructor %.0f ms (params %.0f, samples %.0f, stretch %.0f, effects %.0f, rest %.0f); constructor end -> prepare %.0f ms; prepare -> first block %.0f ms; texts asked before prepare %u, before first block %u\n",
-                         t / 1000.0, mCt_[5] - mCt_[0], mCt_[1] - mCt_[0], mCt_[2] - mCt_[1], mCt_[3] - mCt_[2], mCt_[4] - mCt_[3], mCt_[5] - mCt_[4],
-                         mPrep_.load() - mCt_[5], mFirstBlock_.load() - mPrep_.load(), mFmtAtPrep_.load(), mFmtAtBlock_.load());
-            std::fflush(mLog_);
-        }
-        if (!mLog_)   // one file per instance (several driftLoops run at once)
-        {
-            static std::atomic<int> instances{0};
-            const int k = ++instances;
-            char fn[64]; std::snprintf(fn, sizeof fn, "/tmp/driftloop-measure-%d.log", k);
-            mLog_ = std::fopen(fn, "a"); if (!mLog_) return; std::fprintf(mLog_, "%.3f start (instance %d)\n", t / 1000.0, k);
-        }
-        const uint32_t w = mMidiW_.load(std::memory_order_acquire);
-        for (; mMidiR_ != w; ++mMidiR_) { const MRec& m = mMidi_[mMidiR_ & 255]; std::fprintf(mLog_, "%.3f midi %02x %d %d\n", t / 1000.0, m.a, m.b, m.c); }
-        const int j = mJumps_.load();
-        if (j != mJumpsSeen_) { mJumpsSeen_ = j; std::fprintf(mLog_, "%.3f JUMP %d ppq %.4f -> %.4f\n", t / 1000.0, j, mJumpFrom_.load(), mJumpTo_.load()); }
-        if (t - mLastLog_ >= 1000)
-        {
-            mLastLog_ = t;
-            std::fprintf(mLog_, "%.3f tr valid=%d play=%d cyc=%d tv=%d pv=%d bpm=%.3f ppq=%.4f bar=%.4f cs=%.4f ce=%.4f\n", t / 1000.0,
-                         (int)mTr_[0].load(), (int)mTr_[1].load(), (int)mTr_[2].load(), (int)mTr_[3].load(), (int)mTr_[4].load(),
-                         mBpm_.load(), mPpq_.load(), mBar_.load(), mCs_.load(), mCe_.load());
-        }
-        // formatValue calls: probes one by one, everything else as counts per second
-        const uint32_t fw = mFmtW_.load(std::memory_order_acquire);
-        for (; mFmtR_ != fw; ++mFmtR_)
-        {
-            const FRec& r = mFmt_[mFmtR_ & 4095];
-            if (r.idx <= -1000) std::fprintf(mLog_, "%.3f WRITE probe %d = %.3f\n", t / 1000.0, -1000 - r.idx - kProbe0 + 1, r.t);
-            else if (r.idx >= kProbe0 && r.idx < kProbe0 + 16) std::fprintf(mLog_, "%.3f text probe %d (at %.3f)\n", t / 1000.0, r.idx - kProbe0 + 1, r.t / 1000.0);
-            else if (r.idx == kSeen) ++mSeenN_;
-            else { ++mFmtCount_; if (r.idx >= 0 && r.idx < kNumParams) mFmtLast_ = r.idx; }
-        }
-        if (!mSeg_.load() && t - mSegTry_ >= 1000)   // live input test: the segment of driftLoop In, once it exists
-        {
-            mSegTry_ = t;
-            if (const livein::Segment* sg = livein::openReader(0)) { mSeg_.store(sg, std::memory_order_release); std::fprintf(mLog_, "%.3f LIVE segment found (writers %u)\n", t / 1000.0, sg->h.writers.load()); }
-        }
-        if (mSeg_.load() && t - mSegLog_ >= 1000)
-        {
-            mSegLog_ = t;
-            const livein::Segment* sg = mSeg_.load();
-            std::fprintf(mLog_, "%.3f LIVE blocks %d advance/block %lld..%lld frames, effect ran %.2f..%.2f ms before driftLoop, input peak %.4f, writers %u, writePos %llu\n",
-                         t / 1000.0, mSegBlocks_, (long long)mSegAdvMin_, (long long)mSegAdvMax_, mSegSinceMin_, mSegSinceMax_, mSegPeak_, sg->h.writers.load(),
-                         (unsigned long long)sg->h.writePos.load());
-            mSegBlocks_ = 0; mSegAdvMin_ = 1 << 30; mSegAdvMax_ = -(1 << 30); mSegSinceMin_ = 1e9; mSegSinceMax_ = -1e9; mSegPeak_ = 0.0f;   // (a race with the audio thread: test log only)
-        }
-        if (t - mSeenLog_ >= 1000) { mSeenLog_ = t; std::fprintf(mLog_, "%.3f SEEN %d\n", t / 1000.0, mSeenN_); mSeenN_ = 0; }
-        if (focus() != mFocusSeen_) { mFocusSeen_ = focus(); std::fprintf(mLog_, "%.3f FOCUS voice %d\n", t / 1000.0, mFocusSeen_ + 1); }
-        if (page_.load() != mPageSeen_) { mPageSeen_ = page_.load(); std::fprintf(mLog_, "%.3f PAGE %d\n", t / 1000.0, mPageSeen_); }
-        if (t - mFmtLog_ >= 1000)
-        {
-            std::fprintf(mLog_, "%.3f audio frames %d proc max %.2f ms gap max %.2f ms late calls %d | updates %d/s max/pass %d\n", t / 1000.0, mFrames_.load(),
-                         mProcMax_.exchange(0.0), mGapMax_.exchange(0.0), mGaps_.exchange(0), mNotSec_, mNotPassMax_);
-            mNotSec_ = 0; mNotPassMax_ = 0;
-        }
-        if (t - mFmtLog_ >= 1000) { mFmtLog_ = t; if (mFmtCount_) std::fprintf(mLog_, "%.3f texts %d (last %d %s)\n", t / 1000.0, mFmtCount_, mFmtLast_, param(mFmtLast_).name.c_str()); mFmtCount_ = 0; }
-        std::fflush(mLog_);
-    }
-    struct FRec { int idx; double t; };
-    std::atomic<double> mProcMax_{0}, mGapMax_{0}, mLastStart_{0};
-    std::atomic<int> mFrames_{0}, mGaps_{0};
-    int mNotPass_ = 0, mNotPassMax_ = 0, mNotSec_ = 0, mFocusSeen_ = -1, mPageSeen_ = -1;
-    std::atomic<const livein::Segment*> mSeg_{nullptr};
-    uint64_t mSegLastW_ = 0;
-    int64_t mSegAdvMin_ = 1 << 30, mSegAdvMax_ = -(1 << 30);
-    double mSegSinceMin_ = 1e9, mSegSinceMax_ = -1e9, mSegTry_ = 0, mSegLog_ = 0;
-    float mSegPeak_ = 0.0f;
-    int mSegBlocks_ = 0;
-    FRec mFmt_[4096];
-    std::atomic<uint32_t> mFmtW_{0};
-    uint32_t mFmtR_ = 0;
-    int mFmtCount_ = 0, mFmtLast_ = 0, mSeenN_ = 0;
-    double mCt_[6] = {};
-    std::atomic<double> mPrep_{0}, mFirstBlock_{0};
-    std::atomic<uint32_t> mFmtAtPrep_{0}, mFmtAtBlock_{0};
-    bool mLoadLogged_ = false;
-    double mSeenBump_ = 0, mSeenLog_ = 0;
-    double mFmtLog_ = 0;
-#endif
 
     void workerLoop()
     {
@@ -4823,6 +4717,9 @@ private:
         while (!quit_.load())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
+#ifdef DL_TEST_HOOKS
+            if (testHold_.load()) continue;   // tests only: several writes reach one pass
+#endif
             if (foreign_.exchange(0, std::memory_order_relaxed) > 40) { loadedAt_.store(nowMs()); restoredAt_.store(nowMs()); }
             const double tl = loadedAt_.load();
             if (tl > 0 && nowMs() - tl < 300.0)   // a state save / load: the display and the mirrors hold still
@@ -4838,6 +4735,7 @@ private:
                 if (nowMs() - restoredAt_.load() < 2000.0) { show(kRecClr, 0.0f); show(kReload, 0.0f); show(kQClr0, 0.0f); show(kQClr0 + 1, 0.0f); }   // after a load: REC, CLEAR and RELOAD are taps: a project saved with them on must not act on load
                 for (int i = 0; i < kNumParams; ++i) seen_[i] = getNormalised(i);
             }
+            const double tlPass = loadedAt_.load();   // see before syncMirrors
             stagedPass();
             freeRetired();
             seqBus_.tick();   // seqSwitch: the bus and this instance's time stamp (user 2026-12-14)
@@ -4849,14 +4747,14 @@ private:
             glidePass();
             clearPass();
             learnPass();
+            // a state restore that began during this pass (the extra state, or a burst of host writes): the mirrors
+            // must not take its values as knob turns; the next pass holds still
+            if (loadedAt_.load() != tlPass || foreign_.load(std::memory_order_relaxed) > 40) continue;
             syncMirrors();
             syncRateTime();
             recPass();
             padPass();
             const double t = nowMs();
-#ifdef DL_MEASURE
-            measurePass(t);
-#endif
             if (t >= nextHeads_)
             {
                 nextHeads_ = (t - nextHeads_ > 200.0) ? t + kHeadsPeriod : nextHeads_ + kHeadsPeriod;
@@ -5058,6 +4956,8 @@ private:
     drec::Reader reader_;
     int chunkOff_ = 0;
     std::atomic<const livein::Segment*> seg_{nullptr};
+    const livein::Segment* segOld_ = nullptr;   // review C-8: a let-go mapping, unmapped after 2 audio blocks (worker)
+    uint32_t segOldBlocks_ = 0; double segOldAt_ = 0, segNoWriter_ = -1.0;
     std::unique_ptr<Sample> recMem_[kVoices];          // worker: the buffers (kept while the plugin lives)
     std::atomic<Sample*> recBuf_[kVoices] = {};        // the buffers, for the audio thread
     std::atomic<int> recWant_[kVoices] = {};           // REC wanted (button: worker; pads 13-16: audio thread)
@@ -5243,9 +5143,19 @@ private:
         SaveJob j;
         j.v = v;
         const int len = B->len();
-        j.l.resize((size_t)len);
+        try   // review DL-13: no memory for the copy: the take is not saved (the voice keeps playing its buffer)
+        {
+            j.l.resize((size_t)len);
+            if (B->stereo()) j.r.resize((size_t)len);
+        }
+        catch (const std::bad_alloc&)
+        {
+            snapBusy_[v].store(false, std::memory_order_release);
+            setStatus("take not saved: not enough memory");
+            return;
+        }
         for (int i = 0; i < len; ++i) j.l[(size_t)i] = ldf(&B->l[(size_t)i]);
-        if (B->stereo()) { j.r.resize((size_t)len); for (int i = 0; i < len; ++i) j.r[(size_t)i] = ldf(&B->r[(size_t)i]); }
+        if (B->stereo()) for (int i = 0; i < len; ++i) j.r[(size_t)i] = ldf(&B->r[(size_t)i]);
         snapBusy_[v].store(false, std::memory_order_release);
         if (len < 2) return;
         std::string cur;
@@ -5270,11 +5180,20 @@ private:
     {
         if (!recMem_[v])
         {
-            auto b = std::make_unique<Sample>();
-            b->l.assign(kRecCap, 0.0f); b->r.assign(kRecCap, 0.0f);   // zero-filled here, so the audio thread never touches new pages
-            b->peak.assign(kRecCap / Sample::kPeakBlock + 1, 0.0f);
-            b->rate = 44100.0; b->live = true;
-            recMem_[v] = std::move(b);
+            try   // review DL-13: no memory for the REC buffer: REC goes off, the voice keeps its sample
+            {
+                auto b = std::make_unique<Sample>();
+                b->l.assign(kRecCap, 0.0f); b->r.assign(kRecCap, 0.0f);   // zero-filled here, so the audio thread never touches new pages
+                b->peak.assign(kRecCap / Sample::kPeakBlock + 1, 0.0f);
+                b->rate = 44100.0; b->live = true;
+                recMem_[v] = std::move(b);
+            }
+            catch (const std::bad_alloc&)
+            {
+                recWant_[v].store(0); recPrep_[v].store(0, std::memory_order_release);
+                setStatus("REC: not enough memory");
+                return;
+            }
         }
         Sample* B = recMem_[v].get();
         const Sample* src = sampleOf(v);
@@ -5351,6 +5270,20 @@ private:
     void recPass()
     {
         const double t = nowMs();
+        // review C-8 (user 2026-12-19): a segment with no writer for 1 s (driftLoop In removed; its name is gone) is let go:
+        // the audio thread reads silence, the mapping is unmapped once the audio thread passed 2 blocks, and the retry
+        // below maps the next driftLoop In's segment
+        if (const livein::Segment* sg = seg_.load())
+        {
+            if (sg->h.writers.load(std::memory_order_relaxed) != 0) segNoWriter_ = -1.0;
+            else if (segNoWriter_ < 0) segNoWriter_ = t;
+            else if (t - segNoWriter_ >= 1000.0 && !segOld_)
+            {
+                seg_.store(nullptr, std::memory_order_release);
+                segOld_ = sg; segOldBlocks_ = blocks_.load(); segOldAt_ = t; segNoWriter_ = -1.0; segTry_ = t;
+            }
+        }
+        if (segOld_ && (blocks_.load() - segOldBlocks_ >= 2 || t - segOldAt_ > 2000.0)) { livein::closeSegment(segOld_, false); segOld_ = nullptr; }
         if (!seg_.load() && t - segTry_ >= 1000.0)
         {
             segTry_ = t;
@@ -5494,24 +5427,33 @@ private:
     bool padValid_[16] = {};
     double padTouchUntil_[16] = {}, padLastWrite_[16] = {};
     // the app's open handle to the panel's output subdevice 0 (a raw MIDI device whose name has "MPC"); -1 = none
-    static int findPadFd()
+    // review DM-10 / DL-9: one handle is checked with 3 system calls; the search over all handles runs only while none
+    // is known, and the known one is checked again before writing (the app can reuse a handle number for another file)
+    static bool isPadFd(int fd)
     {
 #ifdef __linux__
-        for (int fd = 3; fd < 1024; ++fd)
-        {
             char link[48], path[128];
             std::snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
             const ssize_t n = readlink(link, path, sizeof path - 1);
-            if (n <= 0) continue;
+            if (n <= 0) return false;
             path[n] = 0;
-            if (std::strncmp(path, "/dev/snd/midiC", 14) != 0) continue;
+            if (std::strncmp(path, "/dev/snd/midiC", 14) != 0) return false;
             const int fl = fcntl(fd, F_GETFL);
-            if (fl < 0 || (fl & O_ACCMODE) == O_RDONLY) continue;
+            if (fl < 0 || (fl & O_ACCMODE) == O_RDONLY) return false;
             snd_rawmidi_info inf;
             std::memset(&inf, 0, sizeof inf);
-            if (ioctl(fd, SNDRV_RAWMIDI_IOCTL_INFO, &inf) != 0) continue;
-            if (inf.stream == SNDRV_RAWMIDI_STREAM_OUTPUT && inf.subdevice == 0 && std::strstr((const char*)inf.name, "MPC")) return fd;
-        }
+            if (ioctl(fd, SNDRV_RAWMIDI_IOCTL_INFO, &inf) != 0) return false;
+            if (inf.stream == SNDRV_RAWMIDI_STREAM_OUTPUT && inf.subdevice == 0 && std::strstr((const char*)inf.name, "MPC")) return true;
+        return false;
+#else
+        (void)fd;
+        return false;
+#endif
+    }
+    static int findPadFd()
+    {
+#ifdef __linux__
+        for (int fd = 3; fd < 1024; ++fd) if (isPadFd(fd)) return fd;
 #endif
         return -1;
     }
@@ -5553,7 +5495,7 @@ private:
         padOwnerSeen().store(mine);
         if (t - padFdCheck_ >= 2000.0 || padFd_ < 0)   // the handle can change (the app reopens its devices)
         {
-            if (t - padFdCheck_ >= 2000.0) { padFdCheck_ = t; padFd_ = findPadFd(); }
+            if (t - padFdCheck_ >= 2000.0) { padFdCheck_ = t; padFd_ = padFd_ >= 0 && isPadFd(padFd_) ? padFd_ : findPadFd(); }
             if (padFd_ < 0) return;
         }
         if (t - padFull_ >= 1000.0) { padFull_ = t; for (bool& b : padValid_) b = false; }   // once a second: all 16 again
@@ -5562,12 +5504,14 @@ private:
         // a hit makes the MPC paint the hit pad and other pads too (measured: pad 12 and pad 5 for one hit): while any pad
         // is held, and 0.4 s after a release, all 16 are painted every 30 ms
         const bool hot = held != 0 || t < padTouchUntil_[0];
+        bool fdOk = false;   // review DL-9: the handle is checked once per pass, before the first write
         for (int p = 0; p < 16; ++p)
         {
             const uint32_t c = padColour(p, t);
             if (padValid_[p] && padSent_[p] == c && (!hot || t - padLastWrite_[p] < 30.0)) continue;   // a held pad: every 30 ms
             const uint8_t m[12] = {0xF0, 0x47, 0x7F, 0x00, 0x65, 0x00, 0x04, (uint8_t)p, (uint8_t)(c >> 16 & 0x7F), (uint8_t)(c >> 8 & 0x7F), (uint8_t)(c & 0x7F), 0xF7};
 #ifdef __linux__
+            if (!fdOk && !(fdOk = isPadFd(padFd_))) { padFd_ = -1; return; }
             if (::write(padFd_, m, sizeof m) != (ssize_t)sizeof m) { padFd_ = -1; return; }
 #else
             (void)m;
@@ -5590,13 +5534,15 @@ private:
     std::vector<std::unique_ptr<SnapTable>> snapKeep_;
     std::mutex snapMutex_;
     double sr_ = 44100.0;
-    float gateStep_ = 1.0f / 441.0f;
     std::atomic<int> padFocus_{0};
     std::atomic<int> learnNote_{0};
     std::atomic<double> loadedAt_{0};
     std::atomic<double> restoredAt_{-1e9};   // last state load (not save)
     std::atomic<int> restoreGates_{0};       // 0x100 | voices to switch on after a load (state version 5)
     std::atomic<int> foreign_{0};
+#ifdef DL_TEST_HOOKS
+    std::atomic<bool> testHold_{false};
+#endif
     std::thread::id workerId_;
     std::atomic<bool> playing_[kVoices] = {};
     std::atomic<double> posFrames_[kVoices] = {};

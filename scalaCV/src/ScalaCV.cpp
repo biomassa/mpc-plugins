@@ -18,9 +18,12 @@
 // CV Track: Auto (the first CV track of the project) or a track number, checked once per second.
 //
 // Threads
-//   process() (audio): MIDI -> Voices, then wakes the sender. Never calls paramBridge.
-//   sender (own thread, started in the constructor): paramBridge calls, the track check, and the host notifications
-//   (Found / Status readouts, list panel closing).
+//   process() (audio): MIDI -> Voices, then wakes the sender when a note moved or a gate step waits. Never calls
+//   paramBridge.
+//   sender (own thread): the CV values (paramBridge set()), pitch and velocity before gates (review CV-4).
+//   checker (own thread, review CV-2): the track check (up to 128 track_info calls, which may block about 1 s), the
+//   paramBridge load (tried again each check until it loads, CV-7) and the host notifications (Found / Status
+//   readouts, list panel closing).
 //   An output sends a value only when it moved 1 mV or more (pitch, velocity) or changed (gate). OFF outputs, and
 //   outputs of Voice 2-4 in Mono, send nothing: the jack keeps its last value (seq lanes may drive it).
 //
@@ -66,6 +69,7 @@ enum ParamIndex {
 };
 
 constexpr int kMaxTrack = 32;
+constexpr int kScanMax = 128;   // AUTO scans tracks 1..128 (review CV-1: Found must hold all of them)
 constexpr int kNumLists = scv::kOutputs + 1;   // CV 1-8 SOURCE, CV TRACK
 constexpr int kCvOutFirstId = 1417;            // "CV Out 1" .. "CV Out 8"
 constexpr auto kTrackCheck = std::chrono::seconds(1);
@@ -93,7 +97,7 @@ class ScalaCV : public mpc::Plugin
 public:
     ScalaCV() : mpc::Plugin(makeInfo())
     {
-        addParam(mpc::intParam("found", "Found", 0, kMaxTrack + 1, 0));
+        addParam(mpc::intParam("found", "Found", 0, kScanMax + 1, 0));   // review CV-1: AUTO finds tracks up to kScanMax
         std::vector<std::string> outs;
         for (int c = 0; c < scv::kChoices; ++c) outs.push_back(scv::choiceName(c));
         for (int o = 0; o < scv::kOutputs; ++o) {
@@ -112,6 +116,7 @@ public:
         addParam(mpc::intParam("listopen", "List Open", 0, kNumLists, 0));
         // automation targets (user 2026-12-12): Found, Status and List Open are screen parameters
         keepauto::apply(params_, {"CV #", "Voices", "Base Note", "Bend Range", "Gate -> Vel", "CV Track"});
+        checker_ = std::thread([this] { checkLoop(); });
         sender_ = std::thread([this] { run(); });
     }
 
@@ -119,7 +124,9 @@ public:
     {
         quit_.store(true);
         wake_.post();
+        checkWake_.post();
         if (sender_.joinable()) sender_.join();
+        if (checker_.joinable()) checker_.join();
     }
 
     void reset() override
@@ -132,25 +139,34 @@ public:
     void process(mpc::ProcessContext& ctx) override
     {
         voices_.setMono(getInt(kVoicesP) == 0);
+        bool moved = false;
         for (int e = 0; e < ctx.numMidiEvents; ++e) {
             const mpc::MidiEvent& ev = ctx.midi[e];
+            moved = true;
             if (ev.isNoteOn()) voices_.noteOn(ev.channel(), ev.note(), ev.velocity());
             else if (ev.isNoteOff()) voices_.noteOff(ev.channel(), ev.note());
             else if (ev.isPitchBend()) voices_.pitchBend(ev.channel(), ev.pitchBend());
             else if (ev.isAllNotesOff()) voices_.allOff();
         }
         blocks_.fetch_add(1, std::memory_order_relaxed);
-        if (wantBlocks_.load(std::memory_order_relaxed)) wake_.post();
+        // review CV-5: the sender runs only when a note moved or a gate step waits for this block
+        if (wantBlocks_.load(std::memory_order_relaxed) && (moved || needBlock_.load(std::memory_order_relaxed))) {
+#ifdef SCALACV_TEST
+            testPosts_.fetch_add(1);
+#endif
+            wake_.post();
+        }
     }
 
     void parameterChanged(int index, float) override
     {
         if ((index >= kCv1 && index < kCv1 + scv::kOutputs) || index == kCvTrack) {
             if (getInt(kListOpen) != 0) closeList();   // a pick in a list panel closes it
+            if (index == kCvTrack) checkWake_.post();
             wake_.post();
         } else if (index == kFound || index == kStatus) {
             recheckReadouts_.store(true);              // the host wrote a readout: write it back
-            wake_.post();
+            checkWake_.post();
         } else if (index != kListOpen) {
             wake_.post();
         }
@@ -179,7 +195,7 @@ private:
         info.name = "scalaCV";
         info.vendor = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId = MPC_FOURCC('B', 'x', 'C', 'v');   // must match plugin.json "uid"
-        info.version = 1000;           // 1.0.0.0
+        info.version = 1200;   // 1.2.0 = plugin.json (user 2026-12-19)
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -191,44 +207,49 @@ private:
     {
         setNormalised(kListOpen, 0.0f);
         notifyList_.store(true);
-        wake_.post();
+        checkWake_.post();
     }
 
     // sender thread: a readout value (plugin-owned parameter) -> the host
+    // review CV-1: compared with the value the parameter can hold (a value outside its range was written again for ever)
     void publish(int index, int value)
     {
+        const mpc::Param& pr = param(index);
+        value = (int)std::lround(pr.toPlain(pr.toNormalised((float)value)));
         if (getInt(index) == value) return;
+#ifdef SCALACV_TEST
+        testPubs_.fetch_add(1);
+#endif
         set(index, (float)value);
         notifyHostParameterChanged(index);
     }
 
-    void run()
+    // checker thread (review CV-2): the track check, the paramBridge load and the readouts
+    void checkLoop()
     {
         using clock = std::chrono::steady_clock;
         const PbApi* pb = nullptr;
-        bool triedLoad = false;
-        float last[scv::kOutputs];
-        for (float& v : last) v = -1.0f;
-        scv::GateSend gates[scv::kVoices];
-        float gateVal[scv::kVoices] = {};
-        unsigned seenBlocks = blocks_.load();
-        int checkedFor = -1, found = 0, status = kStBlank;
+        int checkedFor = -1, status = kStBlank;
         auto nextCheck = clock::now();
         while (!quit_.load()) {
             const int want = getInt(kCvTrack);
             if (clock::now() >= nextCheck || want != checkedFor) {
+                if (!pb) pb = loadBridge();   // review CV-7: tried again at each check until it loads
+                if (pb) pb_.store(pb, std::memory_order_release);
                 // the track list: paramBridge may take up to about 1 s here after a project change
-                if (!triedLoad) { pb = loadBridge(); triedLoad = true; }
                 int f = 0;
                 if (pb) {
                     if (want > 0) { if (isCvTrack(pb, want)) f = want; }
                     else {
                         const int n = pb->track_count();
-                        for (int t = 1; t <= n && t <= 128; ++t) if (isCvTrack(pb, t)) { f = t; break; }
+                        for (int t = 1; t <= n && t <= kScanMax; ++t) if (isCvTrack(pb, t)) { f = t; break; }
                     }
                 }
-                if (f != found) for (float& v : last) v = -1.0f;   // another track: send every output afresh
-                found = f;
+                if (f != found_.load(std::memory_order_relaxed)) {
+                    found_.store(f, std::memory_order_release);
+                    trackGen_.fetch_add(1, std::memory_order_release);   // the sender sends every output afresh
+                    wake_.post();
+                }
                 status = !pb ? kStNoBridge : f ? kStOk : kStNoTrack;
                 wantBlocks_.store(f > 0);
                 checkedFor = want;
@@ -236,55 +257,112 @@ private:
                 recheckReadouts_.store(true);
             }
             if (recheckReadouts_.exchange(false)) {
-                publish(kFound, pb ? (found ? found + 1 : 1) : 0);
+                const int f = found_.load(std::memory_order_relaxed);
+                publish(kFound, pb ? (f ? f + 1 : 1) : 0);
                 publish(kStatus, status);
             }
             if (notifyList_.exchange(false)) notifyHostParameterChanged(kListOpen);
+            checkWake_.wait_until(nextCheck);
+        }
+    }
 
-            if (found > 0) {
+    // sender thread: the CV values
+    void run()
+    {
+        using clock = std::chrono::steady_clock;
+        float last[scv::kOutputs];
+        int choice[scv::kOutputs];
+        for (float& v : last) v = -1.0f;
+        for (int& c : choice) c = -1;
+        scv::GateSend gates[scv::kVoices], trial[scv::kVoices];
+        float gateVal[scv::kVoices] = {};
+        bool gatePending[scv::kVoices] = {};
+        unsigned seenBlocks = blocks_.load(), gen = trackGen_.load();
+        int found = 0;
+        const PbApi* pb = nullptr;
+        while (!quit_.load()) {
+            found = found_.load(std::memory_order_acquire);
+            pb = pb_.load(std::memory_order_acquire);
+            const unsigned g = trackGen_.load(std::memory_order_acquire);
+            if (g != gen) { gen = g; for (float& v : last) v = -1.0f; }   // another track: send every output afresh
+            if (found > 0 && pb) {
                 const bool mono = getInt(kVoicesP) == 0;
                 const int base = getInt(kBase), range = getInt(kBendRange), gv = getInt(kGateVel);
-                // the gates move on only once per audio block, so a retrigger low lasts one block at the jack
+                scv::VoiceSnap snap[scv::kVoices];
+                for (int v = 0; v < scv::kVoices; ++v) snap[v] = voices_.out[v].snap();   // review CV-9
+                // the gates move on only once per audio block, so a retrigger low lasts one block at the jack.
+                // Review CV-3: a gate step is kept (trial) until all its outputs took it
+                for (int v = 0; v < scv::kVoices; ++v)   // between steps a held gate follows Gate -> Vel at once
+                    if (!gatePending[v]) gateVal[v] = gates[v].level(gv == scv::kOff ? 1.0f : scv::curve(gv, snap[v].vel));
                 const unsigned b = blocks_.load(std::memory_order_relaxed);
                 if (b != seenBlocks) {
                     seenBlocks = b;
                     for (int v = 0; v < scv::kVoices; ++v) {
-                        const float high = gv == scv::kOff ? 1.0f : scv::curve(gv, voices_.out[v].vel.load());
-                        gateVal[v] = gates[v].round(voices_.out[v], high);
+                        if (gatePending[v]) continue;
+                        const float high = gv == scv::kOff ? 1.0f : scv::curve(gv, snap[v].vel);
+                        trial[v] = gates[v];
+                        gateVal[v] = trial[v].round(snap[v], high);
+                        gatePending[v] = true;
                     }
                 }
-                for (int o = 0; o < scv::kOutputs; ++o) {
-                    int v, kind;
-                    if (!scv::choiceVoice(getInt(kCv1 + o), v, kind)) continue;   // OFF: the jack keeps its value
-                    if (mono && v > 0) continue;                                  // Mono: Voice 2-4 send nothing
-                    const scv::VoiceOut& vo = voices_.out[v];
-                    float val;
-                    if (kind == scv::kGate) val = gateVal[v];
-                    else {
-                        const int note = vo.note.load();
-                        if (note < 0) continue;   // never played
-                        val = kind == scv::kPitch
-                            ? scv::pitchValue(note, voices_.bend[vo.chan.load() & 15].load(), base, range)
-                            : scv::curve(gv == scv::kOff ? scv::kLin : gv, vo.vel.load());
+                bool gateOk[scv::kVoices];
+                for (bool& k : gateOk) k = true;
+                // review CV-4: pitch and velocity first, then the gates (a note's pitch is queued before its gate)
+                for (int pass = 0; pass < 2; ++pass)
+                    for (int o = 0; o < scv::kOutputs; ++o) {
+                        const int ch = getInt(kCv1 + o);
+                        if (ch != choice[o]) { choice[o] = ch; last[o] = -1.0f; }   // review CV-3: a new source sends afresh
+                        int v, kind;
+                        if (!scv::choiceVoice(ch, v, kind)) continue;   // OFF: the jack keeps its value
+                        if (mono && v > 0) continue;                    // Mono: Voice 2-4 send nothing
+                        if ((kind == scv::kGate) != (pass == 1)) continue;
+                        float val;
+                        if (kind == scv::kGate) val = gateVal[v];
+                        else {
+                            const int note = snap[v].note;
+                            if (note < 0) continue;   // never played
+                            val = kind == scv::kPitch
+                                ? scv::pitchValue(note, voices_.bend[snap[v].chan & 15].load(), base, range)
+                                : scv::curve(gv == scv::kOff ? scv::kLin : gv, snap[v].vel);
+                        }
+                        if (last[o] >= 0.0f && (kind == scv::kGate ? val == last[o] : std::fabs(val - last[o]) < scv::kMinStep))
+                            continue;
+                        if (pb->set(found, PB_INST_PROG, kCvOutFirstId + o, val)) last[o] = val;
+                        else if (kind == scv::kGate) gateOk[v] = false;   // queue full: this gate step again next round
                     }
-                    if (last[o] >= 0.0f && (kind == scv::kGate ? val == last[o] : std::fabs(val - last[o]) < scv::kMinStep))
-                        continue;
-                    if (pb->set(found, PB_INST_PROG, kCvOutFirstId + o, val)) last[o] = val;   // queue full: next round
+                bool need = false;
+                for (int v = 0; v < scv::kVoices; ++v) {
+                    if (gatePending[v] && gateOk[v]) { gates[v] = trial[v]; gatePending[v] = false; }
+                    need |= gatePending[v] || gates[v].busy();
                 }
+                needBlock_.store(need, std::memory_order_relaxed);
             }
-            // the next audio block (only while a CV track is found), a setting change or the next track check
-            wake_.wait_until(nextCheck);
+            // a note, a pending gate step, a setting change or a new track; at most 1 s
+            wake_.wait_until(clock::now() + kTrackCheck);
+        }
+        // review CV-3: closing: the gates this plugin drives go low (a held gate would stay high at the jack)
+        if (found > 0 && pb) {
+            const bool mono = getInt(kVoicesP) == 0;
+            for (int o = 0; o < scv::kOutputs; ++o) {
+                int v, kind;
+                if (scv::choiceVoice(getInt(kCv1 + o), v, kind) && kind == scv::kGate && !(mono && v > 0) && last[o] != 0.0f)
+                    pb->set(found, PB_INST_PROG, kCvOutFirstId + o, 0.0f);
+            }
         }
     }
 
     scv::Voices voices_;
-    scv::Wake wake_;
-    std::thread sender_;
-    std::atomic<bool> quit_{false}, wantBlocks_{false}, recheckReadouts_{true}, notifyList_{false};
-    std::atomic<unsigned> blocks_{0};
+    scv::Wake wake_, checkWake_;
+    std::thread sender_, checker_;
+    std::atomic<bool> quit_{false}, wantBlocks_{false}, recheckReadouts_{true}, notifyList_{false}, needBlock_{false};
+    std::atomic<unsigned> blocks_{0}, trackGen_{0};
+    std::atomic<int> found_{0};                    // checker -> sender
+    std::atomic<const PbApi*> pb_{nullptr};
 
 #ifdef SCALACV_TEST
 public:
+    std::atomic<int> testPubs_{0};   // review CV-1: readout writes
+    std::atomic<int> testPosts_{0};  // review CV-5: sender wakes from process()
     scv::Voices& voicesForTest() { return voices_; }
 #endif
 };

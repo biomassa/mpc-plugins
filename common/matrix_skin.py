@@ -161,8 +161,11 @@ def picker(lists):
     dimmed behind it (a tap there closes it), a title bar, the rows (the current one lighter with a tick, groups with an
     arrow), a back arrow inside a group. Shown while Pk Open is 1-3."""
     op = f"RangedEnabling/1/3/4/{H.prm('Pk Open')}"
-    dim = "dm_mxdim.png"
-    kids = [_button("pkdim", H.prm("Pk Open"), dim, dim, 0, 4, "0 0 1280 628"),
+    # review C-13 (user 2026-12-19): the dim layer is a colour rectangle (it was a one-colour 1280 x 628 picture) and the
+    # tap that closes the picker a transparent button over it (a button reacts over its whole bounds, measured)
+    clear = "dm_mxclear.png"
+    kids = [H.image("pkdimc", "b3000000", "0 0 1280 628"),
+            _button("pkdim", H.prm("Pk Open"), clear, clear, 0, 4, "0 0 1280 628"),
             H.image("pkbg", "ff171717", f"0 0 {MX_PK_W} 628"),
             H.image("pktitlebg", "ff2f2f34", f"0 0 {MX_PK_W} {MX_PK_TITLE}")]
     bon, boff = f"IndexedEnabling/1/2/{H.prm('Pk Back On')}", f"IndexedEnabling/0/2/{H.prm('Pk Back On')}"
@@ -260,7 +263,7 @@ def mx_pictures():
         g.line([cx - sgn * 12 * S, cy, cx + sgn * 8 * S, cy], fill=(255, 255, 255, 255), width=int(2.5 * S))
         g.polygon([(cx + sgn * 5 * S, cy - 6 * S), (cx + sgn * 14 * S, cy), (cx + sgn * 5 * S, cy + 6 * S)], fill=(255, 255, 255, 255))
         im.resize((w, h), Image.LANCZOS).save(os.path.join(H.OUT, nm))
-    Image.new("RGBA", (1280, 628), (0, 0, 0, 0xb3)).save(os.path.join(H.OUT, "dm_mxdim.png"))
+    Image.new("RGBA", (2, 2), (0, 0, 0, 0)).save(os.path.join(H.OUT, "dm_mxclear.png"))   # review C-13
     for nm in MX_UNDERLINE:   # the shown page: a 4 px red line at the bottom
         im = Image.open(os.path.join(H.OUT, nm))
         ImageDraw.Draw(im).rectangle([1, im.height - 4, im.width - 1, im.height - 1], fill=MX_RED + (255,))

@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -29,7 +30,9 @@
 #include "../../common/alsa_out.h"
 #include "../../common/finger_list.h"
 #include "../../common/param_bridge_api.h"
+#include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/rt_util.h"
+#include "../../common/track_keys.h"   // review PB-15: targets follow their track by name
 #include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 #include "gt_engine.h"
 #include "gt_params.h"
@@ -53,7 +56,7 @@ public:
         info.name = "gestureTwister";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 100;   // 0.1.0.0
+        info.version = 200;   // 0.2.0.0
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -76,13 +79,24 @@ public:
         for (int& v : ringSent_) v = -1;
         for (int& v : colSent_) v = -1;
         if (!owner().load()) { GestureTwister* none = nullptr; owner().compare_exchange_strong(none, this); }
+    }
+    // review GT-12: the threads start here, not in the constructor: the framework sets the host and the effect after the
+    // constructor, and early screen reports were dropped (prepare comes after effOpen, before the first block)
+    void prepare(double, int) override
+    {
+        if (started_ || testMode_.load()) return;
+        started_ = true;
         in_ = std::thread([this] { inLoop(); });
         ctl_ = std::thread([this] { ctlLoop(); });
+        pop_ = std::thread([this] { popLoop(); });   // review GT-6
     }
     ~GestureTwister() override
     {
         quit_.store(true);
         wake();
+        { std::lock_guard<std::mutex> l(popM_); }
+        popCv_.notify_all();
+        if (pop_.joinable()) pop_.join();
         if (ctl_.joinable()) ctl_.join();
         if (in_.joinable()) in_.join();
         GestureTwister* me = this;
@@ -162,11 +176,18 @@ public:
     void process(mpc::ProcessContext& ctx) override
     {
         const mpc::Transport& t = ctx.transport;
+        // review GT-17: one consistent snapshot (sequence count odd while written); the control thread reads it again if
+        // the count moved
+        trSeq_.fetch_add(1, std::memory_order_acq_rel);
         trPlaying_.store(t.playing, std::memory_order_relaxed);
         trPpqValid_.store(t.ppqValid, std::memory_order_relaxed);
         trBpm_.store(t.tempoValid ? t.bpm : 120.0, std::memory_order_relaxed);
         trPpq_.store(t.ppqPos, std::memory_order_relaxed);
-        trT_.store(nowSec(), std::memory_order_relaxed);
+        // review GT-17: the block's steady time from the sample count (the call time jitters up to about 10 ms)
+        sclock_.update(rt::monoNs(), sampleCount_, ctx.sampleRate > 0 ? ctx.sampleRate : 44100.0);
+        trT_.store(sclock_.timeOf(sampleCount_) * 1e-9, std::memory_order_relaxed);
+        sampleCount_ += (uint64_t)std::max(0, ctx.numFrames);
+        trSeq_.fetch_add(1, std::memory_order_release);
         // the outputs stay silent (the framework cleared them)
     }
 
@@ -216,14 +237,15 @@ public:
         wake();
     }
 
-    struct StagedKnob { uint8_t mode = gte::kFree; int div = gte::kDivDefault; Slot slot; std::vector<gte::Event> ev; double hold = 0; bool ppqValid = false; double pressPpq = 0; };
-    struct Staged { std::array<StagedKnob, gte::kKnobs> k; };
+    struct StagedKnob { uint8_t mode = gte::kFree; int div = gte::kDivDefault; Slot slot; std::vector<gte::Event> ev; double hold = 0; bool ppqValid = false; double pressPpq = 0, lenBeats = 0; };
+    struct Staged { std::array<StagedKnob, gte::kKnobs> k; std::vector<uint8_t> keys; };   // keys: version 3 (review PB-15)
     static void put32(std::vector<uint8_t>& o, int32_t v) { for (int b = 0; b < 4; ++b) o.push_back((uint8_t)(v >> (8 * b))); }
     static void putD(std::vector<uint8_t>& o, double d) { uint64_t v; std::memcpy(&v, &d, 8); for (int b = 0; b < 8; ++b) o.push_back((uint8_t)(v >> (8 * b))); }
     static void putS(std::vector<uint8_t>& o, const std::string& s) { put32(o, (int32_t)s.size()); o.insert(o.end(), s.begin(), s.end()); }
     static bool parseState(const uint8_t* d, size_t n, Staged& s)
     {
-        if (n < 1 || d[0] != 1) return false;
+        if (n < 1 || d[0] < 1 || d[0] > 3) return false;
+        const bool v2 = d[0] >= 2;
         size_t p = 1;
         bool ok = true;
         auto get8 = [&]() -> uint8_t { if (p + 1 > n) { ok = false; return 0; } return d[p++]; };
@@ -242,6 +264,7 @@ public:
             k.hold = getD();
             k.ppqValid = get8() != 0;
             k.pressPpq = getD();
+            if (v2) { const double lb = getD(); k.lenBeats = lb > 0.0 && lb < 1e6 ? lb : 0.0; }
             k.ev.resize((size_t)ne);
             for (int j = 0; j < ne && ok; ++j)
             {
@@ -249,40 +272,74 @@ public:
                 k.ev[(size_t)j] = {(float)std::max(0.0, std::min(1.0, ph)), (uint8_t)(get8() & 0x7F)};
             }
         }
+        if (ok && d[0] >= 3 && p < n) s.keys.assign(d + p, d + n);   // review PB-15: the track key table
         return ok;
     }
 
     // ===== control thread (public for the tests) =====================================================================
-    static double nowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+    static double nowSec() { return rt::monoNs() * 1e-9; }   // review GT-17: the same clock as rt::SampleClock
     void wake() { { std::lock_guard<std::mutex> l(wakeM_); woken_ = true; } wakeCv_.notify_one(); }
     gte::Transport transport() const
     {
         gte::Transport t;
-        t.playing = trPlaying_.load(std::memory_order_relaxed);
-        t.ppqValid = trPpqValid_.load(std::memory_order_relaxed);
-        t.bpm = trBpm_.load(std::memory_order_relaxed);
-        t.ppq = trPpq_.load(std::memory_order_relaxed);
-        t.t = trT_.load(std::memory_order_relaxed);
+        for (int tries = 0; tries < 8; ++tries)   // review GT-17: a block written meanwhile: read again
+        {
+            const uint32_t s0 = trSeq_.load(std::memory_order_acquire);
+            t.playing = trPlaying_.load(std::memory_order_relaxed);
+            t.ppqValid = trPpqValid_.load(std::memory_order_relaxed);
+            t.bpm = trBpm_.load(std::memory_order_relaxed);
+            t.ppq = trPpq_.load(std::memory_order_relaxed);
+            t.t = trT_.load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (!(s0 & 1u) && trSeq_.load(std::memory_order_relaxed) == s0) break;
+        }
         return t;
     }
     // One control step at time now: input, state, panel, LEARN, paramBridge, Twister rings and colours, screen.
     void ctlStep(double now)
     {
         if (!pbTried_) { pbTried_ = true; pb_ = pb_load(); statusDirty_ = true; }
+        if (pb_ && !layersReady_) buildLayers();
+        if (pb_) keys_.refresh(pb_, now);   // review PB-15: targets follow their tracks (every 0.5 s)
+        if (keys_.gen() != keysGen_) { keysGen_ = keys_.gen(); for (int i = 0; i < kKnobs; ++i) knobChanged(i); targetTexts(); }
+        if (keys_.listGen() != listGen_) { listGen_ = keys_.listGen(); if (populated_) populateReq_ = true; }   // review PB-15: lists follow (user 2026-12-20)   // review GT-1: All Layers targets of a loaded project need the table (param_name never blocks)
         const gte::Transport tr = transport();
         applyStaged(now, tr);
+        // review GT-9 (user 2026-12-19: a second instance does nothing): only the owner plays loops, runs LEARN /
+        // POPULATE and talks to the Twister; a takeover sends everything again and updates the status
+        const bool own = isOwner();
+        if (own != wasOwner_)
+        {
+            wasOwner_ = own;
+            statusDirty_ = true;
+            if (own) { resyncAfterLoad_ = true; for (float& v : lastSent_) v = -1.0f; }
+        }
         inputPass(now, tr);
         if (now >= nextTick_)
         {
             nextTick_ = now + kTick;
             bool ch[kKnobs];
+            int st0[kKnobs];
+            for (int i = 0; i < kKnobs; ++i) st0[i] = (int)eng_.k[(size_t)i].state;
             eng_.tick(now, tr, ch);
-            for (int i = 0; i < kKnobs; ++i) if (ch[i]) knobChanged(i);
+            // review GT-3: a recording that the 60 s limit ended is a new loop: the saved state follows
+            for (int i = 0; i < kKnobs; ++i) if ((int)eng_.k[(size_t)i].state != st0[i]) stateDirty_ = true;
+            // review GT-16: a playing loop's value is not shown in its cell: only a state or top-text change redraws it
+            for (int i = 0; i < kKnobs; ++i)
+            {
+                const gte::Knob& x = eng_.k[(size_t)i];
+                const int qc = x.mode == gte::kQuant ? gte::Engine::quantCount(x) : 0;
+                if ((int)x.state != st0[i] || qc != shownQc_[i]) { shownQc_[i] = qc; knobChanged(i); }
+            }
+            (void)ch;
             uiPass(now, tr);
-            if (pb_) { learnPass(now); fetchPass(); }
-            sendPass(now);
-            ringPass(now);
-            colourPass(now);
+            if (pb_ && own) { learnPass(now); fetchPass(); }
+            if (own)
+            {
+                sendPass(now);
+                ringPass(now);
+                colourPass(now);
+            }
             displayPass();
             notifyPass();
             if (stateDirty_) { stateDirty_ = false; saveSnapshot(); }
@@ -295,6 +352,7 @@ private:
     static std::atomic<GestureTwister*>& owner() { static std::atomic<GestureTwister*> o{nullptr}; return o; }
     std::atomic<bool> quit_{false}, testMode_{false};
     std::thread in_, ctl_;
+    bool started_ = false;   // review GT-12 (host thread)
     std::mutex wakeM_;
     std::condition_variable wakeCv_;
     bool woken_ = false;
@@ -320,6 +378,7 @@ private:
     rt::TimedRing inRing_;
     std::atomic<int> twClient_{-1};      // the Twister's sequencer client (input thread), -1 = not found
     std::atomic<bool> twFound_{false};
+    double nextOpen_ = 0.0;   // review GT-23 (input thread)
     void inLoop()
     {
         alsa::Input in;
@@ -333,7 +392,7 @@ private:
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
                 continue;
             }
-            if (!opened) opened = in.open("gestureTwister In", "Twister In");
+            if (!opened && nowSec() >= nextOpen_) { opened = in.open("gestureTwister In", "Twister In"); if (!opened) nextOpen_ = nowSec() + 2.0; }   // review GT-23: every 2 s
             const double now = nowSec();
             if (opened && now - lastFind >= kFindSec)
             {
@@ -357,16 +416,17 @@ private:
     bool outTried_ = false;
     int outClient_ = -1;
     // a Twister message (ch 1 CC): the ring (turn CC) or the colour (press CC)
-    void twSend(int cc, int value)
+    // review GT-13: true when the message was taken (a failed send is sent again by the next pass)
+    bool twSend(int cc, int value)
     {
-        if (cc < 0 || cc > 127) return;
+        if (cc < 0 || cc > 127) return false;
         value = std::max(0, std::min(127, value));
-        if (testMode_.load()) { testOut_.push_back({cc, value}); return; }
-        if (outClient_ < 0) return;
+        if (testMode_.load()) { if (testSendFail_ == 1) return false; testOut_.push_back({cc, value}); return true; }
+        if (outClient_ < 0) return false;
         const uint8_t m[3] = {0xB0, (uint8_t)cc, (uint8_t)value};
-        out_.sendTo(m, outClient_, 0);
+        return out_.sendTo(m, outClient_, 0);
     }
-    void twFlush() { if (!testMode_.load() && outClient_ >= 0) out_.flush(); }
+    bool twFlush() { return testMode_.load() ? testSendFail_ != 2 : (outClient_ >= 0 && out_.flush()); }
 
     // ---- engine and knob state (control thread only) ----
     gte::Engine eng_;
@@ -375,6 +435,10 @@ private:
     double lastSendT_ = 0, lastRingT_ = 0;
     int ringSent_[kKnobs], colSent_[kKnobs];
     bool knobDirty_[kKnobs] = {};
+    int shownQc_[kKnobs] = {};   // review GT-16
+    tkey::Table keys_;           // review PB-15: target track keys (control thread; trackOf from any thread)
+    uint32_t keysGen_ = 0, listGen_ = 0;
+    bool wasOwner_ = false;      // review GT-9
     int lastBankMsg_ = -1;
     bool stateDirty_ = false;
     double nextTick_ = 0;
@@ -386,10 +450,15 @@ private:
     {
         const Target& t = slots_[(size_t)i].t;
         if (!pb_ || !t.on()) return;
+        const int tr = keys_.trackOf(t.track);   // review PB-15: today's number of the target's track
+        if (!tr) return;                         // its track is gone: nothing is sent (user 2026-12-19)
         if (v01 == lastSent_[i]) return;   // only changes
-        if (t.id & kAllLayers) { for (int n = 1; n <= 8; ++n) if (const int lid = layerId(t.id, n)) pb_->set(t.track, t.inst, lid, v01); }   // user 2026-12-16
-        else pb_->set(t.track, t.inst, t.id, v01);
-        lastSent_[i] = v01;
+        // user 2026-12-16: All Layers writes the 8 layers. Review GT-5: sent only when every write was queued (a full queue
+        // or no layer table: the value goes out again next time)
+        bool ok;
+        if (t.id & kAllLayers) { ok = true; bool any = false; for (int n = 1; n <= 8; ++n) if (const int lid = layerId(t.id, n)) { any = true; ok = pb_->set(tr, t.inst, lid, v01) == 1 && ok; } ok = ok && any; }
+        else ok = pb_->set(tr, t.inst, t.id, v01) == 1;
+        if (ok) lastSent_[i] = v01;
     }
 
     void inputPass(double now, const gte::Transport& tr)
@@ -436,11 +505,11 @@ private:
             if (x.state != gte::kPlay) continue;
             const int v = (int)std::lround(x.value);
             if (v == ringSent_[i]) continue;
-            twSend(gte::turnCC(i), v);
+            if (!twSend(gte::turnCC(i), v)) continue;   // review GT-13
             ringSent_[i] = v;
             any = true;
         }
-        if (any) twFlush();
+        if (any && !twFlush()) for (int& r : ringSent_) r = -1;   // review GT-13: not out: all again
     }
     int stateColour(int i) const
     {
@@ -457,11 +526,11 @@ private:
             int c = stateColour(i);
             if (getBool(kLearn) && i == learnKnob_ && ((int)((now - learnPickT_) / kBlinkSec) % 2 == 0)) c = kColLearn;
             if (c == colSent_[i]) continue;
-            twSend(gte::pressCC(i), c);
+            if (!twSend(gte::pressCC(i), c)) continue;   // review GT-13
             colSent_[i] = c;
             any = true;
         }
-        if (any) twFlush();
+        if (any && !twFlush()) for (int& c : colSent_) c = -1;   // review GT-13: not out: all again
     }
     void exitColours()
     {
@@ -480,12 +549,14 @@ private:
             if (x.state == gte::kLive && t.on() && pb_)
             {
                 float v = 0;
-                if (pb_->get(t.track, t.inst, t.id, &v) == 0)
+                const int gid = t.id & kAllLayers ? layerId(t.id, 1) : t.id;   // review GT-1: the real id of layer 1
+                if (gid > 0 && keys_.trackOf(t.track) && pb_->get(keys_.trackOf(t.track), t.inst, gid, &v) == 0)
                 {
                     x.value = std::max(0.0f, std::min(127.0f, v * 127.0f));
                     lastSent_[i] = -1.0f;
                     twSend(gte::turnCC(i), (int)std::lround(x.value));
                 }
+                else if (gid > 0) resyncRetry_ = true;   // review GT-15: tried again in 1 s
             }
             else if (x.state == gte::kPlay) ringSent_[i] = -1;   // the next ring pass sends it
             colSent_[i] = -1;
@@ -499,11 +570,15 @@ private:
     Staged staged_;
     std::atomic<bool> stagedReady_{false};
     bool resyncAfterLoad_ = false;
+    bool resyncRetry_ = false;   // review GT-15
+    double resyncAt_ = 0.0;
+    int resyncTries_ = 0;
     void applyStaged(double now, const gte::Transport& tr)
     {
         if (!stagedReady_.exchange(false, std::memory_order_acquire)) return;
         Staged s;
         { std::lock_guard<std::mutex> l(stageM_); s = staged_; }
+        { size_t kp = 0; if (s.keys.empty() || !keys_.load(s.keys.data(), s.keys.size(), kp)) keys_.clear(); }   // review PB-15
         for (int i = 0; i < kKnobs; ++i)
         {
             const StagedKnob& k = s.k[(size_t)i];
@@ -512,13 +587,19 @@ private:
             x.div = k.div;
             slots_[(size_t)i] = k.slot;
             if (!k.slot.t.on()) slots_[(size_t)i] = Slot();
-            eng_.restore(i, k.ev.data(), (int)k.ev.size(), k.hold, k.ppqValid, k.pressPpq, now, tr);
+            eng_.restore(i, k.ev.data(), (int)k.ev.size(), k.hold, k.ppqValid, k.pressPpq, now, tr, k.lenBeats);
             lastSent_[i] = -1.0f;
             ringSent_[i] = -1;
             colSent_[i] = -1;
             knobChanged(i);
         }
         resyncAfterLoad_ = true;
+        resyncTries_ = 0;
+        // review GT-10: momentary UI states saved with the project start off (LEARN, panels, lists, POPULATE, CLEAR)
+        for (int p : {(int)kLearn, (int)kAsOpen, (int)kAsLearn, (int)kListOpen, (int)kAsPop}) if (getNormalised(p) != 0.0f) echo(p, 0.0f);
+        echoNorm(kClearTX, 0.0f); echoNorm(kClearTY, 0.0f);
+        learnKnob_ = -1;
+        learnText();
         searchInit();   // user 2026-12-16
         if (getBool(kAsOpen)) panelShow();
         saveSnapshot();
@@ -540,7 +621,7 @@ private:
     {
         std::vector<uint8_t> o;
         o.reserve(4096);
-        o.push_back(1);
+        o.push_back(3);   // review GT-4: version 2 adds a QUANT loop's length in beats; review PB-15: 3 adds the track keys
         for (int i = 0; i < kKnobs; ++i)
         {
             const gte::Knob& x = eng_.k[(size_t)i];
@@ -554,8 +635,10 @@ private:
             putD(o, ne ? x.holdSec : 0.0);
             o.push_back(ne && x.pressPpqValid ? 1 : 0);
             putD(o, ne ? x.pressPpq : 0.0);
+            putD(o, ne && x.mode == gte::kQuant ? x.lenBeats : 0.0);
             for (int j = 0; j < ne; ++j) { putD(o, x.ev[(size_t)j].pos); o.push_back(x.ev[(size_t)j].v); }
         }
+        keys_.save(o);   // review PB-15: the targets' track names
         std::lock_guard<std::mutex> l(savedM_);
         saved_.swap(o);
     }
@@ -585,7 +668,7 @@ private:
     {
         int sent = 0, i = notifyCursor_ % kNumParams;
         for (int k = 0; k < kNumParams && sent < kMaxNotify; ++k, i = (i + 1) % kNumParams)
-            if (notify_[i].exchange(false, std::memory_order_acquire)) { if (!testMode_.load()) notifyHostParameterChanged(i); ++sent; }
+            if (notify_[i].load(std::memory_order_relaxed) && notify_[i].exchange(false, std::memory_order_acquire)) { if (!testMode_.load()) notifyHostParameterChanged(i); ++sent; }   // read first
         notifyCursor_ = i;
     }
     mutable std::mutex textM_;
@@ -613,10 +696,17 @@ private:
         const bool found = testMode_.load() ? testFound_ : twFound_.load();
         if (!testMode_.load())
         {
-            if (!outTried_) { outTried_ = true; out_.open("gestureTwister", "Twister Out"); }
+            if (!outTried_ && isOwner()) { outTried_ = true; out_.open("gestureTwister", "Twister Out"); }   // review GT-9
             outClient_ = found ? twClient_.load() : -1;
         }
-        if (found && (!wasFound_ || resyncAfterLoad_)) { resyncAfterLoad_ = false; resync(); }
+        if (found && (!wasFound_ || resyncAfterLoad_)) { resyncAfterLoad_ = false; resyncRetry_ = false; resync(); if (resyncRetry_) resyncAt_ = now + 1.0; }
+        else if (found && resyncRetry_ && now >= resyncAt_ && resyncTries_ < 10)   // review GT-15: up to 10 tries, 1 s apart
+        {
+            ++resyncTries_;
+            resyncRetry_ = false;
+            resync();
+            if (resyncRetry_) resyncAt_ = now + 1.0;
+        }
         if (found != wasFound_) { wasFound_ = found; statusDirty_ = true; }
         if (statusDirty_)
         {
@@ -710,6 +800,13 @@ private:
         // changes in the first 0.3 s after arming are noise and stay ignored (as the seqs and driftMod)
         const std::array<int, 3> key = {tr, in, pid};
         if (now - armedAt_ < 0.3) { learnIgnore_.push_back(key); return; }
+        for (int i = 0; i < kKnobs; ++i)   // review GT-11: a target of one of our playing loops moves by itself
+        {
+            const Target& t = slots_[(size_t)i].t;
+            if (eng_.k[(size_t)i].state != gte::kPlay || !t.on() || keys_.trackOf(t.track) != tr || t.inst != in) continue;
+            if (t.id == pid) return;
+            if (t.id & kAllLayers) for (int n = 1; n <= 8; ++n) if (layerId(t.id, n) == pid) return;   // All Layers writes these
+        }
         for (auto& k : learnIgnore_) if (k == key) return;
         char nm[64] = {0};
         if (in == PB_INST_PLUG) pb_->plug_param_name(tr, pid - PB_PLUG_ID_BASE, nm, sizeof nm);
@@ -717,9 +814,9 @@ private:
         std::string name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : "id " + std::to_string(pid));
         int ln = 0, lpos = 0;
         if (in != PB_INST_PLUG && std::sscanf(name.c_str(), "Layer %d %n", &ln, &lpos) == 1 && lpos > 0) name = layerName(pid, name.substr((size_t)lpos));   // "L2 Level" (user 2026-12-16)
-        if (tr >= 1 && tr <= 64 && trackType_[tr - 1].empty()) { trackType_[tr - 1] = ty; trackName_[tr - 1] = pn[0] ? pn : ty; }
+        if (tr >= 1 && tr <= 64) { trackType_[tr - 1] = ty; trackName_[tr - 1] = pn[0] ? pn : ty; }   // review PB-15: also a stale entry (tracks renumbered since POPULATE)
         const int knob = panel ? asKnob_ : learnKnob_;
-        assign(knob, {tr, in, pid}, trackLine(tr, in), name);
+        assign(knob, {keys_.keyOf(pb_, tr), in, pid}, trackLine(tr, in), name);   // review PB-15: a key for the track
         pb_->watch_end(); watching_ = false;
         if (panel) { echo(kAsLearn, 0); brTrack_ = tr; targetFromSlot(); prShowSlot_ = true; listsDirty_ = true; }
         else { colSent_[learnKnob_] = -1; learnKnob_ = -1; learnText(); }   // stays armed for the next knob
@@ -739,7 +836,7 @@ private:
     void openPanel(int knob)
     {
         asKnob_ = std::max(0, std::min(kKnobs - 1, knob));
-        if (slots_[(size_t)asKnob_].t.on()) brTrack_ = slots_[(size_t)asKnob_].t.track;
+        if (slots_[(size_t)asKnob_].t.on() && keys_.trackOf(slots_[(size_t)asKnob_].t.track)) brTrack_ = keys_.trackOf(slots_[(size_t)asKnob_].t.track);
         if (getBool(kAsLearn)) echo(kAsLearn, 0);
         echo(kAsOpen, 1);
         searchReset();   // user 2026-12-16: a panel opens with an empty search
@@ -758,10 +855,18 @@ private:
         echoNorm(kPrPage, 0.5f);
         targetTexts();
     }
+    // review PB-15: the track line with today's number ("3 percSeq"), or "? <track name>" when the track is gone
+    std::string line1Of(const Slot& s) const
+    {
+        if (!s.t.on()) return std::string();
+        if (keys_.gone(s.t.track)) return tkey::goneLine(keys_, s.t.track);
+        const size_t sp = s.line1.find(' ');
+        return std::to_string(keys_.trackOf(s.t.track)) + (sp == std::string::npos ? std::string() : s.line1.substr(sp));
+    }
     void targetTexts()
     {
         const Slot& s = slots_[(size_t)asKnob_];
-        setText(tgt1Text_, s.t.on() ? s.line1 : "", kTgt1);
+        setText(tgt1Text_, line1Of(s), kTgt1);
         setText(tgt2Text_, s.t.on() ? s.line2 : "no target", kTgt2);
     }
     // the panel Q-Links act only while the panel is open: a turn while it is closed is put back
@@ -775,7 +880,8 @@ private:
         if (changed(kClearLoop) && getBool(kClearLoop)) echo(kClearLoop, 0);
         if (changed(kAsPop) && getBool(kAsPop)) echo(kAsPop, 0);
         for (int i : {(int)kAsTgt, (int)kAsLayer})   // PAD / KG and LAYER (user 2026-12-16): Q-Links too, only while open
-            if (getNormalised(i) != lastSeen_[i]) echoNorm(i, lastSeen_[i]);
+            if (lastSeen_[i] < 0.0f) lastSeen_[i] = getNormalised(i);   // review GT-2: not seen yet (the first tick): keep the value
+            else if (getNormalised(i) != lastSeen_[i]) echoNorm(i, lastSeen_[i]);
     }
     void panelPass(double now, const gte::Transport& tr)
     {
@@ -828,7 +934,7 @@ private:
         if (r - 1 >= (int)prEntries_.size()) return;
         const PrEntry e = prEntries_[(size_t)r - 1];
         if (e.id < 0) return;   // a hint row
-        assign(asKnob_, {brTrack_, e.inst, e.id}, trackLine(brTrack_, e.inst), layerName(e.id, e.name));   // "L2 Level" (user 2026-12-16)
+        assign(asKnob_, {keys_.keyOf(pb_, brTrack_), e.inst, e.id}, trackLine(brTrack_, e.inst), layerName(e.id, e.name));   // "L2 Level" (user 2026-12-16)
         listsDirty_ = true;
     }
     std::string trackLine(int track, int inst) const
@@ -852,36 +958,95 @@ private:
         if (knob == asKnob_) targetTexts();
         if (t.on()) resync(knob);   // the ring shows the new target's value (decision 2026-12-11)
     }
-    void fetchPass()
+    // review GT-6: POPULATE's lookups (up to 2 x 3903 paramBridge calls for a driftLoop track) run on a worker thread;
+    // the control thread keeps playing loops and takes the result when it is ready (tests: on the control thread)
+    struct PopResult
     {
-        if (!populateReq_) return;
-        populateReq_ = false;
-        const int n = std::min(64, pb_->track_count());
-        for (int t = 1; t <= n; ++t)
+        int n = 0;
+        std::string type[64], name[64];
+        std::vector<std::string> names[64];
+        std::vector<uint8_t> autoF[64];
+        bool noNames[64] = {};
+    };
+    static void populateInto(const PbApi* pb, PopResult& r)
+    {
+        r.n = std::min(64, pb->track_count());
+        for (int t = 1; t <= r.n; ++t)
         {
             char ty[16] = {0}, pn[64] = {0};
-            if (pb_->track_info(t, ty, sizeof ty, pn, sizeof pn) != 0) { trackType_[t - 1] = "other"; trackName_[t - 1].clear(); continue; }
-            trackType_[t - 1] = ty;
-            trackName_[t - 1] = pn[0] ? pn : ty;
-            plugNames_[t - 1].clear();
-            plugAuto_[t - 1].clear();
-            plugNoNames_[t - 1] = false;
+            if (pb->track_info(t, ty, sizeof ty, pn, sizeof pn) != 0) { r.type[t - 1] = "other"; continue; }
+            r.type[t - 1] = ty;
+            r.name[t - 1] = pn[0] ? pn : ty;
             if (std::strcmp(ty, "plugin") == 0 && std::strcmp(pn, "(empty)") != 0)
             {
-                const int np = pb_->plug_param_count(t);
-                if (np < 0) plugNoNames_[t - 1] = true;
+                const int np = pb->plug_param_count(t);
+                if (np < 0) r.noNames[t - 1] = true;
                 for (int k = 0; k < np && k < 4096; ++k)
                 {
                     char nm[64] = {0};
-                    pb_->plug_param_name(t, k, nm, sizeof nm);
-                    plugNames_[t - 1].push_back(nm);
+                    pb->plug_param_name(t, k, nm, sizeof nm);
+                    r.names[t - 1].push_back(nm);
                     // only automatable parameters are targets (user 2026-12-11); API 3 or -1 (unknown): shown
-                    plugAuto_[t - 1].push_back(pb_->version >= 4 && pb_->plug_param_automatable(t, k) == 0 ? 0 : 1);
+                    r.autoF[t - 1].push_back(pb->version >= 4 && pb->plug_param_automatable(t, k) == 0 ? 0 : 1);
                 }
             }
         }
+    }
+    std::thread pop_;
+    std::mutex popM_;
+    std::condition_variable popCv_;
+    bool popWant_ = false, popBusy_ = false;      // under popM_ (popBusy_: also read by the control thread only)
+    std::unique_ptr<PopResult> popRes_;           // under popM_
+    std::atomic<bool> popReady_{false};
+    void popLoop()
+    {
+        for (;;)
+        {
+            {
+                std::unique_lock<std::mutex> l(popM_);
+                popCv_.wait(l, [this] { return popWant_ || quit_.load(); });
+                if (quit_.load()) return;
+                popWant_ = false;
+            }
+            std::unique_ptr<PopResult> r(new PopResult());
+            populateInto(pb_, *r);
+            { std::lock_guard<std::mutex> l(popM_); popRes_.swap(r); }
+            popReady_.store(true, std::memory_order_release);
+            wake();
+        }
+    }
+    void fetchPass()
+    {
+        if (populateReq_ && !popBusy_)
+        {
+            populateReq_ = false;
+            popBusy_ = true;
+            if (!pop_.joinable())   // the unit tests (no threads started)
+            {
+                std::unique_ptr<PopResult> r(new PopResult());
+                populateInto(pb_, *r);
+                { std::lock_guard<std::mutex> l(popM_); popRes_.swap(r); }
+                popReady_.store(true, std::memory_order_release);
+            }
+            else { { std::lock_guard<std::mutex> l(popM_); popWant_ = true; } popCv_.notify_one(); }
+        }
+        if (!popReady_.exchange(false, std::memory_order_acquire)) return;
+        std::unique_ptr<PopResult> r;
+        { std::lock_guard<std::mutex> l(popM_); r.swap(popRes_); }
+        popBusy_ = false;
+        if (!r) return;
+        const int n = r->n;
+        for (int t = 1; t <= n; ++t)
+        {
+            trackType_[t - 1] = r->type[t - 1];
+            trackName_[t - 1] = r->name[t - 1];
+            plugNames_[t - 1].swap(r->names[t - 1]);
+            plugAuto_[t - 1].swap(r->autoF[t - 1]);
+            plugNoNames_[t - 1] = r->noNames[t - 1];
+        }
         trackCount_ = n;
         populated_ = true;
+        ++popGen_;   // review GT-7: the lists are new
         echo(kAsPop, 0);
         if (brTrack_ > n) brTrack_ = 1;
         listsDirty_ = true;
@@ -891,6 +1056,17 @@ private:
     // pad / keygroup = LAYER 0 its own, 1-8 layer n's, 9 all layers (paramBridge API 6; user 2026-12-16); others: LEARN.
     // The search keeps the entries whose name contains the text (any case).
     bool noMatch_ = false;
+    struct EntriesKey
+    {
+        int track = -1, tgt = -1, layer = -1, gen = -1; bool layers = false; int knob = -1; std::string search;
+        bool operator==(const EntriesKey& o) const { return track == o.track && tgt == o.tgt && layer == o.layer && gen == o.gen && layers == o.layers && knob == o.knob && search == o.search; }
+    };
+    EntriesKey entriesKey_;
+    int popGen_ = 0;
+public:
+    int entriesBuilds_ = 0;   // review GT-7 (tests)
+    int cellPasses_ = 0;      // review GT-16 (tests)
+private:
     void buildEntries(std::vector<PrEntry>& e)
     {
         e.clear();
@@ -915,7 +1091,8 @@ private:
                     const int f = pb_->param_flags(id);
                     if (f < 0) continue;
                     const bool padList = (f & PB_PF_LISTED) && id >= 512 && id <= 553;
-                    if (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER))) continue;
+                    if (pbl::safeLists(pb_) ? (!pbl::ok(pb_, ty.c_str(), tgt, id) || (f & PB_PF_LAYER))   // API 9: the safe lists (2026-12-20)
+                        : (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER)))) continue;
                     char nm[96] = {0};
                     pb_->param_name(id, nm, sizeof nm, nullptr, nullptr);
                     e.push_back({tgt, id, nm[0] && !std::strchr(nm, '%') ? std::string(nm) : "id " + std::to_string(id)});
@@ -924,9 +1101,11 @@ private:
                 for (size_t f = 0; f < fams_.size(); ++f)
                 {
                     const int id = L >= 9 ? fams_[f][0] : fams_[f][std::min(8, L) - 1];
-                    if (id) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
+                    if (id && pbl::ok(pb_, ty.c_str(), tgt, id)) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
                 }
         }
+        else if (pb_ && (ty == "drum" || ty == "keygroup") && pbl::safeLists(pb_))   // Prog, API 9: paramBridge's program list (2026-12-20)
+            pbl::progList(pb_, ty.c_str(), [&](int id, const std::string& n) { e.push_back({PB_INST_PROG, id, n}); });
         else if (pb_ && (ty == "drum" || (ty == "keygroup" && layersOk())))   // Prog: the program parameters
             for (int i = 0; i < pb_->param_table_count(); ++i)
             {
@@ -940,7 +1119,7 @@ private:
         else
         {
             const Slot& s = slots_[(size_t)asKnob_];
-            if (s.t.on() && s.t.track == brTrack_) e.push_back({s.t.inst, s.t.id, s.line2});
+            if (s.t.on() && keys_.trackOf(s.t.track) == brTrack_) e.push_back({s.t.inst, s.t.id, s.line2});
             else e.push_back({-1, -1, "use LEARN"});
             return;
         }
@@ -973,7 +1152,7 @@ private:
     void targetFromSlot()
     {
         const Slot& s = slots_[(size_t)asKnob_];
-        if (s.t.on() && s.t.track == brTrack_)
+        if (s.t.on() && keys_.trackOf(s.t.track) == brTrack_)
         {
             if (s.t.inst >= 0 && s.t.inst < 128) { echo(kAsTgt, (float)s.t.inst); echo(kAsLayer, (float)layerStepOf(s.t.id)); }
             else if (s.t.inst == PB_INST_PROG) echo(kAsTgt, 128);
@@ -987,7 +1166,7 @@ private:
         listsDirty_ = true; prShowSlot_ = true;
         const Slot s = slots_[(size_t)asKnob_];
         const int L = getInt(kAsLayer);
-        if (!s.t.on() || L == 0 || s.t.track != brTrack_ || s.t.inst != getInt(kAsTgt) || layerOfId(s.t.id) == 0) return;
+        if (!s.t.on() || L == 0 || keys_.trackOf(s.t.track) != brTrack_ || s.t.inst != getInt(kAsTgt) || layerOfId(s.t.id) == 0) return;
         const int base = s.t.id & (kAllLayers - 1);
         const int nid = L == 9 ? (layerId(base, 1) ? (layerId(base, 1) | kAllLayers) : 0) : layerId(base, L);
         if (nid == 0 || nid == s.t.id) return;
@@ -1090,12 +1269,17 @@ private:
         float bx[kBar], by[kBar];
         trL_.bar(bx, by);
         for (int p = 0; p < kBar; ++p) { setDispN(kTrBar0 + 2 * p, bx[p]); setDispN(kTrBar0 + 2 * p + 1, by[p]); }
-        buildEntries(prEntries_);
+        {   // review GT-7: rebuilt only when the browsed track, PAD / KG, LAYER, the populate, the layer table or the search changed
+            std::string search;
+            { std::lock_guard<std::mutex> l(textM_); search = srText_; }
+            EntriesKey k{brTrack_, getInt(kAsTgt), getInt(kAsLayer), popGen_, layersReady_, asKnob_, search};
+            if (!(k == entriesKey_)) { entriesKey_ = k; buildEntries(prEntries_); ++entriesBuilds_; }
+        }
         setDisp(kSrNoMatch, noMatch_ ? 1.0f : 0.0f);
         const Slot& s = slots_[(size_t)asKnob_];
         int hi = s.t.on() ? -1 : 0;
         for (int k = 0; k < (int)prEntries_.size() && s.t.on(); ++k)
-            if (s.t.track == brTrack_ && prEntries_[(size_t)k].inst == s.t.inst && prEntries_[(size_t)k].id == s.t.id) { hi = k + 1; break; }
+            if (keys_.trackOf(s.t.track) == brTrack_ && prEntries_[(size_t)k].inst == s.t.inst && prEntries_[(size_t)k].id == s.t.id) { hi = k + 1; break; }
         prL_.rows = kPrRows;
         prL_.count = (int)prEntries_.size() + 1;
         if (prShowSlot_) { prShowSlot_ = false; prL_.scroll = hi > 0 ? hi : 0; }
@@ -1139,12 +1323,13 @@ private:
         {
             const int i = view * kCells + c;
             if (!knobDirty_[i]) continue;
+            ++cellPasses_;
             const gte::Knob& x = eng_.k[(size_t)i];
             const Slot& s = slots_[(size_t)i];
             const int col = x.state == gte::kRec ? 0 : (x.state == gte::kPlay ? 1 : 2 + view);
             setDisp(kCellCol0 + c, (float)col);
             setDisp(kCellTgt0 + c, s.t.on() ? 1.0f : 0.0f);
-            setText(cellLine1_[c], s.t.on() ? s.line1 : "", kCellLine1 + c);
+            setText(cellLine1_[c], line1Of(s), kCellLine1 + c);
             setText(cellLine2_[c], s.t.on() ? s.line2 : "", kCellLine2 + c);
             setText(cellTop_[c], topText(x), kCellTop + c);
         }
@@ -1160,12 +1345,16 @@ private:
     // ---- transport (audio thread -> control thread) ----
     std::atomic<bool> trPlaying_{false}, trPpqValid_{false};
     std::atomic<double> trBpm_{120.0}, trPpq_{0.0}, trT_{0.0};
+    std::atomic<uint32_t> trSeq_{0};   // review GT-17
+    rt::SampleClock sclock_;           // audio thread
+    uint64_t sampleCount_ = 0;
 
 public:
     // ---- test hooks ----
     struct TwOut { int cc, value; };
     std::vector<TwOut> testOut_;
     bool testFound_ = true;
+    int testSendFail_ = 0;   // review GT-13: 1 = sends fail, 2 = the flush fails
     void testInit(const PbApi* api) { testMode_.store(true); pb_ = api; pbTried_ = true; statusDirty_ = true; }
     void testInput(uint8_t a, uint8_t b, uint8_t c, double t) { inRing_.push(a, b, c, (int64_t)(t * 1e9)); }
     void testTransport(bool playing, double bpm, double ppq, double t) { trPlaying_ = playing; trPpqValid_ = true; trBpm_ = bpm; trPpq_ = ppq; trT_ = t; }

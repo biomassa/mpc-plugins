@@ -33,10 +33,13 @@
 #include "trace.h"
 #endif
 #include "seq_engine.h"
+#include "../../common/instance_slot.h"
+#include "../../common/track_keys.h"   // review PB-15: targets follow their track by name
 #include "../../common/alsa_out.h"
 #include "../../common/rt_util.h"
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 #include "../../common/param_bridge_api.h"
+#include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/seq_bus.h"
 #include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 #include "../../common/scale_files.h"   // the shared tuning folder /storage/Scales (3.2.0)
@@ -101,9 +104,7 @@ enum ParamIndex
     kGapX0 = kNotchX0 + kShown, kGlideX0 = kGapX0 + kShown * kGaps, kChanceX0 = kGlideX0 + kShown,
     kSelY = kChanceX0 + kShown, kSelPieceX0, kSelNotchX = kSelPieceX0 + kPieces,
     kVelX0, kVelY0 = kVelX0 + kShown, kSelVelX = kVelY0 + kShown, kSelVelY,
-    // 2.1: delay of the scheduled MIDI output
-    kMidiDelay,
-    // 2.3: chance lanes of the selected note as text (SEQ page), clear switches (SETUP page)
+    // 2.3: chance lanes of the selected note as text (SEQ page), clear switches (SETUP page) (review SS-16: MIDI Delay removed)
     kChanceText0, kClearNote = kChanceText0 + kLanes, kClearAll,
     // 2.3.1: the selected note's marks, drawn above its highlight
     kSelGapX0, kSelGlideX = kSelGapX0 + kGaps, kSelChanceX,
@@ -112,17 +113,16 @@ enum ParamIndex
     // 2.7: momentary < > buttons of the step controls on the NOTE page (Note, Move, Length)
     kNotePrev, kNoteNext, kMovePrev, kMoveNext, kLenPrev, kLenNext,
     // 2.8: RATE: rate mode of the edited sequence; LOCK: the selected note's locks, the sequence's lock CCs
-    kRMode, kRRatio, kRFine, kLock0, kLockCC0 = kLock0 + 4,
+    kRMode, kRRatio, kRFine, kLock0,
     // 2.8: LANE: which lane is shown (VEL, CC 1, CC 2) and the shown CC lane of the edited sequence
-    kLaneSel = kLockCC0 + 4, kLnCC, kLnSteps, kLnRate, kLnMode, kLnRatio, kLnFine, kLnDir, kLnRest,
+    kLaneSel = kLock0 + 4, kLnSteps,   // review SS-16: Lock CC 1-4, Lane CC removed
+    kLnRate, kLnMode, kLnRatio, kLnFine, kLnDir, kLnRest,
     // 2.8: LANE display: the lane's current step (a line) and a thin bar at each step of the view
     kLnPlayX, kLnBarX0, kLnBarY0 = kLnBarX0 + kMaxSteps,
     // 2.8: copy, paste and clear (BITS page, user 2026-12-15: COPY one touch; PASTE and CLEAR modes)
     kSeqCopy = kLnBarY0 + kMaxSteps, kSeqPaste, kSeqClear,
-    // 2.8: SEND buttons (one CC at value 64 for MIDI Learn): Lock CC 1-4, the shown lane
-    kSend0, kNumSends = 5,
     // 2026-11-22: "+N kept" (notes outside Steps), at the right end of the ruler
-    kKeptText = kSend0 + kNumSends,
+    kKeptText = kSeqClear + 1,   // review SS-16: the SEND buttons are removed
     // 2026-11-24: LANE drawing knobs (CC lane: step and value; VEL: note and VEL) and the lane cursor marker
     kLnStep, kLnValue, kLnCurX,
     // 2026-11-25: < > of the Lane Step control (LANE page, column 1)
@@ -137,11 +137,10 @@ enum ParamIndex
     // direct-params: ASSIGN page: which slot of the edited sequence, its mode and target, LEARN, the status text
     kAsSlot, kAsMode, kAsTrack, kAsTarget, kAsParam, kAsLearn, kAsText, kAsPopulate,
     // direct-params (user 2026-11-29): the Track and Param lists: row texts, row touches, page buttons
-    kTrRow0, kTrPick0 = kTrRow0 + 6, kTrUp = kTrPick0 + 6, kTrDn,
-    kPrRow0, kPrPick0 = kPrRow0 + 10, kPrUp = kPrPick0 + 10, kPrDn,
-    // 2026-11-28 (user): finger-scrolled lists (the pick and UP / DOWN parameters above stay, inert): the touch
-    // pads, the rows beyond 6 / 10, the position bar pieces (x, y of each)
-    kLtTX, kLtTY, kLpTX, kLpTY,
+    kTrRow0, kPrRow0 = kTrRow0 + 6,
+    // 2026-11-28 (user): finger-scrolled lists (review SS-16: the old pick and UP / DOWN parameters are removed): the
+    // touch pads, the rows beyond 6 / 10, the position bar pieces (x, y of each)
+    kLtTX = kPrRow0 + 10, kLtTY, kLpTX, kLpTY,
     kTrRowX0, kPrRowX0 = kTrRowX0 + (kTrRowsN - 6), kTrBar0 = kPrRowX0 + (kPrRowsN - 10),
     kPrBar0 = kTrBar0 + 2 * kBarPieces,
     // 2026-11-28 round 3 (user): the picked rows (amber), the Q-Link scroll knobs, the assign panel, REV / CC
@@ -233,9 +232,10 @@ struct Touch
     double t0 = 0;
 };
 
-std::atomic<int> g_instances{0};
+std::atomic<uint64_t> g_instances{0};   // review PS-14 / MPE-7: the numbers in use (common/instance_slot.h)
 // 2.8: the copied sequence, shared by all scalaSeq instances (lost when the MPC app restarts)
 Sequence g_clip;
+const Sequence kEmptySeq{};   // review PS-3 / SS-3: CLEAR copies from here (not from a temporary on the audio thread's stack)
 // 2026-11-26 (user): the copied note (SEQ header COPY) and its Nudge (start minus its Snap line), shared by
 // all scalaSeq instances
 // selection phase: the copied notes (the selection, or the selected note); off = the earliest note's start minus its
@@ -356,7 +356,6 @@ public:
         for (int j = 0; j < kShown; ++j) disp(num("vely", j), num("Vel Y ", j), 0);
         disp("selvelx", "Sel Vel X", 0); disp("selvely", "Sel Vel Y", 0);
         // 2.1: MIDI goes out scheduled at the exact time of its sample, plus this delay
-        addParam(mpc::intParam   ("mididelay", "MIDI Delay*", 0, 30, 12, "ms"));   // not used in 2.1.1 (hidden)
         for (int l = 0; l < kLanes; ++l) disp(num("chancetext", l), num("Chance ", l), 0);
         addParam(mpc::boolParam  ("clearnote", "Clear Ops",  false));   // clears the chance lanes of the selected note
         addParam(mpc::boolParam  ("clearall",  "Clear All Ops", false));   // 1st touch arms, 2nd touch within 3 s clears all
@@ -379,9 +378,7 @@ public:
             addParam(mpc::choiceParam("rratio",    "Ratio",      ratios, kDefRatio));
             addParam(mpc::intParam   ("rfine",     "Fine",       -10, 10, 0));
             for (int k = 0; k < 4; ++k) addParam(mpc::intParam(nm("lock", k).c_str(), nm("Lock ", k).c_str(), -1, kValMax, -1));
-            for (int k = 0; k < 4; ++k) addParam(mpc::intParam(nm("lockcc", k).c_str(), nm("Lock CC ", k).c_str(), 0, numCCChoices() - 1, 0));
             addParam(mpc::choiceParam("lanesel",   "Lane",       {"VEL", "L1", "L2", "L3", "L4"}, 0));
-            addParam(mpc::intParam   ("lncc",      "Lane CC",    0, numCCChoices() - 1, 0));   // the LANE page shows "CC Num"
             addParam(mpc::intParam   ("lnsteps",   "Lane Steps", 1, kMaxSteps, 16));
             addParam(mpc::choiceParam("lnrate",    "Lane Rate",  mrates, kDefLaneRate));
             addParam(mpc::choiceParam("lnmode",    "Lane Mode",  {"Musical", "Ratio"}, 0));
@@ -395,8 +392,6 @@ public:
             addParam(mpc::boolParam  ("seqcopy",   "Copy",       false));
             addParam(mpc::boolParam  ("seqpaste",  "Paste",      false));
             addParam(mpc::boolParam  ("seqclear",  "Clear Bit",  false));
-            for (int k = 0; k < 4; ++k) addParam(mpc::boolParam(nm("sendlock", k).c_str(), nm("Send Lock ", k).c_str(), false));
-            addParam(mpc::boolParam  ("sendlane",  "Send Lane",  false));
             addParam(mpc::floatParam ("kepttext",  "Kept Text",  0, 1, 0, "", 4));
             // 2026-11-24: LANE drawing knobs and the cursor marker
             addParam(mpc::intParam   ("lnstep",    "Lane Step",  1, kMaxSteps, 1));
@@ -428,13 +423,7 @@ public:
         disp("astext", "Assign", 0);
         addParam(mpc::boolParam  ("aspopulate", "Populate", false));   // user 2026-11-29: fetch the names on a press
         for (int r = 0; r < 6; ++r) disp(num("trrow", r), num("Track Row ", r), 0);
-        for (int r = 0; r < 6; ++r) addParam(mpc::boolParam(num("trpick", r).c_str(), num("Track Pick ", r).c_str(), false));
-        addParam(mpc::boolParam  ("trup",     "Track Up",   false));
-        addParam(mpc::boolParam  ("trdn",     "Track Down", false));
         for (int r = 0; r < 10; ++r) disp(num("prrow", r), num("Param Row ", r), 0);
-        for (int r = 0; r < 10; ++r) addParam(mpc::boolParam(num("prpick", r).c_str(), num("Param Pick ", r).c_str(), false));
-        addParam(mpc::boolParam  ("prup",     "Param Up",   false));
-        addParam(mpc::boolParam  ("prdn",     "Param Down", false));
         // 2026-11-28 (user): finger-scrolled lists
         for (const char* t : {"trk", "prm"})
         {
@@ -563,13 +552,13 @@ public:
         loadScale(0, nullptr);   // the built-in 12-EDO, before the first block (a project's state may replace it)
         appliedScale_ = -1;
         tuning_.sc = &scaleSlots_[scalePub_.load()];
-        scaleInUse_ = scalePub_.load();
+        scaleInUse_.store(scalePub_.load());
         applyRoot();
         rebuildAll();
         refreshView();
         *saved_ = *model_;   // 2026-11-25: here, not as a full copy on the first audio block
         savedAll_ = false; savedDirty_ = true;
-        const int n = g_instances.fetch_add(1);
+        const int n = slot_.take(g_instances);
         if (n == 0) std::snprintf(clientName_, sizeof clientName_, "scalaSeq");
         else        std::snprintf(clientName_, sizeof clientName_, "scalaSeq %d", n + 1);
         midiThread_ = std::thread([this] { midiLoop(); });
@@ -591,10 +580,13 @@ public:
     // Audio thread, after resume or a state load.
     void reset() override
     {
+        dlN_ = 0; dlHead_ = 0; engHigh_ = false;   // review PAR-5: no queued engine output
         bool loaded20 = false;   // a project state saved by 2.0 (its display values match this layout)
-        if (stagingReady_.exchange(false))
+        int ready = 2;
+        if (stState_.compare_exchange_strong(ready, 3))   // review SS-12: take a finished load (a pointer swap, no copy)
         {
-            *model_ = *staging_;
+            std::swap(model_, staging_);
+            stState_.store(0);
             for (int d = 0; d < kMaxMask; ++d) tuning_.mask[d] = model_->mask[d];
             edSeq_ = engSeq_ = std::max(0, std::min(kSeqs - 1, stagingView_[0]));
             sel_ = stagingView_[1]; viewStart_ = stagingView_[2]; viewLow_ = stagingView_[3];
@@ -624,7 +616,6 @@ public:
         echo(kSeqCopy, 0);   // PASTE and CLEAR modes come back as saved (user 2026-12-15)
         echo(kBitPick, 0);
         for (int i = kSelDel; i <= kSelDup; ++i) echo(i, 0);   // selection phase: momentary
-        for (int i = kSend0; i < kSend0 + kNumSends; ++i) echo(i, 0);
         padNote_ = getInt(kPadNote);
         if (!padNoteOk(padNote_)) { padNote_ = kPadHighMin; echo(kPadNote, (float)padNote_); }
         seqEvN_ = 0;
@@ -687,7 +678,7 @@ public:
         curSample_ = sampleCount_;
         // scale loaded by the worker
         const int sp = scalePub_.load();
-        if (sp != scaleInUse_) { scaleInUse_ = sp; tuning_.sc = &scaleSlots_[sp]; rebuildAll(); echoKnobs(); viewDirty_ = true; }
+        if (sp != scaleInUse_.load(std::memory_order_relaxed)) { scaleInUse_.store(sp, std::memory_order_release); tuning_.sc = &scaleSlots_[sp]; rebuildAll(); echoKnobs(); viewDirty_ = true; }
         pollEdits();
         if (previewCh_ >= 0 && msNow() >= previewOffMs_) { stopNote(previewCh_); previewCh_ = -1; sent = true; }
         if (previewSent_) { previewSent_ = false; sent = true; }
@@ -717,6 +708,7 @@ public:
         const double sr = ctx.sampleRate > 0 ? ctx.sampleRate : 44100.0;
         const double bpm = (tr.tempoValid && tr.bpm > 1) ? tr.bpm : 120.0;
         const double qps = bpm / 60.0 / sr;   // quarter notes per sample
+        leadN_ = std::max(0, std::min(kDl - 1, (int)std::lround(kLeadMs / 1000.0 * sr)));   // review PAR-5
         // The MPC reports the song position rounded to small ticks (about +-0.0007 quarter from block
         // to block). Following it directly makes the phase step back a little at block starts, and
         // at a step boundary the engine then counts the same boundary twice. So the plugin runs its
@@ -731,7 +723,7 @@ public:
             lnAnchor_ = 0;
             for (int l = 0; l < kParamLanes; ++l) { lnN_[l] = kNoStep; lnIdx_[l] = -1; laneSent_[l] = -1; }
         }
-        if (!playing && wasPlaying_) { noteOffActive(); restLanes(); sent = true; }
+        if (!playing && wasPlaying_) { dlN_ = 0; noteOffActive(); restLanes(); sent = true; }   // review PAR-5: queued output dropped
         wasPlaying_ = playing;
         engine_.dir = choiceAt(kDirection);
         engine_.ptnBars = choiceAt(kPtnMode) == 1;
@@ -779,7 +771,9 @@ public:
                     const double sQ = ps.mode == 1 ? stepQ / ratioOf(ps.ratio, ps.fine) : stepQ;
                     invLoop = 1.0 / (sQ * std::max(1, T.steps));
                 }
-                double ph = (base + i * qps - anchorQ_) * invLoop;
+                // review PAR-5 (user 2026-12-19, as percSeq): the engine runs kLeadMs ahead; a note's locks and PARAM / P MAX
+                // values go out at once (so they lead), the note itself from the delay line at its own sample
+                double ph = (base + (i + leadN_) * qps - anchorQ_) * invLoop;
                 ph -= std::floor(ph);
                 if (ph >= 1) ph = 0;
                 // user 2026-12-15: the Bit knob / a bit button: the new bit starts at the next bar line at its Range
@@ -798,12 +792,26 @@ public:
                 }
                 EngineOut o = engine_.tick(ph, true, T, sr);
                 curSample_ = sampleCount_ + (uint64_t)i;
-                if (tickLanes(base + i * qps)) sent = true;   // 2.8: before the note, so a lock comes after a lane value
-                if (toMidi(o)) sent = true;
-#ifdef SCALASEQ_TEST
-                if (o.step != playStep_) testSteps_.push_back({(int64_t)curSample_, o.step, engSeq_});
-#endif
-                playStep_ = o.step;
+                if (tickLanes(base + i * qps)) sent = true;   // 2.8: lanes on time (a lock now leads, as in percSeq)
+                if (o.restarted)
+                {
+                    // the step of a restart is "now": what waits in the delay line belongs to the old timeline (its times
+                    // are after now) and is dropped; this output goes out at once, its locks without a lead (percSeq too)
+                    dlN_ = 0;
+                    engHigh_ = outHigh_;
+                    if (sendEarly(o)) sent = true;
+                    if (applyOut(o)) sent = true;
+                }
+                else
+                {
+                    if (sendEarly(o)) sent = true;
+                    if (dlN_ < kDl) { Delayed& d = dl_[(dlHead_ + dlN_) % kDl]; d.due = curSample_ + (uint64_t)leadN_; d.o = o; ++dlN_; }
+                }
+                while (dlN_ > 0 && dl_[dlHead_].due <= curSample_)
+                {
+                    if (applyOut(dl_[dlHead_].o)) sent = true;
+                    dlHead_ = (dlHead_ + 1) % kDl; --dlN_;
+                }
                 playPos_ = ph * std::max(1, T.steps);
             }
             expectPpq_ = base + ctx.numFrames * qps;
@@ -833,12 +841,13 @@ public:
             const int k = ed().keptOutside();
             if (tKept_.exchange(k) != k) textNotify(kKeptText);
         }
-        if (notifyPending_) sent = true;
+        // review SS-5: only MIDI or a paramBridge send wakes the MIDI thread (screen changes go out from the worker)
+        if (sendPending_) { sendPending_ = false; sent = true; }
         // copy for project saving: the edited sequence only (2026-11-25: the full copy after a load is made in
         // loadExtraState on the UI thread; savedAll_ is left for the tests)
         if ((savedDirty_ || savedAll_ || savedSeqs_) && savedMutex_.try_lock())
         {
-            if (!stagingReady_.load())   // 2026-11-25: not while a load waits for reset() (saved_ has the loaded data)
+            if (stState_.load() == 0)   // 2026-11-25: not while a load is written or waits for reset() (saved_ has the loaded data)
             {
                 if (savedAll_) *saved_ = *model_;
                 else saved_->seqs[edSeq_] = model_->seqs[edSeq_];
@@ -975,7 +984,9 @@ public:
                 if (tSelN_.load() > 0) { std::snprintf(b, sizeof b, "SEL %d", tSelN_.load()); out = b; }
                 else out = "";
                 return true;
-            case kKeptText: if (tKept_.load() > 0) { std::snprintf(b, sizeof b, "+%d kept", tKept_.load()); out = b; } else out = ""; return true;
+            case kKeptText:   // "+N kept" wins over "more" (review PAR-6: as percSeq)
+                if (tKept_.load() > 0) { std::snprintf(b, sizeof b, "+%d kept", tKept_.load()); out = b; } else out = tMore_.load() ? "more" : "";
+                return true;
             case kViewText: std::snprintf(b, sizeof b, "%d-%d", tView0_.load() + 1, tView0_.load() + tZoom_.load()); out = b; return true;
             case kPeriod: case kNudge: std::snprintf(b, sizeof b, v == 0 ? "0" : "%+d", v); out = b; return true;
             // 2.8
@@ -983,12 +994,6 @@ public:
             case kLock4: case kLock4 + 1: case kLock4 + 2: case kLock4 + 3:
                 if (v < 0) out = "off"; else { std::snprintf(b, sizeof b, "%d", v); out = b; }
                 return true;
-            case kLockCC0: case kLockCC0 + 1: case kLockCC0 + 2: case kLockCC0 + 3: case kLnCC:
-            {
-                const int c = ccOfIndex(v);
-                if (c == 0) out = "off"; else { std::snprintf(b, sizeof b, "%d", c); out = b; }
-                return true;
-            }
             case kRFine: case kLnFine:   // the sum of Ratio and Fine
                 std::snprintf(b, sizeof b, "%.2f", ratioOf(choiceAt(index == kRFine ? kRRatio : kLnRatio), v));
                 out = b;
@@ -1084,10 +1089,20 @@ public:
             const uint8_t* b = reinterpret_cast<const uint8_t*>(m.t);
             out.insert(out.end(), b, b + sizeof m.t);
         }
+        out.insert(out.end(), {'T', 'K', 'Y', '1'});   // review PB-15: the targets' track names
+        keys_.save(out);
     }
 
     void loadExtraState(const uint8_t* data, size_t size) override
     {
+        // review SS-12: staging_ belongs to this thread while the state is 1; a load waits while the audio thread swaps
+        // (3), and a damaged chunk (an early return) leaves no load to take
+        for (int e = stState_.load(); ; e = stState_.load())
+        {
+            if (e == 3) { std::this_thread::yield(); continue; }
+            if (stState_.compare_exchange_weak(e, 1)) break;
+        }
+        struct Guard { std::atomic<int>& st; bool done = false; ~Guard() { if (!done) st.store(0); } } guard{stState_};
         size_t pos = 0;
         auto get32 = [&](uint32_t& x) { if (pos + 4 > size) return false; x = 0; for (int i = 0; i < 4; ++i) x |= (uint32_t)data[pos + i] << (8 * i); pos += 4; return true; };
         auto getStr = [&](std::string& s) { uint32_t n; if (!get32(n) || pos + n > size) return false; s.assign((const char*)data + pos, n); pos += n; return true; };
@@ -1134,7 +1149,7 @@ public:
                         std::memcpy(&t, data + pos, sizeof(Target));
                         pos += sizeof(Target);
                         if (t.mode != 1) t = Target();
-                        else t.inst = (int16_t)std::max(0, std::min(257, (int)t.inst));
+                        else { t.inst = (int16_t)std::max(0, std::min(257, (int)t.inst)); if (t.track < 0) t.track = 0; }   // review PAR-9: as percSeq
                         return true;
                     };
                     for (Target& t : q.lockTgt) if (!getT(t)) return;
@@ -1179,8 +1194,9 @@ public:
             const size_t nsz = v6 ? sizeof(Note) : (v5 ? sizeof(NoteV5) : sizeof(NoteV4));
             if (cnt > (uint32_t)kMaxNotes || pos + nsz * cnt > size) return;
             q.steps = std::max(1, std::min(kMaxSteps, (int)st));
-            q.rStart = (int)rs; q.rEnd = (int)re;
-            std::memcpy(&q.swing, &sw, 4);
+            // review PS-18 / PAR-9: the play range inside the sequence and the swing in 50..75 %, as percSeq (a damaged chunk)
+            q.rStart = std::max(0, std::min(q.steps - 1, (int)(int32_t)rs)); q.rEnd = std::max(q.rStart, std::min(q.steps - 1, (int)(int32_t)re));
+            { float f; std::memcpy(&f, &sw, 4); q.swing = std::isfinite(f) ? std::max(50.0f, std::min(75.0f, f)) : 50.0f; }
             q.count = (int)cnt; q.kept = 0;
             if (v6) std::memcpy(q.notes, data + pos, sizeof(Note) * cnt);
             else
@@ -1238,7 +1254,9 @@ public:
                 if (!ok || pos + sizeof rows.t > size) break;
                 std::memcpy(rows.t, data + pos, sizeof rows.t);
                 pos += sizeof rows.t;
-                for (Target& t : rows.t) if (t.mode > 1) t = Target();
+                for (Target& t : rows.t)   // review PAR-9: as the other targets (mode, layer, track)
+                    if (t.mode != 1) t = Target();
+                    else { t.inst = (int16_t)std::max(0, std::min(257, (int)t.inst)); if (t.track < 0) t.track = 0; }
                 m.seqs[s].mx = rows;
             }
         }
@@ -1248,12 +1266,16 @@ public:
             appliedScale_ = scales::entryOfStep(getInt(kScale), (int)scales_.size());   // keep the embedded scale, not what the knob points to now
         }
 
+        {   // review PB-15: the track key table ("TKY1"; missing: keys are track numbers)
+            size_t kp = pos + 4;
+            if (!(pos + 4 <= size && std::memcmp(data + pos, "TKY1", 4) == 0 && keys_.load(data, size, kp))) keys_.clear();
+        }
         for (int k = 0; k < 4; ++k) stagingView_[k] = view[k];
         embedPending_.store(true);
         // 2026-11-25 (performance): the copy for project saving is made here (UI thread), not by a full-model
         // copy on the audio thread after the load
-        // stagingReady_ is set under the lock: the audio thread copies into saved_ only while no load waits
-        { std::lock_guard<std::mutex> l(savedMutex_); *saved_ = *staging_; stagingReady_.store(true); }
+        // the state goes to ready under the lock: the audio thread copies into saved_ only while no load waits
+        { std::lock_guard<std::mutex> l(savedMutex_); *saved_ = *staging_; stState_.store(2); guard.done = true; }
         wake_.post();
     }
 
@@ -1264,7 +1286,7 @@ private:
         info.name = "scalaSeq";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'y', 'Z', 'q');
-        info.version = 3100;
+        info.version = 3400;   // plugin.json (review PS-15 / GS-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -1325,6 +1347,7 @@ private:
         if (q == edSeq_) return;
         clearSelIn(ed());   // selection phase: the selection and the UNDO history belong to the edited sequence
         dropUndo();
+        if (savedDirty_) savedSeqs_ |= 1u << edSeq_;   // review PS-9 / SS-9: the old bit's last edit still goes to the saved copy
         edSeq_ = q;
         sel_ = -1;
         if (edSeq_ != engSeq_) { pendSwap_ = true; buildTables(ed(), tuning_, tables_[1 - tIdx_]); }
@@ -1362,11 +1385,13 @@ private:
         engSeq_ = edSeq_;
         pendSwap_ = false;
         engine_.restart();
+        mxUsedOf(model_->seqs[engSeq_]);   // review SS-2: the new bit's MATRIX mask (the switch can be inside a block)
     }
 
     // knob changes (compared with what we wrote ourselves) and the touch surfaces
     void pollEdits()
     {
+        if (edSeq_ != asSeenSeq_) assignStatus();   // review SS-1: the names follow the edited bit (cheap now: a hand-over)
         if (gMode_ == 0 && firstSel() != sel_) syncRef();   // 12d: the reference is always the first selected note
         for (int i = kFirstEdit; i <= kLastEdit; ++i)
         {
@@ -1391,14 +1416,6 @@ private:
             if (v == lastSeen_[i]) continue;
             lastSeen_[i] = v;
             onEdit(i, plainOf(i, v));
-        }
-        for (int i = kTrPick0; i <= kPrDn; ++i)   // direct-params: the ASSIGN lists
-        {
-            if (i >= kPrRow0 && i < kPrRow0 + 10) continue;
-            const float v = getNormalised(i);
-            if (v == lastSeen_[i]) continue;
-            lastSeen_[i] = v;
-            onListEdit(i, v >= 0.5f ? 1 : 0);
         }
         takeLearn();
         for (int i = kLock4; i < kLock4 + 4; ++i)   // direct-params: locks 5-8
@@ -1468,16 +1485,6 @@ private:
             else if (t - bitFlashMs_ >= 1000.0) { echo(kBitFlash, 0); bitFlashMs_ = -1; }
         }
         else bitFlashMs_ = -1;
-        // 2.8: SEND: on a touch the CC goes out at 64 on First Ch; the button stays lit for 150 ms
-        for (int i = kSend0; i < kSend0 + kNumSends; ++i)
-        {
-            const float v = getNormalised(i);
-            if (v == lastSeen_[i]) continue;
-            lastSeen_[i] = v;
-            if (v >= 0.5f) sendLearn(i - kSend0);                       // tap: start (lit)
-            else if (burstSend_ == i - kSend0) stopBurst(false);         // tap again: stop
-        }
-        tickBurst();
         // 2026-11-26 (user): COPY takes the selected note (lit for 150 ms); PASTE arms (stays lit) when a note
         // was copied; a second press disarms it; the next roll touch pastes (onPress)
         {
@@ -1567,16 +1574,20 @@ private:
     }
     void closeList(int i) { if (isListParam(i) && getInt(kListOpen) != 0) echo(kListOpen, 0); }
 
+    // review PAR-1: only the texts whose values changed are reported (as percSeq; it reported 8 texts on every redraw)
+    int tScale_ = -1;
     void updateTexts()
     {
         Sequence& s = ed();
         Note* n = selNote();
-        if ((tSel_.exchange(n ? sel_ + 1 : 0) == 0) != (n == nullptr))   // 12d: the "-" texts come and go
+        auto put = [&](std::atomic<int>& a, int v) { return a.exchange(v) != v ? 1 : 0; };
+        const int was = tSel_.load();
+        const bool selCh = put(tSel_, n ? sel_ + 1 : 0) | put(dispCount_, s.count);
+        if (selCh) textNotify(kNoteSel);
+        if ((was == 0) != (n == nullptr))   // 12d: the "-" texts come and go
             for (int j = 0; j < kNumAll; ++j) if (isNoteControl(j)) textNotify(j);
         for (int l = 0; l < kLanes; ++l)
         {
-            tChOp_[l].store(n ? n->ch[l].op : 0);
-            tChProb_[l].store(n ? (int)std::lround(n->ch[l].prob * 100) : 0);
             // the amount the engine uses (0 = the op's default; clamped to the sequence), as opValue
             int eff = 0;
             if (n)
@@ -1586,14 +1597,13 @@ private:
                 if (u == U_GATE || (u == U_DEG && c.amt == 0)) eff = c.amt;   // gate: an index; degrees 0 = "period"
                 else if (u != U_NONE) eff = (int)std::lround(opValue(c, s, tuning_, sel_));
             }
-            tChAmt_[l].store(eff);
+            const bool ch = put(tChOp_[l], n ? n->ch[l].op : 0) | put(tChProb_[l], n ? (int)std::lround(n->ch[l].prob * 100) : 0)
+                          | put(tChAmt_[l], eff);
+            if (ch || selCh) textNotify(kChanceText0 + l);
         }
-        tDeg_.store(n ? n->pitch - kCenter : 0);
-        tView0_.store(viewStart_);
-        tZoom_.store((int)zoom());
-        dispCount_.store(s.count);
-        for (int j : {kNoteSel, kDeg, kDegText, kViewText}) textNotify(j);
-        for (int l = 0; l < kLanes; ++l) textNotify(kChanceText0 + l);
+        const int sc = scaleInUse_.load(std::memory_order_relaxed);   // the degree text names the scale's degree
+        if (put(tDeg_, n ? n->pitch - kCenter : 0) || selCh || sc != tScale_) { tScale_ = sc; textNotify(kDeg); textNotify(kDegText); }
+        if (put(tView0_, viewStart_) | put(tZoom_, (int)zoom())) textNotify(kViewText);
     }
 
     // Write a parameter value now (audio thread: an atomic store). The worker later tells the
@@ -1728,7 +1738,7 @@ private:
         const int ls = choiceAt(kLaneSel);
         if (ls <= 0) return;
         const ParamLane& L = ed().lane[ls - 1];
-        echo(kLnCC, 0); echo(kLnSteps, (float)L.steps); echo(kLnRate, (float)L.rate);
+        echo(kLnSteps, (float)L.steps); echo(kLnRate, (float)L.rate);
         echo(kLnMode, (float)L.mode); echo(kLnRatio, (float)L.ratio); echo(kLnFine, (float)L.fine);
         echo(kLnDir, (float)L.dir); echo(kLnRest, (float)L.rest);
         textNotify(kLnFine);
@@ -1752,22 +1762,17 @@ private:
     void bitButton(int k)
     {
         if (getBool(kSeqPaste)) { pasteTo_ = k; doPaste(); }
-        else if (getBool(kSeqClear)) { putSeq(k, Sequence()); flash(k, false); }
+        else if (getBool(kSeqClear)) { putSeq(k, kEmptySeq); flash(k, false); }   // review PS-3 / SS-3: no stack copy
         else setEdSeq(k);
     }
-    // direct-params: the SEND buttons of 2.8 (MIDI Learn helpers) do nothing; the parameters stay for old projects
-    void sendLearn(int k) { echo(kSend0 + k, 0); }
-    void tickBurst() {}
-    void stopBurst(bool) {}
     void doPaste()
     {
         if (!g_clipMutex.try_lock()) return;   // another instance is copying: try again in the next block
         const int k = pasteTo_;
         pasteTo_ = -1;
         if (!g_clipHas || k < 0 || k >= kSeqs) { g_clipMutex.unlock(); return; }
-        Sequence c = g_clip;
+        putSeq(k, g_clip);   // review PS-3 / SS-3: straight into the model (a Sequence copy on the stack was 20-82 kB)
         g_clipMutex.unlock();
-        putSeq(k, c);
         flash(k, true);
     }
     // the tapped tile flashes (user 2026-12-16): lime after a paste, red after a clear, for 1 s
@@ -1875,7 +1880,7 @@ private:
         Target& t = slotTarget(ed(), choiceAt(kAsSlot));
         const int L = getInt(kAsLayer);
         if (!t.on() || L == 0 || layerOfId(t.id) == 0) return;
-        if (t.mode == 1 && (t.track != getInt(kAsTrack) || t.inst != instOfKnob(getInt(kAsTarget)))) return;
+        if (t.mode == 1 && (keys_.trackOf(t.track) != getInt(kAsTrack) || t.inst != instOfKnob(getInt(kAsTarget)))) return;
         const int base = t.id & (kAllLayers - 1);
         const int nid = L == 9 ? (layerId(base, 1) ? (layerId(base, 1) | kAllLayers) : 0) : layerId(base, L);
         if (nid == 0 || nid == t.id) return;
@@ -1884,13 +1889,14 @@ private:
         assignStatus();
     }
     // user 2026-11-28: a target as text, "2 Warpline: Status" (under asMutex_; slotMirror_ holds the shown targets)
-    std::string targetName(const Target& t) const
+    std::string targetName(const Target& t, bool actual = false) const   // review PB-15: t.track is a key unless actual
     {
         if (!t.on()) return "-";
+        const int tn = actual ? t.track : keys_.trackOf(t.track);
         std::string pn;
         if (t.inst == 256)
         {
-            const int ti = t.track - 1, k = t.id - 4096;
+            const int ti = tn - 1, k = t.id - 4096;
             if (ti >= 0 && ti < (int)plugNamesAll_.size() && k >= 0 && k < (int)plugNamesAll_[ti].size() && !plugNamesAll_[ti][k].empty()) pn = plugNamesAll_[ti][k];
             else pn = std::to_string(k);
         }
@@ -1898,26 +1904,102 @@ private:
         {
             const int pid = t.id & (kAllLayers - 1);
             pn = "id " + std::to_string(pid);
-            char nb[96] = {0};
-            if (pb_ && pb_->version >= 3 && pb_->param_name(pid, nb, sizeof nb, nullptr, nullptr) == 0) pn = nb;   // 2026-11-29: full registry
-            else if (pb_)
-                for (int i = 0; i < pb_->param_table_count(); ++i)
-                {
-                    int id = 0; const char* nm = nullptr;
-                    pb_->param_table_entry(i, &id, &nm, nullptr, nullptr);
-                    if (id == pid) { if (nm && !std::strchr(nm, '%')) pn = nm; break; }
-                }
+            // review SS-1: the name comes from the cache the worker fills (paramBridge may block up to about 1 s; this runs
+            // under asMutex_, which the audio thread also takes); a missing name is asked for and shown when it arrives
+            if (pid >= 0 && pid < kPnMax)
+            {
+                if (pnState_[pid].load(std::memory_order_acquire) == 2) { if (!pnName_[pid].empty()) pn = pnName_[pid]; }
+                else if (pb_) { uint8_t z = 0; if (pnState_[pid].compare_exchange_strong(z, 1)) pnAny_.store(true, std::memory_order_release); }
+            }
             int ln = 0, pos = 0;
             if ((t.id & kAllLayers) && std::sscanf(pn.c_str(), "Layer %d %n", &ln, &pos) == 1 && pos > 0) pn = "All Layers " + pn.substr(pos);   // user 2026-11-29
         }
-        const int ti = std::max(1, std::min(64, (int)t.track)) - 1;
-        std::string where = std::to_string(t.track) + (trackText_[ti].empty() ? std::string() : " " + trackText_[ti]);
+        if (!actual && keys_.gone(t.track)) return tkey::goneLine(keys_, t.track) + ": " + pn;   // review PB-15
+        const int ti = std::max(1, std::min(64, tn)) - 1;
+        std::string where = std::to_string(tn) + (trackText_[ti].empty() ? std::string() : " " + trackText_[ti]);
         if (t.inst == 257) where += " Prog";
         else if (t.inst < 128 && trackType_[ti] == "keygroup") where += " KG " + std::to_string(t.inst + 1);   // user 2026-11-29
         else if (t.inst < 128) { char b[8]; std::snprintf(b, sizeof b, " %c%02d", 'A' + t.inst / 16, t.inst % 16 + 1); where += b; }
         return where + ": " + pn;
     }
     Target slotMirror_[14];   // the selected row's / edited sequence's slot targets, for the name texts (under asMutex_)
+    // review SS-1: paramBridge names by id (worker fills them outside the lock, then stores them under asMutex_)
+    static constexpr int kPnMax = 4096;
+    std::string pnName_[kPnMax];                         // under asMutex_
+    mutable std::atomic<uint8_t> pnState_[kPnMax] = {};  // 0 unknown, 1 asked for, 2 known (pnName_ set)
+    mutable std::atomic<bool> pnAny_{false};
+    void nameWork()   // worker: the asked-for names
+    {
+        if (!pb_ || !pnAny_.exchange(false, std::memory_order_acq_rel)) return;
+        bool any = false;
+        for (int pid = 0; pid < kPnMax; ++pid)
+        {
+            if (pnState_[pid].load(std::memory_order_acquire) != 1) continue;
+            std::string pn;
+            char nb[96] = {0};
+            if (pb_->version >= 3 && pb_->param_name(pid, nb, sizeof nb, nullptr, nullptr) == 0) pn = nb;   // 2026-11-29: full registry
+            else
+                for (int i = 0; i < pb_->param_table_count(); ++i)
+                {
+                    int id = 0; const char* nm = nullptr;
+                    pb_->param_table_entry(i, &id, &nm, nullptr, nullptr);
+                    if (id == pid) { if (nm && !std::strchr(nm, '%')) pn = nm; break; }
+                }
+            { std::lock_guard<std::mutex> l(asMutex_); pnName_[pid] = pn; }
+            pnState_[pid].store(2, std::memory_order_release);
+            any = true;
+        }
+        if (!any) return;
+        { std::lock_guard<std::mutex> l(asMutex_); if (asStatusT_.on()) asStatus_ = targetName(asStatusT_); }
+        nameTexts();
+    }
+    void nameTexts()   // every text that shows a target name
+    {
+        for (int k = 0; k < 8; ++k) textNotify(kLockName0 + k);
+        textNotify(kLaneName); textNotify(kAsText); textNotify(kAsTitle);
+        for (int r = 0; r < mmx::kRowsShown; ++r) { textNotify(mxr(r, rLine1)); textNotify(mxr(r, rLine2)); }
+    }
+    // review SS-1: the audio thread hands the shown targets and the status to the worker (a sequence counter, one
+    // writer): no lock, no string and no paramBridge call on the audio thread
+    struct AsReq { Target t; Target mx[mmx::kRows]; uint8_t kind = 0; };   // rows 1-14 are the slots
+    AsReq asReq_;
+    std::atomic<uint32_t> asReqSeq_{0};
+    uint32_t asReqDone_ = 0;
+    int asSeenSeq_ = -1;
+    void postAsReq(const Target& t, uint8_t kind)
+    {
+        const uint32_t q = asReqSeq_.load(std::memory_order_relaxed);
+        asReqSeq_.store(q + 1, std::memory_order_release);
+        std::atomic_thread_fence(std::memory_order_release);
+        asReq_.t = t; asReq_.kind = kind;
+        for (int j = 0; j < mmx::kRows; ++j) asReq_.mx[j] = slotTarget(ed(), j);
+        asReqSeq_.store(q + 2, std::memory_order_release);
+        asSeenSeq_ = edSeq_;
+        wake_.post();
+    }
+    void asReqWork()   // worker
+    {
+        AsReq r;
+        uint32_t a, b;
+        do
+        {
+            a = asReqSeq_.load(std::memory_order_acquire);
+            if (a == asReqDone_ || (a & 1)) return;
+            r = asReq_;
+            std::atomic_thread_fence(std::memory_order_acquire);
+            b = asReqSeq_.load(std::memory_order_relaxed);
+        } while (a != b);
+        asReqDone_ = a;
+        static const char* const kKind[3] = {"paramBridge not loaded", "LEARN: move a parameter", "no target"};
+        {
+            std::lock_guard<std::mutex> l(asMutex_);
+            for (int k = 0; k < 14; ++k) slotMirror_[k] = r.mx[k];
+            for (int j = 0; j < mmx::kRows; ++j) mxMirror_[j] = r.mx[j];
+            asStatus_ = r.kind < 3 ? kKind[r.kind] : targetName(r.t);   // user 2026-11-29: the same name as under ASSIGN
+            asStatusT_ = r.kind == 3 ? r.t : Target();
+        }
+        nameTexts();
+    }
     int lastLaneSel_ = -1;
     // ===== direct-params: the Track and Param lists of the ASSIGN page (user, 2026-11-29) =========
     static constexpr int kTrRows = kTrRowsShown, kPrRows = kPrRowsV;   // 2026-11-28: rows on the page (34 px); TRACK 4 (2026-12-16)
@@ -1973,7 +2055,8 @@ private:
                     const int f = pb_->param_flags(id);
                     if (f < 0) continue;
                     const bool padList = (f & PB_PF_LISTED) && id >= 512 && id <= 553;
-                    if (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER))) continue;
+                    if (pbl::safeLists(pb_) ? (!pbl::ok(pb_, ty.c_str(), inst, id) || (f & PB_PF_LAYER))   // API 9: the safe lists (2026-12-20)
+                        : (!padList && !((f & PB_PF_INSTRUMENT) && !(f & PB_PF_LAYER)))) continue;
                     char nm[96] = {0};
                     pb_->param_name(id, nm, sizeof nm, nullptr, nullptr);
                     out.push_back({id, nm[0] && !std::strchr(nm, '%') ? std::string(nm) : "id " + std::to_string(id)});
@@ -1982,9 +2065,11 @@ private:
                 for (size_t f = 0; f < fams_.size(); ++f)
                 {
                     const int id = L >= 9 ? fams_[f][0] : fams_[f][std::min(8, L) - 1];
-                    if (id) out.push_back({L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
+                    if (id && pbl::ok(pb_, ty.c_str(), inst, id)) out.push_back({L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
                 }
         }
+        else if (pb_ && inst == PB_INST_PROG && (ty == "drum" || ty == "keygroup") && pbl::safeLists(pb_))   // API 9 (2026-12-20)
+            pbl::progList(pb_, ty.c_str(), [&](int id, const std::string& n) { out.push_back({id, n}); });
         else if (pb_)
             for (int i = 0; i < pb_->param_table_count(); ++i)
             {
@@ -2016,7 +2101,7 @@ private:
             if (!(sigOn_.load() && sigMode_.load() == 1 && sigTrack_.load() == asTrackKnob_)) return "use LEARN";
             Target t;
             t.mode = 1; t.track = (int8_t)sigTrack_.load(); t.inst = (int16_t)sigInst_.load(); t.id = (int16_t)sigId_.load();
-            std::string nm = targetName(t);
+            std::string nm = targetName(t, true);
             const size_t p = nm.find(": ");
             nm = p == std::string::npos ? nm : nm.substr(p + 2);
             return ut == "keygroup" && t.inst < 128 ? "KG " + std::to_string(t.inst + 1) + ": " + nm : nm;
@@ -2323,7 +2408,6 @@ private:
         }
     }
     // the old pick buttons and UP / DOWN (2026-11-28: not on the page any more; they do nothing)
-    void onListEdit(int i, int) { echo(i, 0); }
 
     void echoAssign()
     {
@@ -2331,7 +2415,7 @@ private:
         echo(kAsMode, (float)t.mode);
         if (t.on())
         {
-            echo(kAsTrack, (float)std::max(1, (int)t.track));
+            echo(kAsTrack, (float)std::max(1, keys_.trackOf(t.track)));   // review PB-15
             echo(kAsTarget, (float)targetKnobOf(t.inst));
             echo(kAsLayer, (float)layerStepOf(t));   // user 2026-12-16
             asPickId_ = t.id;
@@ -2351,7 +2435,7 @@ private:
         else
         {
             const int inst = instOfKnob(getInt(kAsTarget));
-            t.mode = 1; t.track = (int8_t)getInt(kAsTrack); t.inst = (int16_t)inst; t.id = (int16_t)asPickId_;   // user 2026-12-16: the picked entry's id (a layer parameter, All Layers too)
+            t.mode = 1; t.track = (int8_t)keys_.keyFast(getInt(kAsTrack)); t.inst = (int16_t)inst; t.id = (int16_t)asPickId_;   // review PB-15: track = a key; user 2026-12-16: the picked entry's id (a layer parameter, All Layers too)
         }
         { std::lock_guard<std::mutex> l(asMutex_); asTargetKnob_ = getInt(kAsTarget); asTrackKnob_ = getInt(kAsTrack); asLayerKnob_ = getInt(kAsLayer); }
         listsNotify();
@@ -2362,26 +2446,17 @@ private:
     {
         const Target& t = slotTarget(ed(), choiceAt(kAsSlot));
         sigOn_.store(t.on()); sigMode_.store(t.mode); sigInst_.store(t.inst); sigId_.store(t.id);
-        sigTrack_.store(t.track);
+        sigTrack_.store(keys_.trackOf(t.track));
         sigGen_.fetch_add(1);
-        { std::lock_guard<std::mutex> l(asMutex_); for (int k = 0; k < 14; ++k) slotMirror_[k] = slotTarget(ed(), k); }
-        for (int k = 0; k < 8; ++k) textNotify(kLockName0 + k);
-        textNotify(kLaneName);
         textNotify(kAsTitle); textNotify(kAsHint);
-        std::string st;
-        if (!pb_) st = "paramBridge not loaded";
-        else if (asArmed_.load()) st = "LEARN: move a parameter";
-        else if (!t.on()) st = "no target";
-        else { std::lock_guard<std::mutex> l(asMutex_); st = targetName(t); }   // user 2026-11-29: the same name as under ASSIGN
-        { std::lock_guard<std::mutex> l(asMutex_); asStatus_ = st; }
-        textNotify(kAsText);
+        postAsReq(t, !pb_ ? 0 : asArmed_.load() ? 1 : !t.on() ? 2 : 3);   // the texts are built on the worker
     }
     void takeLearn()
     {
         if (!learnReady_.load(std::memory_order_acquire)) return;
         learnReady_.store(false);
         Target& t = slotTarget(ed(), choiceAt(kAsSlot));
-        t.mode = 1; t.track = (int8_t)learnTrack_.load(); t.inst = (int16_t)learnInst_.load(); t.id = (int16_t)learnId_.load();
+        t.mode = 1; t.track = (int8_t)keys_.keyFast(learnTrack_.load()); t.inst = (int16_t)learnInst_.load(); t.id = (int16_t)learnId_.load();
         modelDirty_ = true;
         echo(kAsLearn, 0);
         echoAssign();
@@ -2394,7 +2469,6 @@ private:
         echo(kParRest, (float)s.parRest);   // 2026-11-28
         echo(kSteps, s.steps); echo(kRangeStart, s.rStart + 1); echo(kRangeEnd, s.rEnd + 1); echo(kSwing, s.swing);
         echo(kRMode, (float)s.mode); echo(kRRatio, (float)s.ratio); echo(kRFine, (float)s.fine); textNotify(kRFine);   // 2.8
-        for (int k = 0; k < 4; ++k) echo(kLockCC0 + k, 0);   // direct-params: Lock CCs are gone (targets)
         echoLane();
         echo(kCursor, cursor_);
         for (int d = 0; d < 31; ++d) echo(kMask0 + d, tuning_.mask[d] ? 1.0f : 0.0f);
@@ -2581,9 +2655,6 @@ private:
                 }
                 break;
             }
-            case kLockCC0: case kLockCC0 + 1: case kLockCC0 + 2: case kLockCC0 + 3:
-                echo(i, 0);   // direct-params: Lock CCs are gone (targets)
-                break;
             case kLaneSel: echo(kLaneSel, (float)choiceAt(kLaneSel)); echoLane(); echoLaneKnobs(); viewDirty_ = true; break;
             // 2026-11-24: LANE drawing knobs
             case kLnStep:
@@ -2607,14 +2678,13 @@ private:
                 echoLaneKnobs();
                 break;
             }
-            case kLnCC: case kLnSteps: case kLnRate: case kLnMode: case kLnRatio: case kLnFine: case kLnDir: case kLnRest:
+            case kLnSteps: case kLnRate: case kLnMode: case kLnRatio: case kLnFine: case kLnDir: case kLnRest:
             {
                 const int ls = choiceAt(kLaneSel);
                 if (ls <= 0) break;   // VEL has no settings
                 ParamLane& L = s.lane[ls - 1];
                 switch (i)
                 {
-                    case kLnCC: echo(kLnCC, 0); break;   // direct-params: the lane has a target, not a CC
                     case kLnSteps: L.steps = (uint8_t)std::max(1, std::min(kMaxSteps, iv)); viewDirty_ = true; break;
                     case kLnRate: L.rate = (uint8_t)std::max(0, std::min(kNumMusRates - 1, iv)); break;
                     case kLnMode: L.mode = (uint8_t)std::max(0, std::min(1, iv)); break;
@@ -3617,8 +3687,8 @@ private:
         chans_[c].released = ++clock_;
     }
 
-    // the delivery time of a message made now: the steady time of the current sample + MIDI Delay
-    int64_t outTime() const { return sclock_.timeOf(curSample_) + (int64_t)getInt(kMidiDelay) * 1000000LL; }
+    // the delivery time of a message made now: the steady time of the current sample
+    int64_t outTime() const { return sclock_.timeOf(curSample_); }   // review SS-16: MIDI Delay removed (the MIDI thread sends at once)
 
     // engine output -> MIDI; returns true if something was queued
     int ccChannel() const { return std::max(0, std::min(15, getInt(kFirstCh) - 1)); }
@@ -3626,12 +3696,13 @@ private:
     // direct-params: a parameter change to paramBridge (through the MIDI thread)
     void sendParam(const Target& tg, int val)
     {
-        if (!tg.on() || tg.track < 1) return;
+        const int tr = keys_.trackOf(tg.track);   // review PB-15: the key's track today (0 = gone: nothing sent)
+        if (!tg.on() || tr < 1) return;
         val = std::max(0, std::min(kValMax, val));
-        prRing_.push(tg.track, tg.inst, tg.id, val);
+        prRing_.push(tr, tg.inst, tg.id, val);
         sendPending_ = true;
 #ifdef SCALASEQ_TEST
-        testParams_.push_back({tg.track, tg.inst, tg.id, val});
+        testParams_.push_back({tr, tg.inst, tg.id, val, curSample_});
 #endif
     }
 #include "../../common/matrix_ui.inc"
@@ -3641,27 +3712,32 @@ private:
     void setDispN(int i, float n) { setDisp(i, n); }
     bool changed(int i) { const float v = getNormalised(i); if (v == lastSeen_[i]) return false; lastSeen_[i] = v; return true; }
     Target mxMirror_[mmx::kRows];   // the edited sequence's row targets, for formatValue (under asMutex_)
-    uint32_t mxSig_ = 0;
+    struct MxSeen { decltype(Target::mode) mode{}; decltype(Target::track) track{}; decltype(Target::inst) inst{}; decltype(Target::id) id{}; mmx::RowCfg c{}; };
+    MxSeen mxSeen_[mmx::kRows] = {};   // review PS-7 / SS-7: the MATRIX rows as last seen
+    int mxSeenSeq_ = -1;               // -1: the first block reports a change
     int mxStepRow_ = -1, mxStepDir_ = 0, mxStepTries_ = 0;
     void rowsChanged()
     {
         ++rowsGen_;
-        std::lock_guard<std::mutex> l(asMutex_);
-        for (int j = 0; j < mmx::kRows; ++j) mxMirror_[j] = slotTarget(ed(), j);
+        assignStatus();   // review SS-1: the row targets go to the worker with the names (was a lock on the audio thread)
     }
     // a row changed elsewhere (ASSIGN, LEARN, a load, a sequence switch or paste): a cheap signature per block
     void mxPrePass()
     {
+        // review PS-7 / SS-7: the MATRIX rows are compared with a kept copy (it was a byte-wise hash of about 1 kB per
+        // block, 7 percent of process() in a percSeq benchmark); the same changes are found, without hash collisions
         const Sequence& q = ed();
-        uint32_t h = 2166136261u ^ (uint32_t)edSeq_;
-        auto mix = [&](const void* p, size_t n) { const uint8_t* b = (const uint8_t*)p; for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 16777619u; };
+        bool same = edSeq_ == mxSeenSeq_;
         for (int j = 0; j < mmx::kRows; ++j)
         {
             const Target& t = rowTarget(q, j);
-            mix(&t.mode, 1); mix(&t.track, 1); mix(&t.inst, 2); mix(&t.id, 2);
-            mix(&q.mx.c[j], sizeof(mmx::RowCfg));
+            MxSeen& m = mxSeen_[j];
+            if (same && t.mode == m.mode && t.track == m.track && t.inst == m.inst && t.id == m.id
+                && std::memcmp(&q.mx.c[j], &m.c, sizeof(mmx::RowCfg)) == 0) continue;
+            same = false;
+            m.mode = t.mode; m.track = t.track; m.inst = t.inst; m.id = t.id; std::memcpy(&m.c, &q.mx.c[j], sizeof(mmx::RowCfg));
         }
-        if (h != mxSig_) { mxSig_ = h; rowsChanged(); }
+        if (!same) { mxSeenSeq_ = edSeq_; rowsChanged(); }
         if (mxStepTries_ > 0) mxStepPending();
     }
     mmx::RowCfg mxCfg(int row) { return ed().mx.c[row]; }
@@ -3672,12 +3748,14 @@ private:
         std::lock_guard<std::mutex> l(asMutex_);
         const Target t = mxMirror_[std::max(0, std::min(mmx::kRows - 1, row))];
         if (!t.on()) return false;
-        l1 = std::to_string((int)t.track) + " " + trackText_[std::max(1, std::min(64, (int)t.track)) - 1];
+        if (keys_.gone(t.track)) { l1 = tkey::goneLine(keys_, t.track); l2 = targetName(t); return true; }   // review PB-15
+        const int tn = keys_.trackOf(t.track);
+        l1 = std::to_string(tn) + " " + trackText_[std::max(1, std::min(64, tn)) - 1];
         if (t.inst == 257) l1 += " Prog";
         else if (t.inst >= 0 && t.inst < 128)
         {
             char b[16];
-            if (trackIs(t.track, "keygroup")) std::snprintf(b, sizeof b, " KG %d", t.inst + 1);
+            if (trackIs(tn, "keygroup")) std::snprintf(b, sizeof b, " KG %d", t.inst + 1);
             else std::snprintf(b, sizeof b, " %c%02d", 'A' + t.inst / 16, t.inst % 16 + 1);
             l1 += b;
         }
@@ -3749,7 +3827,7 @@ private:
         int nid = -1;
         {
             std::lock_guard<std::mutex> l(asMutex_);
-            if (prKey_[0] != targetKnobOf(t.inst) || prKey_[1] != t.track) return;   // not this row's list yet
+            if (prKey_[0] != targetKnobOf(t.inst) || prKey_[1] != keys_.trackOf(t.track)) return;   // not this row's list yet
             int k = -1;
             for (int i = 0; i < (int)prList_.size(); ++i) if (prList_[i].id == t.id) { k = i; break; }
             if (k < 0) { mxStepTries_ = 0; return; }
@@ -3831,8 +3909,21 @@ private:
         {
             const ParamLane& L = q.lane[l];
             if (!mxUses(kSrcLane1 + l)) { lnIdx_[l] = -1; continue; }   // MATRIX: no row uses this lane
-            const double sq = (double)kRateQ[std::max(0, std::min(kNumMusRates - 1, (int)L.rate))] / (L.mode == 1 ? ratioOf(L.ratio, L.fine) : 1.0);
+            // review SS-7: the step length again only when Rate / Mode / Ratio / Fine change, and no division inside the
+            // range where the step number cannot change (narrower than the step by a margin far above the rounding
+            // error: near a boundary the floor below still decides, as before)
+            const int key = L.rate | L.mode << 8 | L.ratio << 16 | (uint8_t)L.fine << 24;
+            if (key != lnRateKey_[l])
+            {
+                lnRateKey_[l] = key;
+                lnSq_[l] = (double)kRateQ[std::max(0, std::min(kNumMusRates - 1, (int)L.rate))] / (L.mode == 1 ? ratioOf(L.ratio, L.fine) : 1.0);
+                lnHi_[l] = -1e300;   // the range below is for the old length
+            }
+            const double sq = lnSq_[l];
+            if (lnN_[l] != kNoStep && p >= lnLo_[l] && p < lnHi_[l]) continue;
             const long nn = (long)std::floor((p - lnAnchor_) / sq + 1e-9);
+            lnLo_[l] = lnAnchor_ + ((double)nn - 1e-9 + 1e-6) * sq;
+            lnHi_[l] = lnAnchor_ + ((double)nn + 1.0 - 1e-9 - 1e-6) * sq;
             if (nn == lnN_[l]) continue;
             lnN_[l] = nn;
             const int steps = std::max(1, (int)L.steps);
@@ -3860,16 +3951,36 @@ private:
         maxState_ = 0; parState_ = -1;
     }
 
+    // review PAR-5: a note start's locks and PARAM / P MAX values, at engine time (kLeadMs before the note)
+    bool sendEarly(const EngineOut& o)
+    {
+        const bool high = o.gate > 0, starts = high && !engHigh_;
+        engHigh_ = high;
+        if (!starts) return false;
+        sendLocks(o.note);   // 2.8
+        sendOps(o);          // 2026-11-28: PARAM, P MAX
+        return true;
+    }
+    // an engine output at its own sample (from the delay line): the MIDI, the shown step
+    bool applyOut(const EngineOut& o)
+    {
+#ifdef SCALASEQ_TEST
+        if (o.step != playStep_) testSteps_.push_back({(int64_t)curSample_, o.step, engSeq_});
+#endif
+        playStep_ = o.step;
+        return toMidi(o);
+    }
     bool toMidi(const EngineOut& o)
     {
         bool sent = false;
         const bool high = o.gate > 0;
         if (high && !outHigh_)
         {
-            sendLocks(o.note);   // 2.8
-            sendOps(o);          // 2026-11-28: PARAM, P MAX
+#ifdef SCALASEQ_TEST
+            testNoteOns_.push_back(curSample_);   // review PAR-5
+#endif
             outCh_ = startNote(o.pitch, o.vel);
-            lastPitch_ = o.pitch; lastBendAt_ = sampleCount_;
+            lastPitch_ = o.pitch; lastBendAt_ = curSample_;   // review SS-4: the per-sample counter
             sent = true;
         }
         else if (!high && outHigh_)
@@ -3878,12 +3989,12 @@ private:
             outCh_ = -1;
             sent = true;
         }
-        else if (high && outCh_ >= 0 && std::fabs(o.pitch - lastPitch_) > 0.0005f && sampleCount_ - lastBendAt_ >= 64)
+        else if (high && outCh_ >= 0 && std::fabs(o.pitch - lastPitch_) > 0.0005f && curSample_ - lastBendAt_ >= 64)
         {
             const float semis = o.pitch - chans_[outCh_].ref;
             if (inBendRange(semis)) sendBend(outCh_, bendFor(semis * 100.0f));
             else { stopNote(outCh_); outCh_ = startNote(o.pitch, o.vel); }
-            lastPitch_ = o.pitch; lastBendAt_ = sampleCount_;
+            lastPitch_ = o.pitch; lastBendAt_ = curSample_;
             sent = true;
         }
         outHigh_ = high;
@@ -4040,14 +4151,17 @@ private:
         // and start), so that an edit changes the parameters of one slot only. Before, slots went in note
         // order and one new note moved every later note to the next slot.
         int nShow = 0, selJ = -1;
+        bool more = false;   // review PAR-6 (user 2026-12-19, as percSeq): notes in view that cannot be drawn: "more"
         int showIdx[kShown], slotOf[kShown];
-        for (int i = 0; i < s.count && nShow < kShown; ++i)
+        for (int i = 0; i < s.count; ++i)
         {
             const Note& n = s.notes[i];
             const int r = n.pitch - (kCenter + viewLow_);
             if (r < 0 || r >= kRows || std::min(kGW, pxOfPos(n.st + n.len)) <= 0 || std::max(0.0f, pxOfPos(n.st)) >= kGW) continue;
+            if (nShow >= kShown) { more = true; break; }
             showIdx[nShow] = i; slotOf[nShow] = -1; ++nShow;
         }
+        if (tMore_.exchange(more) != more) textNotify(kKeptText);
         {
             bool taken[kShown] = {};
             // 1. the same pitch and start as before
@@ -4210,7 +4324,7 @@ private:
         if (embeddedText) { text = *embeddedText; name = embedName_; }
         else if (idx > 0 && idx < (int)scales_.size() && mpc::readTextFile(scales_[(size_t)idx].path, text)) name = scales_[(size_t)idx].name;
         else { text = kBuiltin12; name = scales::builtin12Name(); }   // entry 0 (also a file that cannot be read)
-        const int pub = scalePub_.load(), use = scaleInUse_;
+        const int pub = scalePub_.load(), use = scaleInUse_.load(std::memory_order_acquire);
         int slot = 0;
         while (slot == pub || slot == use) ++slot;
         if (!scala::parseScl(text, scaleSlots_[slot])) { scala::parseScl(kBuiltin12, scaleSlots_[slot]); text = kBuiltin12; name = "12-EDO"; }
@@ -4315,10 +4429,58 @@ private:
     {
         int sent = 0, i = notifyCursor_ % kNumAll;
         for (int k = 0; k < kNumAll && sent < kMaxNotify; ++k, i = (i + 1) % kNumAll)
-            if (notify_[i].exchange(false, std::memory_order_acquire)) { notifyHostParameterChanged(i); ++sent; }
+            if (notify_[i].load(std::memory_order_relaxed) && notify_[i].exchange(false, std::memory_order_acquire))   /* review DM-14 / PS-8 / GS-8: read first, write only a set flag */ { notifyHostParameterChanged(i); ++sent; }
         notifyCursor_ = i;
         return sent;
     }
+    tkey::Table keys_;      // review PB-15: target track keys (worker refreshes; the audio / MIDI threads read)
+    // review PB-15 (worker): tracks were renumbered: the per-number caches of POPULATE are read again; a track whose
+    // type or plugin changed at its number gets its parameter names and automatable flags read again (user 2026-12-20)
+    void retrackCaches()
+    {
+        if (!pb_) return;
+        const int n = std::min(64, pb_->track_count());
+        if (n <= 0) return;
+        std::array<std::string, 64> tt, ty64;
+        for (int i = 0; i < n; ++i)
+        {
+            char ty[16] = {0}, pn[64] = {0};
+            if (pb_->track_info(i + 1, ty, sizeof ty, pn, sizeof pn) != 0) continue;
+            tt[i] = pn[0] ? std::string(pn) : std::string(ty);
+            ty64[i] = std::strcmp(ty, "plugin") == 0 && std::strcmp(pn, "(empty)") == 0 ? std::string("empty") : std::string(ty);
+        }
+        std::vector<int> changed;
+        {
+            std::lock_guard<std::mutex> l(asMutex_);
+            for (int i = 0; i < n; ++i)
+                if (!tt[i].empty() && !(tt[i] == trackText_[i] && ty64[i] == trackType_[i])) changed.push_back(i);
+        }
+        // the names of the changed tracks, read without the lock (paramBridge may block), as POPULATE does
+        std::vector<std::vector<std::string>> names(changed.size());
+        std::vector<std::vector<uint8_t>> autoFl(changed.size());
+        for (size_t c = 0; c < changed.size(); ++c)
+        {
+            const int t = changed[c] + 1;
+            const int np = pb_->plug_param_count(t);
+            for (int k = 0; k < np && k < 4096; ++k) { char nm[64] = {0}; pb_->plug_param_name(t, k, nm, sizeof nm); names[c].emplace_back(nm); }
+            if (pb_->version >= 4)
+                for (int k = 0; k < np && k < 4096; ++k) autoFl[c].push_back(pb_->plug_param_automatable(t, k) != 0 ? 1 : 0);
+        }
+        {
+            std::lock_guard<std::mutex> l(asMutex_);
+            for (size_t c = 0; c < changed.size(); ++c)
+            {
+                const int i = changed[c];
+                trackText_[i] = tt[i]; trackType_[i] = ty64[i];
+                if (i < (int)plugNamesAll_.size()) plugNamesAll_[i].swap(names[c]);
+                if (i < (int)plugAutoAll_.size()) plugAutoAll_[i].swap(autoFl[c]);
+            }
+            if (populatedTracks_ > 0) populatedTracks_ = n;
+        }
+        popGenA_.fetch_add(1);
+        for (int r = 0; r < kTrRows; ++r) notify_[trRowIdx(r)].store(true);
+    }
+    uint32_t keysGen_ = 0, listGen_ = 0;   // worker
     void workerLoop()
     {
         auto lastNotify = std::chrono::steady_clock::now();
@@ -4364,6 +4526,11 @@ private:
             const auto now = std::chrono::steady_clock::now();
             if (now - lastNotify < std::chrono::milliseconds(kDisplayMs)) continue;
             lastNotify = now;
+            if (pb_) keys_.refresh(pb_, std::chrono::duration<double>(now.time_since_epoch()).count());   // review PB-15
+            if (keys_.listGen() != listGen_) { listGen_ = keys_.listGen(); retrackCaches(); }   // review PB-15: the track list changed
+            if (keys_.gen() != keysGen_) { keysGen_ = keys_.gen(); { std::lock_guard<std::mutex> l(asMutex_); if (asStatusT_.on()) asStatus_ = targetName(asStatusT_); } nameTexts(); }
+            asReqWork();
+            nameWork();
             assignWork();
             listWork();
         }
@@ -4451,8 +4618,8 @@ private:
                         if (tr >= 1 && tr <= 64)   // 2026-11-29: the learned track's type and text, also without POPULATE
                         {
                             std::lock_guard<std::mutex> l(asMutex_);
-                            if (trackType_[tr - 1].empty()) trackType_[tr - 1] = ty;
-                            if (trackText_[tr - 1].empty()) trackText_[tr - 1] = pn[0] ? std::string(pn) : std::string(ty);
+                            trackType_[tr - 1] = ty;   // review PB-15: also a stale entry (tracks renumbered since POPULATE)
+                            trackText_[tr - 1] = pn[0] ? std::string(pn) : std::string(ty);
                         }
                         learnTrack_.store(tr); learnInst_.store(in); learnId_.store(id);
                         learnReady_.store(true, std::memory_order_release);
@@ -4485,7 +4652,7 @@ private:
         }
         char st[64];
         std::snprintf(st, sizeof st, "populated: %d tracks, %d plugins", n, plugTracks);
-        { std::lock_guard<std::mutex> l(asMutex_); trackText_ = tt; trackType_ = ty64; plugNamesAll_.swap(names); plugAutoAll_.swap(autoFl); asStatus_ = st; populatedTracks_ = std::min(64, n); ++populateGen_; }
+        { std::lock_guard<std::mutex> l(asMutex_); trackText_ = tt; trackType_ = ty64; plugNamesAll_.swap(names); plugAutoAll_.swap(autoFl); asStatus_ = st; asStatusT_ = Target(); populatedTracks_ = std::min(64, n); ++populateGen_; }
         popGenA_.fetch_add(1);   // user 2026-11-29: the audio thread re-checks Target (track types are known now)
         for (int r = 0; r < kTrRows; ++r) notify_[trRowIdx(r)].store(true);
         for (int r = 0; r < kPrRows; ++r) notify_[prRowIdx(r)].store(true);
@@ -4510,7 +4677,7 @@ private:
     // ----- state ----------------------------------------------------------------------------------
     std::unique_ptr<Model> model_, saved_, staging_;
     std::unique_ptr<Tables[]> tables_;
-    std::atomic<bool> stagingReady_{false};
+    std::atomic<int> stState_{0};   // review SS-12: staging_ 0 idle, 1 being written (UI), 2 ready, 3 swapped in (audio)
     std::mutex savedMutex_;
     bool savedDirty_ = false, savedAll_ = true, modelDirty_ = false, viewDirty_ = true;
 
@@ -4525,7 +4692,7 @@ private:
     std::atomic<int> scScrollA_{0}, scLitA_{0};   // worker -> audio thread (scaleMarks)
     scala::Scale scaleSlots_[3];
     std::atomic<int> scalePub_{0};
-    int scaleInUse_ = 0;
+    std::atomic<int> scaleInUse_{0};   // review SS-11: the worker reads it to pick a free slot (was a plain int)
     std::mutex scaleMutex_;
     std::string scaleName_, scaleText_, embedName_, embedText_;
     int appliedScale_ = -1;
@@ -4553,6 +4720,7 @@ private:
     static constexpr long kNoStep = -2147483647L;
     double lnAnchor_ = 0;
     long lnN_[kParamLanes];
+    int lnRateKey_[kParamLanes] = {-1, -1, -1, -1}; double lnSq_[kParamLanes] = {}, lnLo_[kParamLanes] = {}, lnHi_[kParamLanes] = {};   // review SS-7
     int lnIdx_[kParamLanes];
     int laneSent_[kParamLanes];   // direct-params: last value each lane set (-1 = none since stop)
     uint32_t rng_ = 0x9e3779b9u;
@@ -4569,6 +4737,7 @@ private:
     // value texts (written by the audio thread, read by formatValue)
     std::atomic<int> tSel_{0}, tDeg_{0}, tView0_{0}, tZoom_{16};
     std::atomic<int> tKept_{0};   // 2026-11-22: kept notes of the edited sequence
+    std::atomic<bool> tMore_{false};   // review PAR-6: notes in view beyond the drawn ones
     std::atomic<int> tLnMode_{0}, tLnStep_{1}, tLnVal_{0};   // 2026-11-24: LANE knob texts
     long long lnKey_ = -1;   // 2026-11-24: the last LANE knob state that was shown
     int lnCur_[kParamLanes] = {0, 0};   // 2026-11-24: the cursor step of each CC lane (not saved)
@@ -4577,8 +4746,14 @@ private:
     int pasteTo_ = -1;          // PASTE mode: the bit that waits for the copy (the clipboard was busy)
     uint32_t savedSeqs_ = 0;    // bits (other than the edited one) to copy for project saving
     double bitFlashMs_ = -1;   // when the paste / clear flash was set or first seen; -1 none
-    int burstSend_ = -1;   // direct-params: SEND is inert (always -1)
     bool sendPending_ = false;
+    // review PAR-5: the run-ahead (as percSeq kLeadMs): lead in samples, the engine outputs waiting for their sample
+    static constexpr double kLeadMs = 3.0;
+    static constexpr int kDl = 1024;   // > 3 ms at 192 kHz (576)
+    struct Delayed { uint64_t due = 0; EngineOut o; };
+    Delayed dl_[kDl];
+    int dlHead_ = 0, dlN_ = 0, leadN_ = 0;
+    bool engHigh_ = false;   // the gate as the engine saw it (sendEarly), ahead of outHigh_
     double clearArmMs_ = 0;
     float rowY_[kRows + 1] = {};
     std::atomic<bool> notify_[kNumAll];
@@ -4661,6 +4836,7 @@ private:
     std::vector<std::vector<uint8_t>> plugAutoAll_;         // per track: 1 = automatable (POPULATE, API 4); empty = show all
     std::atomic<bool> populateReq_{false};
     std::string asStatus_;
+    Target asStatusT_;   // under asMutex_: the target asStatus_ names (review SS-1: rebuilt when its name arrives)
     int asTargetKnob_ = 0, asTrackKnob_ = 1, asLayerKnob_ = 0, populatedTracks_ = 0;
     int asPickId_ = 0;            // the PARAM entry a touch picked (audio thread; applyAssign)
     std::string asSearch_;        // the search text (under asMutex_; reserved, no allocation on the audio thread)
@@ -4676,20 +4852,30 @@ private:
     rt::Wakeup wake_;
     alsa::Output alsa_;
     char clientName_[48] = {};
+    islot::Slot slot_;   // review PS-14 / MPE-7: the instance number, given back after the destructor
     std::atomic<bool> quit_{false};
     std::thread worker_, midiThread_;
     rt::Wakeup wakeMidi_;
 
 #ifdef SCALASEQ_TEST
 public:
-    struct TestParam { int track, inst, id, val; };
+    struct TestParam { int track, inst, id, val; uint64_t at = 0; };   // at: the sample (review SS-7 test)
     void testSetPb(const PbApi* a) { pb_ = a; }   // direct-params: a fake paramBridge
+    tkey::Table& testKeys() { return keys_; }      // review PB-15
+    void testRetrack() { retrackCaches(); }
+    void testPopulated(int n) { std::lock_guard<std::mutex> l(asMutex_); plugNamesAll_.assign(64, {}); plugAutoAll_.assign(64, {}); populatedTracks_ = n; }
+    std::vector<std::string> testPlugNames(int t) { std::lock_guard<std::mutex> l(asMutex_); return t >= 1 && t <= (int)plugNamesAll_.size() ? plugNamesAll_[(size_t)t - 1] : std::vector<std::string>(); }
+    std::string testTrackText(int t) { std::lock_guard<std::mutex> l(asMutex_); return trackText_[(size_t)t - 1]; }
+    int testSlotTrack() { return slotTarget(ed(), choiceAt(kAsSlot)).track; }
+    void testLearn(int t, int in, int id) { learnTrack_.store(t); learnInst_.store(in); learnId_.store(id); learnReady_.store(true, std::memory_order_release); }
+    std::string testTargetName(const Target& t) { std::lock_guard<std::mutex> l(asMutex_); return targetName(t); }
     void testPbSend(int t, int in, int id, int v) { pbSend(t, in, id, v); }   // 2026-11-29: All Layers
     std::vector<TestParam> testParams_;   // direct-params: parameter changes (resolved target, 0..1000)
     std::mutex testMutex_;
     std::vector<std::array<uint8_t, 3>> testLog_;
     std::vector<int64_t> testRel_;
     Model& testModel() { return *model_; }
+    std::mutex& testSavedMutex() { return savedMutex_; }   // review PS-9 / SS-9
     void testSaveAll() { savedAll_ = true; }
     int testSel() const { return sel_; }
     std::atomic<bool> testHoldNotify{false};   // 2026-11-25: the worker sends no reports (the test counts them)
@@ -4701,6 +4887,9 @@ public:
     struct TestStep { int64_t sample; int step, seq; };
     std::vector<TestStep> testSteps_;   // 2.5: each step change while playing (audio thread, test build only)
     int testEdSeq() const { return edSeq_; }
+    uint64_t testSampleNow() const { return sampleCount_; }   // review PAR-5
+    std::vector<uint64_t> testNoteOns_;   // review PAR-5: note-on samples
+    int testLeadN() const { return leadN_; }
     int testEngSeq() const { return engSeq_; }
 #endif
 };

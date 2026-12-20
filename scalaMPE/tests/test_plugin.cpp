@@ -78,7 +78,8 @@ static int f_pn(int, char* o, int l, int*, int*) { std::snprintf(o, (size_t)l, "
 static const PbApi g_fake = {3, f_set, f_get, f_count, f_info, f_ppc, f_ppn, f_ptc, f_pte, f_disp, f_wb, f_wp, f_we, f_pn};
 // API 6 (user 2026-12-16): drum voice tracks, the pad table + a program parameter, two layer families (as percSeq's fake)
 static std::vector<std::array<int, 3>> g_sets6;   // track, inst, id
-static int f6_set(int t, int in, int id, float) { g_sets6.push_back({t, in, id}); return 1; }
+static int g_fail6Id = -1, g_fail6Left = 0;   // review MPE-6: this layer id fails g_fail6Left times (queue full)
+static int f6_set(int t, int in, int id, float) { if (id == g_fail6Id && g_fail6Left > 0) { --g_fail6Left; return 0; } g_sets6.push_back({t, in, id}); return 1; }
 static int f6_info(int, char* ty, int tl, char* pn, int pl) { std::snprintf(ty, (size_t)tl, "drum"); if (pl > 0) pn[0] = 0; return 0; }
 static int f6_ppc(int) { return -1; }
 static int f6_ptc() { return 4; }
@@ -118,6 +119,17 @@ static int f6_seq() { return 0; }
 static int f6_stempo(int, float* b) { *b = 120.0f; return 0; }
 static const PbApi g_fake6 = {6, f6_set, f_get, f_count, f6_info, f6_ppc, f_ppn, f6_ptc, f6_pte, f_disp, f_wb, f_wp, f_we, f6_pn, f6_auto,
                               f6_tget, f6_tset, f6_seq, f6_stempo, f6_flags};
+// API 9 (2026-12-20): the same registry with paramBridge's safe-list bits: Master is a drum program id; f9TuningSafe = false
+// takes Tuning off the pad list
+static bool f9TuningSafe = true;
+static int f9_flags(int id)
+{
+    const int f = f6_flags(id);
+    if (f < 0) return f;
+    if (id == 700) return f | PB_PF_PROG_DRUM_OK;
+    if (id == 513 && !f9TuningSafe) return f;
+    return (f & PB_PF_INSTRUMENT) ? f | PB_PF_PAD_OK | PB_PF_KEYGROUP_OK : f;
+}
 
 // touch the pad of a list: press at row r (from the top), then lift (MPC resets X, then Y)
 static void tap(ScalaMPE& p, int tx, int rows, int r, int& tick)
@@ -217,6 +229,10 @@ int main()
         log = takeLog(p);
         CHECK(!log.empty() && log.back()[0] == 0x91, "idle longest: voice 2 (%02x)", log.empty() ? 0 : log.back()[0]);
         // faders go to every voice channel
+        // review GS-1 / MPE-1: fader 6 (CC 6 on channel 1) reaches the voices (it was taken as NRPN data)
+        run(p, {cc(0, 6, 77)});
+        log = takeLog(p);
+        CHECK(log.size() == 3 && log[0][1] == 6 && log[0][2] == 77, "fader 6 to the voices (%d messages)", (int)log.size());
         run(p, {cc(0, 3, 99)});
         log = takeLog(p);
         CHECK(log.size() == 3 && onChannel(log, 0).size() == 1 && onChannel(log, 2).size() == 1 && log[0][1] == 3 && log[0][2] == 99, "fader to 3 channels");
@@ -462,11 +478,29 @@ int main()
             CHECK(g_sets6.size() == 16 && tracks.size() == 2 && ids.size() == 8 && *ids.begin() == 3001 && *ids.rbegin() == 3008 && pad,
                   "All Layers: 8 layer ids on each of 2 voice tracks, pad A06 (%zu sets, %zu tracks)", g_sets6.size(), tracks.size());
         }
+        // review MPE-6: one layer's write fails (queue full): the value goes out again on the next tick
+        // (layer 4 fails until the value has settled; then it works: only a value not marked sent goes out again)
+        g_fail6Id = 3004; g_fail6Left = 1000;
+        run(p, {cc(2, 74, 20), cc(3, 74, 20)});
+        for (int i = 0; i < 8; ++i) p.ctlTick(++tick);
+        g_fail6Left = 0; g_sets6.clear();
+        p.ctlTick(++tick); p.ctlTick(++tick);
+        {
+            int n3004 = 0;
+            for (auto& e : g_sets6) n3004 += e[2] == 3004;
+            CHECK(n3004 == 2, "MPE-6: a failed layer write is sent again (%d writes of layer 4, want 2)", n3004);
+        }
+        g_fail6Id = -1;
         run(p, {cc(0, 123, 0)});
         // (4) the search
         knob(ScalaMPE::kTestAsLayer, 0);
         p.setNormalised(ScalaMPE::kTestSrOpen, 1.0f); p.ctlTick(++tick);
+        // review MPE-6 / DM-3: list refreshes with nothing changed reuse the list; the search keys below make it again
+        const unsigned b0 = p.testEntriesBuilds();
+        for (int k = 0; k < 3; ++k) { p.testListReq(); p.ctlTick(++tick); }
+        CHECK(p.testEntriesBuilds() == b0, "MPE-6: refreshes reuse the list (%u builds)", p.testEntriesBuilds() - b0);
         typeKey('L'); typeKey('E'); typeKey('V'); p.ctlTick(++tick);
+        CHECK(p.testEntriesBuilds() > b0, "MPE-6: search keys make it again");
         CHECK(p.testText(ScalaMPE::kTestSrText) == "LEV" && p.getInt(ScalaMPE::kTestSrEmpty) == 0 && row(1) == "Level" && row(2) == "" && p.getInt(ScalaMPE::kTestSrNoMatch) == 0,
               "typing LEV keeps the names that contain it ('%s', '%s')", row(1).c_str(), row(2).c_str());
         typeKey('X'); p.ctlTick(++tick);
@@ -492,6 +526,25 @@ int main()
               "after a load: keyboard closed, no text, SEARCH shown");
     }
 
+    // --- 7c. API 9 (2026-12-20): the lists offer only what paramBridge's safe lists allow ------------------------------
+    {
+        static PbApi a9 = g_fake6;
+        a9.version = 9; a9.param_flags = f9_flags;
+        ScalaMPE p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&a9);
+        auto row = [&](int r) { return p.testText(ScalaMPE::kTestPrRow0 + r); };
+        auto knob = [&](int i, float v) { p.setNormalised(i, p.param(i).toNormalised(v)); for (int k = 0; k < 2; ++k) p.ctlTick(++tick); };
+        for (int k = 0; k < 6; ++k) p.ctlTick(++tick);
+        p.setNormalised(ScalaMPE::kTestAsBtn0 + 2, 1.0f);   // Y1
+        for (int k = 0; k < 2; ++k) p.ctlTick(++tick);
+        CHECK(p.testText(ScalaMPE::kTestAsTarget) == "Prog" && row(1) == "Master" && row(2) == "", "API 9: Prog lists paramBridge's drum program ids ('%s', '%s')", row(1).c_str(), row(2).c_str());
+        f9TuningSafe = false;
+        knob(ScalaMPE::kTestAsTarget, 5);
+        CHECK(row(1) == "Filter Cutoff" && row(2) == "Level", "API 9: an id off the pad list is not offered ('%s', '%s')", row(1).c_str(), row(2).c_str());
+        f9TuningSafe = true;
+    }
     // --- 8. LEARN: a move on a voice track is taken, a move on another track is not ---------------------------------
     {
         ScalaMPE p;
@@ -574,6 +627,11 @@ int main()
         run(p, {cc(0, 99, 1), cc(0, 98, 74), cc(0, 6, 0), cc(0, 38, 18), cc(0, 101, 127), cc(0, 100, 127)});
         CHECK(p.testReply(202) == 18, "reply 202 = %d", p.testReply(202));
         CHECK(takeLog(p).empty(), "replies are not forwarded");
+        // a fader 6 move between two replies stays a fader; a reply after it is still read (review GS-1 / MPE-1)
+        run(p, {cc(0, 6, 40)});
+        CHECK(takeLog(p).size() == 3, "fader 6 between replies goes to the voices");
+        run(p, {cc(0, 99, 1), cc(0, 98, 74), cc(0, 6, 0), cc(0, 38, 21)});
+        CHECK(p.testReply(202) == 21, "the next reply is read (202 = %d)", p.testReply(202));
         // the pattern: 12-edo, ji, root 60, row offset 5, Auto: root on row 4 (index 3), column 1
         int col[8][25], rows[8];
         p.setNormalised(ScalaMPE::kTestRowOffset, p.param(ScalaMPE::kTestRowOffset).toNormalised(5));
@@ -593,6 +651,18 @@ int main()
         for (auto& m : lm) if (m[1] == 23 && m[2] == 2) ++saves;
         CHECK(pads == 200, "200 pads painted (%d)", pads);
         CHECK(saves == 1 && lm.back()[1] == 23, "saved at the end");
+        // review MPE-3: a close during SEND ends the job at once (it took the whole 1.2 s of 600 messages)
+        {
+            auto* q = new ScalaMPE;
+            std::thread t([q] { q->testLinnJob(1); });
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            const auto t0 = std::chrono::steady_clock::now();
+            q->testQuit();
+            t.join();
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            CHECK(ms < 150.0, "MPE-3: SEND stops within 150 ms of the close (%.0f ms)", ms);
+            delete q;
+        }
         // legend on two lines of at most 31 characters
         p.testLegend();
         const std::string l1 = p.testText(ScalaMPE::kTestLegend1), l2 = p.testText(ScalaMPE::kTestLegend1 + 1);

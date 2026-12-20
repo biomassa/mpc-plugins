@@ -165,6 +165,23 @@ static void testTwoSwitches()
     seqbus::unmap(b);
 }
 
+// review SW-1: a new instance (or a project load) does not take over a command posted before it (by any seqSwitch,
+// perhaps in another project since the MPC started)
+static void testOldCommand()
+{
+    seqbus::Bus* b = freshBus();
+    ssw::Logic A; A.id = 31; A.restore(0);
+    sw(A, b, 0, ssw::kAtOnce, false, 0);
+    sw(A, b, 20, ssw::kAtOnce, false, 0);   // A sends 21 (an earlier project)
+    ssw::Logic N; N.id = 32; N.restore(4);   // a new instance with its saved Bit 5
+    sw(N, b, 4, ssw::kAtOnce, false, 0);
+    CHECK(N.playing == 4 && N.showValue < 0 && !N.waiting, "SW-1: the new instance keeps its saved Bit 5 (playing %d, show %d)", N.playing + 1, N.showValue + 1);
+    sw(A, b, 7, ssw::kAtOnce, false, 0);    // a command after the new instance started still counts
+    sw(N, b, 4, ssw::kAtOnce, false, 0);
+    CHECK(N.showValue == 7, "SW-1: a newer command is shown (%d)", N.showValue + 1);
+    seqbus::unmap(b);
+}
+
 static void testCount()
 {
     seqbus::Bus* b = freshBus();
@@ -223,6 +240,78 @@ static void testPlugin()
     seqbus::leave(b, slot);
 }
 
+// review SW-4: with no bus the buttons do not show a switch; once the command is on the bus it is shown
+static void testShownWhenPosted()
+{
+    ssw::Logic L; L.id = 77; L.restore(0);
+    sw(L, nullptr, 3, ssw::kAtOnce, false, 0.0);
+    CHECK(L.playing == 0 && L.havePost, "SW-4: no bus: Bit 4 is not shown as playing (playing %d), the command waits", L.playing);
+    seqbus::Bus* b = freshBus();
+    sw(L, b, 3, ssw::kAtOnce, false, 0.0);
+    CHECK(L.playing == 3 && !L.havePost, "SW-4: once posted it is shown (playing %d)", L.playing);
+    seqbus::unmap(b);
+}
+
+// review SW-3: with a tempo change before the bar line, NEXT BAR switches at the counted bar line (the music's), not at
+// the MPC song position (elapsed time x the current tempo)
+static void testCountedBarLine()
+{
+    seqbus::Bus* b = freshBus();
+    seqbus::Client c; c.bus.store(b); c.follow.start(b);
+    ssw::Logic L; L.id = 5; L.restore(0);
+    seqbus::BeatCounter swc;
+    double T = 0.0, counted = 0.0, bpm = 120.0;
+    int switched = -1;
+    double switchBeat = -1.0, switchPpq = -1.0;
+    for (int blk = 0; blk < 4000 && switched < 0; ++blk)
+    {
+        if (blk == 300) bpm = 90.0;   // a tempo change (tempoDrift): the MPC position is rescaled
+        const double qps = bpm / 60.0 / kSr, ppq = T * bpm / 60.0;
+        const double cs = swc.update(true, ppq, qps, kFrames);
+        L.block(b, blk >= 100 ? 2 : 0, ssw::kNextBar, true, cs, kBar, kFrames, qps);   // Bit 3 touched in bar 1
+        int q = -1;
+        const int at = c.block(true, ppq, qps, kFrames, q);
+        if (at >= 0) { switched = q; switchBeat = c.beats.beat + at * qps; switchPpq = ppq + at * qps; }
+        counted += kFrames * qps;
+        T += kFrames / kSr;
+    }
+    CHECK(switched == 2, "SW-3: the follower switched to Bit 3 (%d)", switched);
+    CHECK(std::fabs(switchBeat - 4.0) < 0.01, "SW-3: at the counted bar line 4.0 (counted %.4f)", switchBeat);
+    CHECK(std::fabs(switchPpq - 4.0) > 0.3, "SW-3: which the MPC position puts elsewhere (MPC position %.4f)", switchPpq);
+    seqbus::unmap(b);
+}
+
+// review SW-2: the MPC's loop wrap as measured (loopProbe, 2026-12-19): 44.1 kHz, 128 frames, 122.5 BPM, a 20-beat
+// loop; the last block before the wrap starts at 19.99375 (ends 7 samples short of 20.0), the next starts at 0.0.
+// A NEXT BAR switch posted in the last bar (target 20.0) happens with the wrap block, in seqSwitch and the follower.
+static void testLoopWrap()
+{
+    seqbus::Bus* b = freshBus();
+    seqbus::Client c; c.bus.store(b); c.follow.start(b);
+    ssw::Logic L; L.id = 6; L.restore(0);
+    seqbus::BeatCounter swc;
+    const double sr = 44100.0, bpm = 122.5, qps = bpm / 60.0 / sr;
+    const int frames = 128;
+    double ppq = 19.99375 - 40 * frames * qps;   // 40 blocks before the last block of the loop
+    int switched = -1, switchBlock = -1, atSample = -1;
+    bool shownBeforeWrap = false;
+    for (int blk = 0; blk < 200 && switched < 0; ++blk)
+    {
+        const double cs = swc.update(true, ppq, qps, frames);
+        L.block(b, blk >= 2 ? 3 : 0, ssw::kNextBar, true, cs, 4.0, frames, qps, swc.wrapFrom);   // Bit 4 touched in bar 5
+        if (blk < 41 && L.playing == 3) shownBeforeWrap = true;
+        int q = -1;
+        const int at = c.block(true, ppq, qps, frames, q);
+        if (at >= 0) { switched = q; switchBlock = blk; atSample = at; }
+        ppq += frames * qps;
+        if (ppq > 19.99375 + 1e-6 && ppq < 20.0 + frames * qps) ppq = 0.0;   // the wrap, as measured
+    }
+    CHECK(switched == 3 && switchBlock == 41 && atSample == 0, "SW-2: the follower switches with the wrap block (bit %d, block %d, sample %d)",
+          switched, switchBlock, atSample);
+    CHECK(L.playing == 3 && !L.waiting && !shownBeforeWrap, "SW-2: seqSwitch shows Bit 4 from the wrap on (playing %d, waiting %d)", L.playing, (int)L.waiting);
+    seqbus::unmap(b);
+}
+
 int main()
 {
     testStoppedNow();
@@ -232,8 +321,12 @@ int main()
     testStopWhileWaiting();
     testStartIgnoresOld();
     testTwoSwitches();
+    testOldCommand();
     testCount();
     testPlugin();
+    testShownWhenPosted();
+    testCountedBarLine();
+    testLoopWrap();
     shm_unlink(SEQBUS_NAME);
     std::printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;

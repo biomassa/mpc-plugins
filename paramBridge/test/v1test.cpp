@@ -39,10 +39,17 @@ static VstIntPtr host_cb(AEffect*, VstInt32 op, VstInt32, VstIntPtr, void*, floa
 
 static std::map<std::pair<int, int>, float> g_vals;
 static std::map<std::pair<int, int>, int> g_sets;
+// review PB-8: set() of (0, 533) calls back into paramBridge on the same thread (the MPC setter -> plugin -> paramBridge)
+static const struct PbApi* g_reenter_api;
+static volatile int g_reenter_rc = 99;
 
 struct Trackable { virtual ~Trackable() {} };
 struct AutomationParameterSettable : Trackable {
-    virtual void set(int inst, int id, float v) { g_vals[{ inst, id }] = v; g_sets[{ inst, id }]++; }   // slot 2
+    virtual void set(int inst, int id, float v)   // slot 2
+    {
+        g_vals[{ inst, id }] = v; g_sets[{ inst, id }]++;
+        if (inst == 0 && id == 533 && g_reenter_api) { float x; g_reenter_rc = g_reenter_api->get(1, 0, 528, &x); }
+    }
     virtual void set2(int, int, float) {}                                                              // slot 3
     virtual float get(int inst, int id) { auto it = g_vals.find({ inst, id }); return it == g_vals.end() ? 0.5f : it->second; }   // slot 4
 };
@@ -55,6 +62,7 @@ struct VSTPluginInstance { virtual ~VSTPluginInstance() {} char pad[0x140]; AEff
 static_assert(offsetof(juce::VSTPluginInstance, effect) == 0x148, "AEffect at +0x148");
 struct PluginProgram : Big, AutomationParameterSettable { char pad2[0x2f10 - 7064]; juce::VSTPluginInstance* plugin = nullptr; };
 struct SubmixProgram : Big, AutomationParameterSettable {};
+struct KeygroupProgram : Big, AutomationParameterSettable {};   // review 2026-12-20: safe lists and keygroup fan-out
 struct MasterOutputProgram : Big, AutomationParameterSettable {};
 // 0.3.1: a built-in plugin (not a VST): its display name is a text pointer at +0x150 (measured: "OPx-4" in Fm6Synth)
 struct Fm6Synth { virtual ~Fm6Synth() {} char pad[0x148 - 8]; const char* vendor = "AIR Music Technology"; const char* name = "OPx-4"; };
@@ -99,8 +107,9 @@ struct Sequence {
     void* invoker = (void*)&fake_clamp;   // +0x1a8
 };
 static_assert(offsetof(Sequence, value) == 0x188 && offsetof(Sequence, lo) == 0x190 && offsetof(Sequence, invoker) == 0x1a8, "sequence layout");
-struct Project { virtual ~Project() {} char pad[0x1c0]; Sequence* sequence = nullptr; };
+struct Project { virtual ~Project() {} char pad[0x1c0]; Sequence* sequence = nullptr; char pad2[0x13b8 - 0x1d0]; Sequence** seqs = nullptr; int allocated = 0; int used = 0; };
 static_assert(offsetof(Project, sequence) == 0x1c8, "current sequence at +0x1c8");
+static_assert(offsetof(Project, seqs) == 0x13b8 && offsetof(Project, used) == 0x13c4, "sequence slots at +0x13b8");
 struct SequencerTime { virtual ~SequencerTime() {} char pad[0x200]; double bpm = 90.0; };
 static_assert(offsetof(SequencerTime, bpm) == 0x208, "BPM at +0x208");
 struct Posted { void (*invoke)(void*); int (*manage)(int, void*, void*); alignas(16) unsigned char storage[0xa0]; uintptr_t tag; };
@@ -269,6 +278,11 @@ int main(int argc, char** argv)
     (*tracks)[2]->program = empty;
     (*tracks)[3]->program = new SubmixProgram();   // a master track: not listed by TRACKS
     (*tracks)[4]->program = new MasterOutputProgram();   // every MPC track list has it (measured); paramBridge needs it
+    // review PB-15: the track names (Track+0x870, a juce::String text pointer, measured on 3.11.0.12)
+    {
+        static const char* names[5] = {"Drum 001", "Plugin 001", "Plugin 002", "Submix 1", "Output"};
+        for (int i = 0; i < 5; ++i) *(const char**)((char*)(*tracks)[i] + 0x870) = names[i];
+    }
     std::printf("tracks array %p\n", (void*)tracks->data());
     // 0.4.0 tempo objects: a decoy factory with wrong fields first, then the real one
     auto* decoy = new CommandFactory();
@@ -276,6 +290,15 @@ int main(int argc, char** argv)
     factory->queues = new ThreadQueues();
     factory->project = new Project();
     factory->project->sequence = new Sequence();
+    {   // TD-6: three sequence slots; slot 1 is the current sequence
+        static Sequence* slots[3];
+        slots[0] = factory->project->sequence;
+        slots[1] = new Sequence();
+        slots[2] = new Sequence();
+        factory->project->seqs = slots;
+        factory->project->allocated = 3;
+        factory->project->used = 3;
+    }
     factory->seqTime = new SequencerTime();
     std::printf("decoy factory %p, factory %p\n", (void*)decoy, (void*)factory);
     {
@@ -294,11 +317,15 @@ int main(int argc, char** argv)
     const PbApi* api = getapi ? getapi(PB_API_VERSION) : nullptr;
     check(api != nullptr && api->version == PB_API_VERSION, "paramBridge_api(1) returns the API");
     check(getapi && getapi(99) == nullptr, "a wrong API version gets NULL");
+    {   // review TD-16: the version text for a plugin's status line
+        auto ver = lib ? (const char* (*)(void))dlsym(lib, "paramBridge_version") : nullptr;
+        check(ver && !std::strcmp(ver(), "0.8.0"), "paramBridge_version() = 0.8.0", ver ? ver() : "none");
+    }
     if (!api) { std::printf("FAILED (%d failures)\n", fails); return 1; }
     for (int i = 0; i < 50 && cmd("HELLO") == "NOCONNECT"; ++i) sleep_ms(50);
 
     std::string r = cmd("HELLO");
-    check(has(r, "OK version=0.7.0") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
+    check(has(r, "OK version=0.8.0") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
 
     r = cmd("TRACKS");
     check(has(r, "TRACK n=1 type=drum") && has(r, "TRACK n=2 type=plugin plugin=\"percSeq\"")
@@ -330,12 +357,15 @@ int main(int argc, char** argv)
     r = cmd("FOO");
     check(has(r, "ERR unknown command"), "unknown command refused", r);
 
+    int maxIdx = -1;   // the index of percSeq's "Max Steps" (it moves when percSeq's parameter list changes)
+    for (int i = 0; i < e->numParams && maxIdx < 0; ++i) { char pn2[64] = { 0 }; e->dispatcher(e, effGetParamName, i, 0, pn2, 0); if (!std::strcmp(pn2, "Max Steps")) maxIdx = i; }
+    const std::string maxS = std::to_string(maxIdx);
     r = cmd("SET 2 plug \"Max Steps\" 0.238095");
-    check(has(r, "OK") && std::fabs(val(256, 4096 + 1637) - 0.238095f) < 1e-6, "plug by VST name: id 4096 + 1637", r);
-    r = cmd("GET 2 plug 1637");
+    check(has(r, "OK") && std::fabs(val(256, 4096 + maxIdx) - 0.238095f) < 1e-6, "plug by VST name: id 4096 + index", r);
+    r = cmd("GET 2 plug " + maxS);
     check(has(r, "OK value=0.238095 display=\""), "plug GET by index with the plugin's display text", r);
     r = cmd("PARAMS 2 plug \"Max Steps\"");
-    check(has(r, "PARAM index=1637 name=\"Max Steps\"") && has(r, "END count=1"), "PARAMS on a plugin track", r);
+    check(has(r, ("PARAM index=" + maxS + " name=\"Max Steps\"").c_str()) && has(r, "END count=1"), "PARAMS on a plugin track", r);
     r = cmd("PARAMS tuning");
     check(has(r, "PARAM id=513 name=\"Tuning\" min=-120 max=120"), "PARAMS filter on the id table", r);
     r = cmd("SET 2 plug \"Max Steps\" 16d");
@@ -346,13 +376,24 @@ int main(int argc, char** argv)
 
     // In-process API.
     check(api->track_count() == 3, "api track_count = 3 normal tracks (master hidden)", std::to_string(api->track_count()));
+    // review PB-15 (API 8): track names and session ids
+    if (api->version >= 8) {
+        char tn[64];
+        uint64_t u1 = 0, u2 = 0;
+        check(api->track_name(1, tn, sizeof tn, &u1) == 0 && !std::strcmp(tn, "Drum 001") && u1 == (uint64_t)(uintptr_t)(*tracks)[0],
+              "PB-15: track_name(1) = Drum 001, uid = its Track object", tn);
+        check(api->track_name(2, tn, sizeof tn, &u2) == 0 && !std::strcmp(tn, "Plugin 001") && u2 != u1, "PB-15: track_name(2) = Plugin 001", tn);
+        check(api->track_name(4, tn, sizeof tn, &u2) == -1 && api->track_name(0, tn, sizeof tn, nullptr) == -1, "PB-15: no name for a master or no track");
+        const std::string tr = cmd("TRACKS");
+        check(has(tr, "TRACK n=1 type=drum name=\"Drum 001\"") && has(tr, "name=\"Plugin 002\""), "PB-15: TRACKS lists the names", tr);
+    } else check(false, "PB-15: the API is version 8", std::to_string(api->version));
     char ty[32] = { 0 }, pn[64] = { 0 };
     check(api->track_info(2, ty, sizeof ty, pn, sizeof pn) == 0 && !std::strcmp(ty, "plugin") && !std::strcmp(pn, "percSeq"),
           "api track_info(2) = plugin percSeq", std::string(ty) + " " + pn);
     check(api->track_info(4, ty, sizeof ty, pn, sizeof pn) == -1, "api track_info on the master track fails");
     check(api->plug_param_count(2) == e->numParams, "api plug_param_count(2) = the plugin's numParams", std::to_string(api->plug_param_count(2)));
     char nm[64] = { 0 };
-    check(api->plug_param_name(2, 1637, nm, sizeof nm) == 0 && !std::strcmp(nm, "Max Steps"), "api plug_param_name(2, 1637) = Max Steps", nm);
+    check(api->plug_param_name(2, maxIdx, nm, sizeof nm) == 0 && !std::strcmp(nm, "Max Steps"), "api plug_param_name(2, Max Steps index) = Max Steps", nm);
     check(api->plug_param_count(1) == -1, "api plug_param_count on a drum track = -1");
     check(api->set(1, 0, 528, 0.42f) == 1, "api set queued");
     for (int i = 0; i < 100 && val(0, 528) != 0.42f; ++i) sleep_ms(5);
@@ -380,10 +421,17 @@ int main(int argc, char** argv)
         // 0.7.0 (API 6): param_flags. Layer 1 Play Offset is a per-pad / per-keygroup layer parameter (not listed);
         // Velocity to Start is listed and per pad / keygroup; an unknown id = -1
         if (api->version >= 6) {
-            check(api->param_flags(990) == (PB_PF_INSTRUMENT | PB_PF_LAYER), "0.7.0: param_flags(990 Layer 1 Play Offset) = instrument + layer",
+            check((api->param_flags(990) & 7) == (PB_PF_INSTRUMENT | PB_PF_LAYER), "0.7.0: param_flags(990 Layer 1 Play Offset) = instrument + layer",
                   std::to_string(api->param_flags(990)));
-            check(api->param_flags(1096) == (PB_PF_LISTED | PB_PF_INSTRUMENT), "0.7.0: param_flags(1096 Velocity to Start) = listed + instrument",
+            check((api->param_flags(1096) & 7) == (PB_PF_LISTED | PB_PF_INSTRUMENT), "0.7.0: param_flags(1096 Velocity to Start) = listed + instrument",
                   std::to_string(api->param_flags(1096)));
+            // API 9 (review 2026-12-20): where an id may be used
+            check(api->param_flags(1008) >= 0 && !(api->param_flags(1008) & PB_PF_PAD_OK), "API 9: DrumFX 9 (1008, crashes the MPC on a pad) is not pad-safe",
+                  std::to_string(api->param_flags(1008)));
+            check((api->param_flags(1001) & PB_PF_PAD_OK) && (api->param_flags(518) & PB_PF_PAD_OK) && (api->param_flags(518) & PB_PF_KEYGROUP_OK),
+                  "API 9: DrumFX 2 and Level are pad-safe, Level keygroup-safe");
+            check((api->param_flags(1110) & PB_PF_PROG_DRUM_OK) && !(api->param_flags(1126) & PB_PF_PAD_OK) && !(api->param_flags(3183) & PB_PF_PAD_OK),
+                  "API 9: Global Semi Tune drum-program-safe; Layer End and Random Seed (raw) not pad-safe");
             check(api->param_flags(9999) == -1, "0.7.0: param_flags of an unknown id = -1");
         } else check(false, "0.7.0: the API is version 6", std::to_string(api->version));
         check(getapi(2) == api && getapi(3) == api && getapi(PB_API_VERSION + 1) == nullptr, "API 2 and 3 clients get the same table; a newer version is refused");
@@ -392,6 +440,83 @@ int main(int argc, char** argv)
     for (int i = 0; i < 200; ++i) burst += api->set(1, 0, 529, i / 199.0f);
     for (int i = 0; i < 100 && val(0, 529) != 1.0f; ++i) sleep_ms(5);
     check(burst == 200 && val(0, 529) == 1.0f, "200 queued sets: all accepted, last one wins");
+
+    // ---- review fixes (0.8.0) ----
+    // PB-3: a value that is not a number is refused (API and socket)
+    check(api->set(1, 0, 528, NAN) == 0, "PB-3: api set refuses NaN");
+    r = cmd("SET 1 A01 528 nan");
+    check(has(r, "ERR value out of range 0..1"), "PB-3: SET with nan is refused", r);
+    // PB-4: targets the MPC does not know are refused before they reach its setter
+    check(api->set(1, 300, 528, 0.5f) == 0 && api->set(1, -1, 528, 0.5f) == 0, "PB-4: api set refuses a bad instrument index");
+    check(api->set(1, 0, 99999, 0.5f) == 0 && api->set(1, 0, 9999, 0.5f) == 0, "PB-4: api set refuses an id the MPC does not have");
+    check(api->set(1, 256, 100, 0.5f) == 0, "PB-4: a plugin target needs id 4096 + index");
+    check(api->get(1, 0, 528, nullptr) == -1, "PB-4: api get with no value pointer fails");
+    {
+        const int past = 4096 + e->numParams + 5;
+        const int before = g_sets[{ 256, past }];
+        check(api->set(2, 256, past, 0.5f) == 1, "PB-4: a plugin index past numParams is queued (the queue cannot know)");
+        sleep_ms(100);
+        float pv = 0;
+        check(g_sets[{ 256, past }] == before && api->get(2, 256, past, &pv) == -1, "PB-4: ... but not applied, and get fails");
+    }
+    // PB-12: 32 sets to one track in one batch all land
+    for (int i = 0; i < 32; ++i) api->set(1, i, 522, 0.01f * i);
+    for (int i = 0; i < 100 && std::fabs(val(31, 522) - 0.31f) > 1e-6f; ++i) sleep_ms(5);
+    {
+        int okb = 0;
+        for (int i = 0; i < 32; ++i) okb += std::fabs(val(i, 522) - 0.01f * i) < 1e-6f;
+        check(okb == 32, "PB-12: 32 sets to one track in one batch all land", std::to_string(okb));
+    }
+    // PB-8: the MPC setter calls back into paramBridge on paramBridge's own thread: the call fails, nothing hangs
+    g_reenter_api = api;
+    api->set(1, 0, 533, 0.3f);
+    for (int i = 0; i < 200 && g_reenter_rc == 99; ++i) sleep_ms(5);
+    g_reenter_api = nullptr;
+    check(g_reenter_rc == -1, "PB-8: a call back into paramBridge while it holds its lock fails (no hang)", std::to_string(g_reenter_rc));
+    api->set(1, 0, 528, 0.11f);
+    for (int i = 0; i < 100 && val(0, 528) != 0.11f; ++i) sleep_ms(5);
+    check(val(0, 528) == 0.11f, "PB-8: the server thread goes on after that");
+    // PB-18: the tail of an overlong line is not run as a command
+    {
+        int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        sockaddr_un sa{};
+        sa.sun_family = AF_UNIX;
+        std::snprintf(sa.sun_path, sizeof sa.sun_path, "%s", g_sock);
+        std::string out;
+        if (connect(fd, (sockaddr*)&sa, sizeof sa) == 0) {
+            std::string big(2100, 'x');
+            big += "FOO\nHELLO\n";
+            ssize_t w = write(fd, big.data(), big.size()); (void)w;
+            char b[4096];
+            for (int i = 0; i < 40 && !has(out, "OK version"); ++i) { ssize_t k = read(fd, b, sizeof b); if (k <= 0) break; out.append(b, (size_t)k); }
+        }
+        close(fd);
+        check(has(out, "OK version") && !has(out, "ERR unknown command"), "PB-18: an overlong line's tail is dropped, the next line runs", out);
+    }
+    // PB-16: a client that sends a long reply's command and never reads does not stop the server thread
+    {
+        int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        int small = 4096;
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+        sockaddr_un sa{};
+        sa.sun_family = AF_UNIX;
+        std::snprintf(sa.sun_path, sizeof sa.sun_path, "%s", g_sock);
+        if (connect(fd, (sockaddr*)&sa, sizeof sa) == 0) {
+            std::string c;   // 20 long replies (about 2.7 MB): more than the socket buffers hold
+            for (int i = 0; i < 20; ++i) c += "PARAMS 2 plug\n";
+            ssize_t w = write(fd, c.data(), c.size()); (void)w;
+            sleep_ms(100);
+            api->set(1, 0, 528, 0.33f);
+            auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 400 && val(0, 528) != 0.33f; ++i) sleep_ms(5);
+            auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+            check(val(0, 528) == 0.33f && ms < 1500, "PB-16: a client that does not read stops the server for 1 s at most",
+                  std::to_string(ms) + " ms");
+        } else check(false, "PB-16: connect");
+        close(fd);
+        r = cmd("HELLO");
+        check(has(r, "OK version"), "PB-16: the server answers again", r);
+    }
 
     // Move-to-assign: snapshot, change one value behind paramBridge's back, poll finds it.
     int wn = api->watch_begin();
@@ -415,7 +540,49 @@ int main(int argc, char** argv)
     g_vals[{ 256, 4096 + 3 }] = 0.3f;    // "the user moves plugin parameter 3 on track 2" (automatable: WATCH ignores the others)
     check(api->watch_poll(&wt, &wi, &wid, &wv) == 1 && wt == 2 && wi == 256 && wid == 4096 + 3, "watch_poll finds a plugin parameter");
     check(api->watch_poll(&wt, &wi, &wid, &wv) == 0, "watch_poll: quiet again");
+    // PB-9: one LEARN at a time: another thread is refused while the owner polls; its watch_end does not end the owner's
+    {
+        struct Other { const PbApi* a; int begin = 99, poll = 99; static void* run(void* p) {
+            Other* o = (Other*)p; int t, i, d; float v;
+            o->begin = o->a->watch_begin(); o->poll = o->a->watch_poll(&t, &i, &d, &v); o->a->watch_end(); return nullptr; } };
+        Other o; o.a = api;
+        pthread_t th; pthread_create(&th, nullptr, Other::run, &o); pthread_join(th, nullptr);
+        check(o.begin == -1 && o.poll == -1, "PB-9: a second LEARN (another thread) is refused while the first runs",
+              std::to_string(o.begin) + " " + std::to_string(o.poll));
+        g_vals[{ 36, 517 }] = 0.55f;
+        check(api->watch_poll(&wt, &wi, &wid, &wv) == 1 && wi == 36, "PB-9: the other thread's watch_end did not end the owner's LEARN");
+    }
     api->watch_end();
+    {
+        struct Other { const PbApi* a; int begin = 99; static void* run(void* p) { Other* o = (Other*)p; o->begin = o->a->watch_begin(); o->a->watch_end(); return nullptr; } };
+        Other o; o.a = api;
+        pthread_t th; pthread_create(&th, nullptr, Other::run, &o); pthread_join(th, nullptr);
+        check(o.begin > 5000, "PB-9: after watch_end another thread can LEARN", std::to_string(o.begin));
+        // an owner that goes away without watch_end frees LEARN after 2 s
+        api->watch_begin();
+        Other o2; o2.a = api;
+        pthread_create(&th, nullptr, Other::run, &o2); pthread_join(th, nullptr);
+        sleep_ms(2100);
+        Other o3; o3.a = api;
+        pthread_create(&th, nullptr, Other::run, &o3); pthread_join(th, nullptr);
+        check(o2.begin == -1 && o3.begin > 5000, "PB-9: refused at once, free 2 s after the owner's last poll",
+              std::to_string(o2.begin) + " " + std::to_string(o3.begin));
+        api->watch_end();
+    }
+    // PB-2: while a socket WATCH runs (on the server thread), queued sets are still applied
+    {
+        struct W { std::string r; static void* run(void* p) { ((W*)p)->r = cmd("WATCH 2"); return nullptr; } };
+        W w;
+        pthread_t th; pthread_create(&th, nullptr, W::run, &w);
+        sleep_ms(300);
+        api->set(1, 0, 528, 0.66f);
+        auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 300 && val(0, 528) != 0.66f; ++i) sleep_ms(5);
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        pthread_join(th, nullptr);
+        check(val(0, 528) == 0.66f && ms < 500, "PB-2: a set is applied while WATCH runs (not after it)", std::to_string(ms) + " ms");
+        check(has(w.r, "OK"), "PB-2: WATCH still answers", w.r);
+    }
     r = cmd("WATCH 1");
     check(has(r, "OK none values="), "WATCH command times out with nothing moved", r);
 
@@ -455,12 +622,74 @@ int main(int argc, char** argv)
     sleep_ms(150);
     check(std::fabs(val(0, 517) - 0.2f) < 1e-6, "SET replaces a running ramp", std::to_string(val(0, 517)));
 
-    int okc = 0;
-    for (int i = 0; i < 17; ++i) okc += has(cmd("RAMP 1 A01 " + std::to_string(600 + i) + " 1.0 5000"), "OK");
-    r = cmd("RAMP 1 A01 700 1.0 5000");
+    int okc = 0;   // 17 pad-safe ids (review 2026-12-20: only those can be ramped on a pad): DrumFX 1-8, Type1-8, Layer 1 Pitch Random
+    for (int i = 0; i < 17; ++i) okc += has(cmd("RAMP 1 A01 " + std::to_string(i < 8 ? 1000 + i : i < 16 ? 1001 + i : 1186) + " 1.0 5000"), "OK");
+    r = cmd("RAMP 1 A01 1187 1.0 5000");
     check(okc == 16 && has(r, "ERR too many ramps"), "at most 16 ramps", r);
     r = cmd("STOP");
     check(has(r, "OK stopped=16"), "STOP all", r);
+
+    {   // review 2026-12-20 (measured: one READ of id 1008 on a drum pad crashed the MPC): only the safe ids per track type
+        g_vals[{ 0, 1008 }] = 0.25f;
+        g_sets[{ 0, 1008 }] = 0;
+        r = cmd("GET 1 A01 1008");
+        check(has(r, "ERR not a safe parameter"), "safe: GET of DrumFX 9 on a drum pad is refused", r);
+        r = cmd("SET 1 A01 1008 0.5");
+        float x = -1.f;
+        check(has(r, "ERR not a safe parameter") && api->get(1, 0, 1008, &x) == -1, "safe: SET and api get of DrumFX 9 on a pad are refused", r);
+        api->set(1, 0, 1008, 0.7f);
+        r = cmd("RAMP 1 A01 1008 1.0 0");
+        sleep_ms(150);
+        check(g_sets[{ 0, 1008 }] == 0 && has(r, "ERR"), "safe: no write reached DrumFX 9 (api set, RAMP)", std::to_string(g_sets[{ 0, 1008 }]));
+        check(has(cmd("GET 1 A01 1001"), "OK value="), "safe: DrumFX 2 on a pad is read");
+        check(has(cmd("GET 1 prog 1110"), "OK value=") && has(cmd("GET 1 prog 514"), "ERR not a safe parameter"),
+              "safe: drum program: Global Semi Tune yes, Filter Cutoff no");
+        char d[64] = { 0 };
+        check(api->display(1, 0, 1008, 0.5f, d, sizeof d) == -1, "safe: api display of DrumFX 9 on a pad is refused");
+        check(has(cmd("GET 2 plug \"Max Steps\""), "OK value="), "safe: plugin parameters are not affected");
+    }
+    {   // 2026-12-20 keygroup program: hidden ids (measured: Filter Cutoff 514 does nothing on a keygroup program; the MPC
+        // uses 555 at target 258, one value for all keygroups). paramBridge swaps the id: data/kg_hidden.txt.
+        void* was = (*tracks)[2]->program;
+        auto* kgp = new KeygroupProgram();
+        (*tracks)[2]->program = kgp;
+        for (int k = 0; k < 3; ++k) { g_vals[{ k, 514 }] = 0.1f; g_sets[{ k, 514 }] = 0; }
+        g_vals[{ 257, 514 }] = 0.1f; g_sets[{ 257, 514 }] = 0;
+        g_vals[{ 258, 555 }] = 0.1f; g_sets[{ 258, 555 }] = 0;
+        r = cmd("SET 3 prog 514 0.3");
+        check(has(r, "OK") && val(258, 555) == 0.3f, "hidden id: SET prog Filter Cutoff writes 555 at target 258", r);
+        check(g_sets[{ 257, 514 }] == 0 && g_sets[{ 0, 514 }] == 0 && g_sets[{ 1, 514 }] == 0, "hidden id: nothing written to 514 (program or keygroups)");
+        g_vals[{ 258, 555 }] = 0.6f;
+        r = cmd("GET 3 prog 514");
+        check(has(r, "value=0.600000"), "hidden id: GET prog Filter Cutoff reads 555 at target 258", r);
+        api->set(3, 257, 514, 0.45f);
+        sleep_ms(150);
+        check(val(258, 555) == 0.45f, "hidden id: api set uses the hidden id");
+        cmd("RAMP 3 prog 520 0.9 0");
+        sleep_ms(150);
+        check(val(258, 559) == 0.9f && g_sets[{ 257, 520 }] == 0, "hidden id: RAMP of Amp Env Decay (520) writes 559");
+        cmd("SET 3 prog 1095 0.7");
+        check(val(258, 599) == 0.7f, "hidden id: Velocity To Pan 1095 -> 599");
+        cmd("SET 3 prog 1091 1");
+        check(val(258, 595) == 1.f, "hidden id: LFO Reset 1091 -> 595");
+        cmd("SET 3 prog 256 0.6");
+        check(val(257, 256) == 1.f, "Mute: 0.6 is written as 1 (the MPC switches only at 1.0)");
+        cmd("SET 3 prog 257 0.49");
+        check(val(257, 257) == 0.f, "Solo: 0.49 is written as 0");
+        check(has(cmd("GET 3 prog 1251"), "ERR not a safe parameter") && has(cmd("GET 1 prog 1175"), "ERR not a safe parameter"),
+              "lists: harmonizer Note 1 Vel Scale (keygroup) and Portamento Time (drum program) are refused");
+        check(has(cmd("GET 3 prog 537"), "ERR not a safe parameter") && has(cmd("GET 3 prog 1206"), "ERR not a safe parameter")
+              && has(cmd("GET 3 0 1202"), "ERR not a safe parameter"),
+              "keygroup: the 16 without a hidden id are refused (Amp Env Attack Curve, Total Random Amount, Attack Random per keygroup)");
+        g_vals[{ 257, 1163 }] = 0.2f;
+        cmd("SET 3 prog 1163 0.8");
+        check(val(257, 1163) == 0.8f && val(258, 1163) == -1.f, "hidden id: a program id (Global LFO 1 Level) stays at the program");
+        g_vals[{ 1, 514 }] = 0.1f;
+        cmd("SET 1 A02 514 0.35");
+        check(val(1, 514) == 0.35f, "hidden id: a drum pad's Filter Cutoff stays 514");
+        check(has(cmd("GET 3 0 1008"), "ERR not a safe parameter") && has(cmd("GET 3 0 518"), "OK value="), "safe: keygroup: DrumFX 9 no, Level yes");
+        (*tracks)[2]->program = was;
+    }
 
     // Cost of a running ramp (informational): server thread CPU during 4 parallel 3 s ramps.
     long c0 = pb_thread_ticks();
@@ -626,6 +855,26 @@ int main(int argc, char** argv)
         r = cmd("TEMPO 100 fast");
         sleep_ms(50);
         check(has(r, "ERR usage: tempo [<bpm> [direct]]") && g_prop_calls == pc1 && g_set_calls == sc1, "a wrong third word is refused", r);
+        // TD-6 (API 7): seq_tempo_set sets one sequence slot's tempo (also not the current one) on the queue's thread
+        if (api->version >= 7) {
+            Sequence* s2 = factory->project->seqs[2];
+            const float curBefore = factory->project->sequence->value;
+            const int pc2 = g_prop_calls;
+            check(api->seq_tempo_set(2, 77.5f) == 1, "TD-6: seq_tempo_set(2, 77.5) is queued");
+            for (int i = 0; i < 200 && g_prop_calls == pc2; ++i) sleep_ms(5);
+            float b2 = 0;
+            check(g_prop_calls == pc2 + 1 && g_prop_obj == (void*)s2->prop && std::fabs(s2->value - 77.5f) < 1e-4f && g_prop_tid == g_runner_tid,
+                  "TD-6: slot 3's tempo property is set to 77.5 on the queue's thread", std::to_string(s2->value));
+            check(factory->project->sequence->value == curBefore, "TD-6: the current sequence keeps its tempo");
+            check(api->seq_tempo(2, &b2) == 0 && std::fabs(b2 - 77.5f) < 1e-4f, "TD-6: seq_tempo(2) reads 77.5 back", std::to_string(b2));
+            check(api->seq_tempo_set(3, 80.f) == 0 && api->seq_tempo_set(-1, 80.f) == 0, "TD-6: a slot that does not exist is refused");
+            check(api->seq_tempo_set(1, NAN) == 0, "TD-6: a value that is not a number is refused");
+            const int pc3 = g_prop_calls;
+            api->seq_tempo_set(1, 1500.f);
+            for (int i = 0; i < 200 && g_prop_calls == pc3; ++i) sleep_ms(5);
+            check(factory->project->seqs[1]->value == 999.f, "TD-6: clamped by the sequence's range (1500 -> 999)",
+                  std::to_string(factory->project->seqs[1]->value));
+        } else check(false, "TD-6: the API is version 7", std::to_string(api->version));
     }
     e->dispatcher(e, effClose, 0, 0, nullptr, 0);
     std::printf("%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);

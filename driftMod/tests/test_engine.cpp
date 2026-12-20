@@ -254,6 +254,29 @@ static void testLfoSync()
     s.playing = true;
     b.tick(0.003, s, ls, es);
     CHECK(b.lfo[1].core.ph < 0.01, "RESET on play start");
+    // review (user 2026-12-19, as tempoDrift TD-1): the MPC position is elapsed time x the current tempo, so a falling
+    // tempo (tempoDrift) moves it back a little: no RESET; a loop jump back still resets
+    {
+        Bank w;
+        LfoSet l2[kL]; for (auto& x : l2) { x = LfoSet(); x.gate = kGateAlways; x.onset = 0; x.rateHz = 0.25f; x.reset = true; }
+        TransportIn u; u.playing = false; u.ppqValid = true; u.bpm = 120;
+        w.tick(0.005, u, l2, es);
+        double T = 60.0, bpm = 120.0;
+        u.playing = true; u.ppq = T * bpm / 60.0;
+        w.tick(0.005, u, l2, es);
+        int resets = 0;
+        for (int k = 0; k < 2000; ++k)
+        {
+            const double before = w.lfo[0].core.ph, step = 0.005 * 0.25;
+            T += 0.005; bpm -= 0.01; u.bpm = bpm; u.ppq = T * bpm / 60.0;
+            w.tick(0.005, u, l2, es);
+            if (before + step < 0.999 && w.lfo[0].core.ph < before + step - 1e-6) ++resets;
+        }
+        CHECK(resets == 0, ("a falling tempo does not RESET (" + std::to_string(resets) + " resets)").c_str());
+        T += 0.005; u.ppq = T * bpm / 60.0 - 16.0;
+        w.tick(0.005, u, l2, es);
+        CHECK(w.lfo[0].core.ph < 0.01, "a loop jump back still RESETs");
+    }
 }
 
 static void testEnv()
@@ -323,40 +346,6 @@ static void testEnv()
     // SYNC time: 1 bar at 120 bpm = 2 s
     es[5].sync = true; es[5].div = 19;
     CHECK(near(envPps(es[5], 120, 4), 0.5), "env 1 bar = 0.5 passes/s");
-}
-
-static void testMix()
-{
-    Target s[kAllSlots];
-    float out[kMods] = {}, amt[kAllSlots] = {}, centre[kAllSlots] = {}, vals[kAllSlots];
-    mix(s, out, amt, centre, vals);
-    bool none = true;
-    for (float v : vals) if (v >= 0) none = false;
-    CHECK(none, "no targets, no values");
-    // env 0 slot 0 and lfo 0 slot 1 on the same target: summed around one centre
-    s[0] = {1, 256, 4100}; centre[0] = 0.5f; amt[0] = 1.0f; out[0] = 0.4f;
-    const int j = (kEnv + 0) * kSlots + 1;   // LFO 1 (modulator 12) slot 2
-    s[j] = {1, 256, 4100}; centre[j] = 0.5f; amt[j] = -0.25f; out[kEnv] = 0.8f;
-    mix(s, out, amt, centre, vals);
-    CHECK(near(vals[0], 0.5 + 0.4 - 0.25 * 0.8), "two slots summed (100 % = the full range, user 2026-12-10)");
-    CHECK(vals[j] < 0, "second slot is not a lead");
-    // clipping
-    amt[0] = 1.0f; out[0] = 1.0f; amt[j] = 1.0f; out[kEnv] = 1.0f;
-    mix(s, out, amt, centre, vals);
-    CHECK(near(vals[0], 1.0), "clipped at 1");
-    // another target on its own
-    s[3] = {2, 257, 1100}; centre[3] = 0.2f; amt[3] = 1.0f; out[1] = -1.0f;
-    mix(s, out, amt, centre, vals);
-    CHECK(near(vals[3], 0.0), "own target, clipped at 0");
-    // a UNIPOLAR modulator at 100 % takes a closed target (centre 0) to the top
-    Target u[kAllSlots];
-    float o2[kMods] = {}, a2[kAllSlots] = {}, c2[kAllSlots] = {}, v2[kAllSlots];
-    u[0] = {1, 256, 4200}; a2[0] = 1.0f; o2[0] = 1.0f; c2[0] = 0.0f;
-    mix(u, o2, a2, c2, v2);
-    CHECK(near(v2[0], 1.0), "UNIPOLAR 100 % from 0 reaches 1");
-    o2[0] = 0.5f;
-    mix(u, o2, a2, c2, v2);
-    CHECK(near(v2[0], 0.5), "half way of the envelope = half the range");
 }
 
 // user 2026-12-12: RUN FREE / PLAY (LFO, LOOP envelope) and the envelope GATE (LOOP mode)
@@ -431,7 +420,6 @@ int main()
     testLfoGate();
     testLfoSync();
     testEnv();
-    testMix();
     testRunGate();
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;

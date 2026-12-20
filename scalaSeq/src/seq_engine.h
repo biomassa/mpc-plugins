@@ -34,6 +34,7 @@ struct EngineOut
     int note = -1;           // 2.8: index of the note that sounds (its locks)
     int param = -1;          // 2026-11-28: the PARAM op's Amount of that note (-1: none)
     bool pmax = false;       // 2026-11-28: the P MAX op fired on that note
+    bool restarted = false;  // review PAR-5: this tick began the step of a restart (play start, jump, sequence start)
 };
 
 class Engine
@@ -51,6 +52,8 @@ public:
         dir = d; ptnBars = p; rngState_ = r;
     }
     // Start again (transport start or position jump): the next tick begins a step at once.
+    // Review PAR-4 (user 2026-12-19: keep): unlike percSeq's restart(), a sounding note is NOT cut here; it keeps its
+    // remaining length (counted in the steps of the new bit) and its locks / lane index from the old bit (legato).
     void restart() { rst_ = 1; prevsub_ = 1.0; }
 
     // phase: position in the loop 0..1 (one cycle = the whole sequence). running: transport plays.
@@ -107,6 +110,7 @@ public:
                 const int at = (int)std::floor(pos);
                 nxt = (d == 0 && at >= lo && at <= hi) ? at : ((d == 1) ? hi : lo);
                 rst_ = 0; reps_ = -1; jt_ = -1; rptn_ = 0; rpting_ = 0; revf_ = 0; qon_ = 0; d2 = d;
+                out.restarted = true;
             }
             else if (rptn_ > 0) { nxt = cur_; rptn_--; rpting_ = 1; }
             else if (jt_ >= 0) { nxt = std::max(lo, std::min(hi, jt_)); jt_ = -1; rpting_ = 0; }

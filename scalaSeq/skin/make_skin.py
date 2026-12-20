@@ -122,7 +122,7 @@ def text_style(h, colour, just="left verticallyCentred", style="Regular"):
             "colour": colour, "justification": just, "case": "Original"}
 
 
-def label_text(name, text, rect, h=20, colour="ffb8b8bc"):
+def label_text(name, text, rect, h=20, colour="ffffffff"):
     return entry(name, "Label", {"version": 1, "textStyle": text_style(h, colour), "type": "Text",
                                   "handleName": "Invalid", "text": text}, rect)
 
@@ -184,7 +184,7 @@ def seq_tab(lists):
     # 2026-11-24: LAST PAD and PAD 1 moved to SETUP
     for label, pname, nw, vw in (("BIT", "Bit", 58, 46), ("NOTE", "Note", 74, 80), ("DEG", "Deg Text", 60, 100),
                                  ("VIEW", "View Text", 70, 90)):
-        c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ffb8b8bc"))
+        c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ffffffff"))
         c.append(value_label(f"v_{label}", prm(pname), f"{x + nw} 2 {vw} 40", 30))
         x += nw + vw + 10
     # selection phase (user): ALL COPY PASTE DEL UNDO DUP where COPY and PASTE were (COPY, PASTE: the selection, or the
@@ -195,7 +195,7 @@ def seq_tab(lists):
         c.append(button("notecopy" if nm == "ncopy" else "notepaste" if nm == "npaste" else f"act_{nm}", prm(pname),
                         f"ssq_a{nm}on.png", f"ssq_a{nm}off.png", 1, 1, f"{bx} 2 {ACT_W} 40"))
     ex = ACT_X + 6 * ACT_W + 5 * ACT_GAP + 6   # 1134: "ENTRY" (was STEP ENTRY at the panel) and its value
-    c.append(name_label("h_entry", named("ENTRY", "Step Entry"), f"{ex} 2 86 40", 24, "ffb8b8bc"))
+    c.append(name_label("h_entry", named("ENTRY", "Step Entry"), f"{ex} 2 86 40", 24, "ffffffff"))
     c.append(value_label("v_entry", prm("Step Entry"), f"{ex + 86} 2 {1276 - ex - 86} 40", 30, "ff5dcaa5"))
     # Q-Link panel: the 4 banks as columns (the MPC frames the active bank). The names are labels here;
     # the values are touch cells on top of the page (end of this function)
@@ -489,7 +489,7 @@ LIST_OPTS = {
 }
 GEN_OPTS = {
     "ASSIGN": {"Param Rest": ("REST", ["IndexedEnabling/0/2/{As Op}"])},   # user 2026-11-28: shown while PARAM is selected
-    "LANE": {"Lane CC": ("CC Num", [NOT_VEL]), "Lane Steps": ("Steps", [NOT_VEL]), "Rest": (None, [NOT_VEL]),
+    "LANE": {"Lane Steps": ("Steps", [NOT_VEL]), "Rest": (None, [NOT_VEL]),
              "Lane Fine": ("Fine", [NOT_VEL, "IndexedEnabling/1/2/{Lane Mode}"])},
 }
 # 2026-11-24 (user): new slots (slot k = 4 * row + column)
@@ -561,7 +561,7 @@ def scale_panel(lists, none, bars):
     bg = lists._img(f"panel_{pw}x{ph}", pw, ph, "", skin_ui.PANEL_C, (0, 0, 0), border=(0x6a, 0x6a, 0x6c))
     out = [skin_ui._button("psc_panel", f"Parameter {lists.lo}", bg, bg, lid, lists.n, f"{px} {py} {pw} {ph}"),
            skin_ui._label("psc_title", f"WithName[SCALE]/Parameter {P['Scale']}", "Name", f"{px + 16} {py + 6} {pw - 80} 44",
-                          skin_ui.TITLE_PX, "ffb4b2a9", "left verticallyCentred")]
+                          skin_ui.TITLE_PX, "ffffffff", "left verticallyCentred")]
     x_img = lists._img("close", 44, 44, "X", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
     out.append(skin_ui._button("psc_x", f"Parameter {lists.lo}", x_img, x_img, 0, lists.n, f"{px + pw - 52} {py + 6} 44 44"))
     top, under = skin_ui.finger_list("psc", None, P["Scale Row 1"], P["Scale Sel 1"], P["Scale Touch X"], P["Scale Bar X0"],
@@ -673,7 +673,7 @@ def chance_header(lists):
          button("hdr_next", prm("Note Next"), gt, gt, 1, 1, f"85 {HDR_Y} 56 {HDR_H}")]
     x = 160
     for label, pname, nw, vw in (("NOTE", "Note", 74, 80), ("DEG", "Deg Text", 60, 100)):
-        c.append(name_label(f"ch_{label}", named(label, pname), f"{x} {HDR_Y} {nw} {HDR_H}", 24, "ffb8b8bc"))
+        c.append(name_label(f"ch_{label}", named(label, pname), f"{x} {HDR_Y} {nw} {HDR_H}", 24, "ffffffff"))
         c.append(value_label(f"cv_{label}", prm(pname), f"{x + nw} {HDR_Y} {vw} {HDR_H}", 26))
         x += nw + vw + 10
     return c
@@ -682,15 +682,6 @@ def chance_header(lists):
 def lock_short(tab):
     """2026-11-28 (user): the Lock 1-8 faders get the short strip, for ASSIGN at the right."""
     ids = {f"Parameter {P[f'Lock {k + 1}']}" for k in range(8)}
-    for e in tab["componentDefinition"]["componentsData"]:
-        vals = [m["value"].split("/")[-1] for m in e["handle remapping"]["map"]]
-        if e["componentData"]["type"] == "faderUni" and any(v in ids for v in vals):
-            e["componentData"]["type"] = "faderUniShort"
-
-
-def lock_cc_short(tab):
-    """2026-11-24: the Lock CC faders get the short strip (the header stays full width), for SEND at the right."""
-    ids = {f"Parameter {P[f'Lock CC {k + 1}']}" for k in range(4)}
     for e in tab["componentDefinition"]["componentsData"]:
         vals = [m["value"].split("/")[-1] for m in e["handle remapping"]["map"]]
         if e["componentData"]["type"] == "faderUni" and any(v in ids for v in vals):
@@ -714,8 +705,8 @@ def assign_lists(tag="", vis=None):
     out, under = [], []
     TRW, PRW, ROWH, PITCH, PADB, PADL = 300, 300, 52, 56, 16, 16   # 34 px rows   # PITCH, PADB as kLstPitch, kLstPadB in the code
     tx, px, y0 = skin_ui.SLOT_X[1] - 6, skin_ui.SLOT_X[2] - 6, 52
-    out.append(vise(name_label(f"tr_hdr{tag}", named("TRACK", "Track"), f"{tx} 6 {TRW} 40", 24, "ffb8b8bc"), V))
-    out.append(vise(name_label(f"pr_hdr{tag}", named("PARAM", "Param"), f"{px} 6 {PRW} 40", 24, "ffb8b8bc"), V))
+    out.append(vise(name_label(f"tr_hdr{tag}", named("TRACK", "Track"), f"{tx} 6 {TRW} 40", 24, "ffffffff"), V))
+    out.append(vise(name_label(f"pr_hdr{tag}", named("PARAM", "Param"), f"{px} 6 {PRW} 40", 24, "ffffffff"), V))
     # user 2026-12-16: TRACK 4 rows (LAYER under it; TRACK_ROWS as kTrRowsShown in the code)
     for kind, x, w, n, tp, bar in (("Track", tx, TRW, TRACK_ROWS, "trk", "trbar"), ("Param", px, PRW, 10, "prm", "prbar")):
         for r in range(n):
@@ -740,9 +731,9 @@ def assign_lists(tag="", vis=None):
     # draws a label on one line, so the hint is one line per Q-Link (fixed texts per page)
     for i, line in enumerate(HINTS[tag]):
         out.append(vise(name_label(f"as_hint{i}{tag}", f"WithName[{line}]/{prm('Assign Hint')}", f"{c4} {252 + 34 * i} {skin_ui.SLOT_W} 34",
-                                   28, "ffb4b2a9"), V))
+                                   28, "ffffffff"), V))
     out.append(vise(value_label(f"as_text{tag}", prm("Assign"), f"{c4} 400 {skin_ui.SLOT_W} 52", 28), V))
-    out.append(vise(value_label(f"as_pb{tag}", prm("paramBridge"), f"{c4} 456 {skin_ui.SLOT_W} 34", 28, "ffb8b8bc"), V))
+    out.append(vise(value_label(f"as_pb{tag}", prm("paramBridge"), f"{c4} 456 {skin_ui.SLOT_W} 34", 28, "ffffffff"), V))
     return out, under
 
 
@@ -815,7 +806,7 @@ def assign_panel(lists, tab, target_e, learn_e, choices):
     x_img = lists._img("close", 44, 44, "X", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
     x0, y0 = skin_ui.slot_xy(0)
     base = [button(f"asp_bg{tab}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
-            value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffb4b2a9"),
+            value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffffffff"),
             skin_ui._label(f"asp_base{tab}", f"WithName[from 0]/{prm('Assign Title')}", "Name", f"{x0 + 15} {y0 + 52} 248 38", 28, "ffffffff",
                            "left verticallyCentred")]   # how the MATRIX rows reach a target, under the title (user 2026-12-18)
     add_vis(base[1], [f"IndexedEnabling/0/2/{prm('Search Open')}"])
@@ -991,7 +982,7 @@ def main():
                 set_q(name, 14, P["Layer"])    # user 2026-12-16: MPC Q-Link 12 (under TARGET's 11) drives the panel's LAYER
             if name == "SETUP":   # (user 2026-12-15: COPY, PASTE, CLEAR moved to the BITS page; slots 4, 8, 12 stay empty)
                 x, y = skin_ui.slot_xy(3)   # LAST PAD under the Pad 1 Note fader (moved from the SEQ header)
-                fields.append(name_label("lastpad_n", named("LAST PAD", "Last Note"), f"{x + 15} {y + 90} 110 18", 20, "ffb8b8bc"))
+                fields.append(name_label("lastpad_n", named("LAST PAD", "Last Note"), f"{x + 15} {y + 90} 110 18", 20, "ffffffff"))
                 fields.append(value_label("lastpad_v", prm("Last Note"), f"{x + 125} {y + 90} 60 18", 20))
             if name == "NOTE":   # 2026-11-24: Delete as a text button (one touch; no Q-Link, a knob must not delete)
                 fields += lists.text_button(f"t{P['Delete']}", P["Delete"], "DELETE", 13)
@@ -1097,3 +1088,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    skin_ui.touch_pass(OUT)   # 48 px touch areas (user 2026-12-19, review DM-9 / GT-19)

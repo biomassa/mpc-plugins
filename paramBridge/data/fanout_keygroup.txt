@@ -1,0 +1,51 @@
+# Keygroup track, program target: a write goes to every keygroup of the track (the MPC's own Q-Link menu offers these at
+# program level; at the program they read 0 and do not change, on each keygroup they work: measured 2026-12-20).
+id:514  # Filter Cutoff
+id:515  # Filter Resonance
+id:516  # Filter Env Depth
+id:519  # Amp Env Attack
+id:520  # Amp Env Decay
+id:521  # Amp Env Release
+id:528  # Amp Env Hold
+id:529  # Amp Env Sustain
+id:531  # Filter Env Attack
+id:532  # Filter Env Hold
+id:533  # Filter Env Decay
+id:534  # Filter Env Sustain
+id:535  # Filter Env Release
+id:537  # Amp Env Attack Curve
+id:538  # Amp Env Decay Curve
+id:539  # Amp Env Release Curve
+id:540  # Filter Env Attack Curve
+id:541  # Filter Env Decay Curve
+id:542  # Filter Env Release Curve
+id:543  # Pitch Env Attack
+id:544  # Pitch Env Hold
+id:545  # Pitch Env Decay
+id:546  # Pitch Env Sustain
+id:547  # Pitch Env Release
+id:549  # Pitch Env Attack Curve
+id:550  # Pitch Env Decay Curve
+id:551  # Pitch Env Release Curve
+id:552  # Pitch Env Depth
+id:1078  # Filter Keytrack
+id:1079  # Vel To Filter Attack
+id:1080  # Velocity To Filter Depth
+id:1081  # Vel To Filter Cutoff
+id:1082  # Filter Type
+id:1084  # LFO To Pitch
+id:1085  # LFO To Filter
+id:1086  # LFO To Amp
+id:1087  # LFO To Pan
+id:1088  # LFO Wave
+id:1089  # LFO Rate
+id:1090  # LFO Sync
+id:1092  # Velocity To Pitch
+id:1093  # Velocity To Amp Attack
+id:1094  # Velocity To Amp
+id:1095  # Velocity To Pan
+id:1202  # Attack Random
+id:1203  # Decay Random
+id:1204  # Cutoff Random
+id:1205  # Resonance Random
+id:1206  # Total Random Amount

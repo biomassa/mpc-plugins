@@ -110,6 +110,57 @@ static void testCurve()
     check(f.haveOut && f.out < 110.0f, "SMOOTH 100 %: the played tempo lags behind a jump (got " + std::to_string(f.out) + ")");
 }
 
+// review TD-1: RESTART resets the phase at a loop wrap, not at a falling tempo step. The MPC's ppqPos is elapsed time x
+// the current tempo (measured 2026-12-12), so a tempo step down moves it back a little.
+static void testRestartWrap()
+{
+    Engine e;
+    Settings s; s.mode = kDrift; s.centre = 120.0f; s.depth = 20.0f; s.shape = mshape::kSine; s.sync = false; s.rateHz = 0.25f;
+    s.restart = true;
+    TransportIn t; t.playing = false; t.ppqValid = true; t.bpm = 120.0;
+    e.tick(0.005, t, s, Marks(), nullptr, 0);
+    double T = 60.0;   // seconds since the song start (far from it: about beat 120)
+    t.playing = true; t.ppq = T * t.bpm / 60.0;
+    e.tick(0.005, t, s, Marks(), nullptr, 0);
+    int resets = 0;
+    for (int i = 0; i < 2000; ++i)   // 10 s: the tempo follows the drift (the falling half too)
+    {
+        const double before = e.core.ph, step = 0.005 * s.rateHz;
+        T += 0.005; t.bpm = e.haveOut ? e.out : t.bpm; t.ppq = T * t.bpm / 60.0;
+        e.tick(0.005, t, s, Marks(), nullptr, 0);
+        if (before + step < 0.999 && e.core.ph < before + step - 1e-6) ++resets;
+    }
+    check(resets == 0, "TD-1: falling tempo steps do not reset the phase (" + std::to_string(resets) + " resets)");
+    // a real loop wrap: the position goes back 16 beats at a steady tempo
+    const double before = e.core.ph;
+    T += 0.005; t.ppq = T * t.bpm / 60.0 - 16.0;
+    e.tick(0.005, t, s, Marks(), nullptr, 0);
+    check(e.core.ph < before && e.core.ph < 0.01, "TD-1: a loop wrap still resets the phase (ph " + std::to_string(e.core.ph) + ")");
+}
+
+// review TD-5: a loop jump in a block where the tempo also changed is seen (the beat counter takes the MPC position)
+static void testJumpWithTempoChange()
+{
+    Engine e;
+    Settings s; s.mode = kMarks;
+    TransportIn t; t.playing = false; t.ppqValid = true; t.bpm = 120.0;
+    e.tick(0.005, t, s, Marks(), nullptr, 0);
+    double T = 30.0;   // 60 beats in
+    t.playing = true; t.ppq = T * t.bpm / 60.0;
+    e.tick(0.005, t, s, Marks(), nullptr, 0);
+    for (int i = 0; i < 100; ++i) { T += 0.005; t.ppq = T * t.bpm / 60.0; e.tick(0.005, t, s, Marks(), nullptr, 0); }
+    // the next block: the tempo changes (as during a tempoDrift ramp) AND the MPC jumps back 16 beats (its loop end)
+    T += 0.005; t.bpm = 121.0; t.ppq = T * t.bpm / 60.0 - 16.0;
+    e.tick(0.005, t, s, Marks(), nullptr, 0);
+    check(std::fabs(e.beat - t.ppq) < 1e-6, "TD-5: a loop jump with a tempo change in the same block moves the beat counter (beat "
+          + std::to_string(e.beat) + ", MPC " + std::to_string(t.ppq) + ")");
+    // a tempo change alone is no jump: the counter keeps counting (the MPC position is rescaled)
+    const double b0 = e.beat;
+    T += 0.005; t.bpm = 122.0; t.ppq = T * t.bpm / 60.0 - 16.0 * 122.0 / 121.0;
+    e.tick(0.005, t, s, Marks(), nullptr, 0);
+    check(std::fabs(e.beat - (b0 + 0.005 * 121.0 / 60.0)) < 1e-6, "TD-5: a tempo change alone keeps counting");
+}
+
 static void testDrift()
 {
     Engine e;
@@ -226,7 +277,7 @@ static void testRelative()
 {
     Engine e;
     Settings s;
-    s.mode = kMarks; s.rel = true; s.lengthBars = 1; s.base = 100.0f;
+    s.mode = kMarks; s.rel = s.dataRel = true; s.lengthBars = 1; s.base = 100.0f;
     static float cv[kMaxCurve];
     for (float& x : cv) x = kCurveEmpty;
     const Marks m = marks({{0, 10.0f, kJump}});
@@ -264,7 +315,7 @@ static void testOff()
     TransportIn t;
     t.ppqValid = true; t.barBeats = 4.0; t.bpm = 110.0; t.playing = true; t.ppq = 0.0;
     {
-        Engine e; Settings s; s.rel = true; s.base = 100.0f; s.lengthBars = 1; s.mode = kOff;
+        Engine e; Settings s; s.rel = s.dataRel = true; s.base = 100.0f; s.lengthBars = 1; s.mode = kOff;
         e.tick(dt, t, s, m, cv, kMaxCurve);
         check(!e.haveOut, "a new tempoDrift in OFF sends nothing");
         s.mode = kMarks; t.ppq = 0.01; e.tick(dt, t, s, m, cv, kMaxCurve);
@@ -295,6 +346,8 @@ int main()
     testNoMarks();
     testCurve();
     testDrift();
+    testRestartWrap();
+    testJumpWithTempoChange();
     testMacro();
     testStopKeeps();
     testGate();

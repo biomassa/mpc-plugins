@@ -70,14 +70,17 @@ public:
     void process(mpc::ProcessContext& ctx) override
     {
         const int value = seqValue();
-        if (restore_.exchange(false)) logic_.restore(value);
+        if (restore_.load(std::memory_order_relaxed) && restore_.exchange(false)) logic_.restore(value);   // review SW-8: read first
         const mpc::Transport& t = ctx.transport;
         const bool playing = t.valid && t.playing && t.ppqValid;
         const double sr = ctx.sampleRate > 0 ? ctx.sampleRate : 44100.0;
         const double bpm = (t.tempoValid && t.bpm > 1) ? t.bpm : 120.0;
         const double barQ = t.timeSigDenominator > 0 ? 4.0 * t.timeSigNumerator / t.timeSigDenominator : 4.0;
-        logic_.block(bus_.load(std::memory_order_acquire), value, getInt(kTiming), playing, t.ppqPos, barQ > 0 ? barQ : 4.0,
-                     ctx.numFrames, bpm / 60.0 / sr);
+        // review SW-3: the bar line is taken from the counted beats (the followers count the same way)
+        const double qps = bpm / 60.0 / sr;
+        const double counted = beats_.update(playing, t.ppqPos, qps, ctx.numFrames);
+        logic_.block(bus_.load(std::memory_order_acquire), value, getInt(kTiming), playing, counted, barQ > 0 ? barQ : 4.0,
+                     ctx.numFrames, qps, beats_.wrapFrom);   // review SW-2
         if (logic_.showValue >= 0) { show_.store(logic_.showValue); logic_.showValue = -1; }
         outPlaying_.store(logic_.playing, std::memory_order_relaxed);
         outWaiting_.store(logic_.waiting, std::memory_order_relaxed);
@@ -98,7 +101,7 @@ private:
         info.name = "seqSwitch";
         info.vendor = "blackdingus";                         // must match plugin.json "manufacturer"
         info.uniqueId = MPC_FOURCC('B', 'x', 'S', 'w');     // must match plugin.json "uid"
-        info.version = 100;                                  // 0.1.0.0
+        info.version = 300;   // 0.3.0 = plugin.json (user 2026-12-19)
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -124,7 +127,7 @@ private:
         {
             if (!bus && std::chrono::steady_clock::now() >= nextOpen)
             {
-                bus = seqbus::open();
+                bus = seqbus::open(&quit_);   // review SW-8: the destructor does not wait for open()
                 if (bus) bus_.store(bus, std::memory_order_release);
                 else nextOpen = std::chrono::steady_clock::now() + std::chrono::seconds(1);
             }
@@ -137,6 +140,7 @@ private:
         }
     }
 
+    seqbus::BeatCounter beats_;   // review SW-3 (audio thread)
     ssw::Logic logic_;   // audio thread only
     std::atomic<seqbus::Bus*> bus_{nullptr};
     std::atomic<bool> restore_{true}, quit_{false}, outWaiting_{false};

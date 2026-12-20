@@ -59,7 +59,7 @@ def image(nm, colour, rect, vis=None, img=""):
     return _entry(nm, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": (img or "Invalid")}, rect, vis)
 
 
-def name_label(nm, text, any_param, rect, px=24, colour="ffb8b8bc", vis=None, just="left verticallyCentred"):
+def name_label(nm, text, any_param, rect, px=24, colour="ffffffff", vis=None, just="left verticallyCentred"):
     """A fixed text (Text labels do not draw on the G2: a Name label with WithName)."""
     return _label(nm, f"WithName[{text}]/{prm(any_param)}", "Name", rect, px, colour, just, vis)
 
@@ -90,13 +90,13 @@ def cells():
         colp = P["Cell Col 1"] + c
         for k in range(6):
             out.append(image(f"cbg{c}_{k}", "0", f"{x} {y} {CW} {CH}", vis=[f"IndexedEnabling/{k}/6/Parameter {colp}"], img=cell_box(k)))
-        out.append(name_label(f"cn{c}", str(c + 1), "Seen", f"{x + 12} {y + 6} 60 30", 22, "ffb8b8bc"))
+        out.append(name_label(f"cn{c}", str(c + 1), "Seen", f"{x + 12} {y + 6} 60 30", 22, "ffffffff"))
         out.append(value_label(f"ctop{c}", f"Parameter {P['Cell Top 1'] + c}", f"{x + 80} {y + 6} {CW - 92} 30", 22, "ffffffff",
                                "right verticallyCentred"))
         # track line bright amber 40 px, parameter white 38 px (user 2026-12-11, second look on the MPC)
         out.append(value_label(f"cl1{c}", f"Parameter {P['Cell Track 1'] + c}", f"{x + 12} {y + 36} {CW - 24} 44", 40, "ffffb84d"))
         out.append(value_label(f"cl2{c}", f"Parameter {P['Cell Param 1'] + c}", f"{x + 12} {y + 80} {CW - 24} 44", 38, "ffffffff"))
-        out.append(name_label(f"cnt{c}", "no target", "Seen", f"{x + 12} {y + 56} {CW - 24} 36", 24, "ffb8b8bc",
+        out.append(name_label(f"cnt{c}", "no target", "Seen", f"{x + 12} {y + 56} {CW - 24} 36", 24, "ffffffff",
                               vis=[f"IndexedEnabling/0/2/Parameter {P['Cell Tgt 1'] + c}"]))
         # the tap: a clear button ABOVE the labels (labels over buttons took the touches on the G2, driftMod 2026-11-29)
         clear = pic("gt_clear_cell.png", CW, CH, "", None, DARK)
@@ -106,7 +106,7 @@ def cells():
 
 def header():
     out = [value_label("bank", f"WithPrefix[BANK ]/{prm('Bank')}", f"{X0} 10 130 44", 34, "ffffffff"),
-           name_label("follows", "follows the Twister", "Seen", f"{X0 + 130} 10 300 44", 22, "ffb8b8bc")]
+           name_label("follows", "follows the Twister", "Seen", f"{X0 + 130} 10 300 44", 22, "ffffffff")]
     for i in range(4):
         on = pic(f"gt_view{i}_on.png", 66, 44, str(i + 1), AMBER, DARK, 26)
         off = pic(f"gt_view{i}_off.png", 66, 44, str(i + 1), GREYB, LIGHT, 26)
@@ -119,12 +119,12 @@ def panel(lists):
     op = f"IndexedEnabling/1/2/{prm('Panel Open')}"
     quant = f"IndexedEnabling/1/2/{prm('Mode')}"
     px0, py0, px1, py1 = 30, 6, 1250, 624
-    full = pic("gt_panel_full.png", 1280, 628, "", None, DARK)
     box = pic("gt_panel_box.png", px1 - px0, py1 - py0, "", (0x24, 0x23, 0x26), DARK, border=AMBER)
     xim = pic("gt_close.png", 56, 44, "X", GREYB, LIGHT, 28)
     none, bars = skin_ui.bar_pictures(OUT, "gt")
     lx = px0 + 20
-    kids = [_button("pfull", prm("Panel Open"), full, full, 1, 2, "0 0 1280 628"),
+    # review GT-18: the full-page tap catcher is transparent: the 2 x 2 transparent picture (was a 1280 x 628 one)
+    kids = [_button("pfull", prm("Panel Open"), none, none, 1, 2, "0 0 1280 628"),
             image("pbox", "0", f"{px0} {py0} {px1 - px0} {py1 - py0}", img=box),
             value_label("ptitle", prm("Panel Title"), f"{lx} {py0 + 10} 900 44", 34)]
     top = [name_label("pmode", "MODE", "Mode", f"{lx} 66 290 30"),
@@ -141,7 +141,7 @@ def panel(lists):
                    pic("gt_clr_off.png", 290, 54, "CLEAR LOOP", GREYB, LIGHT, 26), 1, 1, f"{lx} 262 290 54"),
            name_label("ptgtn", "TARGET", "Target Track", f"{lx} 336 290 30"),
            image("ptgtb", "0", f"{lx} 368 290 74", img=pic("gt_tgt.png", 290, 74, "", FIELD, DARK)),
-           value_label("ptgt1", prm("Target Track"), f"{lx + 12} 372 270 30", 22, "ffb8b8bc"),
+           value_label("ptgt1", prm("Target Track"), f"{lx + 12} 372 270 30", 22, "ffffffff"),
            value_label("ptgt2", prm("Target Param"), f"{lx + 12} 402 270 36", 28),
            _button("plrn", prm("Panel Learn"), pic("gt_plrn_on.png", 140, 54, "LEARN", AMBER, DARK, 26),
                    pic("gt_plrn_off.png", 140, 54, "LEARN", GREYB, LIGHT, 26), 1, 1, f"{lx} 460 140 54"),
@@ -194,7 +194,7 @@ def knob(nm, param, title, rect, vis):
 
 def knob_definition(params, tmp):
     """The kit's knobUni definition and picture from a one-knob page (as gestureSeq)."""
-    ui = {"kit": "mpc-red", "qlinkGroups": "rows", "pages": [{"name": "K", "controls": [{"param": "Pad KG", "widget": "knob"}] + ["empty"] * 15}]}
+    ui = {"kit": "mpc-red", "qlinkGroups": "rows", "style": {"muted": "ffffffff"}, "pages": [{"name": "K", "controls": [{"param": "Pad KG", "widget": "knob"}] + ["empty"] * 15}]}
     d = os.path.join(tmp, "knob")
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "ui.json"), "w") as f:
@@ -230,7 +230,7 @@ def setup():
                    pic("gt_resync_off.png", 278, 80, "RESYNC RINGS", GREYB, LIGHT, 28), 1, 1, "23 245 278 80")]
     for k, (title, param) in enumerate((("Twister", "Twister"), ("paramBridge", "paramBridge"), ("LEARN", "Learn State"))):
         y = 60 + 100 * k
-        out.append(name_label(f"st{k}n", title, param, f"343 {y - 10} 600 30", 24, "ffb8b8bc"))
+        out.append(name_label(f"st{k}n", title, param, f"343 {y - 10} 600 30", 24, "ffffffff"))
         out.append(value_label(f"st{k}v", prm(param), f"343 {y + 20} 900 40", 32))
     return out
 
@@ -317,3 +317,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    skin_ui.touch_pass(OUT)   # 48 px touch areas (user 2026-12-19, review DM-9 / GT-19)

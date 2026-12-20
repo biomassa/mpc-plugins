@@ -1,5 +1,5 @@
 // dm_qlinks.h - written by skin/make_skin.py from skins/Q-Links.json; do not edit
 #pragma once
-static constexpr int kQlEnv[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1302, 1303, 1304, 1305};
-static constexpr int kQlLfo[16] = {-1, -1, -1, -1, -1, 1314, -1, -1, 1310, 1311, 1312, 1313, 1306, 1307, 1308, 1309};
-static constexpr int kQlMseg[16] = {-1, -1, -1, -1, -1, -1, -1, -1, 1315, 1316, -1, -1, 1087, 1088, 1089, 1090};
+static constexpr int kQlEnv[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1191, 1192, 1193, 1194};
+static constexpr int kQlLfo[16] = {-1, -1, -1, -1, -1, 1203, -1, -1, 1199, 1200, 1201, 1202, 1195, 1196, 1197, 1198};
+static constexpr int kQlMseg[16] = {-1, -1, -1, -1, -1, -1, -1, -1, 1204, 1205, -1, -1, 976, 977, 978, 979};

@@ -85,6 +85,9 @@ inline bool matches(const std::string& name, const std::string& text)
 struct Keyboard
 {
     std::string text;      // the search text (upper case, as typed)
+    // review C-6: room for kMaxText characters from the start, so press() never allocates (callers may run on an
+    // audio thread; they used to reserve it themselves)
+    Keyboard() { text.reserve(kMaxText + 1); }
     bool digits = false;   // 123: the top row shows digits
     int lit = -1;          // key index under the finger, or -1
     bool down = false;

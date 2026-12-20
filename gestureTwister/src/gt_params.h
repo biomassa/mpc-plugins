@@ -11,7 +11,7 @@
 namespace gtp {
 
 constexpr int kCells = 16;
-constexpr int kTrRows = 9, kPrRows = 9, kBar = 10;   // panel lists, position bar pieces (common/finger_list.h)
+constexpr int kTrRows = 4, kPrRows = 9, kBar = 10;   // panel lists, position bar pieces (common/finger_list.h); review GT-23: 4 track rows (5-9 were unused)
 constexpr int kTrRowsShown = 4;   // user 2026-12-16: TRACK shows 4 rows (PAD / KG and LAYER under it); Track Row 5-9 stay, unused
 enum Field {
     kSeen = 0,          // harmless, hidden

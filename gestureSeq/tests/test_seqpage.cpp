@@ -158,20 +158,17 @@ int main()
         r.press(kDup);
         N = r.notes();
         CHECK(N.size() == 6 && std::fabs(N[3].start - 3.5f) < 1e-4f, "DUP after the end (3.5): %zu, %.3f", N.size(), N.size() > 3 ? N[3].start : -1.0f);
-        // CLEAR SEQ: one touch lights it, a second clears
+        // CLEAR mode (BITS page): a touch switches it on; a bit button then clears that bit; another touch ends it
         r.press(kSeqClear);
-        CHECK(r.notes().size() == 6, "one CLEAR touch does not clear");
-        r.press(kSeqClear);
-        CHECK(r.notes().empty(), "the second CLEAR touch clears");
+        CHECK(r.notes().size() == 6 && r.p.getNormalised(kSeqClear) >= 0.5f, "a CLEAR touch switches CLEAR mode on, clears nothing");
+        r.set(GestureSeq::kTestBitPick, 1);   // bit 1 = the edited bit
+        r.ctl(2);
+        CHECK(r.notes().empty(), "CLEAR mode + bit 1 clears the edited bit");
         r.press(kUndo);
         r.ctl(2);
         CHECK(r.notes().size() == 6, "UNDO restores the cleared notes, got %zu", r.notes().size());
-        // CLEAR arms time out after 3 s
         r.press(kSeqClear);
-        r.ctl(320);
-        CHECK(r.p.getNormalised(kSeqClear) < 0.5f, "CLEAR disarms after 3 s");
-        r.press(kSeqClear);
-        CHECK(r.notes().size() == 6, "a touch after the time-out only arms again");
+        CHECK(r.p.getNormalised(kSeqClear) < 0.5f, "a second CLEAR touch ends CLEAR mode");
     }
 
     // --- 4. box select, ERASE, page buttons, COPY SEQ / PASTE SEQ ----------------------------------------------
@@ -206,9 +203,14 @@ int main()
         r.set(kSequence, 2);
         r.ctl(3);
         CHECK(r.p.testSeq(1)->notes.empty(), "sequence 2 empty");
+        r.press(kSeqPaste);   // PASTE mode on, then the bit button of bit 2
+        r.set(GestureSeq::kTestBitPick, 2);
+        r.ctl(3);
+        const auto s1 = r.p.testSeq(1), s0 = r.p.testSeq(0);
+        CHECK(s1->notes.size() == 2 && s1->steps == 40, "PASTE mode + bit 2 copies notes and length");
+        CHECK(!s1->notes.empty() && !s0->notes.empty() && s1->notes[0].id != s0->notes[0].id, "pasted notes get new ids");
         r.press(kSeqPaste);
-        CHECK(r.p.testSeq(1)->notes.size() == 2 && r.p.testSeq(1)->steps == 40, "PASTE SEQ copies notes and length");
-        CHECK(r.p.testSeq(1)->notes[0].id != r.p.testSeq(0)->notes[0].id, "pasted notes get new ids");
+        CHECK(r.p.getNormalised(kSeqPaste) < 0.5f, "a second PASTE touch ends PASTE mode");
     }
 
     // --- 5. a group drag moves the selection on release; a C9 jump cancels the drag ---------------------------

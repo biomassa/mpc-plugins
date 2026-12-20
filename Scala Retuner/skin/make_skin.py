@@ -123,7 +123,7 @@ def roll_tab():
     # header: last note
     # a Text label needs a valid handle or it draws nothing (SDK 1.2 ui-reference 6.3; measured on the MPC
     # 2026-12-15): Data, mapped to Parameter 0
-    c.append(entry("title", "Label", {"version": 1, "textStyle": text_style(26, "ffb8b8bc"),
+    c.append(entry("title", "Label", {"version": 1, "textStyle": text_style(26, "ffffffff"),
                                        "type": "Text", "handleName": "Data", "text": "LAST NOTE"},
                    f"{ROLL_X} 20 200 50"))
     c[-1]["handle remapping"]["map"] = [{"key": "Data", "value": "Parameter 0"}]

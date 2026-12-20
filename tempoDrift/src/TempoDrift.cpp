@@ -44,7 +44,7 @@ public:
         info.name = "tempoDrift";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 101;   // 0.1.1
+        info.version = 200;   // 0.2.0
         info.isInstrument = false;
         info.numInputs = 2;
         info.numOutputs = 2;
@@ -156,6 +156,7 @@ public:
         addDisp(mpc::choiceParam("relm", "Relative M", {"ABSOLUTE", "RELATIVE"}, 1));
         addDisp(mpc::boolParam("learntempo", "Learn Tempo", false));
         addDisp(mpc::intParam("learnstate", "Learn State", 0, 1, 0));
+        addDisp(mpc::boolParam("tdrag", "T Drag", false));   // review C-2 audit: a finger on the timeline (the columns hide)
         if (numParams() != kNumParams) mpc::log("tempoDrift: parameter count %d != %d", numParams(), kNumParams);
     }
     static constexpr int kPosMax = 16 * 16 * tde::kPosPerBeat - 1;   // 16 bars of up to 16/4, in 1/96 notes
@@ -192,16 +193,34 @@ public:
         for (int c = 0; c < std::min(ctx.numInputs, ctx.numOutputs); ++c)
             if (ctx.inputs && ctx.inputs[c] != ctx.outputs[c])
                 for (int i = 0; i < ctx.numFrames; ++i) ctx.outputs[c][i] = ctx.inputs[c][i];
-        const tde::Settings s = readSettings();
         tde::TransportIn t;
         t.playing = ctx.transport.playing;
         t.ppqValid = ctx.transport.ppqValid;
         t.bpm = ctx.transport.tempoValid ? ctx.transport.bpm : 120.0;
         t.ppq = ctx.transport.ppqPos;
         t.barBeats = ctx.transport.timeSigDenominator > 0 ? 4.0 * ctx.transport.timeSigNumerator / ctx.transport.timeSigDenominator : 4.0;
-        const int pub = pub_.load(std::memory_order_acquire);
-        use_.store(pub, std::memory_order_release);
-        engine_.tick(ctx.numFrames / (sr_ > 0 ? sr_ : 44100.0), t, s, marksBuf_[pub], curveBuf_[pub], tde::kMaxCurve);
+        // review TD-14 (user 2026-12-19: skip in OFF): in OFF (after the switch into OFF) no settings, shape or preview work.
+        // The own beat counter keeps counting (a tick in OFF does only that): the MPC position is elapsed time x the
+        // current tempo, so after a tempo change it is not the musical position; a mode started while playing needs the count.
+        if (getInt(kMode) == tde::kOff && engine_.lastMode == tde::kOff)
+        {
+            tde::Settings off;
+            off.mode = tde::kOff;
+            off.lengthBars = getInt(kLength);
+            off.base = base_.load(std::memory_order_relaxed);
+            engine_.tick(ctx.numFrames / (sr_ > 0 ? sr_ : 44100.0), t, off, marksBuf_[front_], curveBuf_[front_], tde::kMaxCurve);
+            if (ctx.transport.tempoValid) bpmNow_.store((float)ctx.transport.bpm, std::memory_order_relaxed);
+            playing_.store(t.playing && t.ppqValid, std::memory_order_relaxed);
+            ppq_.store(engine_.beat, std::memory_order_relaxed);
+            barBeats_.store(t.barBeats, std::memory_order_relaxed);
+            return;
+        }
+        tde::Settings s = readSettings();
+        // review TD-8 / TD-15: take the newest published buffer (one atomic exchange; the control thread never writes it
+        // while it is ours); the data's unit comes with it
+        if (mid_.load(std::memory_order_acquire) & kFresh) front_ = mid_.exchange(front_, std::memory_order_acq_rel) & 3;
+        s.dataRel = relBuf_[front_];
+        engine_.tick(ctx.numFrames / (sr_ > 0 ? sr_ : 44100.0), t, s, marksBuf_[front_], curveBuf_[front_], tde::kMaxCurve);
         if (engine_.haveOut) { want_.store(engine_.out, std::memory_order_relaxed); wantSeq_.fetch_add(1, std::memory_order_release); }
         if (ctx.transport.tempoValid) bpmNow_.store((float)ctx.transport.bpm, std::memory_order_relaxed);
         playing_.store(t.playing && t.ppqValid, std::memory_order_relaxed);
@@ -393,19 +412,23 @@ private:
     float curveStore_[tde::kMaxCurve];
     tde::Marks marksBuf_[3];
     float curveBuf_[3][tde::kMaxCurve] = {};
-    std::atomic<int> pub_{0};
-    std::atomic<int> use_{0};
+    // review TD-8 / TD-15: a triple buffer: the control thread fills back_ and swaps it into mid_ (flag kFresh); the
+    // audio thread swaps front_ with mid_ when it is fresh. Each side owns its index; no buffer is written while read.
+    static constexpr int kFresh = 4;
+    bool relBuf_[3] = {true, true, true};
+    bool storeRel_ = true;   // the unit of marksStore_ / curveStore_ (control thread)
+    std::atomic<int> mid_{1};
+    int back_ = 2;           // control thread
+    int front_ = 0;          // audio thread
     void publish()
     {
-        const int pub = pub_.load(), use = use_.load();
-        int s = 0;
-        while (s == pub || s == use) ++s;
         {
             std::lock_guard<std::mutex> l(dataM_);
-            marksBuf_[s] = marksStore_;
-            std::memcpy(curveBuf_[s], curveStore_, sizeof curveStore_);
+            marksBuf_[back_] = marksStore_;
+            std::memcpy(curveBuf_[back_], curveStore_, sizeof curveStore_);
+            relBuf_[back_] = storeRel_;
         }
-        pub_.store(s, std::memory_order_release);
+        back_ = mid_.exchange(back_ | kFresh, std::memory_order_acq_rel) & 3;
     }
     std::atomic<bool> quit_{false};
     std::thread ctl_;

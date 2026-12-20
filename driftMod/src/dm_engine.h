@@ -103,6 +103,7 @@ struct Lfo
     bool open = false;        // PAD: held; LATCH: toggled
     float velF = 1.0f;
     float out = 0.0f;         // the last output (-1..1 or 0..1, x level x velF)
+    float raw = 0.0f;         // the SHAPE value of the last tick, -1..1 (the LFO picture; review DM-13: computed once)
 
     // returns true when the gate opens (Bank then draws a new seed for RESTART)
     bool noteOn(int velocity, const LfoSet& s)
@@ -145,11 +146,13 @@ struct Lfo
             // RUN PLAY, the MPC stopped (user 2026-12-12): no advance, output 0 (no modulation; user 2026-12-14). Periodic
             // shapes wait at PHASE (they start there on Play); random, noise and chaos continue on Play.
             if (periodic(s.shape)) core.resetPhase();
+            raw = core.value(s.shape, s.phase, s.sp);
             out = 0.0f;
             return;
         }
         core.advance(dt * cps, s.shape, s.sp);
-        out = value(s) * g * velF;
+        raw = core.value(s.shape, s.phase, s.sp);
+        out = (s.bipolar ? raw : 0.5f + 0.5f * raw) * g * velF;
     }
 };
 
@@ -253,7 +256,7 @@ struct Bank
     uint32_t nextSeed() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
     void reseed() { for (int i = 0; i < kL; ++i) lfo[i].core.setSeed(nextSeed()); }
     bool wasPlaying = false;
-    double lastPpq = 0.0;
+    double lastPpq = 0.0, lastBpm = 120.0, lastDt = 0.0;
 
     // notes[m]: env i = notes[i] (i < kEnv), lfo i = notes[kEnv + i]
     void note(int noteNum, int velocity, bool on, const int* notes, const LfoSet* ls, const EnvSet* es)
@@ -276,7 +279,10 @@ struct Bank
     {
         const double bpm = t.bpm > 1.0 ? t.bpm : 120.0;
         const bool start = t.playing && !wasPlaying;
-        const bool wrap = t.playing && wasPlaying && t.ppqValid && t.ppq < lastPpq - 1e-6;   // the MPC's loop went back
+        // the MPC's loop went back. Review (user 2026-12-19, as tempoDrift TD-1): the MPC position is elapsed time x the
+        // current tempo (measured), so a slower tempo moves it back a little; a wrap is the position clearly behind
+        const double expect = (lastPpq * 60.0 / lastBpm + lastDt) * bpm / 60.0;
+        const bool wrap = t.playing && wasPlaying && t.ppqValid && t.ppq < expect - 0.05;
         for (int i = 0; i < kL; ++i)
         {
             const LfoSet& s = ls[i];
@@ -286,12 +292,12 @@ struct Bank
             if (s.sync && s.reset && t.playing && t.ppqValid && (s.shape <= mshape::kSmoothRnd || s.shape >= mshape::kExpRamp))
             {
                 const double beats = mshape::divBeats(s.div, t.barBeats);
-                if (beats > 0.0) { const double p = t.ppq / beats; lfo[i].core.ph = p - std::floor(p); }
+                if (beats > 0.0) { const double p = t.ppq / beats; lfo[i].core.ph = p - std::floor(p); lfo[i].raw = lfo[i].core.value(s.shape, s.phase, s.sp); }   // the picture at the moved phase (as before DM-13)
             }
         }
         for (int i = 0; i < kEnv; ++i) env[i].tick(dt, envPps(es[i], bpm, t.barBeats), es[i], t.playing);
         wasPlaying = t.playing;
-        lastPpq = t.ppq;
+        lastPpq = t.ppq; lastBpm = bpm; lastDt = dt;
     }
 };
 
@@ -303,25 +309,7 @@ struct Target
     bool same(const Target& o) const { return track == o.track && inst == o.inst && id == o.id; }
 };
 
-// slots[m * kSlots + k]: modulator m = the 12 envelope-style items, then the 4 LFOs; out[m]; amt[m * kSlots + k] in -1..1;
-// centre[m * kSlots + k] 0..1 (the slots of one target keep the same centre). Writes one value per distinct target
-// into vals (first slot of the target = its index, the other slots -1). Returns nothing; vals[j] < 0: not a lead slot.
 constexpr int kAllSlots = kMods * kSlots;
-inline void mix(const Target* slots, const float* out, const float* amt, const float* centre, float* vals)
-{
-    for (int j = 0; j < kAllSlots; ++j) vals[j] = -1.0f;
-    for (int j = 0; j < kAllSlots; ++j)
-    {
-        if (!slots[j].on()) continue;
-        bool lead = true;
-        for (int k = 0; k < j; ++k) if (slots[k].on() && slots[k].same(slots[j])) { lead = false; break; }
-        if (!lead) continue;
-        float v = centre[j];
-        for (int k = j; k < kAllSlots; ++k)
-            if (slots[k].on() && slots[k].same(slots[j])) v += amt[k] * out[k / kSlots];
-        vals[j] = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-    }
-}
 
 } // namespace dme
 

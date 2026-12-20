@@ -17,6 +17,7 @@ static int prRowIdxT(int r) { return r < 10 ? kPrRow0 + r : kPrRowX0 + (r - 10);
 constexpr int kFr = 64;
 constexpr double kQps = 120.0 / 60.0 / 48000.0;   // quarter notes per sample at 120 bpm, 48 kHz
 
+static thread_local bool g_inProcess = false;   // per thread: the worker's own lookups do not count   // review PS-1: paramBridge name calls made from process() are counted
 // one block; transport playing at ppq (or stopped when ppq < 0)
 static void block(PercSeq& p, std::vector<mpc::MidiEvent> ev, double ppq = -1)
 {
@@ -30,7 +31,9 @@ static void block(PercSeq& p, std::vector<mpc::MidiEvent> ev, double ppq = -1)
         ctx.transport.valid = true; ctx.transport.playing = true; ctx.transport.ppqValid = true;
         ctx.transport.tempoValid = true; ctx.transport.bpm = 120; ctx.transport.ppqPos = ppq;
     }
+    g_inProcess = true;
     p.process(ctx);
+    g_inProcess = false;
 }
 // play from ppq a to b (exclusive), block by block
 static double play(PercSeq& p, double a, double b)
@@ -71,8 +74,10 @@ static int f_info(int t, char* ty, int tl, char* pn, int pl)
     return 0;
 }
 // 2026-11-29 (API 3): a small registry: a layer family "Layer n Level" (layers 5-8 elsewhere, as on the MPC), Level, CV Out 1
+static int procNameCalls = 0;   // review PS-1: name lookups from process() (the audio thread)
 static int f_name(int id, char* o, int n, int* lo, int* hi)
 {
+    if (g_inProcess) ++procNameCalls;
     static const int lv[8] = {1039, 1047, 1055, 1063, 2001, 2002, 2003, 2004};
     for (int k = 0; k < 8; ++k) if (id == lv[k]) { std::snprintf(o, n, "Layer %d Level", k + 1); if (lo) *lo = 0; if (hi) *hi = 127; return 0; }
     if (id == 518) { std::snprintf(o, n, "Level"); return 0; }
@@ -80,16 +85,22 @@ static int f_name(int id, char* o, int n, int* lo, int* hi)
     if (id == 513) { std::snprintf(o, n, "Tuning"); return 0; }
     if (id == 1417) { std::snprintf(o, n, "CV Out 1"); return 0; }
     if (id == 1096) { std::snprintf(o, n, "Velocity to Start"); return 0; }   // 2026-12-16: an instrument parameter off the table
+    if (id == 1110) { std::snprintf(o, n, "Global Semi Tune"); return 0; }    // 2026-12-20: a drum program parameter (API 9)
     if (id >= 3001 && id <= 3008) { std::snprintf(o, n, "Layer %d Play Offset", id - 3000); return 0; }   // a second layer family
     return -1;
 }
 // API 6 (user 2026-12-16): the flags of the small registry: pad table ids listed + instrument, layer ids instrument + layer
+// API 9 (2026-12-20): the safe-list bits; tuningSafe = false takes Tuning off the pad / keygroup list
+static bool tuningSafe = true;
 static int f_flags(int id)
 {
-    if (id == 513 || id == 514 || id == 518 || id == 1096) return PB_PF_LISTED | PB_PF_INSTRUMENT;
+    const int ok9 = PB_PF_PAD_OK | PB_PF_KEYGROUP_OK;
+    if (id == 513) return PB_PF_LISTED | PB_PF_INSTRUMENT | (tuningSafe ? ok9 : 0);
+    if (id == 514 || id == 518 || id == 1096) return PB_PF_LISTED | PB_PF_INSTRUMENT | ok9;
     if (id == 1417) return PB_PF_LISTED;
+    if (id == 1110) return PB_PF_PROG_DRUM_OK;   // a drum program's parameter, not a keygroup program's
     char nm[64];
-    if (f_name(id, nm, sizeof nm, nullptr, nullptr) == 0 && std::strncmp(nm, "Layer ", 6) == 0) return PB_PF_INSTRUMENT | PB_PF_LAYER;
+    if (f_name(id, nm, sizeof nm, nullptr, nullptr) == 0 && std::strncmp(nm, "Layer ", 6) == 0) return PB_PF_INSTRUMENT | PB_PF_LAYER | ok9;
     return -1;
 }
 static int learnT = 0, learnI = 0, learnId = 0;   // 2026-11-29: if set, the next LEARN returns this move
@@ -98,6 +109,7 @@ static int f_pname(int t, int i, char* o, int n) { if (t != 2) return -1; std::s
 static int f_tcount() { return 3; }
 static int f_tentry(int i, int* id, const char** nm, int* lo, int* hi)
 {
+    if (g_inProcess) ++procNameCalls;
     static const int ids[3] = {513, 514, 518};
     static const char* nms[3] = {"Tuning", "Filter Cutoff", "Level"};
     if (i < 0 || i > 2) return -1;
@@ -148,6 +160,21 @@ static void addHit(PercSeq& p, int r, float st, float len = 0.5f, int s = 0)
     p.testModel().seqs[s].rows[r].insert(h);
 }
 static void rebuild(PercSeq& p) { p.internalResume(); }   // reset(): rebuilds the tables
+
+// review PB-15 (API 8): a project whose tracks can be deleted; names and session ids
+struct FTr8 { std::string name; uint64_t uid; };
+static std::vector<FTr8> g_ftr8;
+static std::mutex g_ftr8M;
+static int f8_count() { std::lock_guard<std::mutex> l(g_ftr8M); return (int)g_ftr8.size(); }
+static int f8_name(int t, char* o, int n, uint64_t* uid)
+{
+    std::lock_guard<std::mutex> l(g_ftr8M);
+    if (t < 1 || t > (int)g_ftr8.size()) return -1;
+    std::snprintf(o, (size_t)n, "%s", g_ftr8[(size_t)t - 1].name.c_str());
+    if (uid) *uid = g_ftr8[(size_t)t - 1].uid;
+    return 0;
+}
+static void setTracks8(std::vector<FTr8> v) { std::lock_guard<std::mutex> l(g_ftr8M); g_ftr8 = std::move(v); }
 
 int main()
 {
@@ -767,6 +794,22 @@ int main()
     clearSeq(p);
     addHit(p, 3, 1.5f, 0.25f);
     p.testModel().seqs[0].rows[3].note = 70;
+    // review PS-18: an impossible play range in a chunk comes back inside the row
+    {
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(kFr); u.internalResume(); waitWorker(); block(u, {});
+        Row& q = u.testModel().seqs[1].rows[2];
+        q.steps = 16; q.rStart = 200; q.rEnd = -5;
+        u.testSaveAll(); block(u, {});
+        std::vector<uint8_t> out;
+        u.saveExtraState(out);
+        PercSeq w;
+        w.internalSetSampleRate(48000); w.internalSetBlockSize(kFr); w.internalResume(); waitWorker();
+        w.loadExtraState(out.data(), out.size());
+        w.internalResume(); block(w, {});
+        const Row& r = w.testModel().seqs[1].rows[2];
+        CHECK(r.rStart == 15 && r.rEnd == 15, "PS-18: range clamped (%d %d)", r.rStart, r.rEnd);
+    }
     p.testModel().seqs[0].rows[3].rate = 2;
     p.testModel().seqs[5].rows[7].on = false;
     p.testSaveAll(); block(p, {});
@@ -1093,7 +1136,11 @@ int main()
         CHECK(u.testSlotGet(0, 1, 4).id == (3001 | 0x4000) && rowTxt(2) == "Play Offset" && u.get(kPrSel0 + 2) == 1, "LAYER All Layers: the slot moves, its row amber (%d)", u.testSlotGet(0, 1, 4).id);
         knob(kAsTarget, 128); settle();
         CHECK(u.get(kLayerOn) == 0, "TARGET Prog hides LAYER");
+        CHECK(rowTxt(1) == "Global Semi Tune" && rowTxt(2) == "", "API 9: Prog lists paramBridge's drum program ids (%s / %s)", rowTxt(1).c_str(), rowTxt(2).c_str());
+        fakepb::tuningSafe = false;   // API 9: Tuning not on the pad list
         knob(kAsTarget, 5); knob(kAsLayer, 0); settle();
+        CHECK(rowTxt(1) == "Filter Cutoff" && rowTxt(2) == "Level", "API 9: an id off the pad list is not offered (%s / %s)", rowTxt(1).c_str(), rowTxt(2).c_str());
+        fakepb::tuningSafe = true;
         // the search: type L E V, then X (no match)
         knob(kSrOpen, 1);
         typeKey('L'); typeKey('E'); typeKey('V'); settle();
@@ -1270,6 +1317,7 @@ int main()
                   && u.get(kTgtOn) == 1 && u.get(kLayerOn) == 1, "TARGET shows KG 1, LAYER Layer 2 (%s, %s)", nt.c_str(), lt.c_str());
             u.formatValue(kLaneName, 0, nt);
             CHECK(nt == "4 keygroup KG 1: Layer 2 Level", "the lane's target name (%s)", nt.c_str());
+            waitWorker(); waitWorker();   // review PS-1: the worker builds the status text and fetches the name
             u.formatValue(kAsText, 0, nt);
             CHECK(nt == "4 keygroup KG 1: Layer 2 Level", "user 2026-11-29: the status line shows the same name (%s)", nt.c_str());
             settle();
@@ -1363,20 +1411,6 @@ int main()
         u.testSetPb(nullptr);
     }
 
-    // ---- SEND (direct-params): the old SEND buttons do nothing and send no CC
-    {
-        PercSeq u;
-        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
-        waitWorker(); block(u, {});
-        u.set(kSequence, 1); block(u, {});
-        block(u, {}); takeLog(u);
-        for (int k = 0; k < kNumSends; ++k) { u.set(kSend0 + k, 1); block(u, {}); block(u, {}); }
-        for (int b = 0; b < 600; ++b) block(u, {});
-        int cc = 0;
-        for (auto& m : takeLog(u)) if ((m[0] & 0xF0) == 0xB0) ++cc;
-        CHECK(cc == 0 && u.get(kSend0) == 0, "SEND is inert (%d CCs)", cc);
-    }
-
     // ---- 2026-11-24: LANE drawing knobs (CC lane: step and value; VEL: hit and VEL) and the cursor marker
     {
         PercSeq u;
@@ -1412,6 +1446,8 @@ int main()
         CHECK((int)std::lround(u.get(kLnValue)) == 500, "VEL lane: Lane Value shows VEL 50 %% as 500 (%f)", u.get(kLnValue));
         u.set(kLnValue, 1000); block(u, {}); block(u, {});
         CHECK(std::fabs(w.hits[1].v - 1.0f) < 1e-4f, "VEL lane: Lane Value 1000 sets VEL 100 %% (%f)", w.hits[1].v);
+        u.set(kSelUndo, 1); block(u, {}); u.set(kSelUndo, 0); block(u, {}); block(u, {});   // review PAR-2: an UNDO step
+        CHECK(std::fabs(w.hits[1].v - 0.5f) < 1e-4f, "PAR-2: UNDO takes the Lane Value edit back to VEL 50 %% (%f)", w.hits[1].v);
     }
 
     // ---- 2026-11-25: idle rows tick once per block (performance). Differential test: the same random
@@ -2545,6 +2581,24 @@ int main()
         m.c[1].src = (uint8_t)mxSrcAll(4); m.c[1].amt = -0.5f; m.t[1] = fixedT(1, 0, 701);
         rebuild(u); u.testParams_.clear(); play(u, 0, 0.2); stop(u);
         { auto v = vals(701); CHECK(v.size() == 1 && v[0].val == 450, "MATRIX: two rows on one target add up: 900 - 450 = 450 (%zu %d)", v.size(), v.empty() ? -1 : v[0].val); }
+        // review PS-2: a bit note switches to bit 2 inside a block; bit 2's lock row is used in that block (the MATRIX mask
+        // was computed once per block, for bit 1, which has no rows)
+        clearSeq(u);
+        const Sequence keep1 = u.testModel().seqs[1];
+        addHit(u, 0, 0); u.testModel().seqs[0].rows[0].hits[0].lock[0] = 800;
+        u.testModel().seqs[1] = u.testModel().seqs[0];
+        u.testModel().seqs[1].mx.c[0].src = (uint8_t)mxSrcRow(0, 4); u.testModel().seqs[1].mx.t[0] = fixedT(1, 0, 702);
+        rebuild(u); u.testParams_.clear();
+        {
+            double q = 0.5;
+            block(u, {}, q); q += kFr * kQps;                                                   // bit 1 plays
+            block(u, {mpc::MidiEvent::noteOn(kFr / 2, kSeqNote0 + 1, 100)}, q); q += kFr * kQps;   // bit 2 from mid-block
+            play(u, q, q + 0.25);
+        }
+        stop(u);
+        { auto v = vals(702); CHECK(!v.empty() && v[0].val == 800, "PS-2: bit 2's lock row after a mid-block bit note (%zu sent)", v.size()); }
+        u.testModel().seqs[1] = keep1;
+        u.set(kSequence, 1); block(u, {}); block(u, {}); rebuild(u);   // back to bit 1
         // (4) LOCK ASSIGN on the selected row makes its row "Rn Lock 3"; (5) ALL ROWS makes it "All Lock 3"
         clearSeq(u);
         knob(kSelRow, 2);
@@ -2562,6 +2616,7 @@ int main()
         u.testSetPb(&fakepb::api);
         for (int k = 0; k < mmx::kRows; ++k) if (m.c[k].src == 0) { m.c[k].src = (uint8_t)mxSrcRow(15, 0); m.t[k] = fixedT(1, 0, 9); }
         knob(kLockAs0 + 4, 1);
+        waitWorker(); waitWorker();   // review PS-1: the status text is built on the worker
         CHECK(txt(kAsText) == "MATRIX full (32 rows)", "MATRIX: full: '%s'", txt(kAsText).c_str());
         knob(kAsOpen, 0);
         // (7) the MATRIX page: rows show their sources; the TARGET cell opens that row's panel; a pick goes to that row
@@ -2611,6 +2666,25 @@ int main()
         CHECK(wm.c[5].src == mxSrcRow(1, 2) && std::fabs(wm.c[5].amt + 0.25f) < 1e-6f && wm.t[5].on() && wm.t[5].id == 4100 && wm.c[4].src == mxSrcRow(2, 1),
               "MATRIX: the state keeps the rows");
     }
+    // ---- review PS-9 / SS-9: an edit and a bit change in the same block: the edit is in the saved project
+    {
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        u.testSavedMutex().lock();   // the save copy's try_lock fails in the edit's block
+        u.set(mxr(0, rAmt), -30); block(u, {});
+        u.testSavedMutex().unlock();
+        u.set(kSequence, 2);         // the next block: the edited bit changes before the copy runs again
+        block(u, {}); block(u, {}); block(u, {});
+        std::vector<uint8_t> st;
+        u.saveExtraState(st);
+        PercSeq w;
+        w.internalSetSampleRate(48000); w.internalSetBlockSize(64); w.internalResume();
+        w.loadExtraState(st.data(), st.size());
+        w.internalResume(); block(w, {});
+        const float a0 = w.testModel().seqs[0].mx.c[0].amt, a1 = w.testModel().seqs[1].mx.c[0].amt;
+        CHECK(std::fabs(a0 + 0.3f) < 1e-6f, "PS-9 / SS-9: the edit made with a bit change is saved (bit 1 %f, bit 2 %f)", a0, a1);
+    }
     // ---- MATRIX: the real save path (no testSaveAll): a mirror edit reaches the project state (advisor check 2026-12-17)
     {
         PercSeq u;
@@ -2644,6 +2718,138 @@ int main()
         u.setNormalised(mx(mxPkTX), 0); block(u, {}); u.setNormalised(mx(mxPkTY), 0); block(u, {});   // the lift
         CHECK(u.testModel().seqs[0].mx.c[0].shp == 0 && u.getInt(mx(mxPkOpen)) == 0, "MATRIX: after a load the picker is closed and picks nothing (shaper %d, open %d)",
               u.testModel().seqs[0].mx.c[0].shp, u.getInt(mx(mxPkOpen)));
+    }
+    // ---- review PS-11: a damaged load after a good one is not taken (the old code took a mix of both chunks)
+    {
+        auto mk = [](int hits) {
+            PercSeq a; a.internalSetSampleRate(48000); a.internalSetBlockSize(64); a.internalResume(); block(a, {});
+            for (int k = 0; k < hits; ++k) addHit(a, 0, k);
+            a.testModel().seqs[31].rows[15] = a.testModel().seqs[0].rows[0];   // the far end of the chunk
+            a.testSaveAll(); block(a, {});
+            std::vector<uint8_t> st; a.saveExtraState(st); return st;
+        };
+        const std::vector<uint8_t> A = mk(2), B = mk(5);
+        int mixes = 0;
+        for (int k = 1; k <= 9; ++k)   // the damaged chunk stops at 10 % .. 90 %
+        {
+            PercSeq u; u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume(); block(u, {});
+            u.loadExtraState(A.data(), A.size());
+            u.loadExtraState(B.data(), B.size() * k / 10);
+            u.internalResume(); block(u, {});
+            if (u.testModel().seqs[0].rows[0].count != u.testModel().seqs[31].rows[15].count) ++mixes;
+        }
+        CHECK(mixes == 0, "PS-11: no mix of two loads at any cut (%d of 9 cuts mixed)", mixes);
+    }
+    // ---- review PS-12: SND NEXT takes only hits the engine plays (Max Steps caps the range)
+    {
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        clearSeq(u);
+        addHit(u, 0, 8);                        // row 1: one hit at step 9
+        u.testModel().seqs[0].maxSteps = 4;     // the rows play steps 1-4
+        rebuild(u); block(u, {});
+        CHECK(u.testNextRow() == -1, "PS-12: a hit after Max Steps is not the next hit (row %d)", u.testNextRow());
+        u.testModel().seqs[0].maxSteps = 16;
+        rebuild(u); block(u, {});
+        CHECK(u.testNextRow() == 0, "PS-12: without the cap it is (row %d)", u.testNextRow());
+    }
+    // ---- review PS-4: the Lock names follow the selected row (they changed only with ASSIGN)
+    {
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        u.testSetPb(&fakepb::api);
+        waitWorker(); block(u, {});
+        u.testSlot(0, 0, 4) = fixedT(2, 0, 518);   // Lock 1 of pad row 1 only: "2 drum A01: Level"
+        u.set(kSelRow, 1); block(u, {}); block(u, {});
+        u.internalResume(); block(u, {});
+        waitWorker(); waitWorker(); block(u, {}); waitWorker(); waitWorker();
+        std::string a, b;
+        u.formatValue(kLockName0, 0, a);   // the first read asks the worker for the name
+        waitWorker(); waitWorker();
+        u.formatValue(kLockName0, 0, a);
+        u.set(kSelRow, 5); block(u, {}); block(u, {});   // select row 5 (no Lock 1 target)
+        waitWorker(); waitWorker();
+        u.formatValue(kLockName0, 0, b);
+        CHECK(a.find("Level") != std::string::npos && b == "-", "PS-4: Lock 1 name follows the row: row 1 '%s', row 5 '%s'", a.c_str(), b.c_str());
+    }
+    // review PS-1: no paramBridge name lookup ran inside process() (the audio thread) in all the tests above
+    CHECK(fakepb::procNameCalls == 0, "PS-1: paramBridge name calls from process(): %d", fakepb::procNameCalls);
+    // ---- review PB-15 (user 2026-12-19): a target follows its track by name; nothing is sent while it is gone ----
+    {
+        static PbApi a8 = fakepb::api;
+        a8.track_count = f8_count; a8.track_name = f8_name;
+        setTracks8({{"Drum 001", 1}, {"MIDI 001", 2}, {"Plugin 001", 3}});
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(kFr); u.internalResume();
+        u.testSetPb(&a8);
+        waitWorker(); block(u, {});
+        auto settleKeys = [&] { std::this_thread::sleep_for(std::chrono::milliseconds(700)); block(u, {}); };
+        const int key = u.testKeys().keyFast(3);   // an assignment to today's track 3 (Plugin 001)
+        settleKeys();
+        auto sends = [&](int& track) {
+            clearSeq(u);
+            u.testSlot(0, 0, 13) = fixedT(key, 256, 4096 + 7);
+            u.testModel().seqs[0].rows[0].ccRestV = 500;
+            addHit(u, 0, 0);
+            { Hit& h = u.testModel().seqs[0].rows[0].hits[0]; h.ch[2].op = O_CC; h.ch[2].prob = 1; h.ch[2].amt = 30; }
+            rebuild(u);
+            u.testParams_.clear();
+            play(u, 0, 0.45); stop(u);
+            int n = 0; track = 0;
+            for (auto& e : u.testParams_) if (e.id == 4096 + 7) { ++n; track = e.track; }
+            return n;
+        };
+        int tr = 0;
+        CHECK(sends(tr) > 0 && tr == 3 && u.testKeys().nameOf(key) == "Plugin 001", "PB-15: sends to track 3 (%d, '%s')", tr, u.testKeys().nameOf(key).c_str());
+        setTracks8({{"Drum 001", 1}, {"Plugin 001", 3}});   // track 2 deleted
+        settleKeys();
+        CHECK(sends(tr) > 0 && tr == 2, "PB-15: after the delete: track 2 (%d)", tr);
+        // a LEARN on today's track 2 (Plugin 001) is the same key
+        u.testLearn(2, 256, 4096 + 3);
+        block(u, {});
+        CHECK(u.testAsTgt().track == key, "PB-15: LEARN stores the key %d (got %d)", key, (int)u.testAsTgt().track);
+        setTracks8({{"Drum 001", 1}});   // its track deleted
+        settleKeys();
+        CHECK(sends(tr) == 0, "PB-15: gone: nothing sent (to %d)", tr);
+        CHECK(u.testTargetName(fixedT(key, 256, 4096 + 7)).rfind("? Plugin 001", 0) == 0, "PB-15: gone: '%s'", u.testTargetName(fixedT(key, 256, 4096 + 7)).c_str());
+        setTracks8({{"Drum 001", 1}, {"Plugin 001", 99}});   // back
+        settleKeys();
+        CHECK(sends(tr) > 0 && tr == 2, "PB-15: back: track 2 (%d)", tr);
+        // the table travels with the project
+        std::vector<uint8_t> st;
+        u.saveExtraState(st);
+        PercSeq w;
+        w.internalSetSampleRate(48000); w.internalSetBlockSize(kFr); w.internalResume();
+        w.testSetPb(&a8);
+        setTracks8({{"Plugin 001", 500}, {"Drum 001", 501}});
+        w.loadExtraState(st.data(), st.size());
+        block(w, {}); std::this_thread::sleep_for(std::chrono::milliseconds(700)); block(w, {});
+        CHECK(w.testKeys().trackOf(key) == 1, "PB-15: reloaded: track 1 by name (%d)", w.testKeys().trackOf(key));
+    }
+
+
+    // ---- review PB-15 (user 2026-12-20): after a renumbering the moved plugin track's parameter names are read again ----
+    {
+        static std::vector<std::array<std::string, 3>> tr;   // type, plugin, name
+        static PbApi ar = fakepb::api;
+        ar.track_count = [] { return (int)tr.size(); };
+        ar.track_info = [](int t, char* ty, int tl, char* pl, int pll) {
+            if (t < 1 || t > (int)tr.size()) return -1;
+            std::snprintf(ty, (size_t)tl, "%s", tr[(size_t)t - 1][0].c_str()); std::snprintf(pl, (size_t)pll, "%s", tr[(size_t)t - 1][1].c_str());
+            return 0; };
+        ar.plug_param_count = [](int t) { return t >= 1 && t <= (int)tr.size() && tr[(size_t)t - 1][1] == "Px" ? 2 : -1; };
+        ar.plug_param_name = [](int t, int k, char* o, int n) { (void)t; std::snprintf(o, (size_t)n, "%s", k == 0 ? "Grain" : "Smear"); return 0; };
+        tr = {{"drum", "", "Drum 001"}, {"midi", "", "MIDI 001"}, {"plugin", "Px", "Plugin 001"}};
+        PercSeq u;
+        u.testSetPb(&ar);
+        u.testPopulated(3);
+        u.testRetrack();
+        CHECK(u.testTrackText(3) == "Px" && u.testPlugNames(3).size() == 2, "PB-15 names: Px on track 3 (%zu names)", u.testPlugNames(3).size());
+        tr.erase(tr.begin() + 1);   // track 2 deleted: Px is track 2
+        u.testRetrack();
+        const auto nm = u.testPlugNames(2);
+        CHECK(u.testTrackText(2) == "Px" && nm.size() == 2 && nm[0] == "Grain" && nm[1] == "Smear", "PB-15 names: Px's names follow it to track 2 (%zu)", nm.size());
     }
     std::printf(g_fail ? "%d FAILED\n" : "all plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;

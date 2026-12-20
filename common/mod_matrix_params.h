@@ -30,7 +30,7 @@ enum MxField {
     mxPkTick0 = mxPkArrow0 + kMxPkRows,  // a row is the current choice (tick)
     mxPkTX = mxPkTick0 + kMxPkRows, mxPkTY,   // the list's touch pad
     mxPkBar0,                        // position bar pieces (x, y), flist::kBarPieces of them
-    mxPgUsed0 = mxPkBar0 + 2 * 10,   // page p has a used row (a SOURCE or a TARGET): its tab number orange, else green (user 2026-12-18)
+    mxPgUsed0 = mxPkBar0 + 2 * flist::kBarPieces,   // review C-12: the list's bar size (common/finger_list.h); page p has a used row (a SOURCE or a TARGET): its tab number orange, else green (user 2026-12-18)
     mxRowUsed0 = mxPgUsed0 + 8,      // shown row r is used: an orange strip at its left, else green
     kMxCore = mxRowUsed0 + 4
 };

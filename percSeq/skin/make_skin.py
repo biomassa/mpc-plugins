@@ -62,7 +62,7 @@ HIT_LEVELS, HIT_OPACITY, ROLL_BG, BODY_OPACITY = 4, (0.30, 0.55, 0.80, 1.0), "1a
 def mix(c0, c1, f):
     a, b = hexc(c0), hexc(c1)
     return tuple(round(a[i] + (b[i] - a[i]) * f) for i in range(3)) + (0xff,)
-ROWNUM_C, LABNOTEW = "ffb8b8bc", 30       # 2026-11-22: row numbers (dim grey); width of the note on the SEQ row labels
+ROWNUM_C, LABNOTEW = "ffffffff", 30       # 2026-11-22: row numbers (dim grey); width of the note on the SEQ row labels
 LNPLAYH = 4                               # 2026-11-22: LANE playhead line height
 
 P = {}   # parameter name -> index (from build/params.json)
@@ -166,7 +166,7 @@ def seq_tab(lists):
     x = GX
     # 2026-11-24: LAST PAD and PAD 1 moved to SETUP; the page buttons and FOLLOW move left
     for label, pname, nw, vw in (("BIT", "Bit", 58, 46), ("HIT", "Hit", 54, 80), ("ROW", "Sel Row", 62, 46)):
-        c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ffb8b8bc"))
+        c.append(name_label(f"h_{label}", named(label, pname), f"{x} 2 {nw} 40", 24, "ffffffff"))
         c.append(value_label(f"v_{label}", prm(pname), f"{x + nw} 2 {vw} 40", 30))
         x += nw + vw + 10
     # 1.1: page buttons < >, the page ("2/4") between them, and FOLLOW (lit amber when on)
@@ -182,7 +182,7 @@ def seq_tab(lists):
         c.append(button("hitcopy" if nm == "hcopy" else "hitpaste" if nm == "hpaste" else f"act_{nm}", prm(pname),
                         f"psq_a{nm}on.png", f"psq_a{nm}off.png", 1, 1, f"{bx} 2 {ACT_W} 40"))
     ex = ACT_X + 6 * ACT_W + 5 * ACT_GAP + 6   # 1136: "ENTRY" (was STEP ENTRY at the panel) and its value
-    c.append(name_label("h_entry", named("ENTRY", "Step Entry"), f"{ex} 2 86 40", 24, "ffb8b8bc"))
+    c.append(name_label("h_entry", named("ENTRY", "Step Entry"), f"{ex} 2 86 40", 24, "ffffffff"))
     c.append(value_label("v_entry", prm("Step Entry"), f"{ex + 86} 2 {1276 - ex - 86} 40", 30, "ff5dcaa5"))
     # Q-Link panel: the 4 banks as columns (the MPC frames the active bank). The names are labels here;
     # the values are touch cells on top of the page (panel_cells)
@@ -366,7 +366,7 @@ def pool_tab(fn_index):
         c.append(button(f"pool{r + 1}", prm(f"Row {r + 1}"), "psq_poolon.png", "psq_pooloff.png", 1, 1, f"{x} {y} {PADW} {PADH}"))
     # 2026-11-25 (user): what the pool is for
     c.append(name_label("pool_hdr", named("ROWS THAT SND+ / SND- / SND? CAN PICK", "Row 1"), f"{SLOT_X[0]} {HDR_Y} {SLOT_X[3] + SLOT_W - SLOT_X[0]} {HDR_H}",
-                        24, "ffb8b8bc"))
+                        24, "ffffffff"))
     root = {"version": 2, "actions": [],
             "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": BG, "image": ""},
                                "unfocussed": {"version": 1, "colour": BG, "image": ""}},
@@ -524,7 +524,7 @@ LIST_OPTS = {
 }
 # 1.3: titles and visibility of generated controls (by tab)
 GEN_OPTS = {
-    "LANE": {"Lane CC": ("CC Num", [NOT_VEL]), "Lane Steps": ("Steps", [NOT_VEL]), "Rest": (None, [NOT_VEL]),
+    "LANE": {"Lane Steps": ("Steps", [NOT_VEL]), "Rest": (None, [NOT_VEL]),
              "Lane Fine": ("Fine", [NOT_VEL, "IndexedEnabling/1/2/{Lane Mode}"])},
     # 2026-11-25 (user): the CCs of the SMP REV and CC chance operations (header CHANCE OP CCs)
     "ROW": {"CC Rest": ("CC REST", [])},   # direct-params: Rev CC and CC Num are gone (targets on ASSIGN)
@@ -631,7 +631,7 @@ def lane_parts():
     for i, nm in enumerate(("VEL", "L1", "L2", "L3", "L4")):
         c.append(button(f"lanesel{i}", lane, f"psq_lane{i}_on.png", f"psq_lane{i}_off.png", i, 5, f"{x} 0 70 {HBH}"))
         x += 74
-    c.append(name_label("h_row", named("ROW", "Sel Row"), f"{x} 0 62 {HBH}", 24, "ffb8b8bc"))
+    c.append(name_label("h_row", named("ROW", "Sel Row"), f"{x} 0 62 {HBH}", 24, "ffffffff"))
     x += 62
     c.append(button("rowprev", prm("Sel Row Prev"), "psq_lprev.png", "psq_lprev.png", 1, 1, f"{x} 0 64 {HBH}"))
     c.append(value_label("v_row", prm("Sel Row"), f"{x + 64} 0 46 {HBH}", 30, "ffffffff", "horizontallyCentred verticallyCentred"))
@@ -712,7 +712,7 @@ def chance_header(lists):
         c.append(button(f"hdr_{label}_prev", prm(prev), lt, lt, 1, 1, f"{x} {HDR_Y} 56 {HDR_H}"))
         c.append(button(f"hdr_{label}_next", prm(nxt), gt, gt, 1, 1, f"{x + 62} {HDR_Y} 56 {HDR_H}"))
         x += 130
-        c.append(name_label(f"ch_{label}", named(label, pname), f"{x} {HDR_Y} {nw} {HDR_H}", 24, "ffb8b8bc"))
+        c.append(name_label(f"ch_{label}", named(label, pname), f"{x} {HDR_Y} {nw} {HDR_H}", 24, "ffffffff"))
         c.append(value_label(f"cv_{label}", prm(pname), f"{x + nw} {HDR_Y} {vw} {HDR_H}", 26))
         x += nw + vw + 20
     return c
@@ -721,15 +721,6 @@ def chance_header(lists):
 def lock_short(tab):
     """2026-11-28 (user): the Lock 1-8 faders get the short strip, for ASSIGN at the right."""
     ids = {f"Parameter {P[f'Lock {k + 1}']}" for k in range(8)}
-    for e in tab["componentDefinition"]["componentsData"]:
-        vals = [m["value"].split("/")[-1] for m in e["handle remapping"]["map"]]
-        if e["componentData"]["type"] == "faderUni" and any(v in ids for v in vals):
-            e["componentData"]["type"] = "faderUniShort"
-
-
-def lock_cc_short(tab):
-    """2026-11-24: the Lock CC faders get the short strip (the header stays full width), for SEND at the right."""
-    ids = {f"Parameter {P[f'Lock CC {k + 1}']}" for k in range(4)}
     for e in tab["componentDefinition"]["componentsData"]:
         vals = [m["value"].split("/")[-1] for m in e["handle remapping"]["map"]]
         if e["componentData"]["type"] == "faderUni" and any(v in ids for v in vals):
@@ -753,8 +744,8 @@ def assign_lists(tag="", vis=None):
     out, under = [], []
     TRW, PRW, ROWH, PITCH, PADB, PADL = 300, 300, 52, 56, 16, 16   # 34 px rows   # PITCH, PADB as kLstPitch, kLstPadB in the code
     tx, px, y0 = skin_ui.SLOT_X[1] - 6, skin_ui.SLOT_X[2] - 6, 52
-    out.append(vise(name_label(f"tr_hdr{tag}", named("TRACK", "Track"), f"{tx} 6 {TRW} 40", 24, "ffb8b8bc"), V))
-    out.append(vise(name_label(f"pr_hdr{tag}", named("PARAM", "Param"), f"{px} 6 {PRW} 40", 24, "ffb8b8bc"), V))
+    out.append(vise(name_label(f"tr_hdr{tag}", named("TRACK", "Track"), f"{tx} 6 {TRW} 40", 24, "ffffffff"), V))
+    out.append(vise(name_label(f"pr_hdr{tag}", named("PARAM", "Param"), f"{px} 6 {PRW} 40", 24, "ffffffff"), V))
     # user 2026-12-16: TRACK 4 rows (LAYER under it; TRACK_ROWS as kTrRowsShown in the code)
     for kind, x, w, n, tp, bar in (("Track", tx, TRW, TRACK_ROWS, "trk", "trbar"), ("Param", px, PRW, 10, "prm", "prbar")):
         for r in range(n):
@@ -779,9 +770,9 @@ def assign_lists(tag="", vis=None):
     # user 2026-12-16: the MPC draws a label on one line, so the hint is one line per Q-Link (fixed texts per page)
     for i, line in enumerate(HINTS[tag]):
         out.append(vise(name_label(f"as_hint{i}{tag}", f"WithName[{line}]/{prm('Assign Hint')}", f"{c4} {368 + 34 * i} {skin_ui.SLOT_W} 34",
-                                   28, "ffb4b2a9"), V))
+                                   28, "ffffffff"), V))
     out.append(vise(value_label(f"as_text{tag}", prm("Assign"), f"{c4} 508 {skin_ui.SLOT_W} 60", 28), V))
-    out.append(vise(value_label(f"as_pb{tag}", prm("paramBridge"), f"{c4} 572 {skin_ui.SLOT_W} 34", 28, "ffb8b8bc"), V))
+    out.append(vise(value_label(f"as_pb{tag}", prm("paramBridge"), f"{c4} 572 {skin_ui.SLOT_W} 34", 28, "ffffffff"), V))
     return out, under
 
 
@@ -854,7 +845,7 @@ def assign_panel(lists, tab, target_e, learn_e, choices):
     x_img = lists._img("close", 44, 44, "X", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 24)
     x0, y0 = skin_ui.slot_xy(0)
     base = [button(f"asp_bg{tab}", prm("Assign Open"), bg, bg, 1, 2, "0 0 1280 628"),
-            value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffb4b2a9"),
+            value_label(f"asp_title{tab}", prm("Assign Title"), f"{x0 + 15} {y0 + 4} 248 44", skin_ui.TITLE_PX, "ffffffff"),
             skin_ui._label(f"asp_base{tab}", f"WithName[from 0]/{prm('Assign Title')}", "Name", f"{x0 + 15} {y0 + 52} 248 38", 28, "ffffffff",
                            "left verticallyCentred")]   # how the MATRIX rows reach a target, under the title (user 2026-12-18)
     add_vis(base[1], [f"IndexedEnabling/0/2/{prm('Search Open')}"])
@@ -1034,7 +1025,7 @@ def main():
                 slots |= {1, 2, 5, 6, 9, 10, 13, 14}
             if name == "SETUP":   # (user 2026-12-15: COPY, PASTE, CLEAR moved to the BITS page; slots 4, 8, 12 stay empty)
                 x, y = skin_ui.slot_xy(3)   # LAST PAD under the Pad 1 Note fader (moved from the SEQ header)
-                fields.append(name_label("lastpad_n", named("LAST PAD", "Last Note"), f"{x + 15} {y + 90} 110 18", 20, "ffb8b8bc"))
+                fields.append(name_label("lastpad_n", named("LAST PAD", "Last Note"), f"{x + 15} {y + 90} 110 18", 20, "ffffffff"))
                 fields.append(value_label("lastpad_v", prm("Last Note"), f"{x + 125} {y + 90} 60 18", 20))
             if name == "HIT":   # 2026-11-24: Delete as a text button (one touch; no Q-Link, a knob must not delete)
                 fields += lists.text_button(f"t{P['Delete']}", P["Delete"], "DELETE", 7)
@@ -1047,7 +1038,7 @@ def main():
                 skin_ui.shift_tab(t, CHANCE_SHIFT)
                 x, _ = skin_ui.slot_xy(1)
                 skin_ui.add_to_tab(t, [name_label("row_ophdr", named("CC OP", "CC Rest"), f"{x} {HDR_Y} {skin_ui.SLOT_W} {HDR_H}",
-                                                  24, "ffb8b8bc")] + panels)
+                                                  24, "ffffffff")] + panels)
             else:
                 skin_ui.add_to_tab(t, fields + panels)
             if name == "ASSIGN":   # user 2026-12-16: the controls under the keyboard hide while it is open; the search on top
@@ -1166,3 +1157,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    skin_ui.touch_pass(OUT)   # 48 px touch areas (user 2026-12-19, review DM-9 / GT-19)

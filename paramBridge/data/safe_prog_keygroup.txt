@@ -1,0 +1,150 @@
+# Program of a keygroup track (inst 257): ids that may be read / written. MPC Q-Link '+' menu (read on screen) + track mixer + write-tested ids.
+id:7  # Volume  (track mixer, guide p.319)
+id:10  # Pan  (track mixer, guide p.319)
+id:91  # Send 1  (track mixer, guide p.319)
+id:92  # Send 2  (track mixer, guide p.319)
+id:93  # Send 3  (track mixer, guide p.319)
+id:94  # Send 4  (track mixer, guide p.319)
+id:256  # Mute  (track mixer, guide p.319)
+id:257  # Solo  (track mixer, guide p.319)
+id:514  # Filter Cutoff
+id:515  # Filter Resonance
+id:516  # Filter Env Depth
+id:519  # Amp Env Attack
+id:520  # Amp Env Decay
+id:521  # Amp Env Release
+id:528  # Amp Env Hold
+id:529  # Amp Env Sustain
+id:531  # Filter Env Attack
+id:532  # Filter Env Hold
+id:533  # Filter Env Decay
+id:534  # Filter Env Sustain
+id:535  # Filter Env Release
+id:543  # Pitch Env Attack
+id:544  # Pitch Env Hold
+id:545  # Pitch Env Decay
+id:546  # Pitch Env Sustain
+id:547  # Pitch Env Release
+id:552  # Pitch Env Depth
+id:605  # Filter 2 Cutoff
+id:606  # Filter 2 Resonance
+id:607  # Filter 2 Env Depth
+id:608  # Amp Env Delay
+id:609  # Filter Env Delay
+id:610  # Pitch Env Delay
+id:611  # Aux Env Delay
+id:612  # Aux Env Attack
+id:613  # Aux Env Hold
+id:614  # Aux Env Decay
+id:615  # Aux Env Sustain
+id:616  # Aux Env Release
+id:617  # Aux Env Attack Curve
+id:618  # Aux Env Decay Curve
+id:619  # Aux Env Release Curve
+id:620  # Aux Env Amount
+id:621  # Ramp 1 Time
+id:622  # Ramp 2 Time
+id:623  # Note Counter 1 Size
+id:624  # Timbre Shift
+id:625  # Amp Env Looped
+id:626  # Filter Env Looped
+id:627  # Pitch Env Looped
+id:628  # Aux Env Looped
+id:629  # Amp Env Tempo Sync
+id:630  # Filter Env Tempo Sync
+id:631  # Pitch Env Tempo Sync
+id:632  # Aux Env Tempo Sync
+id:633  # Amp Env Time Scaling
+id:634  # Filter Env Time Scaling
+id:635  # Pitch Env Time Scaling
+id:636  # Aux Env Time Scaling
+id:637  # Note Counter 2 Size
+id:1079  # Vel To Filter Attack
+id:1080  # Velocity To Filter Depth
+id:1081  # Vel To Filter Cutoff
+id:1082  # Filter Type
+id:1084  # LFO To Pitch
+id:1085  # LFO To Filter
+id:1086  # LFO To Amp
+id:1088  # LFO Wave
+id:1089  # LFO Rate
+id:1090  # LFO Sync
+id:1091  # LFO Reset
+id:1092  # Velocity To Pitch
+id:1093  # Velocity To Amp Attack
+id:1094  # Velocity To Amp
+id:1095  # Velocity To Pan
+id:1109  # Program Polyphony
+id:1110  # Global Semi Tune
+id:1111  # Global Fine Tune
+id:1112  # Global Transpose  (write-tested)
+id:1163  # Global LFO 1 Level
+id:1164  # Global LFO 1 Wave
+id:1165  # Global LFO 1 Rate
+id:1166  # Global LFO 1 Sync
+id:1175  # Portamento Time
+id:1176  # Port. Legato
+id:1177  # Port. Quantize
+id:1207  # Filter Routing
+id:1208  # Filter Blend
+id:1209  # Filter Output Level
+id:1210  # Filter 2 Output Level
+id:1211  # Filter 2 Keytrack
+id:1212  # Velocity To Filter 2 Depth
+id:1213  # Vel To Filter 2 Cutoff
+id:1214  # Filter 2 Type
+id:1215  # LFO To Filter 2
+id:1216  # Cutoff 2 Random
+id:1217  # Resonance 2 Random
+id:1219  # LFO Level
+id:1220  # LFO Delay
+id:1221  # LFO Fade In
+id:1222  # LFO 2 Level
+id:1223  # LFO 2 Delay
+id:1224  # LFO 2 Fade In
+id:1225  # Global LFO 2 Level
+id:1226  # Global LFO 2 Wave
+id:1227  # Global LFO 2 Rate
+id:1228  # Global LFO 2 Sync
+id:1229  # LFO 2 To Pitch  (write-tested)
+id:1230  # LFO 2 To Filter  (write-tested)
+id:1231  # LFO 2 To Filter 2  (write-tested)
+id:1232  # LFO 2 To Amp  (write-tested)
+id:1233  # LFO 2 To Pan  (write-tested)
+id:1234  # LFO 2 Wave  (write-tested)
+id:1235  # LFO 2 Rate  (write-tested)
+id:1236  # LFO 2 Sync  (write-tested)
+id:1237  # LFO 2 Reset  (write-tested)
+id:1244  # Unison Voices  (write-tested)
+id:1245  # Unison Detune  (write-tested)
+id:1246  # Unison Stereo Spread  (write-tested)
+id:1247  # Unison Mode
+id:1248  # Note 1 Shift
+id:1249  # Note 1 Detune
+id:1250  # Note 1 Pan
+id:1252  # Note 1 Volume
+id:1255  # Note 2 Shift
+id:1256  # Note 2 Detune
+id:1257  # Note 2 Pan
+id:1259  # Note 2 Volume
+id:1262  # Note 3 Shift
+id:1263  # Note 3 Detune
+id:1264  # Note 3 Pan
+id:1266  # Note 3 Volume
+id:1269  # Note 4 Shift
+id:1270  # Note 4 Detune
+id:1271  # Note 4 Pan
+id:1273  # Note 4 Volume
+id:1277  # Note 1 Enabled
+id:1278  # Note 2 Enabled
+id:1279  # Note 3 Enabled
+id:1280  # Note 4 Enabled
+id:1281  # Amp Env Global
+id:1282  # Filter Env Global
+id:1283  # Pitch Env Global
+id:1284  # Aux Env Global
+id:1285  # LFO Delay Sync
+id:1286  # LFO 2 Delay Sync
+id:1287  # LFO Fade In Sync
+id:1288  # LFO 2 Fade In Sync
+id:1091  # LFO Reset (keygroup program: hidden id 595, data/kg_hidden.txt)

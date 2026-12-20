@@ -66,7 +66,7 @@ def strip(nm, img, frames, handle, rect, vis=None):
                                 "handleName": handle}, rect, vis)
 
 
-def name_label(nm, text, any_param, rect, px=34, colour="ffb8b8bc", just="left verticallyCentred", vis=None):
+def name_label(nm, text, any_param, rect, px=34, colour="ffffffff", just="left verticallyCentred", vis=None):
     """A fixed text (Text labels do not draw on the G2: a Name label with WithName)."""
     return _label(nm, f"WithName[{text}]/{prm(any_param)}", "Name", rect, px, colour, just, vis)
 
@@ -109,22 +109,24 @@ def timeline(tag, cols_param, lo_param, strip_img, markers):
     c = [image(f"{tag}bg", CANVAS, f"{TX} {TY} {TW} {TH}")]
     # per column: the line from the bottom up to the span top, a canvas mask up to the span bottom, the grid line
     # (round 14: connects jumps and steep parts; the grid and the BPM lines are drawn over it)
+    # review C-2 audit (user 2026-12-19): the three strips per column hide while a finger is on the timeline (T Drag)
+    drag = [f"IndexedEnabling/0/2/{prm('T Drag')}"]
     for col in range(COLS):
         r = f"{TX + col * COLW} {TY} {COLW} {TH}"
-        c.append(strip(f"{tag}c{col}", strip_img, 2 * (LEVELS + 1), f"Parameter {P[cols_param] + col}", r))
-        c.append(strip(f"{tag}l{col}", "td_lo.png", LEVELS + 1, f"Parameter {P[lo_param] + col}", r))
-        c.append(strip(f"{tag}g{col}", "td_grid.png", 4, f"Parameter {P['GR 0'] + col}", r))
+        c.append(strip(f"{tag}c{col}", strip_img, 2 * (LEVELS + 1), f"Parameter {P[cols_param] + col}", r, drag))
+        c.append(strip(f"{tag}l{col}", "td_lo.png", LEVELS + 1, f"Parameter {P[lo_param] + col}", r, drag))
+        c.append(strip(f"{tag}g{col}", "td_grid.png", 4, f"Parameter {P['GR 0'] + col}", r, drag))
     for k in range(5):
         y = TY + round(TH * k / 4)
         c.append(image(f"{tag}h{k}", "ff28282a", f"{TX} {min(y, TY + TH - 1)} {TW} 1"))
-        c.append(value_label(f"{tag}ax{k}", None, f"0 {y - 14} {TX - 8} 28", 20, "ff8a8a8c", "right verticallyCentred",
+        c.append(value_label(f"{tag}ax{k}", None, f"0 {y - 14} {TX - 8} 28", 20, "ffffffff", "right verticallyCentred",
                              handle=f"Parameter {P['Axis 1'] + k}"))
     length = prm("Length")
     for n in range(1, 17):          # bar numbers for LENGTH n (one set per length)
         vis = [f"IndexedEnabling/{n - 1}/16/{length}"]
         for b in range(n):
             x = TX + round(TW * b / n) + 6
-            c.append(name_label(f"{tag}bar{n}_{b}", str(b + 1), "Length", f"{x} {TY + 2} 40 24", 20, "ff8a8a8c", vis=vis))
+            c.append(name_label(f"{tag}bar{n}_{b}", str(b + 1), "Length", f"{x} {TY + 2} 40 24", 20, "ffffffff", vis=vis))
     if markers:
         cnt = prm("Marks")
         for k in range(MARKS):   # the dot shows the mark's SHAPE (round 14): one marker per shape, shown by MS k
@@ -225,9 +227,9 @@ def mode_names(head, tab, param, abs_text, rel_text, comp="knobUni"):
 
 
 def seen():
-    # OFF (user 2026-12-12): the page stays, dimmed (60 % black over everything below the header; it takes no touches)
-    dim = image("dimoff", "99000000", "0 40 1280 600", [f"IndexedEnabling/0/{len(MODES)}/{prm('Mode')}"])
-    return [dim, value_label("seen", "Seen", "1200 616 30 12", 12, "00000000")]
+    # review TD-7 (user 2026-12-19): no dim layer in OFF: a layer over the page takes every touch (measured), and editing in
+    # OFF is wanted; OFF shows in the header's MODE buttons only
+    return [value_label("seen", "Seen", "1200 616 30 12", 12, "00000000")]
 
 
 def pictures():
@@ -344,7 +346,7 @@ def main():
         x += mode_names(head, marks, "Mark BPM", "Mark BPM", "Mark %")
         x += lists.pad_list("mshape", P["Mark Shape"], ["JUMP", "LIN", "EXP", "LOG"], 13, title="SHAPE")
         sx, sy = slot_xy(15)
-        x += [value_label("mcount", "Mark Count", f"{sx + 15} {sy + 4} 248 44", 34, "ffb8b8bc"),
+        x += [value_label("mcount", "Mark Count", f"{sx + 15} {sy + 4} 248 44", 34, "ffffffff"),
               toggle("mdel", "Delete", "DELETE", f"{sx + 15} {sy + 52} 120 44"),
               toggle("mclr", "Clear", "CLEAR", f"{sx + 143} {sy + 52} 120 44")]
         x += seen()

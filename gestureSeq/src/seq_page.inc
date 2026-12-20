@@ -71,6 +71,8 @@ static float padPos(float centre, float size, float pad) { return std::max(0.0f,
 static float xPark(float left, bool show) { return show ? std::max(0.0f, std::min(1.0f, (left + kOFF) / (kOFF + kGW))) : 0.0f; }
 static float padPx(float v, float pad) { return 1.0f + v * (pad - 2.0f); }
 double msNow() const { return ctlMs_; }
+double playXMs_ = -1e9;               // review GS-2: when the playhead last moved
+static constexpr double kPlayMs = 66.0;   // 15 updates a second
 bool snapOn() const { return getInt(kSnap) == 1; }
 
 // ---- the edited sequence ----
@@ -857,7 +859,10 @@ void seqPagePass()
     {
         const float lp = playLp_.load(std::memory_order_relaxed);
         const float f = (lp - (float)viewStart_) / zoomF();
-        setDisp(kPlayX, lp >= 0 && f >= 0 && f <= 1 ? padPos(f * kGW, 2, kGW + kPARK) : 1.0f);
+        // review GS-2 (user 2026-12-18): at most 15 updates a second (the measured G2 cost of a moving XYPad over a big
+        // page); parking (off view, stopped) goes out at once
+        const float px = lp >= 0 && f >= 0 && f <= 1 ? padPos(f * kGW, 2, kGW + kPARK) : 1.0f;
+        if (px == 1.0f || msNow() - playXMs_ >= kPlayMs) { if (px != getNormalised(kPlayX)) playXMs_ = msNow(); setDisp(kPlayX, px); }
         const int rm = recModeShown_.load(std::memory_order_relaxed), ar = armedShown_.load(std::memory_order_relaxed);
         setDisp(kRecLook, rm == gs::kRec ? 1.0f : 0.0f);   // recording: full colour (user)
         setDisp(kDubLook, rm == gs::kDub ? 1.0f : 0.0f);

@@ -18,6 +18,16 @@ Checks:
   (c) panels: --opens "A:B": on every page with a button that sets parameter A, some part is shown by
       parameter B (an IndexedEnabling step above 0), i.e. the panel that A opens is on that page
       (driftLoop MSEG DEST lines, 2026-12-13).
+  (d) redraw (a warning, review C-2 audit, user 2026-12-19): an XYPad whose value changes at run time (a touch pad or a
+      parameter-driven marker) over film strips that are visible with it. MEASURED on the MPC One G2 2026-12-19: when a
+      component's value changes, the MPC redraws the visible film strips inside its bounds, about 0.16 us per px2 of
+      strip per change (driftMod MSEG drag: 300 strips, 97 % of a core); hidden strips and strips outside the bounds
+      cost nothing. Warns above REDRAW_MS per change. A strip counts when its visibility conditions are a subset of the
+      XYPad's (shown whenever the XYPad is); a strip with its own condition (hidden while dragging) does not.
+  (e) touch layers (2026-12-20): each 48 px touch area of a small button (skin_ui.touch_areas: "<name>_t", picture
+      touch_none.png) comes right after its button in the same list, so it is on the button's layer. MEASURED on the
+      MPC 2026-12-20: touch areas appended last (on top) took touches through the open ASSIGN panel (percSeq / scalaSeq
+      LOCK: a tap on a TRACK row opened another lock's panel).
 
 Exit code 0: all checks pass (warnings allowed); 1: a check failed; 2: the files or the plugin could not be read.
 """
@@ -31,6 +41,7 @@ import re
 import sys
 
 LIMIT_OK, LIMIT_DEAD = 3916, 4385   # measured (see above)
+US_PER_PX2, REDRAW_MS = 0.16, 20.0   # check (d): measured cost; warning limit per change
 
 # ---- the plugin's integer ranges, from its native build ----------------------------------------------------------
 
@@ -191,6 +202,8 @@ def main():
     checked = 0
     for tab, ps in pages:
         for nm, ty, data, _ in ps:
+            # Image film strips show one frame per value; Knob film strips (the UI kit's 127 frames) show a position, so
+            # they are not checked here (review C-1)
             if ty != "Image" or data.get("imageType") != "FilmStrip":
                 continue
             found = [int(x) for x in PARAM.findall(str(data.get("handleName", "")))]
@@ -206,7 +219,9 @@ def main():
     used = set()
     for _, ps in pages:
         for _, _, data, vis in ps:
-            for x in [data.get("handleName", "")] + vis:
+            # review C-1: every handle (handleName and the keys that end in Handle, as an XYPad's x/yPositionHandle)
+            hs = [x for k, x in data.items() if k == "handleName" or k.endswith("Handle")]
+            for x in hs + vis:
                 used.update(int(n) for n in PARAM.findall(str(x)))
     text = json.dumps(qlinks)
     used.update(int(n) for n in PARAM.findall(text))
@@ -237,12 +252,75 @@ def main():
             if has_button and not has_panel:
                 fails.append(f"(c) {tab}: a button sets '{bn}', but no part is shown by '{pn}' (its panel is missing)")
 
+    # (d) redraw cost of changing XYPads over visible film strips (top-level entries of each tab)
+    def rect(e):
+        try:
+            x, y, w, h = (int(float(v)) for v in e["bounds"]["bounds"].split())
+            return x, y, w, h
+        except (KeyError, ValueError):
+            return None
+
+    def overlap(r1, r2):
+        w = min(r1[0] + r1[2], r2[0] + r2[2]) - max(r1[0], r2[0])
+        h = min(r1[1] + r1[3], r2[1] + r2[3]) - max(r1[1], r2[1])
+        return max(0, w) * max(0, h)
+
+    redraw = 0
+    for t in tabs(tui):
+        es = t["componentDefinition"].get("componentsData", [])
+        strips = [(rect(e), set(e["bounds"].get("additionalInvalidatingHandles") or [])) for e in es
+                  if e["componentData"]["type"] == "Image" and e["componentData"].get("data", {}).get("imageType") == "FilmStrip"]
+        seen = {}
+        for e in es:
+            cd = e["componentData"]
+            if cd["type"] != "XYPad":
+                continue
+            d = cd.get("data", {})
+            if str(d.get("xPositionHandle", "")).startswith("Fixed/") and str(d.get("yPositionHandle", "")).startswith("Fixed/"):
+                continue
+            r = rect(e)
+            if not r:
+                continue
+            vis = set(e["bounds"].get("additionalInvalidatingHandles") or [])
+            area = sum(overlap(r, sr) for sr, sv in strips if sr and sv <= vis)
+            ms = US_PER_PX2 * area / 1000.0
+            if ms > REDRAW_MS:
+                key = re.sub(r"\d+", "#", cd["name"])
+                if key not in seen:
+                    seen[key] = 0
+                    warns.append(f"(d) {t['tabName']}: '{cd['name']}' ({'touch pad' if 'ResetOnGestureEnd' in str(d) else 'moving marker'}) "
+                                 f"redraws about {ms:.0f} ms of film strips per change")
+                seen[key] += 1
+                redraw += 1
+
+    # (e) touch layers: every touch area right after its button (any list in the skin)
+    touch = 0
+    def walk_lists(o):
+        nonlocal touch
+        if isinstance(o, list):
+            names = [x.get("componentData", {}).get("name") if isinstance(x, dict) else None for x in o]
+            for i, x in enumerate(o):
+                if not isinstance(x, dict):
+                    continue
+                cd = x.get("componentData", {})
+                if cd.get("type") == "Button" and cd.get("data", {}).get("onImage") == "touch_none.png" and str(cd.get("name", "")).endswith("_t"):
+                    touch += 1
+                    if i == 0 or names[i - 1] != cd["name"][:-2]:
+                        fails.append(f"(e) touch area '{cd['name']}' is not right after its button '{cd['name'][:-2]}' (it may take touches "
+                                     f"meant for what is drawn over that button)")
+            for x in o:
+                walk_lists(x)
+        elif isinstance(o, dict):
+            for v in o.values():
+                walk_lists(v)
+    walk_lists(tui)
+
     for w in warns:
         print(f"WARN  {w}")
     for f in fails:
         print(f"FAIL  {f}")
     print(f"skin_check {os.path.basename(root)}: (a) {checked} film strips, (b) {len(used)} parameters, "
-          f"(c) {len(a.opens)} rules: {'FAIL' if fails else 'PASS'}")
+          f"(c) {len(a.opens)} rules, (d) {redraw} redraw warnings, (e) {touch} touch areas: {'FAIL' if fails else 'PASS'}")
     return 1 if fails else 0
 
 

@@ -34,6 +34,7 @@ struct Logic
     seqbus::Cmd post;
     int showValue = -1;       // >= 0: the Sequence parameter must show this value (a command of another seqSwitch)
     int expectValue = -1;     // >= 0: that value is not shown yet
+    bool skipOld = true;      // review SW-1: the next bus read only takes the serial (a command from before restore())
 
     // After a project load or a new instance: the Sequence value is the playing one; no command.
     void restore(int value)
@@ -41,8 +42,11 @@ struct Logic
         playing = lastValue = target = value;
         waiting = false;
         havePost = false;
+        skipOld = true;   // review SW-1: as the followers' Follow::start(): an older command does not count
     }
 
+    // review SW-4: a command changes what seqSwitch shows only once it is on the bus (no bus, or the lock left odd: the
+    // buttons do not show a switch that nobody was told about; the command is posted again on the next block)
     void send(int kind, int seq, double ppq)
     {
         post.kind = kind;
@@ -51,20 +55,30 @@ struct Logic
         post.writer = id;
         havePost = true;
     }
+    void apply(const seqbus::Cmd& c)
+    {
+        if (c.kind == seqbus::kCancel) waiting = false;
+        else if (c.kind == seqbus::kNow) { playing = c.seq; waiting = false; }
+        else if (c.kind == seqbus::kAt) { target = c.seq; atPpq = c.ppq; waiting = true; }
+    }
 
     // value: the Sequence parameter (0..31); timing: Timing; playingNow: the MPC plays; ppq0: song position of the
     // block start; barQ: quarter notes per bar; frames, qps: block length and quarter notes per sample.
-    void block(seqbus::Bus* bus, int value, int timing, bool playingNow, double ppq0, double barQ, int frames, double qps)
+    void block(seqbus::Bus* bus, int value, int timing, bool playingNow, double ppq0, double barQ, int frames, double qps,
+               double wrapFrom = NAN)   // review SW-2: seqbus::BeatCounter::wrapFrom
     {
         // a command of another seqSwitch: show it
         if (bus)
         {
             seqbus::Cmd c;
             uint32_t s;
-            if (seqbus::readCmd(bus, c, s) && s != seen)
+            const bool ok = seqbus::readCmd(bus, c, s);
+            const bool old = ok && skipOld;
+            if (ok) skipOld = false;
+            if (ok && s != seen)
             {
                 seen = s;
-                if (c.writer != id)
+                if (!old && c.writer != id)
                 {
                     if (c.kind == seqbus::kCancel) waiting = false;
                     else if (c.kind == seqbus::kNow && c.seq >= 0 && c.seq < seqbus::kSeqs)
@@ -95,29 +109,24 @@ struct Logic
             lastValue = value;
             if (value == playing)
             {
-                if (waiting) { waiting = false; send(seqbus::kCancel, value, 0); }
+                if (waiting) send(seqbus::kCancel, value, 0);
+                else havePost = false;   // back to the playing one before anything was posted: nothing to send
             }
-            else if (!playingNow || timing == kAtOnce)
-            {
-                playing = value;
-                waiting = false;
-                send(seqbus::kNow, value, 0);
-            }
+            else if (!playingNow || timing == kAtOnce) send(seqbus::kNow, value, 0);
             else
             {
                 // the next bar line after the block start (a waiting switch keeps its bar line)
-                if (!waiting) atPpq = (std::floor(ppq0 / barQ + 1e-9) + 1) * barQ;
-                target = value;
-                waiting = true;
-                send(seqbus::kAt, value, atPpq);
+                const double at = waiting ? atPpq : (std::floor(ppq0 / barQ + 1e-9) + 1) * barQ;
+                send(seqbus::kAt, value, at);
             }
         }
-        if (havePost && bus)
+        if (havePost && bus && seqbus::post(bus, post, &seen))   // our own command: not shown again
         {
-            if (seqbus::post(bus, post, &seen)) havePost = false;   // our own command: not shown again
+            havePost = false;
+            apply(post);   // review SW-4: shown once posted
         }
         // the waiting switch happens at its bar line, or at once when the MPC stops
-        if (waiting && (!playingNow || ppq0 + frames * qps > atPpq))
+        if (waiting && (!playingNow || ppq0 + frames * qps > atPpq || (wrapFrom == wrapFrom && atPpq <= wrapFrom + frames * qps)))
         {
             playing = target;
             waiting = false;

@@ -19,8 +19,9 @@
 #define PARAM_BRIDGE_API_H
 
 #include <dlfcn.h>
+#include <stdint.h>
 
-#define PB_API_VERSION 6
+#define PB_API_VERSION 9
 #define PB_INST_PLUG 256
 #define PB_INST_PROG 257
 #define PB_PLUG_ID_BASE 4096
@@ -74,10 +75,26 @@ typedef struct PbApi {
     // per-keygroup parameters include the 8 layers' parameters ("Layer n ..."), which are not in param_table_*.
     // Check version >= 6.
     int (*param_flags)(int id);
+    // Version 7 (paramBridge 0.8.0): sets the stored tempo (BPM) of sequence slot idx (0..127), also of a sequence that
+    // is not current, without an undo step, clamped by the MPC (20..999), on the MPC's main thread. 1 = queued, 0 =
+    // refused (not a number, no such sequence). May block (first call). Check version >= 7.
+    int (*seq_tempo_set)(int idx, float bpm);
+    // Version 8 (paramBridge 0.8.0, review PB-15): the name of a normal track (unique in a project; the MPC refers to
+    // tracks by name) and, in *uid, a session id of the track (the same while the app runs, also when tracks before it
+    // are deleted and its number changes; not kept across a project load). 0 = ok, -1 = no such track. May block (first
+    // call). Check version >= 8.
+    int (*track_name)(int track, char* out, int out_len, uint64_t* uid);
 } PbApi;
 #define PB_PF_LISTED 1        // in param_table_count / param_table_entry (the first 260-id table)
 #define PB_PF_INSTRUMENT 2    // a parameter of a drum pad or a keygroup (inst = pad or keygroup index)
 #define PB_PF_LAYER 4         // a layer's parameter ("Layer 1 ..." to "Layer 8 ...")
+// Version 9 (review 2026-12-20; reading a wrong id can crash the MPC: measured): where an id may be read / written.
+// paramBridge refuses get / set / display of any other id on drum and keygroup tracks (plugin parameters and other
+// track types are not affected). Plugins list only these for the target kind.
+#define PB_PF_PAD_OK 8              // on a drum pad
+#define PB_PF_KEYGROUP_OK 16        // on a keygroup of a keygroup track
+#define PB_PF_PROG_DRUM_OK 32       // on the program of a drum track (inst 257)
+#define PB_PF_PROG_KEYGROUP_OK 64   // on the program of a keygroup track (inst 257)
 
 typedef const PbApi* (*PbGetApiFn)(int version);
 
@@ -91,6 +108,15 @@ static inline const PbApi* pb_load(void)
     // An older paramBridge refuses a newer version: try the older ones (api->version tells which functions exist)
     for (int v = PB_API_VERSION; v >= 3; --v) { const PbApi* api = f(v); if (api) return api; }
     return (const PbApi*)0;
+}
+
+// paramBridge 0.8.0: the loaded library's version text ("0.8.0"), or NULL (not loaded, or older than 0.8.0).
+static inline const char* pb_version(void)
+{
+    void* h = dlopen(PB_LIBRARY_PATH, RTLD_NOW | RTLD_NOLOAD);
+    if (!h) return (const char*)0;
+    const char* (*f)(void) = (const char* (*)(void))dlsym(h, "paramBridge_version");
+    return f ? f() : (const char*)0;
 }
 
 #endif
