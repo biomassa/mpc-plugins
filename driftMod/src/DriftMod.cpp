@@ -59,7 +59,7 @@ public:
         info.name = "driftMod";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 300;   // 0.3.0
+        info.version = 310;   // 0.3.1
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;

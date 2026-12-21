@@ -139,13 +139,33 @@
         setNormalised(i, std::max(0.0f, std::min(1.0f, nv)));   // the page's own pass sees the change (lastSeen_ kept)
         textNotify(i);   // and the MPC redraws the control (measured 2026-12-18: without it MODE showed the old choice)
     }
-    // one helper: -1 / +1 when it was turned (back at 0.5 now), else 0; d = the turn
+    // one helper: -1 / +1 when it was turned, else 0; d = the turn. Measured on the MPC One G2 (2026-12-22, a logging
+    // build): the MPC turns a Q-Link on its own copy of the value, 1/128 per click, and does not take over the plugin's
+    // writes while the knob turns (sometimes not even seconds later). So the turn is the change from the last value the
+    // MPC sent, and the helper stays where the MPC put it. Only near its ends (more than kQhEdge from 0.5) and after
+    // kQhStill passes without a turn does it go back to 0.5 (user 2026-12-22); the next value then counts from whichever
+    // base gives the smaller step: the MPC's old value (it did not take the 0.5 over) or 0.5 (it did).
+    static constexpr float kQhEdge = 50.0f / 128.0f;
+    static constexpr int kQhStill = 100;   // helper passes (10 ms each): 1 s
+    float qhBase_[kNumParams] = {}, qhOld_[kNumParams] = {};
+    int qhStill_[kNumParams] = {};
+    bool qhSeen_[kNumParams] = {}, qhReset_[kNumParams] = {};
     int qhTurn(int h, float& d)
     {
         const float v = getNormalised(h);
-        if (v == 0.5f) return 0;
-        d = v - 0.5f;
-        echoNorm(h, 0.5f);
+        if (!qhSeen_[h]) { qhSeen_[h] = true; qhBase_[h] = v; }
+        if (v == qhBase_[h])
+        {
+            if (!qhReset_[h] && std::fabs(v - 0.5f) > kQhEdge && ++qhStill_[h] >= kQhStill)
+            {
+                qhOld_[h] = v; qhBase_[h] = 0.5f; qhReset_[h] = true;
+                echoNorm(h, 0.5f);
+            }
+            return 0;
+        }
+        d = v - qhBase_[h];
+        if (qhReset_[h] && std::fabs(v - qhOld_[h]) < std::fabs(d)) d = v - qhOld_[h];
+        qhBase_[h] = v; qhReset_[h] = false; qhStill_[h] = 0;
         return d > 0 ? 1 : -1;
     }
     void helperSet(const QhSet& q, bool panel)

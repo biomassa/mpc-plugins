@@ -60,6 +60,26 @@ static PbApi g_api = {3, f_set, f_get, f_count, f_info, f_pcount, f_pname, f_tco
 
 static std::string mxt(DriftMod& p, int i) { std::string s; p.formatValue(i, p.get(i), s); return s; }
 static void ticks(DriftMod& p, int n) { static int t = 0; for (int k = 0; k < n; ++k) p.ctlTick(++t); }
+// The MPC turns a Q-Link on its own copy of the value: 1/128 per click, and it does not take over the plugin's writes while
+// the knob turns (measured 2026-12-22 with a logging build on the MPC One G2: after the helper went back to 0.5 the MPC
+// went on from its old count). A model of that: one counter per helper; adopt = the MPC takes over the plugin's value
+// after a still pause (seen once on the MPC; another time it did not).
+struct MpcQlink
+{
+    DriftMod& p;
+    std::map<int, float> c;
+    void click(int h, int n, bool tick = true)
+    {
+        float& v = c.try_emplace(h, p.getNormalised(h)).first->second;
+        for (int k = 0; k < std::abs(n); ++k)
+        {
+            v = std::max(0.0f, std::min(1.0f, v + (n > 0 ? 1.0f : -1.0f) / 128.0f));
+            p.setNormalised(h, v);
+            if (tick && (k % 2 == 1 || k + 1 == std::abs(n))) ticks(p, 1);   // about 2 clicks per 10 ms tick
+        }
+    }
+    void adopt(int h) { c[h] = p.getNormalised(h); }
+};
 // MATRIX (user 2026-12-16/17): a double tap on shown row r's TARGET cell toggles its open parameter
 static void openRow(DriftMod& p, int r) { p.set(mxr(r, rOpenTgt), p.getBool(mxr(r, rOpenTgt)) ? 0.0f : 1.0f); ticks(p, 1); }
 
@@ -230,7 +250,8 @@ static void testPageQlinks()
     const int* q = DriftMod::kQlEnv;
     CHECK(q[12] == qh(qhEnv0) && q[13] == qh(qhEnv0 + 1) && q[14] == qh(qhEnv0 + 2) && q[15] == qh(qhEnv0 + 3),
           "dm_qlinks.h: ENV Q-Links 13-16 turn the centred helpers");
-    auto turn = [&](int i, int d) { p.setNormalised(i, 0.5f + 0.01f * (float)d); ticks(p, 1); };   // one detent
+    MpcQlink m{p};
+    auto turn = [&](int i, int d) { m.click(i, d); };   // d clicks, as the MPC sends them
     p.set(up(uEAdd), 1); ticks(p, 1);
     p.set(up(uAsPopulate), 1); ticks(p, 2);
     p.brTrack_ = 4; p.targetFromSlot(); p.listsDirty_ = true; ticks(p, 1);   // the plugin track with 724 parameters
@@ -240,7 +261,7 @@ static void testPageQlinks()
     const int s0 = p.prL_.scroll;
     CHECK(p.prL_.maxScroll() > 2, "a long PARAM list");
     turn(q[13], 1);
-    CHECK(p.prL_.scroll == s0 + 1 && p.getNormalised(q[13]) == 0.5f, "Q-Link 14 right: PARAM one row down; the helper is back at the middle");
+    CHECK(p.prL_.scroll == s0 + 1, "Q-Link 14 right: PARAM one row down");
     turn(q[13], -1);
     CHECK(p.prL_.scroll == s0, "Q-Link 14 left: PARAM one row up");
     CHECK(p.getNormalised(up(uMTime)) == t0 && p.getNormalised(ep(ei, eTime)) == rt0, "TIME (mirror and ENV 1 Time) keep their values");
@@ -264,11 +285,11 @@ static void testPageQlinks()
     // panel closed: the helpers turn their controls, both ways, by a step (choice) or by the turn (TIME)
     p.set(up(uAsOpen), 0); ticks(p, 1);
     turn(q[12], 1);
-    CHECK(p.getInt(ep(ei, eMode)) == 1 && p.getNormalised(q[12]) == 0.5f, "panel closed: Q-Link 13 MODE ONE -> SUS");
+    CHECK(p.getInt(ep(ei, eMode)) == 1, "panel closed: Q-Link 13 MODE ONE -> SUS");
     turn(q[12], -1);
     CHECK(p.getInt(ep(ei, eMode)) == 0, "Q-Link 13 left: SUS -> ONE");
     p.notify_[up(uMMode)].store(false);
-    p.setNormalised(q[12], 0.51f);
+    m.click(q[12], 1, false);
     p.helperPass();
     CHECK(p.notify_[up(uMMode)].load(), "a helper turn tells the MPC that MODE changed (measured: else the screen showed the old choice)");
     ticks(p, 1); turn(q[12], -1);
@@ -279,7 +300,7 @@ static void testPageQlinks()
     turn(q[14], -1);
     const float tm = p.getNormalised(up(uMTime));
     turn(q[13], 3);
-    CHECK(near(p.getNormalised(up(uMTime)), tm + 0.03f, 1e-4), "Q-Link 14: TIME moves by the turn (+0.03)");
+    CHECK(near(p.getNormalised(up(uMTime)), tm + 3.0f / 128.0f, 1e-4), "Q-Link 14: TIME moves by the turn (3 clicks of 1/128)");
     turn(q[13], -3);
     CHECK(near(p.getNormalised(up(uMTime)), tm, 1e-4), "Q-Link 14 back: TIME as before");
     std::string tx, tt;
@@ -299,6 +320,38 @@ static void testPageQlinks()
 // every centred Q-Link helper of the ENV, LFO and MSEG pages and the MATRIX rows (user 2026-12-18): panel closed, a
 // turn right then left moves its control and back; panel open on that page: PARAM scrolls (knob position 2 of a bank)
 // and no page control moves
+// a turn up and the same turn down give back the start value (user 2026-12-22; driftMod 0.3.0 counted clicks twice:
+// 5 clicks up +0.086, 5 down -0.070 on the MPC, should be 0.039 each)
+static void testHelperMpcCount()
+{
+    DriftMod p;
+    p.testSetBridge(&g_api6);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    MpcQlink m{p};
+    const int h = qh(qhLfo0 + 8), c = p.qhControl(h);   // RELEASE
+    const float v0 = p.getNormalised(c);
+    m.click(h, 5); ticks(p, 3);
+    const float v1 = p.getNormalised(c);
+    m.click(h, -5); ticks(p, 3);
+    const float v2 = p.getNormalised(c);
+    std::printf("   RELEASE: 5 clicks up %+.5f (should be %+.5f), 5 down: %.5f -> %.5f\n", v1 - v0, 5.0 / 128.0, v0, v2);
+    CHECK(near(v1 - v0, 5.0 / 128.0, 1e-4) && near(v2, v0, 1e-4), "RELEASE: 5 clicks up = +5/128, 5 clicks down = back to the start");
+    // near the end of the helper (more than 50 clicks one way) and still for a while: back to 0.5; the count stays right
+    // whether the MPC takes the 0.5 over or not
+    for (int adopt = 0; adopt < 2; ++adopt)
+    {
+        const float s0 = p.getNormalised(c);
+        m.click(h, 52); ticks(p, 120);
+        const bool reset = p.getNormalised(h) == 0.5f;
+        if (adopt) m.adopt(h);
+        m.click(h, -52); ticks(p, 3);
+        std::printf("   52 up, still, 52 down (MPC %s the reset): %.5f -> %.5f, helper reset %d\n", adopt ? "takes over" : "does not take over",
+                    s0, p.getNormalised(c), (int)reset);
+        CHECK(reset && near(p.getNormalised(c), s0, 1e-4), "52 clicks up, still, 52 down: helper reset to 0.5, back to the start");
+    }
+}
 static void testHelpersAll()
 {
     DriftMod p;
@@ -306,7 +359,8 @@ static void testHelpersAll()
     p.prepare(44100, 128);
     p.reset();
     ticks(p, 2);
-    auto turn = [&](int i, int d) { p.setNormalised(i, 0.5f + 0.01f * (float)d); ticks(p, 1); };
+    MpcQlink m{p};
+    auto turn = [&](int i, int d) { m.click(i, d); };   // d clicks, as the MPC sends them
     struct Page { const char* name; const int* q; int assign; };
     const Page pages[3] = {{"ENV", DriftMod::kQlEnv, uEAdd}, {"LFO", DriftMod::kQlLfo, uLAdd}, {"MSEG", DriftMod::kQlMseg, uSAdd}};
     auto ctlOf = [&](int h) { return h >= kQh0 ? p.qhControl(h) : p.msQTarget(h - ms(msQ0)); };
@@ -766,17 +820,18 @@ int main()
             rowTap(1, 0);   // ENV 1's row (MOD 2)
             const float mode0 = p.getNormalised(up(uMMode)), time0 = p.getNormalised(up(uMTime));
             const int tr0 = p.trL_.scroll, pr0 = p.prL_.scroll;
-            p.setNormalised(DriftMod::kQlEnv[13], 0.51f); ticks(p, 1);   // knob 2: PARAM
+            MpcQlink mq{p};
+            mq.click(DriftMod::kQlEnv[13], 1);   // knob 2: PARAM
             CHECK(p.prL_.scroll == std::min(pr0 + 1, p.prL_.maxScroll()) && p.trL_.scroll == tr0 &&
                   p.getNormalised(up(uMTime)) == time0 && p.getNormalised(up(uMMode)) == mode0,
                   "ENV page, panel open: Q-Link 14 scrolls PARAM; TIME keeps its value");
-            p.setNormalised(DriftMod::kQlEnv[12], 0.51f); ticks(p, 1);   // knob 1: TRACK
+            mq.click(DriftMod::kQlEnv[12], 1);   // knob 1: TRACK
             CHECK(p.getNormalised(up(uMMode)) == mode0 && p.getInt(ep(envOfE(0), eMode)) == (int)std::lround(mode0 * 2),
                   "Q-Link 13 drives TRACK; MODE (and the real Mode) keep their values");
             p.set(up(uAsOpen), 0); ticks(p, 1);
-            p.setNormalised(DriftMod::kQlEnv[13], 0.52f); ticks(p, 1);
-            CHECK(near(p.getNormalised(up(uMTime)), time0 + 0.02f, 1e-4), "panel closed: Q-Link 14 is TIME again");
-            p.setNormalised(DriftMod::kQlEnv[13], 0.48f); ticks(p, 1);
+            mq.click(DriftMod::kQlEnv[13], 2);
+            CHECK(near(p.getNormalised(up(uMTime)), time0 + 2.0f / 128.0f, 1e-4), "panel closed: Q-Link 14 is TIME again");
+            mq.click(DriftMod::kQlEnv[13], -2);
         }
         // "+n more" and full
         DriftMod::Slot keep[DriftMod::kSlotsAll];
@@ -1062,6 +1117,7 @@ int main()
     testTrackKeys();
     testPageQlinks();
     testHelpersAll();
+    testHelperMpcCount();
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;
 }

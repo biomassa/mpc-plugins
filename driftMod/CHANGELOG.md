@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-22
+
+### Fixed
+
+- A Q-Link on the LFO, ENV and MSEG pages and on the MATRIX rows counted the clicks of a turn two times. A turn up and
+  the same turn down did not come back to the start value. driftMod now counts each click one time, as the MPC sends it.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
