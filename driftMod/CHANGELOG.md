@@ -7,6 +7,93 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- MATRIX page (function key 5, in the place of OVERVIEW): 32 rows on 8 pages of 4 rows, as the Mod Matrix page of the
+  MPC (Track Edit). Each row has SOURCE, AMT, TARGET, DIR, MIN, MAX, VIA SOURCE, AMT (of VIA), SHAPER and AMT (of
+  SHAPER). The buttons 1-8 at the top select the page.
+- SOURCE and VIA SOURCE: None, MSEG 1-8, ENV 1-4, LFO 1-4. SHAPER: Linear, Square, Cubic, Inv Square, Inv Cubic,
+  Square Root, Cube Root, Sine, Double Sine, Quantize 0025, Quantize 0050, Quantize 0075, Quantize 2550, Quantize 5075.
+- One touch on SOURCE, VIA SOURCE or SHAPER opens a list at the left of the page: the groups MSEGS, ENVELOPES and
+  LFOS, a tick at the current choice, a back arrow in a group. Touch a choice to pick it. A touch outside the list
+  closes it.
+- One touch on TARGET opens the TARGET panel of the row ("MOD n TARGET").
+- MIN and MAX: drag the number up (more) or down (less). DIR: a touch switches between unipolar (arrow) and bipolar
+  (+/-). The AMT knobs: drag, or touch two times quickly (or push Enter) for the knob pop-up.
+- The page numbers 1-8 and a strip at the left of each row show which rows are used (a SOURCE or a TARGET): orange =
+  used, green = empty.
+- MATRIX Q-Links: each shown row is a bank (the top row is bank 1): SOURCE, AMT, TARGET, VIA AMT. The TARGET knob
+  moves the row's target to the next or the previous parameter of its PARAM list.
+- The maths of a row are as measured on the Mod Matrix of the MPC: first SHAPER and its AMT, then DIR, then MIN and
+  MAX, then AMT and VIA SOURCE with its AMT.
+- Row list on the LFO, ENV and MSEG pages, below the controls: the heading MATRIX, + ADD and the rows whose SOURCE is
+  the shown modulator ("MOD n", the target and AMT). 2 rows show at a time: drag the list to see the others. Touch a
+  row to open its TARGET panel.
+- + ADD opens the TARGET panel for a new row. driftMod makes the row when you pick a parameter: the first free row,
+  with the shown modulator as SOURCE. If all 32 rows are used, the panel shows "MATRIX full (32 rows)".
+- TARGET panel: a CENTRE knob (shown while the row has a target), and the text "around CENTRE" next to the title.
+- While the TARGET panel is open, knobs 1-4 of a Q-Link bank move TRACK, PARAM, TARGET and LAYER. On the LFO, ENV and
+  MSEG pages this is each bank of the page; on the MATRIX page it is the row's bank.
+- Search in the PARAM list: touch the SEARCH field right of the PARAM heading. A keyboard opens (letters, 123 / ABC
+  for the digits, DEL, SPACE, CLEAR). The PARAM list shows only the parameters whose name contains the text (any
+  case). DONE closes the keyboard and keeps the text. X closes the panel and clears the text. "no match": no
+  parameter name contains the text.
+- LAYER knob under the TRACK list (drum and keygroup tracks, while TARGET is a pad or a keygroup): Pad or Keygroup,
+  Layer 1-8, All Layers. The PARAM list follows LAYER. All Layers writes the parameter on all 8 layers. This needs
+  paramBridge 0.7.0 or later.
+- Keygroup tracks: TARGET selects Prog or KG 1-128, and the PARAM list shows the parameters (paramBridge 0.7.0 or
+  later). Before, keygroup tracks needed LEARN.
+- With paramBridge 0.8.0 or later, a target follows its track when you add, delete or move tracks, and when you rename
+  the track. If no track has the name of the target's track, the target shows "? " and the name (for example
+  "? Drum 001") and driftMod sends nothing to it. The target works again when a track with that name comes back.
+- The TRACK list shows the new track numbers by itself when the track list of the project changes.
+- BITS page: a bit tile flashes for 1 s after a paste (green) or a clear (red).
+
+### Changed
+
+- ONE in the place of 1-SHOT (MODE on the ENV and MSEG pages).
+- The LFOs, envelopes and MSEGs move the targets through the MATRIX rows (they were 2 slots per modulator). A
+  modulator gives its rows 0-100 %: a BIPOLAR modulator gives 0 % at -100 %, 50 % at its centre line and 100 % at
+  +100 %. The DIR of the row decides if the row moves the target in one direction (unipolar) or in two directions
+  (bipolar).
+- The rows on one target add their results to the CENTRE of the target. The sum stays in the range of the target.
+- BITS page: PASTE and CLEAR are modes. A touch on PASTE or CLEAR switches the mode on (lit) and the other mode off. A
+  second touch switches it off. While PASTE is on, a touch on a bit button puts the copy into that bit. While CLEAR is
+  on, a touch on a bit button sets that bit to the default settings. The bit does not become the playing bit. A
+  paste or clear of the playing bit changes its settings at once. Before, PASTE and CLEAR needed two touches within
+  3 s and changed only the playing bit.
+- The TRACK list shows 4 rows. The LAYER knob is under it.
+- driftMod sends the values to paramBridge on its own thread. The targets continue to move while POPULATE or a long
+  PARAM list is made.
+- driftMod sends a new value only when it changes by 1/1000 of the target's range or more. 0 % and 100 % always go out.
+- With paramBridge 0.8.0 or later, the PARAM lists of drum pads, keygroups and programs show only the parameters that
+  paramBridge permits for that kind of target. With an older paramBridge, the lists are as before.
+- While a finger is on the MSEG editor or on the envelope shape (ENV page), the curve is not shown. The marks and the
+  points follow the finger. The curve comes back when you lift the finger. Before, a drag made the MPC screen slow.
+- The Q-Links of the ENV, LFO and MSEG pages and of the MATRIX rows step a choice by one value for each turn step. They
+  always work in both directions.
+- 209 parameters can be automated (was 241): the AMOUNT 1 and AMOUNT 2 parameters are removed.
+- The texts in the pictures use the Titillium Web font. The grey texts are now white.
+- Small buttons react to a touch in an area of 48 px or more around them.
+
+### Removed
+
+- The SLOT fields on the LFO, ENV and MSEG pages: ASSIGN, AMOUNT 1 and AMOUNT 2, and the CENTRE faders. The row
+  list and the MATRIX page replace them. The CENTRE knob is in the TARGET panel.
+- The OVERVIEW page. The MATRIX page is in its place.
+
+### Fixed
+
+- When the queue of paramBridge was full, a value could be lost, for example the last value of an envelope. The
+  target then kept a wrong value. driftMod now sends the value again.
+- With RESET on, a tempo change while the MPC played (for example from tempoDrift) could start an LFO again at PHASE
+  although the loop of the MPC did not go back.
+- A seqSwitch command for the next bar line did not occur when that bar line was the end of the MPC's loop: driftMod
+  waited while the loop played.
+- A seqSwitch command for the next bar line could come early or late while the tempo changed.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

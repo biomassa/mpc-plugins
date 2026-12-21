@@ -98,12 +98,10 @@
 
 - Monophonic, as the Max version. A separate 3-voice version is planned.
 - The modulation inputs of the Max version (length, direction, rate, range start, range end, chance scale) are not available. They are planned after a study of the modulation options of the MPC.
-- No undo.
 - No import or export of the `uPGseq_<name>.json` files of the Max version.
 - No .kbm keyboard mappings: each row is one scale degree. Pads enter the degrees of the 16 visible rows.
 - MIDI goes out once each audio block (about 1.3 ms at 64 frames), not at the exact sample.
 - A GLIDE must stay inside the bend range of the target (Bend Up, Bend Down). If it goes outside, the note starts again at the new pitch.
-- The display and touch parameters (about 1,200) show in the parameter lists of the MPC. Do not change them.
 - Sustain on keygroup targets: see Scala Retuner's known issues (the MPC ignores pedal up on keygroup tracks). scalaSeq does not forward CC64.
 
 ## The audio can crackle while you drag the roll
@@ -140,21 +138,20 @@
 - Not tested on the MPC.
 - The lane bars and the velocity bars are XYPad markers with pads twice the lane height (as the velocity bars before); the lower half is under a mask and under the LANE controls. The validator warns that these pads overlap the Q-Link frames (accepted).
 - COPY / PASTE / CLEAR: the copy is held in memory only (not in the project). PASTE waits for the next audio block if another instance is copying at the same moment.
-- Host simulator: with some seeds the state round trip reports a one-touch button (Copy, Paste, Clear Bit, SEND, the < > buttons) as not restored: the plugin sets them back to off on load (by design).
-- Measured (percSeq, MPC One G2): a single CC message reached the MPC (MIDI Monitor) but MIDI Learn ignored it; a lane playing changing CC 74 values with no notes was learned. While notes also play, Learn takes the first note. Also measured: MIDI Learn turns off when its page is left. So SEND keeps sending a zigzag until a second touch or 15 s. Confirmed on the MPC One G2 (percSeq): MIDI Learn takes the CC from SEND. Not separated: whether Learn needs changing values or only several messages.
-- Not known: if WithName titles on generated faders (CC Num, Steps, Fine on LANE) show on the G2.
+- Host simulator: with some seeds the state round trip reports a one-touch button (Copy, Paste, Clear Bit, the < > buttons) as not restored: the plugin sets them back to off on load (by design).
+- Not known: if WithName titles on generated faders (Steps, Fine on LANE) show on the G2.
 - The host simulator lists choices that look like numbers (Ratio) as a float; the skin script uses its own ratio list.
 - Not measured on the MPC: the display traffic of a lane redraw (up to 64 bars per page).
 - SETUP: in the em font case, "Steps/Page" and its value ("16 st") touch.
-- Lanes, Lock CCs and the rate mode are stored per bit (user choice); Rate itself is one setting for all bits.
+- Lanes and the rate mode are stored per bit (user choice); Rate itself is one setting for all bits.
 
 ## Tests
 
-- The plugin test "MPC song position pattern" sometimes fails on a busy computer: it waits 2.5 ms of real time for the MIDI thread after each block, and a late MIDI thread puts a note on the next block. The committed 2.5.0 code fails it the same way (1 of 3 runs).
+- The plugin test "MPC song position pattern" failed sometimes on a busy computer: it waited 2.5 ms of real time for the MIDI thread after each block, and a late MIDI thread put a note on the next block. Now the test reads the sample of each note-on on the audio thread and does not wait. The notes must be within 16 samples of the grid. The result does not change with the load of the computer.
 
 ## Port settings
 
-- Measured on the MPC One G2: with Global on for "scalaSeq MIDI Out", selecting the scalaSeq track made a MIDI loop (pads blinking, broken sound); with Control off, SEND did not reach MIDI Learn. See "The port settings on the MPC" in the README. SEND with Control on is not yet confirmed.
+- Measured on the MPC One G2: with Global on for "scalaSeq MIDI Out", selecting the scalaSeq track made a MIDI loop (pads blinking, broken sound). See "The port settings on the MPC" in the README.
 
 ## SEQ page touch cells
 
@@ -176,7 +173,7 @@
 - Measured on the MPC One G2: the Q-Link button stops on every column of a page, also on a column with no controls (its 4 knobs then do nothing). The tab bar shows 5 page buttons; the other pages are behind > and <.
 - Seen on the MPC One G2: the MPC draws an orange "Q" badge at the top-left corner of the active Q-Link frame. It covered the bank title on the SEQ panel and the first letter of the top control on the other pages. The badge size (about 45 x 34 px) is estimated from a photo, not measured. The frames now start 36 px above the top control. Not yet seen on the MPC.
 - Sub-pages (MASK 2 under MASK: push the same page button again) work on the MPC One G2. The skin scripts keep a switch (SUBTABS = False) that gives each page its own button.
-- Not tested on the MPC: the LANE drawing knobs (Lane Step, Lane Value), the cursor marker and the STEP / VALUE (or NOTE / VEL) controls in column 1 (before, the knobs worked on the MPC One G2 but had no names on the screen); the short Lock CC fader (a film strip rendered with the SDK kit code, 150 px) with SEND at its right; the taller Snap pads; the CHANCE header strip; the DELETE button.
+- Not tested on the MPC: the LANE drawing knobs (Lane Step, Lane Value), the cursor marker and the STEP / VALUE (or NOTE / VEL) controls in column 1 (before, the knobs worked on the MPC One G2 but had no names on the screen); the taller Snap pads; the CHANCE header strip; the DELETE button.
 - "Clear All Ops" measures 178 px in Titillium Web at 34 px; the switch name box is 170 px. "RATCH" measures 71 px in the 64 px boxes of the SEQ panel and shows in full on the MPC (user photo), so the name probably shows too. Not seen on the MPC.
 - The Q-Link frames do not have the same gap on every side (the validator warns "sits unevenly"): the room above is for the Q badge. On LANE, the frame of column 1 encloses only the settings; knobs 1-2 (Lane Step, Lane Value) have no control on the screen.
 - DELETE has no Q-Link (a knob turn must not delete), so knob 4 of its column does nothing.
@@ -199,14 +196,14 @@
 ## Direct parameters with paramBridge
 
 1. Not tested on the MPC yet: the ASSIGN page, LEARN, the lanes and locks with real targets, and the skin.
-2. paramBridge is an add-in for the MPC app, for MPC OS 3.10.1.12 (Gen 2) only. On any other build it does not start, and lanes and locks set nothing.
-3. A lock goes out at its note, not before it (scalaSeq sends its MIDI at once, it has no queue as percSeq has). paramBridge needs up to about 3 ms, so a lock can act after the note starts.
+2. paramBridge is an add-in for the MPC app. The current paramBridge is for MPC OS 3.11.0.12 (Gen 2) only (paramBridge 0.5.0 and older: MPC OS 3.10.1.12 only). On any other build it does not start, and lanes, locks, PARAM, P MAX and the MATRIX rows set nothing.
+3. A lock goes out 3 ms before its note: the engine runs 3 ms ahead and holds the notes until their sample, as in percSeq. paramBridge needs up to about 3 ms. Not measured on the MPC: if each lock acts before its note starts.
 4. LEARN takes the first parameter that changes anywhere on the normal tracks. A parameter that moves by itself can be taken by mistake.
 5. Built-in MPC plugins (for example OPx-4, Solina) show no parameter names: the PARAM list shows numbers only. Use LEARN to assign their parameters: touch LEARN, then move the parameter on the MPC.
-6. Keygroup, MIDI, CV and audio tracks: which of their parameters paramBridge can set is not known (not measured). The PARAM list shows "TODO" for them.
+6. Keygroup tracks have PARAM lists (Target KG 1-KG 128 or Prog; see the README). CV tracks: use LEARN. MIDI and audio tracks: which of their parameters paramBridge can set is not known (not measured). The PARAM list shows "TODO" for them.
 7. Long texts in the ASSIGN lists can be wider than a row (286 px at 34 px). What the MPC does with them (cut or shrink) is not checked on the MPC.
 8. The assign panel, its amber rows, the Q-Link scroll knobs and the PARAM and P MAX operations are not tested on the MPC yet. The skin validator warns that the panel crosses the Q-Link frames of LANE and LOCK; the panel hides the frames while it is open (as the pop-up lists do).
-9. A PARAM or P MAX value goes out when its note starts, not before (as the locks). paramBridge needs up to about 3 ms.
+9. A PARAM or P MAX value goes out 3 ms before its note, as the locks. paramBridge needs up to about 3 ms.
 10. The "empty" text for a plugin track without a plugin is not covered by a test.
 11. The scroll hint numbers: LOCK 15 is what the user saw on the MPC; LANE 14 and the sub-page 5 / 9 are converted the same way (page x 4 + knob), not checked on the MPC.
 
@@ -214,5 +211,5 @@
 
 - LEARN watches keygroups 1-16 only (user decision: CPU). A move on keygroup 17-128 is not found.
 - LEARN ignores a value that changes by itself in the first 0.3 s after LEARN is switched on. A value that changes by itself more slowly (for example a playhead display at a slow step rate) can still be taken. Workaround: switch LEARN off and on again.
-- Keygroup and CV tracks: assigning works only with LEARN; the PARAM list shows the assigned parameter or "use LEARN" (assigning by name is planned for later). MIDI and audio tracks still show "TODO".
+- CV tracks: assigning works only with LEARN; the PARAM list shows the assigned parameter or "use LEARN". Keygroup tracks have PARAM lists; with a paramBridge older than API version 6 (paramBridge 0.7.0), they also work only with LEARN. MIDI and audio tracks still show "TODO".
 - MIDI and audio tracks are not supported (user decision).

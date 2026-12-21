@@ -892,6 +892,9 @@ SNAPS = ["OFF", "1/4", "1/8", "1/16", "1/32"]
 # header), 350 px tall; two compact knob rows of 85 px (knob 70 px, text 30 px) instead of slot rows 3-4
 MS_HDR_H, MS_Y, MS_H = 40, 64, 350          # MS_H as kMsEditorH in src/DriftLoop.cpp
 MS_ROW_Y, MS_ROW_H, MS_KNOB, MS_TEXT = (440, 530), 85, 70, 30
+# a segment switch (MODE ONCE / LOOP) in a compact row: its name 24 px at the top, the buttons 52 px tall under it, so
+# they do not cover the name (user 2026-12-21)
+MS_SEG_NAME, MS_SEG_Y, MS_SEG_H = 24, 30, 52
 
 
 HEAD = [None]   # the generated head (component definitions), set in main()
@@ -907,6 +910,7 @@ def compact_def(name):
     if cname in DEFS or (own and name in COMPACTED):
         return cname
     d = own if own else json.loads(json.dumps(DEFS[name] if name in DEFS else component_def(HEAD[0], name)))
+    is_seg = not own and (name.startswith("seg") or name.startswith("radio"))
     for e in d["componentsData"]:
         cdt, b = e["componentData"], e["bounds"]
         x, y, w, h = (float(v) for v in b["bounds"].split())
@@ -917,6 +921,22 @@ def compact_def(name):
         if ty == "Knob":
             cdt["data"]["filmStrip"] = cdt["data"]["filmStrip"].replace(".png", f"{MS_KNOB}.png")
             b["bounds"] = f"8 8 {MS_KNOB} {MS_KNOB}"
+            continue
+        if ty == "Label" and is_seg:
+            cdt["data"]["textStyle"]["font"]["height"] = float(MS_SEG_NAME)
+            b["bounds"] = f"{x:g} 0 {w:g} {MS_SEG_Y - 2}"
+            continue
+        if ty == "Button" and is_seg:
+            dd = cdt["data"]
+            for key in ("onImage", "offImage"):
+                src = dd[key]
+                pic = next((q for q in SEG_PICS if q[0] == src), None)
+                if pic:   # the same words at the new height
+                    nf = src.replace(".png", f"_h{MS_SEG_H}.png")
+                    if not any(q[0] == nf for q in SEG_PICS):
+                        SEG_PICS.append((nf, pic[1], MS_SEG_H) + pic[3:])
+                    dd[key] = nf
+            b["bounds"] = f"{x:g} {MS_SEG_Y} {w:g} {MS_SEG_H}"
             continue
         if ty == "Label":
             cdt["data"]["textStyle"]["font"]["height"] = float(MS_TEXT)

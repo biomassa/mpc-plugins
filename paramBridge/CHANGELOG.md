@@ -2,6 +2,72 @@
 
 All notable changes to paramBridge are in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-21
+
+### Added
+
+- API version 7: `seq_tempo_set(idx, bpm)` sets the stored tempo of any sequence (0-127), also of a sequence that is
+  not current, without an undo step. The MPC limits the value to 20-999 BPM. The change runs on the MPC's main
+  thread. It gives 1 (in the queue) or 0 (refused: not a number, no such sequence).
+- API version 8: `track_name(track, out, out_len, &uid)` gives the name of a normal track and a session id. The
+  session id stays the same while the MPC app runs, also when the track gets another number after you delete a
+  track before it. It is not kept across a project load. It gives 0 (ok) or -1 (no such track).
+- API version 9: the `param_flags()` bits `PB_PF_PAD_OK`, `PB_PF_KEYGROUP_OK`, `PB_PF_PROG_DRUM_OK` and
+  `PB_PF_PROG_KEYGROUP_OK` tell where an id may be read and written.
+- `pb_version()` in `param_bridge_api.h` gives the version text of the loaded library, for example "0.8.0" (NULL
+  for older libraries). The library exports `paramBridge_version()`.
+- `tracks`: each line shows the track name, for example `TRACK n=1 type=drum name="Drum 001"`.
+
+### Changed
+
+- On drum and keygroup tracks, paramBridge reads and writes only the ids of its safe lists: the ids that the MPC's
+  own Q-Link menus offer for the track type, and ids that a write test showed safe. It refuses all other ids
+  (`ERR not a safe parameter for this track type`; the API calls fail or are dropped). Measured on MPC OS 3.11.0.12:
+  one read of id 1008 ("DrumFX 9") on a drum pad crashed the MPC app. Plugin parameters and other track types are as
+  before.
+- Keygroup tracks, program target: 34 ids store a value but do nothing on a keygroup program (for example Filter
+  Cutoff). paramBridge now reads and writes the id that the MPC's own screen, Q-Links and automation use. One value
+  applies to all keygroups of the program (measured).
+- Track Mute and Solo (program ids 256 and 257) switch only at 1.0: paramBridge sends 1.0 for 0.5 and more, else 0.
+- `pb_load()` asks for API 9 first, then for each older version down to 3.
+- One LEARN at a time: while one thread uses `watch_begin` / `watch_poll`, another thread's calls give -1 (it can
+  try again). A LEARN snapshot that is not used for 2 s is free again.
+- While `watch` or `latency` runs, paramBridge continues to send the queued `set()` changes and to move the ramps.
+- `set()` and `get()` check the target: pad 0-127, plugin (256, with an existing parameter index) or
+  program (257, a known MPC id).
+- A client that does not read its answer for 1 s loses the rest of the answer. Before, it could stop paramBridge.
+- The tempo log writes the first tempo change and then every 1000th (was every change).
+- If paramBridge does not find the MPC's command factory, it searches again after 5 s (was at each call).
+- Long loops (lists, `watch`, `latency`) stop with `ERR the project changed` when the project or the track changes.
+- `set()` and `tempo_set()` give 0 when paramBridge's own thread did not start.
+- An API call that comes back into paramBridge on a thread that already works in paramBridge fails at once (before,
+  it could hang).
+- Fewer system calls for each queued change: one track look-up for each track and batch.
+
+### Fixed
+
+- A NaN value got past the value checks and went to the MPC's setter. Now it is refused.
+
+## [0.7.0] - 2026-12-16
+
+### Added
+
+- API version 6: `param_flags(id)` tells what kind of MPC parameter an id is: `PB_PF_LISTED` (in
+  `param_table_entry`), `PB_PF_INSTRUMENT` (a parameter of a drum pad or a keygroup, the 8 layers included),
+  `PB_PF_LAYER` ("Layer 1 ..." to "Layer 8 ..."). It gives -1 for an unknown id.
+
+### Changed
+
+- `pb_load()` asks for API 6, then for each older version down to 3.
+
+## [0.6.0] - 2026-12-15
+
+### Changed
+
+- paramBridge works on MPC OS 3.11.0.12 only (was 3.10.1.12). On any other build, it does not start. Only the
+  addresses of the two tempo functions changed; the other offsets and the parameter registry are the same as in
+  3.10.1.12 (read from the 3.11.0 update image).
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

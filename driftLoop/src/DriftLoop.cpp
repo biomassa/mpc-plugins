@@ -2904,9 +2904,12 @@ private:
     static constexpr int kWaveReports = 60;
     // Measured on the MPC One G2 (gestureSeq, 2026-12-06): each report costs the MPC's real-time audio thread about
     // 70 us, so a burst in one pass nearly empties its audio buffer (clicks). All reports now trickle: a pass every
-    // kNotifyMs with at most kMaxNotify reports (about 600 per second); the limits above stay as upper bounds.
-    static constexpr int kNotifyMs = 10, kMaxNotify = 6;
-    static constexpr int kColReserve = 2;   // review DL-3: report slots per pass kept for waiting columns
+    // kNotifyMs with at most kMaxNotify reports; the limits above stay as upper bounds. driftLoop 0.8.0 (user 2026-12-21):
+    // 12 per pass (about 1200 per second, was 6), so a voice change redraws the waveform sooner
+    static constexpr int kNotifyMs = 10, kMaxNotify = 12;
+    // review DL-3: report slots per pass kept for waiting columns; while a waveform column waits, the other values get
+    // only these (the waveform first, user 2026-12-21)
+    static constexpr int kColReserve = 2;
     int otherCursor_ = 0;
     int waveCursor_ = 0;
     static constexpr int kEnvReports = 90;   // envelope columns per pass (all 4 voices together), same precaution
@@ -2939,11 +2942,12 @@ private:
         // (pan / level every 5 ms) cannot starve the waveform and picture columns
         bool colWaits = false;
         for (int k = 0; k < kCols && !colWaits; ++k) colWaits = dirty_[kWave0 + k];
+        const bool waveWaits = colWaits;
         for (int k = 0; k < 4 * kEnvCols + 2 * kLfoCols && !colWaits; ++k)
             colWaits = dirty_[k < 2 * kEnvCols ? mCol(k / kEnvCols, k % kEnvCols) : k < 4 * kEnvCols ? qcCol((k - 2 * kEnvCols) / kEnvCols, k % kEnvCols)
                                                                                                     : kLfoCol0 + (k - 4 * kEnvCols)];
         int budget = kMaxNotify;
-        int others = colWaits ? kMaxNotify - kColReserve : kMaxNotify;
+        int others = waveWaits ? kColReserve : colWaits ? kMaxNotify - kColReserve : kMaxNotify;
         for (int k = 0, i = otherCursor_; k < kNumParams && others > 0; ++k, i = (i + 1) % kNumParams)
             if (dirty_[i] && !isColumn(i)) { dirty_[i] = false; notifyH(i); ++otherReports_; --budget; --others; otherCursor_ = (i + 1) % kNumParams; }
         int sent = 0;
@@ -4168,6 +4172,7 @@ private:
     double circleMs_ = -1e9;   // review DL-18: the last field circle refresh
     uint64_t wGen_ = 0; int wLen_ = -1, wF_ = -1; double wV0_ = 0, wV1_ = 0; float wCol_[kCols] = {};   // review DL-17: the waveform cache
     double msHeadMs_ = -1e9;   // review DL-5: the last MSEG playhead update
+    int msPgSeen_ = -1;        // the page msegPass saw last (an MSEG page that opens is drawn)
 
     void displayPass()
     {
@@ -4175,9 +4180,10 @@ private:
         const int f = focus();
         show(kFocusOn, playing_[f].load() ? 1.0f : 0.0f);
         // field circles without MOD on Level / Pan (with MOD: modDisplayPass, 15 per second). Review DL-18 (user 2026-12-18):
-        // also 15 per second here (this pass runs every 30 ms); a finger drag on a circle draws at once (touch code)
+        // also 15 per second here (this pass runs every 30 ms); a finger drag on a circle draws at once (touch code).
+        // 30 per second since 0.8.0 (user 2026-12-21): every pass (the margin takes up the pass timing jitter)
         const double tNow = nowMs();
-        if (tNow - circleMs_ >= 66.0)
+        if (tNow - circleMs_ >= 25.0)
         {
             circleMs_ = tNow;
             for (int v = 0; v < kVoices; ++v)
@@ -4361,7 +4367,8 @@ private:
     // playheads (PLAY waveform, ENV1-4, PAN1-4) at 15 per second, in their own pass. Measured on the
     // MPC One G2: each value update costs the MPC's UI thread about 1.65 ms while driftLoop's page is shown; the
     // playheads were 270 updates per second (51 % of a core)
-    static constexpr double kHeadsPeriod = 1000.0 / 15.0;
+    // 30 per second since 0.8.0 (user 2026-12-21; with the MOD circles and markers, modDisplayPass)
+    static constexpr double kHeadsPeriod = 1000.0 / 30.0;
     double nextHeads_ = 0;
     void headsPass()
     {
@@ -4402,7 +4409,13 @@ private:
         DriftLoop& p;
         float getN(int i) { return p.getNormalised(i); }
         void echoN(int i, float n) { p.setNormalised(i, n); p.seen_[i] = n; p.dirty_[i] = true; }
-        void setDisp(int i, float v) { p.show(i, v); }
+        // the picture columns (MH) only while an MSEG page is shown (or the page is not known yet): a voice change
+        // otherwise sends their 150 updates before the waveform's (user 2026-12-21); a page change draws them
+        void setDisp(int i, float v)
+        {
+            if (i >= mse(zHi0) && i < mse(zHi0) + kMsCols) { const int pg = p.page_.load(std::memory_order_relaxed); if (pg != 0 && pg != 16 && pg != 17) return; }
+            p.show(i, v);
+        }
         void setDispN(int i, float n) { p.showN(i, n); }
         bool changed(int i) { const float v = p.getNormalised(i); if (v == p.seen_[i]) return false; p.seen_[i] = v; return true; }
         void textNotify(int i) { p.dirty_[i] = true; }
@@ -4458,6 +4471,8 @@ private:
         if (moved) { msPublish(); msEditor_.redraw(); }
         const int pg = page_.load(std::memory_order_relaxed);
         if (pg == 16 || pg == 17) msK_ = pg - 16;
+        if ((pg == 16 || pg == 17) && msPgSeen_ != pg) msEditor_.redraw();   // an MSEG page opens: its picture columns
+        msPgSeen_ = pg;
         const int k = msK_;
         msEditor_.show(f * 2 + k);
         msEditor_.colour(f);   // the focused voice's colour (user 2026-12-13)

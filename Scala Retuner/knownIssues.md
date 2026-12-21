@@ -17,8 +17,7 @@
 ## ROLL page
 
 - **CPU:** while the ROLL page is on the screen, the MPC uses more CPU to draw the markers: about 35% of one core with a dense pattern (MPC One G2). With other pages on the screen there is no measurable increase.
-- **Automation:** the display parameters change while you play. If the track records automation, the MPC can record these changes. Not tested.
-- The display parameters (11-197) show in the parameter and automation lists of the MPC.
+- **Automation:** since 1.4.0 the display parameters (11-197) are not in the automation list of the MPC. Not checked on the MPC: if they still show in other parameter lists of the MPC.
 - If you touch the roll area, the touched marker or line can move. The plugin puts it back at the next update.
 - The MPC One G2 does not draw the Plotter widget, and the SDK documents it as "less tested". The ROLL page uses XYPad markers instead.
 

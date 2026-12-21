@@ -319,8 +319,8 @@ public:
         {
             static const char* const en[4] = {"Mode", "Time", "E Sync", "Sus Point"};
             for (int k = 0; k < 4; ++k) addDisp(mpc::floatParam(("qhe" + std::to_string(k + 1)).c_str(), en[k], 0, 1, 0.5f, "", 3));
-            static const char* const ln[9] = {"Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel", "Release"};
-            for (int k = 0; k < 9; ++k) addDisp(mpc::floatParam(("qhl" + std::to_string(k + 1)).c_str(), ln[k], 0, 1, 0.5f, "", 3));
+            static const char* const ln[10] = {"Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel", "Release", "Onset"};
+            for (int k = 0; k < 10; ++k) addDisp(mpc::floatParam(("qhl" + std::to_string(k + 1)).c_str(), ln[k], 0, 1, 0.5f, "", 3));
             static const char* const sn[2] = {"M Vel", "M Run"};
             for (int k = 0; k < 2; ++k) addDisp(mpc::floatParam(("qhs" + std::to_string(k + 1)).c_str(), sn[k], 0, 1, 0.5f, "", 3));
             static const char* const xn[3] = {"SOURCE", "AMT", "VIA AMT"};

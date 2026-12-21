@@ -2583,6 +2583,41 @@ int main()
                 CHECK(q.maxColReports_ <= 150, "voice %d selected: column reports per pass %d (limit 150)", v + 1, q.maxColReports_);
             }
         }
+        // PLAY shown: a voice change redraws the waveform within 0.5 s (was 1.2 s: the MSEG picture's 150 columns and the
+        // other values went first, at 600 reports per second; measured 0.33 s with the fix)
+        {
+            DriftLoop q; q.prepare(44100, 512); q.reset();
+            std::string t; q.formatValue(kProbe0, 0, t);   // PLAY shown
+            auto anyDirty = [&] { for (int i = 0; i < kNumParams; ++i) if (q.dirty_[i]) return true; return false; };
+            for (int k = 0; k < 500 && anyDirty(); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));   // the load reports
+            q.set(kFocus, 1);
+            const auto t0 = std::chrono::steady_clock::now();
+            double ms = -1;
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));   // the display pass marks the columns
+            for (int k = 0; k < 300 && ms < 0; ++k)
+            {
+                bool w = false;
+                for (int c = 0; c < kCols && !w; ++c) w = q.dirty_[kWave0 + c];
+                if (!w) ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                else std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            int recoloured = 0;
+            for (int c = 0; c < kCols; ++c) recoloured += q.getInt(kWave0 + c) / kLevels == 1;
+            std::printf("   PLAY: waveform redrawn %.0f ms after a voice change\n", ms);
+            CHECK(ms >= 0 && ms <= 500 && recoloured == kCols, "PLAY: a voice change redraws the waveform within 500 ms (%.0f ms, %d of %d columns)", ms, recoloured, kCols);
+        }
+        // the MSEG picture waits while another page is shown, and is drawn in the focused voice's colour when MSEG 1 opens
+        {
+            DriftLoop q; q.prepare(44100, 512); q.reset();
+            std::string t; q.formatValue(kProbe0, 0, t);   // PLAY shown
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            const int c = mse(zHi0) + 10, before = q.getInt(c);
+            q.set(kFocus, 2); std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            const int onPlay = q.getInt(c);
+            q.formatValue(kMsProbe0, 0, t); std::this_thread::sleep_for(std::chrono::milliseconds(400));   // MSEG 1 opens
+            const int opened = q.getInt(c);
+            CHECK(onPlay == before && opened / (kMsLevels + 1) == 2, "MSEG picture: kept on PLAY (%d -> %d), voice 3's colour when MSEG 1 opens (%d)", before, onPlay, opened);
+        }
         // the page shown (the MPC asks for the page's probe text): hidden column pictures wait, and are drawn when the page opens
         {
             DriftLoop q; q.prepare(44100, 512); q.reset(); waitWorker(); waitWorker();

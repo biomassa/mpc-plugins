@@ -7,6 +7,60 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+### Added
+
+- Knob panel: SEARCH field over the PARAM list. Touch it to open a keyboard (letters, 123 for digits, SPACE, DEL,
+  CLEAR) and DONE to close it. The PARAM list then shows only the parameters whose name contains the text (any
+  letter case), or "no match". The panel forgets the search when it opens or closes.
+- Knob panel: PAD / KG and LAYER, under the TRACK list, while the browsed track is a drum or keygroup track. PAD / KG
+  selects Prog (the program, the default), a pad (A01-H16) or a keygroup (KG 1-128). LAYER selects the parameters of
+  the pad or keygroup itself (Pad / Keygroup), of Layer 1-8, or of All Layers. An All Layers target writes the
+  parameter on all 8 layers. The target names show the layer, for example "L2 Level" or "All Layers Level". LAYER
+  needs paramBridge 0.7.0 or later.
+- Q-Links 9 and 10 move PAD / KG and LAYER while the knob panel is open.
+- Targets follow their track by its name. When you delete or move a track, the targets keep their track. When a
+  target's track is gone, the knob writes nothing, and the track line shows "? <track name>" (for example "? Drum
+  001"). The target works again when a track with that name comes back. This needs paramBridge 0.8.0 or later.
+- After the first POPULATE, gestureTwister reads the track list and the parameter names again by itself when the
+  track list changes.
+
+### Changed
+
+- Drum and keygroup tracks: the PARAM list shows the pad, keygroup and layer parameters. Before, pads needed LEARN,
+  and keygroup tracks needed LEARN for all targets.
+- With paramBridge 0.8.0, the pad, keygroup, layer and program lists show only the parameters that paramBridge
+  allows for that track type. Reading some other parameters crashed the MPC app (measured).
+- The TRACK list shows 4 rows (was 9).
+- Only the first gestureTwister works. Other instances play no loops, do no LEARN and no POPULATE, and send nothing
+  to the Twister. When the first instance is removed, the next one takes over, sends all rings and colours again,
+  and the "in use by another instance" text goes away.
+- POPULATE reads the track list and the names on a separate thread. The loops continue to play while it works.
+- SETUP LEARN ignores the targets of the plugin's own playing loops.
+- A failed ring or colour message to the Twister is sent again. After a project load, the rings are read again up to
+  10 times (1 s apart) when the targets cannot be read yet.
+- An erased loop gives back its memory (about 131 kB for each knob).
+- Small buttons and the SEARCH field take touches in an area of at least 48 px.
+- All text is white (the knob numbers, "no target" and the panel names were grey).
+- The text in the pictures uses the font Titillium Web (the font of the MPC labels).
+
+### Removed
+
+- The parameters Track Row 5-9 and Track Sel 5-9 (not used since the TRACK list has 4 rows).
+
+### Fixed
+
+- After a project load, an All Layers target wrote nothing until you opened a pad list.
+- A new gestureTwister set PAD / KG to pad A01 at the first control pass. It now starts on Prog.
+- A recording that the 60 s limit ended was not saved with the project.
+- A QUANT loop could get a different length at a project load (for example 4 beats recorded at 90 BPM came back as
+  5 beats). The loop length in beats is now saved.
+- LEARN, the knob panel, the lists, POPULATE and CLEAR ALL LOOPS could be saved in their active state. A project
+  saved with SETUP LEARN on loaded with all Twister input muted. These states now start off at a project load.
+- A value was marked as sent also when paramBridge did not take it.
+- The ALSA input of the Twister was tried every 200 ms for ever when it could not open. Now every 2 s.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

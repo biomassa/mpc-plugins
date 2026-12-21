@@ -13,20 +13,21 @@ For the parameter tables and the technical details, see the [README](scalaSeq/RE
 - GLIDE: a pitch-bend slide from the note before.
 - 4 chance lanes for each note: mute, skip, jumps, velocity, timing, repeats, pitch operations (up, down, random in the scale, hold), and PARAM and P MAX, which set MPC parameters (with paramBridge).
 - Rate, Steps (1-64), Range Start, Range End, Direction and Swing for the sequence. Ratio rates (for example 1.33 or 0.75) with a fine adjustment.
-- 8 locks for each note (p-locks). Each lock sets an MPC parameter just before the note (with paramBridge).
+- 8 locks for each note (p-locks). Each lock sets an MPC parameter 3 ms before the note (with paramBridge).
 - 4 parameter lanes (L1-L4) with their own steps, rate and direction. Each lane moves one MPC parameter (with paramBridge).
-- 32 sequences, selected by MIDI notes, for song arrangement.
-- COPY, PASTE and CLEAR of a sequence.
+- 32 bits (sequences), selected by MIDI notes, for song arrangement.
+- COPY, PASTE and CLEAR of a bit (BITS page).
+- A MATRIX page, as the MPC's own Mod Matrix page: 32 rows for each bit. The lanes, locks, PARAM and P MAX are its sources (with paramBridge).
 - Notes outside Steps are kept. When you make Steps smaller and then larger again, the notes come back.
 - Step entry with the MPC pads.
 - Each new note uses the next MIDI channel (Voices), so the release of a note keeps its own bend.
 
 ## What you need
 
-- An Akai MPC with MPC OS 3.10.1 or later. scalaSeq does not run in the MPC desktop software.
+- An Akai MPC with MPC OS 3.11.0.12. scalaSeq does not run in the MPC desktop software.
 - Preferences → Enhancements (Beta): Enable Enhancements and External Plugin Support on.
 - The plugin folder in `VST2 Plugins` on the internal storage.
-- For lanes, locks, PARAM and P MAX: paramBridge on the MPC. See [paramBridge](README.md#parambridge) in the README.
+- For lanes, locks, PARAM, P MAX and the MATRIX rows: paramBridge on the MPC. See [paramBridge](README.md#parambridge) in the README.
 
 ## Set up
 
@@ -46,32 +47,37 @@ The pages are in this order. The MPC shows 5 page buttons at a time: touch > for
 
 | Page | What it does |
 |---|---|
-| SEQ | The piano roll. Draw, move and delete notes. COPY and PASTE (header): copy the selected note, then push PASTE and touch where it goes. The Q-Link banks are at the right. |
+| SEQ | The piano roll. Draw, select, move and delete notes with the tools DRAW, SELECT and ERASE. Header: ALL, COPY, PASTE, DEL, UNDO and DUP for the selected notes. The Q-Link banks are at the right. |
+| BITS | Push the SEQ button a second time. The 32 bits as tiles: touch a tile to select the bit. COPY, PASTE and CLEAR of a whole bit. |
 | NOTE | All values of the selected note, and step entry. |
 | CHANCE | The 4 chance lanes of the selected note: Op, Prob, PTN, Amount. < > at the top select the note. Push the CHANCE button again for ASSIGN: the targets of PARAM and P MAX. |
 | LANE | The velocity of the notes, and the 4 parameter lanes L1-L4. Draw the lane values with a finger or with Q-Link column 1. ASSIGN opens the assign panel of the shown lane. |
-| LOCK | The 8 lock values of the selected note, each with ASSIGN at its right, Note and Sequence. |
+| LOCK | The 8 lock values of the selected notes, each with ASSIGN at its right, Note < > and Bit. |
 | RATE | Rate, Mode, Ratio, Fine, Steps, Range Start, Range End, Direction, Swing. |
-| SETUP | Sequence, COPY, PASTE, CLEAR, Steps/Page, Group, PTN Count, Velocity, Pad 1 Note (and LAST PAD), Clear Ops, Clear All Ops. |
+| MATRIX | The 32 MATRIX rows of the edited bit, 4 rows on each of 8 pages. See [MATRIX](scalaSeq/README.md#matrix) in the README. |
+| SETUP | Bit, Steps/Page, Group, PTN Count, Velocity, Pad 1 Note (and LAST PAD), Clear Ops, Clear All Ops. |
 | OUTPUT | Scale, Root, Root Tune, Out Ch, Voices, Bend Up, Bend Down, Curve. |
 | MASK | One pad for each scale degree. A lit pad is in the scale mask. Push the MASK button again for MASK 2 (degrees 16-30). |
 
 On every page, each Q-Link column holds one set of controls. The orange frame shows the column that the 4 Q-Links control.
 
-## Make a sequence
+## Make a bit
 
 On the SEQ page:
 
-- Touch an empty place and drag: a new note. The drag sets its length. A tap gives a note of Entry Len.
-- Touch a note: select it. Drag it to move it in time or in pitch. Drag its right end to change its length.
-- Tap a note two times quickly: delete it.
+- Select a tool with the DRAW, SELECT and ERASE buttons (below the Q-Link banks). The active tool is green.
+- DRAW: touch an empty place and drag: a new note. The drag sets its length. A tap gives a note of Entry Len.
+- DRAW: push a note: you hear it, and it is the only selected note. Drag it to move it in time or in pitch. Drag its right third to change its length. If two or more notes are selected, they all move or change length.
+- SELECT: tap a note to select it or to remove it from the selection. Drag on an empty place: a box selects the notes that it touches.
+- ERASE: tap a note to delete it. Drag along a row to delete each note under your finger.
+- Header: ALL selects all notes. COPY, PASTE, DEL and DUP work on the selected notes. UNDO cancels the last edit (8 steps).
 - Hold FREE with a second finger: the drag does not snap.
 - On the ruler: drag sideways to scroll, and drag up or down to zoom.
 - On the degree labels at the left: drag up or down to scroll the rows.
 
 The selected note is green. Marks on a note show its ratchets, its glide and its chance lanes.
 
-The Q-Link panel at the right has 4 columns: PITCH (Note, Degree, Period, GLIDE), TIME (Move, Length, Nudge, Entry Len), SHAPE (VEL, RATCH, FADE, DUTY) and VIEW (View Low, View Start, Sequence, Snap). The NOTE page has the same first 3 columns. Tap a value to put the Q-Links on its column. Drag a value up or down to change it. Double-tap a value to open the big editor.
+The Q-Link panel at the right has 4 columns: PITCH (Note, Degree, Period, GLIDE), TIME (Move, Length, Nudge, Entry Len), SHAPE (VEL, RATCH, FADE, DUTY) and VIEW (View Low, View Start, Bit, Snap). The NOTE page has the same first 3 columns. Tap a value to put the Q-Links on its column. Drag a value up or down to change it. Double-tap a value to open the big editor.
 
 With the pads:
 
@@ -100,43 +106,43 @@ The lanes act in the order 1 to 4.
 
 Locks, lanes and the PARAM and P MAX operations set MPC parameters directly through paramBridge. You do not need MIDI Learn. Without paramBridge they set nothing, and the ASSIGN page shows "paramBridge not loaded".
 
-- LOCK page: set the lock values of a note (0-1000). Each lock sets its parameter just before the note.
+- LOCK page: set the lock values of a note (0-1000). Each lock sets its parameter 3 ms before the note.
 - LANE page: select L1, L2, L3 or L4. Set Steps and Rate. Draw the values with a finger (0-1000). A red line under the bars shows the current step. The lane sets its parameter only when the value changes. When the MPC stops, it sets the Rest value.
 - Draw with the Q-Links: on the LANE page, Q-Link column 1 (left of the lane) has STEP and VALUE. STEP (knob 1, or < >) moves the cursor (a teal column); VALUE (knob 2) sets the value at the cursor. A touch on the lane also moves the cursor. With VEL shown they are NOTE (select the note) and VEL.
 - 0-1000 is the whole range of the parameter.
 
 To give a lock, a lane or an operation a parameter:
 
-1. Open the assign panel: touch ASSIGN next to the lock (LOCK page) or the lane (LANE page). For PARAM and P MAX, push the CHANCE button again (ASSIGN) and select PARAM or P MAX.
+1. Open the assign panel: touch ASSIGN next to the lock (LOCK page) or the lane (LANE page), or touch the TARGET cell of a MATRIX row. The panel title shows the MATRIX row, for example "MOD 1 TARGET" for L1. For PARAM and P MAX, push the CHANCE button again (ASSIGN) and select PARAM or P MAX.
 2. Touch POPULATE once. It loads the names of the tracks and their parameters. Touch it again after you add a track or a plugin.
-3. Touch a track in the TRACK list. For a drum track, set Target: a pad (A01-H16) or Prog.
+3. Touch a track in the TRACK list. For a drum track, set Target: a pad (A01-H16) or Prog. For a keygroup track, set Target: a keygroup (KG 1-KG 128) or Prog. For a pad or keygroup, set LAYER: Pad or Keygroup, Layer 1-8, or All Layers. To find a parameter by name, touch the SEARCH field right of PARAM and type the text.
 4. Touch a parameter in the PARAM list. Touch [none] at the top of the list to remove it.
 5. Or touch LEARN, then move the parameter on the MPC. scalaSeq takes the first parameter that changes.
 6. X closes the panel.
 
-The targets belong to the edited sequence.
+The targets belong to the edited bit.
 
 PARAM sets its target to Amount (0-127, sent as 0-1000), and to Param Rest after a note without it. P MAX sets its target to 1000, and 0 after a note without it.
 
-## Sequences and song arrangement
+## Bits and song arrangement
 
-- There are 32 sequences. Select one with the Sequence knob (VIEW bank, LOCK page or SETUP page).
-- MIDI notes 60-91 on the scalaSeq track select sequences 1-32. Record these notes in the MPC sequence of the scalaSeq track to arrange a song.
-- While the MPC plays, a sequence note starts the new sequence at once. The Sequence knob starts it at the end of the current loop.
-- The seqSwitch plugin also selects the sequence (all seqs together). A seqSwitch command acts as a sequence note.
-- COPY copies the sequence. PASTE (touch two times) puts it into the selected sequence. CLEAR (touch two times) empties the sequence.
+- There are 32 bits. Select one with the Bit knob (VIEW bank, LOCK page or SETUP page) or with a tile on the BITS page.
+- MIDI notes 60-91 on the scalaSeq track select bits 1-32. Record these notes in the MPC sequence of the scalaSeq track to arrange a song.
+- While the MPC plays, a bit note starts the new bit at once. The Bit knob and the tiles start it at the next bar line, at its Range Start.
+- The seqSwitch plugin also selects the bit (all seqs together). A seqSwitch command acts as a bit note.
+- BITS page: COPY copies the edited bit. PASTE and CLEAR are modes: touch one to switch it on, then touch a tile to put the copy into that bit (PASTE) or to clear that bit (CLEAR). Touch the mode again to switch it off.
 
 ## Steps and kept notes
 
 - When you make Steps smaller, the notes after the new end are kept. A note that crosses the end plays cut.
 - When you make Steps larger again, the kept notes come back. A cut note gets its full length back, if you did not edit it.
 - "+N kept" at the right end of the ruler shows how many notes are kept.
-- Kept notes count toward the limit of 256 notes in a sequence.
+- Kept notes count toward the limit of 256 notes in a bit.
 - A Range End at the last step follows Steps.
 
 ## Limits
 
-- 256 notes in a sequence (kept notes included).
+- 256 notes in a bit (kept notes included).
 - One note at a time (monophonic). Notes of different pitches can overlap: the later note cuts the earlier note.
 - The pitch accuracy depends on the target: keygroups within 0.3 cents, OPx-4 within 3.3 cents (measured with Scala Retuner, which uses the same bend values).
 - scalaSeq sends MIDI through its own ALSA port. This is not part of the official SDK, and a later MPC OS can change it.

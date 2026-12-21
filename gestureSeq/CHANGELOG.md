@@ -7,6 +7,73 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
+### Added
+
+- BITS page: the second page of the SEQ key. 32 tiles show the bits: the playing bit is amber, a bit that waits for
+  the bar line is blue. Touch a tile to select that bit (as the Bit knob). Q-Link 13 turns Bit.
+- BITS page: COPY, PASTE and CLEAR at the top. COPY takes the edited bit (one touch). PASTE and CLEAR are modes: a
+  touch switches one on (lit) and the other off, a second touch switches it off. While PASTE is on, a touch on a tile
+  puts the copy into that bit. While CLEAR is on, a touch on a tile clears that bit and keeps its Steps. The bit does
+  not change. In these modes, a touch on the bit that REC or DUB records into does nothing. The edited bit gets an UNDO step.
+- A tile is green for 1 s after a paste and red for 1 s after a clear.
+- At a bit switch, DUB stops at the bar line, and an armed REC or DUB starts there.
+- MATRIX page (function key 5, after FADERS), a copy of the MPC's own Mod Matrix page: 32 rows on 8 pages of 4 rows.
+  Each row has SOURCE, AMT, TARGET, DIR, MIN, MAX, VIA SOURCE, AMT, SHAPER and AMT. See the README (MATRIX).
+- Rows 1-24 are the slots X1 to R2 of EXPR and FADERS. A row starts with the source of its slot, and its MIN and MAX
+  are the Min and Max of the slot (they stay automatable). Rows 25-32 are free.
+- MATRIX sources: Bend X, Slide Y, Press Z, Velocity, Release R, Note and Fader 1-8. Recorded notes and fader lanes
+  write the same sources as live play.
+- The rows on one target add up from 0. The sum stays in the range of the target. One row with AMT 100 sends the
+  same values as the slot did before.
+- Assign panel: a search for the PARAM list. Touch the SEARCH field, type on the keyboard, touch DONE. The list
+  shows only the parameters whose name contains the text. "no match": no parameter contains the text. The panel
+  forgets the text when it closes.
+- Assign panel: TARGET and LAYER, shown while the track of voice 1 is a drum track or a keygroup track. TARGET
+  selects a pad (A01-H16), a keygroup (KG 1-KG 128) or Prog. LAYER selects the parameters of the pad or keygroup
+  (Pad or Keygroup), of Layer 1-8, or of All Layers. A layer target shows as "L2 Level"; an All Layers target
+  writes the parameter on all 8 layers. This needs paramBridge 0.8.0 or later.
+- New parameters at the end: Bit Cur, Bit Wait, Bit Pick, Bit Flash, Search Open, Kbd X, Kbd Y, Kbd Lit, Kbd Digits,
+  Search Text, Search Empty, Search No Match, Target, Target On, Layer, Layer On, and the parameters of the MATRIX
+  page (2,057 parameters).
+
+### Changed
+
+- A bit switch by the Bit knob or a tile happens at the next bar line (was: at the loop end). A bit note still
+  switches at once.
+- The assign panel has the title of its MATRIX row, for example "MOD 1 TARGET" for X1 (was "ASSIGN X1"). "from 0"
+  next to the title tells how the rows reach the target.
+- Keygroup tracks: with paramBridge 0.8.0 or later, the PARAM list shows the parameters of the keygroup that TARGET
+  selects (was "use LEARN").
+- With paramBridge 0.8.0 or later, the pad, keygroup, layer and Prog lists show only the parameters that paramBridge
+  allows for that track type.
+- While the assign panel is open, the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) keeps its real Min and Max.
+  Its knobs still rest in the middle (500) and scroll the PARAM list. Before, the slot sent the middle of its range.
+- The paramBridge writes go out on their own thread. LEARN, POPULATE and the lists no longer stop them (a
+  paramBridge call can take up to about 1 s).
+- The playhead of the SEQ page moves at most 15 times each second.
+- A DUB pass that recorded nothing does not change the bit. Before, each pass also stopped a drag on the SEQ page.
+- When the memory is nearly full, the oldest UNDO steps are removed first. The memory figure counts the UNDO steps.
+- All texts on the pages are white. The pictures with text use the font Titillium Web.
+- Small buttons have a larger touch area (at least 48 px). Their pictures did not change.
+- The function keys: SEQ (with BITS), TUNE, EXPR, FADERS, MATRIX, SETUP. SETUP is on function key 6 (was 5).
+
+### Removed
+
+- COPY BIT, PASTE BIT and CLEAR BIT in column 4 of the SEQ page. They are on the BITS page now.
+
+### Fixed
+
+- Fader 6 did nothing. gestureSeq took its CC 6 for a part of a LinnStrument reply.
+- A long DUB stopped with "Memory full" although the memory had room.
+- When the recorder could not keep up, the notes of a pass could get lost without a message. Now the recording stops
+  and the status shows "Memory full: recording stopped".
+- A stop of the MPC during REC could read memory that was already free (not seen on the MPC).
+- A second gestureSeq instance that was removed and added again got a new name (for example "gestureSeq 3"), so
+  the tracks lost its MIDI port "gestureSeq 2 MIDI Out". Now a new instance takes the lowest free number.
+- The removal of gestureSeq during SEND or SEND CONFIG held the MPC for up to about 2 s.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

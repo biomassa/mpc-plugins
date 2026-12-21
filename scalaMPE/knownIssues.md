@@ -46,7 +46,7 @@
 
 ## Targets that step
 
-- Some plugins apply parameter changes in audible steps. With OP3000 (Stampman3000) as target, FM Bite and Feedback stepped also with Smooth at 50 ms; with LIVEWIRED LW37 the same moves were smooth (user test, 2026-12-02). scalaMPE writes a target at most each 10 ms (measured: about 60 writes per second without Smooth, about 92 with Smooth 20 ms).
+- Some plugins apply parameter changes in audible steps. With OP3000 (Stampman3000) as target, FM Bite and Feedback stepped also with Smooth at 50 ms; with LIVEWIRED LW37 the same moves were smooth (user test). scalaMPE writes a target at most each 10 ms (measured: about 60 writes per second without Smooth, about 92 with Smooth 20 ms).
 
 ## LinnStrument setup from the MPC
 
@@ -60,4 +60,4 @@
 - The MIDI channel 1 of the LinnStrument: only CC 1-8 (faders), CC 120 and CC 123 are used. Other messages on channel 1 are ignored.
 - The display parameters (lists, names, status) show in the parameter and automation lists of the MPC.
 - The output port is not part of the official SDK host contract. A future MPC OS can change this behavior.
-- While the assign panel is open, the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) sends the middle of its target range, and the knob pop-up shows its Min or Max name.
+- While the assign panel is open, the Min and Max knobs of the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) rest in the middle and show 500. The slot still sends its real range. The knob pop-up shows its Min or Max name.

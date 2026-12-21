@@ -71,7 +71,7 @@ If the MIDI Monitor of a target track is Auto and you select that track, the tra
 | 8 | First Ch | 1-16 | The first output MIDI channel. |
 | 9 | Voices | 1-16 | The number of output channels. This is the polyphony. |
 | 10 | In Bend | 0-24 scale steps | The range of your bend wheel in scale steps. 0 disables the wheel. |
-| 11-197 | Grid X, Grid 1-31, Trace 1-8, Last Deg, Last Oct, Last Cents, Col X 1-16, C1 V1 to C16 V8 | | Display parameters for the ROLL page. The plugin writes them. Do not change them. |
+| 11-197 | Grid X, Grid 1-31, Trace 1-8, Last Deg, Last Oct, Last Cents, Col X 1-16, C1 V1 to C16 V8 | | Display parameters for the ROLL page. The plugin writes them. Do not change them. Trace 1-8 are not used: they stay 0. |
 | 198-261 | Scale Name, Mapping Name, Scale Row 1-7, Scale Sel 1-7, Scale Touch X / Y, Scale Bar X0-X9 / Y0-Y9, Mapping Row 1-2, Mapping Sel 1-2, Mapping Touch X / Y, Mapping Bar X0-X9 / Y0-Y9 | | Display parameters for the SCALE and MAPPING lists. The plugin writes them. Do not change them. |
 
 RETUNE page, column 4: the SCALE list and the MAPPING list. Touch a row to select it. Drag to scroll.
@@ -83,6 +83,7 @@ The ROLL page is a scrolling piano roll in the pitch classes of the scale.
 - Each horizontal line is one scale degree in one period. The number at the left is the degree. The bottom line (brighter) is degree 0. The top of the area is the next period. The page shows up to 31 lines.
 - The colored markers are the notes. Each color is one output channel, from First Ch to First Ch + 7. A marker shows the pitch class of the note. The newest column is at the right and moves with the bend wheel.
 - The markers scroll to the left by one column each sixteenth note, at the tempo of the MPC. 16 columns show one bar of 4/4. When the sequencer is stopped, the markers scroll at the last tempo (120 bpm if none).
+- When the roll shows no markers and no note sounds, the roll stops. It starts again one step after the next note.
 - The top row shows the last note: scale degree (for example `7\22`), period number relative to the root (`Oct +0`), and cents above degree 0 (`381.8c`).
 - Q-Links 1-4 control Scale, Mapping, Root and In Bend.
 
@@ -119,7 +120,8 @@ All other parameters are saved with the project, but are not in the MPC's automa
 - The plugin does no work for each audio sample.
 - For each note, it reads one entry of a table with 128 entries and puts two messages in a lock-free queue.
 - A worker thread reads the scale files and calculates the table when a parameter changes. The audio thread then uses the new table. It does not wait.
-- The worker thread sends the MIDI messages. It sleeps until there are messages or parameter changes. No system calls occur on the audio thread.
+- A MIDI thread with real-time priority sends the MIDI messages. It sleeps until there are messages. The worker thread reads the files and writes the display. It sleeps until there are parameter changes or a roll step; the roll steps stop while the roll is empty. No system calls occur on the audio thread.
+- The message queue holds 4096 messages. If it is full, the plugin sends All Notes Off (CC 123) on each channel that played.
 - The output is approximately one audio block later than the input.
 
 ## Build and test

@@ -2,14 +2,14 @@
 
 paramBridge lets you set and read MPC parameters directly, without MIDI Learn. It works on drum, keygroup and plugin tracks, including VST plugins and the MPC's own plugins.
 
-paramBridge is an add-in for the MPC app. The plugins percSeq, scalaSeq and scalaMPE use it. You can also use it from a computer over SSH with the command-line tool `pbctl`.
+paramBridge is an add-in for the MPC app. The plugins driftMod, gestureSeq, gestureTwister, percSeq, scalaCV, scalaMPE, scalaSeq and tempoDrift use it. You can also use it from a computer over SSH with the command-line tool `pbctl`.
 
 Save your project before you install, update or remove paramBridge: the MPC app restarts.
 
 ## Requirements
 
 - Akai MPC One G2 (Gen 2, aarch64). Other Gen 2 models (MPC Live III, MPC XL, MPC Key 37 G2) are not tested.
-- MPC OS 3.10.1.12. On any other build, paramBridge does not start (it compares the app's build ID).
+- MPC OS 3.11.0.12. On any other build, paramBridge does not start (it compares the app's build ID). paramBridge 0.5.0 and older work only on MPC OS 3.10.1.12.
 - Developer mode on the MPC (it starts the SSH server). A computer with `ssh` (macOS, Linux, or Windows with WSL).
 
 ## Files
@@ -21,8 +21,12 @@ Save your project before you install, update or remove paramBridge: the MPC app 
 | `install.sh`, `uninstall.sh` | Install, update, roll back and remove paramBridge from a computer. |
 | `data/registry_runtime_3.10.1.12.tsv` | The parameter ids, names and ranges, read from the running MPC app. `tools/gen_table.py` makes `src/param_table.h` from it. |
 | `data/param_ids_3.10.1.12.tsv` | The first parameter table (ids, names and ranges, read from the MPC app file). |
-| `data/listed_ids_3.10.1.12.txt` | The 260 ids that `param_table_count` and `param_table_entry` list. |
+| `data/listed_ids_3.10.1.12.txt` | The 259 ids that `param_table_count` and `param_table_entry` list (the file has 260 entries: id 1175 is in it two times). |
 | `data/kg_ids_3.10.1.12.txt` | The per-keygroup parameter ids that WATCH reads on keygroup tracks. |
+| `data/registry_runtime_3.11.0.12.tsv` | The parameter ids, names and ranges, read from the running MPC app 3.11.0.12 (1164 parameters, the same as in 3.10.1.12). |
+| `data/safe_pad.txt`, `data/safe_keygroup.txt`, `data/safe_prog_drum.txt`, `data/safe_prog_keygroup.txt` | The safe lists: the ids that paramBridge reads and writes on a drum pad, a keygroup, the program of a drum track and the program of a keygroup track. `tools/gen_table.py` puts them into `src/param_table.h`. |
+| `data/kg_hidden.txt` | Keygroup tracks, program target: the registry ids that do nothing on a keygroup program, and the ids that paramBridge uses in their place. |
+| `data/mpc_menus_3.11.0.12.txt` | The MPC's Q-Link "+" menus, read on the screen of MPC OS 3.11.0.12. |
 
 ## Install
 
@@ -62,7 +66,7 @@ Run `pbctl` on the MPC: `/data/mpc-addins/paramBridge/pbctl <command> ...`. You 
 | Command | What it does |
 |---|---|
 | `hello` | Shows the version and the number of tracks in the app's track list (normal and master tracks). |
-| `tracks` | Lists the normal tracks: number, type, plugin name. Master tracks (submixes, returns, outputs) are not listed. |
+| `tracks` | Lists the normal tracks: number, type, plugin name, track name. Master tracks (submixes, returns, outputs) are not listed. |
 | `params [word]` | Lists the MPC parameter ids. A word filters by name. |
 | `params <track> plug [word]` | Lists the parameters of the plugin on a track. |
 | `get <track> <target> <param>` | Reads a value. |
@@ -74,7 +78,13 @@ Run `pbctl` on the MPC: `/data/mpc-addins/paramBridge/pbctl <command> ...`. You 
 | `watch [seconds]` | Waits until a parameter on a normal track changes (default 10 s, at most 120 s). Then it shows the track, the target, the id and the new value. Use it to find the id of a parameter: start `watch`, then move the parameter on the MPC. |
 | `latency <track> <target> <param> <value> [repeats]` | A measurement command. It sets the value and reads it every 0.1 ms until the new value shows (at most 1 s). It shows the time in microseconds. With repeats (1 to 50), it goes between the old and the new value and shows the minimum, median and maximum. At the end, it sets the old value again. |
 
-While `watch` or `latency` runs, paramBridge does not answer other commands.
+While `watch` or `latency` runs, paramBridge does not answer other commands. It continues to send the queued changes of the plugins and to move the ramps.
+
+### Safe lists (drum and keygroup tracks)
+
+On drum and keygroup tracks, paramBridge reads and writes only the ids of its safe lists (`data/safe_*.txt`): the ids that the MPC's own Q-Link menus offer for the track type, and ids that a write test showed safe. Other ids give `ERR not a safe parameter for this track type`. The MPC does not check the id against the program type: one read of id 1008 ("DrumFX 9") on a drum pad crashed the MPC app (measured). Plugin parameters and the other track types have no such list.
+
+On a keygroup track, 34 program-level ids (for example Filter Cutoff) store a value but do nothing. For these, paramBridge reads and writes the id that the MPC's own screen, Q-Links and automation use. One value applies to all keygroups of the program.
 
 ### Words
 
@@ -142,6 +152,8 @@ A plugin loads paramBridge with `pb_load()` from [`src/param_bridge_api.h`](src/
 - `pb_load()` opens `/data/mpc-addins/paramBridge/param_bridge.so` and returns the API, or NULL. If it returns NULL (paramBridge is not installed, is turned off, or the MPC build is not supported), your plugin must work without it.
 - The library stays loaded until the MPC app stops.
 - Never call an API function from the audio thread.
+- `pb_load()` asks for the newest API version of the header first, then for each older version down to 3. Check `version` before you call a newer function.
+- `pb_version()` gives the version text of the loaded library (paramBridge 0.8.0 and later), or NULL.
 - `set()` and `tempo_set()` do not block: they put the change in a queue. Call them from a worker thread of your plugin.
 - The other functions can block for up to about 1 s: at the first call and after a project change (paramBridge searches for the track list).
 - If paramBridge finds no track list (for example while the MPC app starts), it does not search again for 5 s. In this time the functions return at once with no tracks.
@@ -151,9 +163,16 @@ A plugin loads paramBridge with `pb_load()` from [`src/param_bridge_api.h`](src/
   - Version 3 (paramBridge 0.3.4): `param_name()` gives the name and display range of any MPC parameter id. Check `version >= 3` before you call it.
   - Version 4 (paramBridge 0.4.1): `plug_param_automatable()`, `tempo_get()` and `tempo_set()`. Check `version >= 4` before you call them.
   - Version 5 (paramBridge 0.5.0): `seq_current()` and `seq_tempo()`.
+  - Version 6 (paramBridge 0.7.0): `param_flags()` (`PB_PF_LISTED`, `PB_PF_INSTRUMENT`, `PB_PF_LAYER`).
+  - Version 7 (paramBridge 0.8.0): `seq_tempo_set()`.
+  - Version 8 (paramBridge 0.8.0): `track_name()`.
+  - Version 9 (paramBridge 0.8.0): the safe-list bits of `param_flags()` (`PB_PF_PAD_OK`, `PB_PF_KEYGROUP_OK`, `PB_PF_PROG_DRUM_OK`, `PB_PF_PROG_KEYGROUP_OK`). On drum and keygroup tracks, `get()` gives -1 and `set()` changes nothing for an id without the bit.
   - paramBridge 0.3.4 and later accept clients of version 2 and 3.
   - paramBridge 0.4.1 and later accept clients of version 2, 3 and 4. A client of version 4 gets no API from an older paramBridge, unless it uses `pb_load()`: it then gets API 3.
   - paramBridge 0.5.0 and later accept clients of version 2 to 5.
+  - paramBridge 0.7.0 accepts clients of version 2 to 6. paramBridge 0.8.0 accepts clients of version 2 to 9.
+- One LEARN at a time: while one thread uses `watch_begin` / `watch_poll`, the calls of another thread give -1. Try again later. A snapshot that its thread does not poll for 2 s is free again.
+- An API call that comes back into paramBridge on a thread that already works in paramBridge fails at once.
 
 ## How it works (short)
 
@@ -170,6 +189,7 @@ Put this folder in `plugins/` of a clone of the [MPC Plugin SDK](https://github.
 ## Test
 
 - `test/scripts_test.sh` tests `install.sh` and `uninstall.sh` on your computer. It does not need an MPC.
+- The library reads these environment variables for the tests: `PARAMBRIDGE_EXE` (arm in this program in place of `/usr/bin/MPC`; the build ID check is then skipped), `PARAMBRIDGE_SOCK` (another socket path, only with `PARAMBRIDGE_EXE`), `PARAMBRIDGE_TEMPO_FN` and `PARAMBRIDGE_PROPSET_FN` (the address of a test tempo setter and a test property setter; the code check of the MPC's function is then skipped). They are in the release build. Only root can set them for the MPC app. Do not set them on the MPC.
 - `test/v1test.cpp` tests the library on the MPC, outside the MPC app. The usage is at the start of the file. Give the installed library (`/data/mpc-addins/paramBridge/param_bridge.so`) as the library argument: percSeq loads paramBridge from that path, and a library at another path is a second copy.
 
 ## Licence

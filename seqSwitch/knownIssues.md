@@ -12,6 +12,8 @@
 ## Bar line
 
 - seqSwitch takes the bar length from the time signature of the MPC at the moment of the touch. A time signature change while a switch waits does not move the bar line of the waiting switch.
+- The bar line comes from the beats that seqSwitch and the seqs count themselves. The step timing of the seqs still follows the song position of the MPC, which changes when the tempo changes.
+- A seq of an earlier release uses the song position of the MPC for the bar line. With tempo changes, it can switch at a different time than the seqs of this release.
 
 ## Shared memory
 

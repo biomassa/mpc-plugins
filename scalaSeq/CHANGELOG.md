@@ -7,6 +7,71 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-21
+
+### Added
+
+- BITS page: the second page of the SEQ key. 32 tiles show the bits: the playing bit is amber, a bit that waits for
+  the bar line is blue. Touch a tile to select that bit (as the Bit knob). Q-Link 13 turns Bit.
+- BITS page: COPY, PASTE and CLEAR at the top. COPY takes the edited bit (one touch). PASTE and CLEAR are modes: a
+  touch switches one on (lit) and the other off, a second touch switches it off. While PASTE is on, a touch on a tile
+  puts the copy into that bit. While CLEAR is on, a touch on a tile clears that bit. The edited bit does not change.
+  A paste or clear of the playing bit sounds at once.
+- A tile is green for 1 s after a paste and red for 1 s after a clear.
+- MATRIX page (between RATE and SETUP), a copy of the MPC's own Mod Matrix page: 32 rows on 8 pages of 4 rows, for
+  each bit. Each row has SOURCE, AMT, TARGET, DIR, MIN, MAX, VIA SOURCE, AMT, SHAPER and AMT. See the README
+  (MATRIX).
+- Rows 1-14 are the slots: L1-L4, Lock 1-8, PARAM and P MAX. Their targets are the targets of the slots, and their
+  sources are the slots. Rows 15-32 are free.
+- MATRIX sources: Lane 1-4, Lock 1-8, PARAM and P MAX. A row sends at the time of its source: a lane step, a note
+  with a lock, or a note with the operation.
+- The rows on one target add up from 0. The sum stays in the range of the target (0-1000). A row with the default
+  settings sends the same values as the slot did before.
+- Assign panel and ASSIGN sub-page: a search for the PARAM list. Touch the SEARCH field, type on the keyboard, touch
+  DONE. The list shows only the parameters whose name contains the text. "no match": no parameter contains the text.
+  The panel forgets the text when it closes.
+- Assign panel and ASSIGN sub-page: LAYER, under the TRACK list, shown on drum and keygroup tracks while Target is a
+  pad or keygroup. LAYER selects the parameters of the pad or keygroup (Pad or Keygroup), of Layer 1-8, or of All
+  Layers. An All Layers target writes the parameter on all 8 layers. This needs paramBridge 0.8.0 or later.
+- Targets follow their track by name. When you add or delete a track, a target stays on its track. When no track
+  has the name, the target sends nothing and its track line shows "? " and the name (for example "? Drum 001"). It
+  works again when a track with that name comes back. This needs paramBridge 0.8.0 or later.
+- "more" at the right end of the ruler: the view has more notes than the SEQ page can draw. "+N kept" has priority.
+- New parameters at the end: Bit Cur, Bit Wait, Bit Pick, Bit Flash, Search Open, Kbd X, Kbd Y, Kbd Lit,
+  Kbd Digits, Search Text, Search Empty, Search No Match, Layer, Layer On, and the parameters of the MATRIX page.
+
+### Changed
+
+- A bit switch by the Bit knob or a tile happens at the next bar line, at the Range Start of the new bit (was: at
+  the end of the loop). A bit note still switches at once.
+- LANE and LOCK: ASSIGN opens the assign panel of the slot's MATRIX row, for example "MOD 3 TARGET" for L3 and
+  "MOD 9 TARGET" for Lock 5. "from 0" under the title tells how the rows reach the target.
+- Keygroup tracks: with paramBridge 0.8.0 or later, Target selects a keygroup (KG 1-KG 128) or Prog, and the PARAM
+  list shows its parameters (was: LEARN only).
+- With paramBridge 0.8.0 or later, the pad, keygroup, layer and Prog lists show only the parameters that paramBridge
+  allows for that track type.
+- The TRACK list shows 4 rows (LAYER is under it). The hints show the Q-Link of LAYER: Q-Link 7 on the ASSIGN
+  sub-page, Q-Link 6 in the LANE panel, Q-Link 12 in the LOCK panel.
+- The locks and the PARAM and P MAX values go out 3 ms before their note, as in percSeq (paramBridge needs up to
+  about 3 ms). Before, they went out with the note.
+- After a change of the track list, the PARAM names are read again.
+- All texts on the pages are white. The pictures with text use the font Titillium Web.
+- Small buttons have a larger touch area (at least 48 px). Their pictures did not change.
+- The page order: SEQ (with BITS), NOTE, CHANCE (with ASSIGN), LANE, LOCK, RATE, MATRIX, SETUP, OUTPUT, MASK.
+  Remove scalaSeq from its track and add it again after the update.
+
+### Removed
+
+- COPY, PASTE and CLEAR on the SETUP page. They are on the BITS page now.
+- Parameters that had no function: Lock CC 1-4, Lane CC, Send Lock 1-4, Send Lane, Track Pick 1-6, Param Pick 1-10,
+  Track Up, Track Down, Param Up, Param Down, MIDI Delay* (2,122 parameters now).
+
+### Fixed
+
+- GLIDE sent at most one pitch bend for each audio block. Now it sends one each 64 samples.
+- A second scalaSeq instance that was removed and added again got a new name (for example "scalaSeq 3"), so the
+  tracks lost its MIDI port "scalaSeq 2 MIDI Out". Now a new instance takes the lowest free number.
+
 ## [3.3.0] - 2026-12-11
 
 ### Added

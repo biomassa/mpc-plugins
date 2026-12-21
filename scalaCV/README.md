@@ -1,6 +1,6 @@
 # scalaCV
 
-scalaCV is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It changes MIDI notes and pitch bend into pitch, gate and velocity voltages on the CV outputs of the MPC. Use it with scalaSeq, percSeq or Scala Retuner: the pitch voltage follows their Scala tunings.
+scalaCV is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.11.0.12). It changes MIDI notes and pitch bend into pitch, gate and velocity voltages on the CV outputs of the MPC. Use it with scalaSeq, percSeq or Scala Retuner: the pitch voltage follows their Scala tunings.
 
 scalaCV needs paramBridge. It sets the "CV Out 1" to "CV Out 8" parameters of a CV track through paramBridge.
 
@@ -29,6 +29,7 @@ Why not a Melodic CV track: a Melodic CV track ignores pitch bend. The seqs and 
 - A new note while another note of the voice is held: the gate goes low for one audio block (about 2.9 ms), then high again (retrigger).
 - When you release the newest note and an older note is still held, the voice goes back to the older note. The gate stays high.
 - A note shorter than one audio block still gives a gate of one block.
+- When you remove scalaCV or close the project, the gates that scalaCV drives go to 0 V.
 
 ### Velocity
 
@@ -42,9 +43,9 @@ Why not a Melodic CV track: a Melodic CV track ignores pitch bend. The seqs and 
 
 ## Requirements
 
-- An Akai MPC with CV outputs and MPC OS 3.10.1 or later. Tested on the MPC One G2.
+- An Akai MPC with CV outputs and MPC OS 3.11.0.12. Tested on the MPC One G2.
 - Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support set to on.
-- paramBridge 0.3.6 or later (see the [repository README](../README.md#parambridge)). Without paramBridge, Status shows NO PARAMBRIDGE and the outputs do not change.
+- paramBridge 0.3.6 or later (see the [repository README](../README.md#parambridge)). paramBridge 0.8.0 works only on MPC OS 3.11.0.12; paramBridge 0.5.0 and older work only on 3.10.1.12. Without paramBridge, Status shows NO PARAMBRIDGE and the outputs do not change. scalaCV tries to load paramBridge again at each track check.
 - A CV track in the project.
 
 ## Setup on the MPC
@@ -99,8 +100,8 @@ Touch a CV field or the CV Track field to open its list, then touch a value.
 ## Timing
 
 - The CV outputs of the MPC change once for each audio block (2.9 ms at 128 frames, measured).
-- scalaCV sends a value only when it changes by 1 mV or more. The gate is sent at each change.
-- scalaCV checks the CV track once per second. Found and Status show the result.
+- scalaCV sends a value only when it changes by 1 mV or more. The gate is sent at each change. At 1 V per octave, 1 mV is about 1.2 cents, so the pitch at the jack is within about 1.2 cents of the tuning.
+- scalaCV checks the CV track once per second, on a thread of its own. Found and Status show the result. AUTO looks at tracks 1-128.
 
 ## Parameters and automation
 

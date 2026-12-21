@@ -142,7 +142,7 @@ constexpr int rlBar(int page) { return rlX(page) + 2; }
 // PHASE, 9-12 SYNC, GATE, RESTART, VEL, 6 RELEASE; MSEG: 9 VEL, 10 RUN (13-16 are the msq helpers); MATRIX: per shown
 // row r (Q-Links 13 - 4r ..): SOURCE, AMT, VIA AMT (TARGET is the centred step parameter). Not automatable.
 constexpr int kQh0 = kRl0 + 3 * kRlPage;
-enum { qhEnv0 = 0, qhLfo0 = qhEnv0 + 4, qhMs0 = qhLfo0 + 9, qhMx0 = qhMs0 + 2, kQhFields = qhMx0 + 12 };
+enum { qhEnv0 = 0, qhLfo0 = qhEnv0 + 4, qhMs0 = qhLfo0 + 10, qhMx0 = qhMs0 + 2, kQhFields = qhMx0 + 12 };
 constexpr int qh(int f) { return kQh0 + f; }
 constexpr int kMsDrag = kQh0 + kQhFields;   // review C-2: 1 while a finger is on the MSEG editor (hides the curve)
 constexpr int kEDrag = kMsDrag + 1;   // review C-2 audit: 1 while a finger is on the ENV canvas (hides the curve)

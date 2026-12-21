@@ -1,6 +1,6 @@
 # seqSwitch
 
-seqSwitch is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It switches all instances of scalaSeq, percSeq and gestureSeq (the LinnStrument gesture recorder) in the project to the same bit (1-32). You touch one button on seqSwitch, and all seqs switch together.
+seqSwitch is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It switches all instances of scalaSeq, percSeq, gestureSeq (the LinnStrument gesture recorder), driftLoop and driftMod in the project to the same bit (1-32). You touch one button on seqSwitch, and all seqs switch together.
 
 See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
@@ -8,10 +8,10 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
 - The plugin makes no sound.
 - You touch a bit button (1-32). seqSwitch sends a command to all seqs.
-- Each seq starts the new bit at its Range Start.
+- scalaSeq and percSeq start the new bit at its Range Start. For gestureSeq, driftLoop and driftMod, see their READMEs.
 - Timing sets when the seqs switch:
   - AT ONCE: the seqs switch in their next audio block.
-  - NEXT BAR: the seqs switch together at the next bar line.
+  - NEXT BAR: the seqs switch together at the next bar line. seqSwitch and the seqs count the beats themselves, so a tempo change (for example from tempoDrift) does not move the bar line.
 - When the MPC is stopped, the seqs switch at once, also with NEXT BAR.
 - seqSwitch does not use MIDI. The command goes through a small shared memory area in the MPC (`/dev/shm/blackdingus-seqbus`). This is not part of the official SDK host contract.
 
@@ -29,10 +29,10 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
 ### Which seqs follow
 
-- All instances of scalaSeq, percSeq and gestureSeq in the project follow seqSwitch.
+- All instances of scalaSeq, percSeq, gestureSeq, driftLoop and driftMod in the project follow seqSwitch.
 - A seq keeps its own bit until the next seqSwitch command. A seq that you add, and a project that you load, do not switch to the bit that seqSwitch shows.
-- You can still switch a seq on its own (its Bit knob or its notes 60-91; gestureSeq: notes 60-91 on MIDI channel 1). The next seqSwitch command switches it again.
-- FOLLOWING shows how many seqs were active in the last second, for example FOLLOWING 3 SEQS.
+- You can still switch a seq on its own (scalaSeq and percSeq: the Bit knob, the BITS page or notes 60-91; gestureSeq: notes 60-91 on MIDI channel 1; driftLoop and driftMod: the BIT knob or the BITS page). The next seqSwitch command switches it again.
+- FOLLOWING shows how many seqs were active in the last second, for example FOLLOWING 3 PLUGINS.
 
 ### Two seqSwitch instances
 
@@ -42,7 +42,7 @@ You can use more than one seqSwitch. The last command wins. Each seqSwitch shows
 
 - An Akai MPC with MPC OS 3.10.1 or later. Tested in the unit tests and the host simulator only (see the [known issues](knownIssues.md)).
 - Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support set to on.
-- scalaSeq, percSeq or gestureSeq in a version that follows seqSwitch (see their changelogs).
+- scalaSeq, percSeq, gestureSeq, driftLoop or driftMod in a version that follows seqSwitch (see their changelogs).
 
 ## Setup on the MPC
 
@@ -54,7 +54,7 @@ You can use more than one seqSwitch. The last command wins. Each seqSwitch shows
 
 | Parameter | Values | Default | What it does |
 |---|---|---|---|
-| Following | (shows) | | How many seqs follow seqSwitch: NO SEQS FOLLOWING, FOLLOWING 1 SEQ, FOLLOWING n SEQS. |
+| Following | (shows) | | How many seqs follow seqSwitch: NO PLUGINS FOLLOWING, FOLLOWING 1 PLUGIN, FOLLOWING n PLUGINS. |
 | Bit | 1-32 | 1 | The bit to switch to (the 32 buttons). |
 | Timing | AT ONCE, NEXT BAR | NEXT BAR | When the seqs switch. |
 | Playing | (shows) 1-32 | | The bit that the seqs play (amber button). |

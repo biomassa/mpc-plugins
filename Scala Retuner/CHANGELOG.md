@@ -7,6 +7,36 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-21
+
+### Changed
+
+- The Root knob shows the MPC note names: 60 = C3 (was C4), as in scalaCV.
+- ROLL page: the roll stops when it shows no notes and no note sounds. It starts again one step after the next note.
+  Before, the worker woke each sixteenth note, also with no notes and on any page.
+- Trace 1-8 (parameters 43-50) are no longer written. They stay 0. No part of the screen used them.
+- The MIDI output has its own thread with real-time priority, as in the seqs. A scale file read or a screen update no
+  longer delays the MIDI.
+- The control names and the LAST NOTE text are white (were grey).
+- The plugin tells the MPC its version 1.5.0 (1.4.0 told 1.2.4).
+
+### Fixed
+
+- After a change of the tuning (Scale, Mapping, Root, Root Tune or In Bend) while a note sounded, a bend wheel move
+  used the new tuning for that note. The pitch could then be one or more semitones wrong. Now each note keeps the
+  tuning of its note-on.
+- After CC 121 (Reset All Controllers), the plugin did not send the next pitch bend when it was 0. Now it sends the
+  next pitch bend on each channel.
+- A pitch bend that did not fit into the full message queue was kept as sent.
+- A full message queue dropped messages with no sign, also note-offs, so notes could hang. The queue is now larger
+  (4096 messages). After a drop, the plugin sends All Notes Off (CC 123) on each channel that played.
+- With two or more Scala Retuners, a reloaded instance got a new number in its port name (for example "Scala Retuner
+  3 MIDI Out" in place of "Scala Retuner 2 MIDI Out"). The target tracks then lost their input port. Now an instance
+  takes the lowest free number.
+- The LAST NOTE text on the ROLL page did not show on the MPC. A label with no valid parameter draws nothing (SDK UI
+  reference, 6.3).
+- A scale file read no longer makes the MPC screen wait.
+
 ## [1.4.0] - 2026-12-12
 
 ### Changed
@@ -51,7 +81,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Removed
 
-- The Q-Link action change of 1.2.2. It was not based on the SDK documentation, and it changed nothing on the MPC. The cause of the wrong Q-Link assignments is not known yet; see knownIssues.md.
+- The Q-Link action change of 1.2.2. It was not based on the SDK documentation, and it changed nothing on the MPC. The cause of the wrong Q-Link assignments is not known yet.
 
 ## [1.2.2] - 2026-11-21
 

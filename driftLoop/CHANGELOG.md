@@ -7,6 +7,84 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
+### Added
+
+- BITS: 32 bits, as in driftMod and the sequencers of blackdingus. A bit holds the settings of the 4 voices, the MSEG
+  marks, the voices that play and the gestures. The samples, SETUP, the REC page settings, MONITOR and MON LEVEL are
+  the same in all bits.
+- BITS page: the third page of the PLAY key. The header shows BIT n, COPY, PASTE and CLEAR. 32 tiles in 4 rows of 8
+  show the bits: the playing bit is amber, a bit that waits is blue. Q-Link 13 selects the bit.
+- Touch a tile (or turn BIT) to switch to that bit. While the MPC plays, the switch occurs at the next bar line. While
+  the MPC is stopped, it occurs at once. A seqSwitch command switches at its own time.
+- At a switch, the LATCH voices of the new bit start as from a pad hit. Voices that are not on in the new bit stop.
+  A switch never starts a HOLD voice. A gesture that played when the bit was stored plays again from its start.
+- COPY copies the playing bit. All driftLoops share the copy. The copy is lost when the MPC app starts again.
+- PASTE and CLEAR are modes. Touch PASTE (it lights): each touch on a tile pastes the copy into that bit, without a
+  switch to it. Touch PASTE again to stop. CLEAR works the same way and sets the bit to the default settings. Only one
+  of the two modes is on at a time. A touch on the playing bit changes it at once.
+- After a paste the tile flashes lime for 1 s, after a clear red. A paste with no copy does nothing and gives no flash.
+- The project saves all 32 bits. A project saved with an older version loads into bit 1. Bits 2-32 then have the
+  default settings.
+- New parameters at the end: Bit (automatable) and the display parameters of the BITS page.
+- When the MPC has not enough memory, driftLoop shows a message and does not stop the MPC app: "<name>: not enough
+  memory" (sample load; the voice keeps its sample), "REC: not enough memory" (REC goes off), "take not saved: not
+  enough memory".
+
+### Changed
+
+- Automation and Q-Link turns no longer step the sound: Master and the effect settings (Morph, Filt Drive, Drive, Drive
+  Tone, Dirt Mix, Crush, AM Depth, Dly Feedback, Dly Mix, Dly Tone, Saturation, Dly Width, Reso Width, Reso Bal, Reso
+  Mix, Beads Reverb) move smoothly across each audio block. Wow, Flutter and Rec Feedback move over 50 ms. Dly Tone
+  still switches from low-pass to high-pass at its centre.
+- Sample playback uses cubic interpolation (was linear). Measured on the MPC One G2: at most 0.05 % of one core more
+  for each voice.
+- PLAY: after a voice change, the waveform is complete in 0.7 s or less (was 1.2 s, measured on the MPC One G2).
+  driftLoop sends up to about 1200 display changes per second (was 600). While a waveform column waits, the waveform
+  goes first. The MSEG picture is drawn only while an MSEG page is shown, and again when the page opens.
+- PLAY: the circles, the playheads, the start and end lines and the modulated values change 30 times per second (was
+  15).
+- PLAY: with MOD on Start or Length, the start and end lines and the dark area stay at the knob values. They no longer
+  follow the modulation. Measured on the MPC One G2: the MPC's screen thread used 47.8 % of one core with the moving
+  lines, 9.1 % now.
+- AMP ENV, PAN ENV, ENV 1, ENV 2 and MSEG 1-2: while your finger is on the editor, the curve is not shown. The points
+  and marks move with your finger. The curve comes back when you lift your finger. Each move redrew the curve on the
+  MPC and made its screen slow.
+- The MSEG playhead changes 20 times per second (was up to about 100).
+- MSEG pages: the MODE name is smaller and the ONCE / LOOP buttons are lower, so the buttons do not cover the name.
+- A voice that is off and has its delay On: the delay stops after its echoes die out. It starts again when the voice
+  plays.
+- When the last driftLoop In closes, its shared memory is released. driftLoop then connects to the next driftLoop In
+  that you insert.
+- A project load stops REC on all voices. A take that runs stops with its fade and is saved.
+- Labels and the text of the OFF buttons are white (were grey). The text in the pictures uses the font Titillium Web.
+- Small buttons have a larger touch area (48 px). Their pictures do not change.
+- driftLoop has 3234 parameters (was 3253). 567 parameters can be automated (was 566): Bit is added.
+
+### Fixed
+
+- A Restart pad hit on a STRETCH voice after a sample change or a project load could read a sample that was already
+  freed (a crash risk), or use the loop of the old file.
+- The title of the DEST list on the MSEG pages read past the end of a list (a wrong title or a crash risk). It now
+  shows MSEG 1 DEST n or MSEG 2 DEST n.
+- Playing gestures could stop the waveform and the MOD pictures from being drawn.
+- REC stayed on after a project load and started again on the sample of the new project.
+- An LFO with RESET On could start again while the MPC played and its tempo went down (for example with tempoDrift).
+- After a project load, a value of the focused voice could change to the value of a knob that was still shown.
+- A knob turn at the same time as a switch of its partner was lost (STRETCH: Speed / Pitch; STEREO / MONO: Reso Width
+  / Reso Bal; SYNC: Rate or Time / division; the LFO SHAPE: its control on the PW fader). The turn now goes to the new
+  partner.
+- After a voice change, the SAMPLE field could keep the name of the voice before.
+- A click when Beads Reverb starts from 0 (the dry sound dropped for a moment).
+- Gesture playback during a project load, and the MSEG marks during a project load, were not protected against a
+  change from another thread.
+
+### Removed
+
+- 29 parameters that no page used: E1-E4 and P1-P4 Head, Touch X and Touch Y, P1-P4 Stereo, and the last page probe.
+  The parameters after them have new numbers.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

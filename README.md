@@ -13,13 +13,15 @@ Plugins for Akai MPC standalone hardware, made with the official [MPC Plugin SDK
 | [Scala Retuner](Scala%20Retuner/) | Instrument (silent) | Retunes the notes of its track to a Scala scale. Keygroup and OPx-4 tracks play the retuned notes. |
 | [scalaSeq](scalaSeq/) | Instrument (silent) | A monophonic pitch and gate sequencer for Scala tunings, with lanes, chance operations, parameter lanes and locks (with paramBridge). It plays MIDI on keygroup and OPx-4 tracks. |
 | [scalaMPE](scalaMPE/) | Instrument (silent) | Plays a LinnStrument in MPE mode on the MPC, in a Scala tuning, with 1-4 voices on their own tracks. With paramBridge, the finger expression (X, Y, Z) and 8 faders move parameters of the voice tracks. |
-| [gestureSeq](gestureSeq/) | Instrument (silent) | Records a LinnStrument in MPE mode with all its expression and loops it in 32 sequences, in a Scala tuning. Contains all of scalaMPE. |
+| [gestureSeq](gestureSeq/) | Instrument (silent) | Records a LinnStrument in MPE mode with all its expression and loops it in 32 bits, in a Scala tuning. Contains all of scalaMPE. |
 | [percSeq](percSeq/) | Instrument (silent) | A 16-row step sequencer for drum tracks and chopped samples. Each row has its own playhead, rate and length. Chance operations with a sound pool, FLAM, sample reverse, parameter lanes and locks (with paramBridge). It plays MIDI on a drum track. |
 | [scalaCV](scalaCV/) | Instrument (silent) | Changes the notes and pitch bend of scalaSeq, percSeq or Scala Retuner into pitch, gate and velocity on the CV outputs of the MPC. Needs paramBridge and a CV track. |
-| [seqSwitch](seqSwitch/) | Instrument (silent) | Switches all scalaSeq, percSeq and gestureSeq instances to the same sequence (1-32) from one place, at once or at the next bar line. |
-| [driftLoop](driftLoop/) | Instrument | A free-running looper with 4 voices that do not follow the tempo, for live performance. Loops of WAV files from any drive or recorded live (LOOP with overdub, or a ROLLING buffer), start and length on the waveform, voices moved in a pan / level field, envelopes for level and pan, a gesture recorder on the pads, time-stretch (Bungee), MOD (2 LFOs and 2 drawn envelopes per voice), pad colours, and effects per voice: a resonator from Mutable Instruments Rings, filter, drive, crush, SRR, AM, Beads granular (Mutable Instruments) and a tape delay. |
+| [seqSwitch](seqSwitch/) | Instrument (silent) | Switches all scalaSeq, percSeq, gestureSeq, driftLoop and driftMod instances to the same bit (1-32) from one place, at once or at the next bar line. |
+| [driftLoop](driftLoop/) | Instrument | A free-running looper with 4 voices that do not follow the tempo, for live performance. Loops of WAV files from any drive or recorded live (LOOP with overdub, or a ROLLING buffer), start and length on the waveform, voices moved in a pan / level field, envelopes for level and pan, a gesture recorder on the pads, time-stretch (Bungee), MOD (2 LFOs, 2 drawn envelopes and 2 MSEGs per voice), pad colours, and effects per voice: a resonator from Mutable Instruments Rings, filter, drive, crush, SRR, AM, Beads granular (Mutable Instruments) and a tape delay. |
 | [driftLoop In](driftLoopIn/) | Effect | Live input for driftLoop. Put it on an audio track that carries the live sound; driftLoop records from it on its REC page. |
-| [driftMod](driftMod/) | Instrument (silent) | 8 LFOs and 8 drawn envelopes, triggered by pads or notes, that move MPC parameters (drum, keygroup, plugin, CV outputs). Needs paramBridge. |
+| [driftMod](driftMod/) | Instrument (silent) | 4 LFOs, 4 drawn envelopes and 8 MSEGs (multi-segment modulators), started by pads or notes, that move MPC parameters (drum, keygroup, plugin, CV outputs). Needs paramBridge. |
+| [gestureTwister](gestureTwister/) | Instrument (silent) | A gesture looper for the DJ TechTools Midi Fighter Twister. Hold a knob to record its turns; the gesture plays as a loop and moves one MPC parameter (plugin, drum pad, drum program, keygroup, CV output). Needs paramBridge. |
+| [tempoDrift](tempoDrift/) | Effect | Changes the MPC tempo (marks, a drawn curve, a drift with the shapes of driftMod, or a macro). The audio goes through it unchanged. Needs paramBridge. |
 
 The user guides (features and basic use) are in the root of this repository: [docs-percSeq.md](docs-percSeq.md), [docs-scalaSeq.md](docs-scalaSeq.md), [docs-Scala Retuner.md](docs-Scala%20Retuner.md) and [docs-driftLoop.md](docs-driftLoop.md).
 
@@ -36,13 +38,13 @@ Code that more than one plugin uses is in `common/`.
 
 paramBridge is an add-in for the MPC app. It lets a plugin set and read MPC parameters directly. It works on pad parameters of drum tracks, program parameters, keygroup parameters and the parameters of plugins (VST plugins and the MPC's own plugins). You do not need MIDI Learn.
 
-These plugins use paramBridge: percSeq, scalaSeq, scalaMPE, gestureSeq, scalaCV and driftMod. Each plugin README tells what paramBridge adds and what does not work without it.
+These plugins use paramBridge: percSeq, scalaSeq, scalaMPE, gestureSeq, scalaCV, driftMod, gestureTwister and tempoDrift. Each plugin README tells what paramBridge adds and what does not work without it.
 
 Save your project before you install, update or remove paramBridge: the MPC app restarts.
 
 ### Requirements
 
-- MPC One G2 with MPC OS 3.10.1.12. On a different MPC OS build, paramBridge does nothing.
+- MPC One G2 with MPC OS 3.11.0.12. On a different MPC OS build, paramBridge does not start. paramBridge 0.5.0 and older work only on MPC OS 3.10.1.12.
 - Other Gen 2 models (MPC Live III, MPC XL, MPC Key 37 G2) are not tested.
 - Developer mode on the MPC (it starts the SSH server). A computer with `ssh` (macOS, Linux, or Windows with WSL).
 
@@ -80,7 +82,7 @@ Test tools for the MPC. They are not for music.
 
 ## Requirements
 
-- An Akai MPC with MPC OS 3.10.1 or later. The plugins run only on standalone hardware, not in MPC desktop software.
+- An Akai MPC with MPC OS 3.10.1 or later. The plugins that use paramBridge (see [paramBridge](#parambridge)) need MPC OS 3.11.0.12. The plugins run only on standalone hardware, not in MPC desktop software.
 - Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support set to on.
 - To build: a clone of the MPC Plugin SDK and Python 3. The SDK installs its toolchain (Zig) at the first build.
 

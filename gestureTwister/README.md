@@ -1,8 +1,8 @@
 # gestureTwister
 
-gestureTwister is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It is a gesture looper for the DJ TechTools Midi Fighter Twister. Hold a Twister knob to record its turns. Release it, and the recorded gesture plays as a loop. Each knob moves one MPC parameter: a parameter of a plugin, a drum pad, a drum program, a keygroup or a CV output.
+gestureTwister is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.11.0.12). It is a gesture looper for the DJ TechTools Midi Fighter Twister. Hold a Twister knob to record its turns. Release it, and the recorded gesture plays as a loop. Each knob moves one MPC parameter: a parameter of a plugin, a drum pad, a drum program, a keygroup or a CV output.
 
-gestureTwister needs paramBridge. It sets the target parameters through paramBridge.
+gestureTwister needs paramBridge. It sets the target parameters through paramBridge. paramBridge 0.8.0 works only on MPC OS 3.11.0.12 (see the known issues of paramBridge).
 
 See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
@@ -12,7 +12,7 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 - On the MPC: Preferences → Enhancements (Beta) → turn on Enable Enhancements and External Plugin Support.
 - Put gestureTwister on a track of its own. The plugin makes no sound.
 - gestureTwister reads the Twister directly. The track does not need a MIDI input.
-- Only one gestureTwister works at a time. The first instance connects to the Twister. Other instances show "in use by another instance" and do nothing.
+- Only one gestureTwister works at a time. The first instance connects to the Twister. Other instances show "in use by another instance" and do nothing: they play no loops, do no LEARN and no POPULATE, and send nothing to the Twister. When the first instance is removed, the next one takes over and sends all rings and colours again.
 
 ## The Twister settings that gestureTwister expects
 
@@ -65,7 +65,7 @@ Each knob has a MODE (in the knob panel).
 - Each cell shows:
   - the knob number (top left);
   - the mode and the loop length (top right): "Q 1/8" for QUANT, "4 x 1/8" for a QUANT loop, "3.2 s" for a FREE loop;
-  - the target: the track (grey) and the parameter (white), or "no target";
+  - the target: the track (amber) and the parameter (white), or "no target". When the target's track is gone, the track line shows "? <track name>";
   - the colour of the knob: red while it records, green while it loops, the bank colour when it is idle.
 - Touch a cell to open the knob panel.
 - The Q-Links do nothing on this page.
@@ -79,13 +79,16 @@ The panel opens when you touch a cell. X closes it.
 - CLEAR LOOP: erases the loop of this knob.
 - TARGET: the target of this knob.
 - LEARN: touch it, then move a parameter on the MPC. The parameter becomes the target of this knob.
-- POPULATE: reads the track list and the names of the plugin parameters. Touch it once after you load a project or add tracks.
-- TRACK: touch a track to show its parameters in PARAM.
+- POPULATE: reads the track list and the names of the plugin parameters. Touch it once after you load a project. After that, gestureTwister reads them again by itself when the track list changes. The loops continue to play while POPULATE works.
+- TRACK: touch a track to show its parameters in PARAM. The list shows 4 rows.
+- PAD / KG (drum and keygroup tracks only): Prog (the program, the default), a pad A01-H16, or a keygroup KG 1-128.
+- LAYER (when PAD / KG is a pad or a keygroup): Pad or Keygroup (the parameters of the pad or keygroup itself), Layer 1-8, or All Layers. An All Layers target writes the parameter on all 8 layers. The target name shows the layer, for example "L2 Level" or "All Layers Level". LAYER needs paramBridge 0.7.0 or later.
+- SEARCH: touch the field over the PARAM list to open a keyboard (letters, 123 for digits, SPACE, DEL, CLEAR). DONE closes it. PARAM then shows only the parameters whose name contains the text (any letter case), or "no match". The search is cleared when the panel opens or closes.
 - PARAM: touch a parameter to make it the target. [none] removes the target. On a plugin track, the PARAM list shows only the parameters that the plugin reports as automatable. "no targets": the plugin has none.
   - Plugin tracks: the names of the plugin's parameters.
-  - Drum tracks: the parameters of the drum program. For pad parameters use LEARN.
-  - Keygroup, CV, MIDI and audio tracks: use LEARN.
-- The 4 Q-Links work only while the panel is open (top to bottom): MODE, DIVISION, PARAM PAGE (moves the PARAM list by 9 rows per step), PARAM (1 row per step).
+  - Drum and keygroup tracks: with PAD / KG on Prog, the parameters of the program. With a pad or a keygroup, its parameters or the parameters of the LAYER. With paramBridge 0.8.0, these lists show only the parameters that paramBridge allows for the track type.
+  - CV, MIDI and audio tracks: use LEARN.
+- The Q-Links work only while the panel is open. Q-Links 13-16: MODE, DIVISION, PARAM PAGE (moves the PARAM list by 9 rows per step), PARAM (1 row per step). Q-Links 9 and 10: PAD / KG and LAYER.
 - When a knob gets a target, the ring shows the target's value. Your next turn continues from there.
 
 ## SETUP page
@@ -96,6 +99,7 @@ The panel opens when you touch a cell. X closes it.
   3. Move a parameter on the MPC. The parameter becomes the target of that knob.
   4. Turn the next Twister knob, and so on. Touch LEARN again to stop.
   - While LEARN is on, the Twister knobs only select knobs. They move no targets and record nothing. The loops continue to play.
+  - LEARN ignores the parameters that the plugin's own playing loops move.
 - CLEAR ALL LOOPS: hold it for 1 s to erase all loops of all banks. It is amber while you hold it.
 - RESYNC RINGS: reads all targets, and sends the rings and the colours to the Twister again.
 - Status:
@@ -105,13 +109,15 @@ The panel opens when you touch a cell. X closes it.
 
 ## Saved in the project
 
-- The targets, MODE and DIVISION of all 64 knobs, and the loops.
+- The targets, MODE and DIVISION of all 64 knobs, and the loops. A QUANT loop keeps its length in beats.
+- The names of the target tracks. A target follows its track by name: when you delete or move a track, the target keeps its track. When the track is gone, the knob writes nothing. The target works again when a track with that name comes back. This needs paramBridge 0.8.0 or later.
+- LEARN, the panel and the lists start off after a project load.
 - After a project load, the loops play again. FREE loops start from their beginning. QUANT loops follow the song position.
 - After a project load, the rings show the values of the targets.
 
 ## Twister connection
 
-- gestureTwister looks for the Twister every 2 s. When the Twister comes back (for example after you connect it again), gestureTwister sends all rings and colours again.
+- gestureTwister looks for the Twister every 2 s. When the Twister comes back (for example after you connect it again), gestureTwister sends all rings and colours again. A ring or colour message that fails is sent again.
 - When you remove gestureTwister or close the project, all knobs get colour value 0 (the "off" colour of the Twister's knob settings).
 
 ## Build and test
@@ -127,7 +133,6 @@ sh plugins/gestureTwister/tests/run.sh
 ```
 
 - `skin/make_skin.py` writes the skin in `skins/`. Run it after a change of the parameters or of the layout.
-- `tools/twister_send` sends CC messages from an own ALSA client to the Twister. It was used to measure the rings and the colours.
 
 ## CPU
 

@@ -116,8 +116,8 @@
     // in its bank: 0 TRACK, 1 PARAM, 2 TARGET, 3 LAYER); then it goes back to 0.5, so both directions always work ----
     struct QhSet { int f0, n; int ctl[12]; int pos[12]; };
     static constexpr QhSet kQhEnv{qhEnv0, 4, {uMMode, uMTime, uMESync, uMSus}, {0, 1, 2, 3}};
-    static constexpr QhSet kQhLfo{qhLfo0, 9, {uMRate, uMShape, uMSP, uMPhase, uMSync, uMGate, uMRestart, uMVel, uMRelease},
-                                  {0, 1, 2, 3, 0, 1, 2, 3, 1}};
+    static constexpr QhSet kQhLfo{qhLfo0, 10, {uMRate, uMShape, uMSP, uMPhase, uMSync, uMGate, uMRestart, uMVel, uMRelease, uMOnset},
+                                  {0, 1, 2, 3, 0, 1, 2, 3, 1, 0}};   // ONSET (Q-Link 5): user 2026-12-21
     static constexpr QhSet kQhMs{qhMs0, 2, {uSVel, uSRun}, {0, 1}};
     int qhControl(int index) const
     {

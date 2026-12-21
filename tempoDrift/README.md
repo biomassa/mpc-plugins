@@ -1,8 +1,10 @@
 # tempoDrift
 
-tempoDrift is an insert effect plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It changes the MPC tempo. The audio goes through it unchanged.
+tempoDrift is an insert effect plugin for Akai MPC standalone hardware (MPC OS 3.11.0.12). It changes the MPC tempo. The audio goes through it unchanged.
 
-tempoDrift needs paramBridge 0.4.1 or later. It sets the tempo through paramBridge.
+tempoDrift needs paramBridge 0.4.1 or later. It sets the tempo through paramBridge. paramBridge 0.8.0 works only on MPC OS 3.11.0.12 (see the known issues of paramBridge).
+
+tempoDrift does not support the MPC Sample. paramBridge does not run on the MPC Sample, and tempoDrift has no Knob FX mapping.
 
 See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
@@ -10,12 +12,13 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
 - Put tempoDrift on any insert slot (a track, a submix or the main output).
 - MODE selects the source of the tempo: OFF, MARKS, CURVE, DRIFT, MACRO. One mode works at a time. The MODE switch is at the top of every page.
-- A new tempoDrift starts OFF. OFF sends nothing. In RELATIVE, choosing OFF sets the tempo back to BASE first. The page stays visible, dimmed.
+- A new tempoDrift starts OFF. OFF sends nothing. In RELATIVE, choosing OFF sets the tempo back to BASE first. The page stays visible, and you can edit it. OFF shows in the MODE buttons.
 - MARKS, CURVE and DRIFT follow the song position. They change the tempo only while the sequence plays. MACRO also works while the sequence is stopped.
 - tempoDrift counts the beats itself. The MPC changes the song position that it gives to plugins when the tempo changes (measured). tempoDrift takes the MPC position only when the sequence starts and when the position jumps while the tempo stays the same (a loop jump, a moved playhead).
 - When you stop the sequence, the tempo stays where it is (ABSOLUTE). RELATIVE: see VALUES.
 - tempoDrift sets the tempo of the current sequence. It adds no undo step.
 - tempoDrift sends a new tempo only when it changes by 0.01 BPM or more, and at most once in 20 ms.
+- While a mode sends a tempo: when the MPC tempo stays different from the last sent tempo for 0.5 s (for example after a change by hand), tempoDrift sends its tempo again.
 - The MPC keeps the tempo between 20 and 999 BPM.
 - The top right of every page shows the MPC tempo now.
 
@@ -42,6 +45,7 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 - DELETE removes the selected mark. CLEAR removes all marks and puts back one mark at 1.1.1 (0 %, or the MPC tempo in ABSOLUTE).
 - After the last mark, the tempo goes to the first mark of the next loop, with the SHAPE of the first mark.
 - The line shows what plays. A jump shows as a vertical line. The BPM lines and the grid lines are drawn over the line.
+- While your finger is on the timeline (MARKS and CURVE), the line and the grid are not shown. The marks follow the finger. The line and the grid come back when you lift the finger.
 - With no marks, tempoDrift sends no tempo.
 
 ## CURVE page
@@ -71,12 +75,13 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 ## SETUP page
 
 - LENGTH, SNAP, VIEW LOW, VIEW HIGH, VALUES.
-- The status line: "paramBridge 0.4.1: ready", or "paramBridge not loaded: tempo not changed". Without paramBridge, everything works on the screen, but the tempo does not change.
+- The status line: "paramBridge <version>: ready" (for example "paramBridge 0.8.0: ready"; "paramBridge: ready" when paramBridge does not give its version), or "paramBridge not loaded: tempo not changed". Without paramBridge, everything works on the screen, but the tempo does not change.
 
 ## VALUES: ABSOLUTE and RELATIVE
 
 - VALUES (SETUP): ABSOLUTE or RELATIVE. RELATIVE: the marks, the curve, CENTRE, DEPTH, LOW, HIGH, FILL and VIEW are percent of BASE: -50 % to +50 %, DEPTH 0-50 %. ABSOLUTE: they are BPM. A new tempoDrift starts RELATIVE. A project from before loads ABSOLUTE.
 - BASE: one per MPC sequence, saved with the project. A sequence's BASE is its own tempo, read when tempoDrift first sees it. LEARN TEMPO (top of every page, RELATIVE only) takes the sequence's tempo again, only while it is stopped; pressed while it plays, it shows STOP FIRST. When the sequence stops, the tempo goes back to BASE (not in MACRO or OFF). The top right shows SEQ, BASE and NOW, for example SEQ 3 BASE 120.00 · NOW 132.00. Needs paramBridge with the sequence calls; with an older paramBridge there is one BASE, taken from the MPC tempo while stopped.
+- When the MPC goes to another sequence, a sequence that tempoDrift sent a tempo to gets its BASE back as its stored tempo. This needs paramBridge 0.8.0 or later.
 - A touch on VALUES converts all values through the present BASE, so the tempo does not change. A value outside -50 % to +50 % gets the nearest end.
 - RELATIVE: a value shows the percent and the tempo that it gives now, for example +10.0 % 132.00. The top right shows BASE and NOW. The timeline labels show percent. The knobs are MARK % and FILL %.
 - VALUES cannot be automated: it sets the unit of the stored values.
@@ -87,7 +92,7 @@ MODE OFF, LENGTH 4 bars, SNAP 1/16, VIEW 60.00-180.00, CENTRE 120.00, DEPTH 8.00
 
 ## Install
 
-Copy the folder `blackdingus - VST - tempoDrift` into a folder named `VST2 Plugins` on a drive of the MPC (the internal drive: `/storage/VST2 Plugins`). The MPC must run MPC OS 3.10.1 or later. Turn on Preferences > Enhancements (Beta) > Enable Enhancements and External Plugin Support. Install paramBridge 0.4.1 or later.
+Copy the folder `blackdingus - VST - tempoDrift` into a folder named `VST2 Plugins` on a drive of the MPC (the internal drive: `/storage/VST2 Plugins`). The MPC must run MPC OS 3.11.0.12. Turn on Preferences > Enhancements (Beta) > Enable Enhancements and External Plugin Support. Install paramBridge 0.4.1 or later (on MPC OS 3.11.0.12: paramBridge 0.8.0).
 
 ## Build and test
 

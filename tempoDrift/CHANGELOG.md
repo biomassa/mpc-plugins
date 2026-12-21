@@ -7,6 +7,42 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+### Added
+
+- When the MPC goes to another sequence, a sequence that tempoDrift sent a tempo to gets its BASE back as its stored
+  tempo. Before, it kept the last tempo that tempoDrift sent. This needs paramBridge 0.8.0 or later.
+
+### Changed
+
+- MODE OFF: the page is no longer dimmed, and you can edit the marks, the curve and the other values. OFF shows only
+  in the MODE buttons. Before, a dark layer covered the page and took all touches.
+- In OFF, tempoDrift does less work: no playhead and no DRIFT picture updates. It still counts the beats.
+- While a finger is on the MARKS or CURVE timeline, the line and the grid are not shown. The marks follow the finger.
+  The line and the grid come back when you lift the finger. Each finger move made the MPC draw the timeline again:
+  99 % of one core before, 17 % after (MARKS, measured on the MPC One G2).
+- While a mode sends a tempo: when the MPC tempo stays different from the last sent tempo for 0.5 s (for example after
+  a change by hand), tempoDrift sends its tempo again.
+- tempoDrift reads the current MPC sequence every 10 ms while the MPC plays, every 100 ms while it is stopped, and not
+  in OFF (before: every 10 ms in all modes).
+- The SETUP status shows the version of the loaded paramBridge, for example "paramBridge 0.8.0: ready" (was always
+  "paramBridge 0.4.1: ready"). An older paramBridge that does not give its version shows "paramBridge: ready".
+- All text is white (the names, the axis labels and the bar numbers were grey).
+- The text in the pictures uses the font Titillium Web (the font of the MPC labels).
+
+### Fixed
+
+- DRIFT with RESTART ON: a tempo step down looked like a loop restart and set the phase back. The shape could not
+  complete its falling part.
+- A loop jump in the same audio block as a tempo change was not seen. During a tempo ramp the timeline then did not
+  start again at the loop end in some loops.
+- With a constant tempo (ABSOLUTE), tempoDrift sent nothing when the MPC went to another sequence with another stored
+  tempo.
+- After DELETE of mark 1, the MARK knobs showed the values of the deleted mark.
+- After a touch on VALUES or a project load, tempoDrift could read the marks or the curve in the wrong unit (percent
+  as BPM) for one audio block and send one wrong tempo.
+
 ## [0.1.1] - 2026-12-14
 
 ### Changed

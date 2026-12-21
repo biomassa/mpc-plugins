@@ -1,6 +1,6 @@
 # scalaSeq
 
-scalaSeq is a monophonic pitch and gate sequencer for Scala tunings, for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It is a port of `dingus.pitchGateSeq` (Max 9). It makes no sound. It plays its notes as MIDI on other tracks: keygroup tracks and OPx-4 tracks play them in tune.
+scalaSeq is a monophonic pitch and gate sequencer for Scala tunings, for Akai MPC standalone hardware (MPC OS 3.11.0.12). It is a port of `dingus.pitchGateSeq` (Max 9). It makes no sound. It plays its notes as MIDI on other tracks: keygroup tracks and OPx-4 tracks play them in tune.
 
 > This software was developed with the assistance of a LLM.
 >
@@ -27,7 +27,7 @@ Remove scalaSeq from its track and add it again. Otherwise the MPC can keep the 
 
 ## Requirements
 
-- An Akai MPC with MPC OS 3.10.1 or later. scalaSeq runs only on standalone hardware.
+- An Akai MPC with MPC OS 3.11.0.12. scalaSeq runs only on standalone hardware.
 - Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support set to on.
 
 ## Setup on the MPC
@@ -163,7 +163,7 @@ UNDO does not keep these edits:
 
 UNDO also sets the selection back to the selection before the step.
 
-These actions clear the UNDO steps: a bit change, a project load, and PASTE or CLEAR of a bit.
+These actions clear the UNDO steps: a bit change, a project load, and PASTE or CLEAR of the edited bit (BITS page).
 
 The project does not keep the selection. A bit change clears the selection.
 
@@ -211,8 +211,23 @@ MIDI notes 60-91 on the scalaSeq track select the bits: note 60 is bit 1, note 6
 - The SEQ page and the Bit knob show the selected bit.
 - A bit note does not sound and does not enter a note.
 - When the MPC jumps (Play, a loop back, a locate), the bit plays from the step that the song position gives, until the next bit note.
-- The Bit knob also selects a bit. While the MPC plays, the knob's bit starts at the end of the current loop.
+- The Bit knob and the tiles of the BITS page also select a bit. While the MPC plays, the new bit starts at the next bar line, at its Range Start.
 - The seqSwitch plugin also selects the bit. A seqSwitch command acts as a bit note. The bit notes work as before. See [seqSwitch](../seqSwitch/README.md).
+
+## BITS page
+
+Push the SEQ function key a second time for the BITS page.
+
+- The header shows BIT and the edited bit. Q-Link 13 turns Bit.
+- 32 tiles, one for each bit. The playing bit is amber. A bit that waits for the bar line is blue.
+- Touch a tile: it selects that bit, as the Bit knob does.
+- **COPY**: copies the edited bit with all its data (one touch). All scalaSeq instances use the same copy.
+- **PASTE** and **CLEAR** are modes. Touch one to switch it on (lit); this switches the other off. Touch it again to
+  switch it off. The project keeps the mode.
+  - PASTE on: a touch on a tile puts the copy into that bit. The tile is green for 1 s.
+  - CLEAR on: a touch on a tile clears that bit. The tile is red for 1 s.
+  - The edited bit does not change. A paste or clear of the playing bit sounds at once.
+  - A paste or clear of the edited bit ends the selection and clears the UNDO steps.
 
 ## Controls on the pages
 
@@ -238,6 +253,7 @@ scalaSeq sets MPC parameters through paramBridge, not through MIDI Learn. paramB
 With paramBridge, scalaSeq can:
 
 - Move a parameter with a lane (L1 to L4), per step.
+- Move parameters with the rows of the MATRIX page.
 - Set up to 8 parameters on a note with locks.
 - Use the PARAM and P MAX operations of CHANCE on a parameter.
 - Find a parameter for you: touch LEARN, then move the parameter on the MPC.
@@ -252,16 +268,22 @@ Where you assign (all targets belong to the edited bit):
 
 - A lane: on the LANE page, show L1-L4 and touch ASSIGN (Q-Link column 1, third). The assign panel opens over the page.
 - A lock: on the LOCK page, touch ASSIGN at the right of the Lock fader. The assign panel opens over the page.
+- The panel shows the MATRIX row of the slot: "MOD 1 TARGET" to "MOD 4 TARGET" for L1-L4, "MOD 5 TARGET" to
+  "MOD 12 TARGET" for Lock 1-8. "from 0" under the title: the rows on one target add up from 0 (see [MATRIX](#matrix)).
+- A MATRIX row: touch its TARGET cell.
 - The PARAM and P MAX operations: push the CHANCE button again (the ASSIGN sub-page). The PARAM and P MAX pads select the operation.
 
 How to assign (the panel and the sub-page work the same):
 
 1. Touch POPULATE once (again after you add a track or a plugin). It loads the track and parameter names.
-2. Touch a track in the TRACK list. This only shows its parameters in the PARAM list; it does not change the assignment. A plugin track sets Target to Plug. A drum track sets Target back to the last pad or Prog target of the slot.
-3. For a drum track, set Target: a pad (A01-H16) or Prog.
+2. Touch a track in the TRACK list (4 rows). This only shows its parameters in the PARAM list; it does not change the assignment. A plugin track sets Target to Plug. A drum track sets Target back to the last pad or Prog target of the slot.
+3. For a drum track, set Target: a pad (A01-H16) or Prog. For a keygroup track, set Target: a keygroup (KG 1-KG 128) or Prog. For a pad or keygroup, set LAYER (under the TRACK list): Pad or Keygroup (its own parameters), Layer 1-8 (the parameters of that layer), or All Layers (one target that writes the parameter on all 8 layers). When the slot has a layer parameter of the shown pad or keygroup, LAYER also moves the slot to the new layer. Keygroup targets and LAYER need paramBridge 0.8.0 or later.
+   To find a parameter by name, touch the SEARCH field right of PARAM. A keyboard opens (123 for digits, DEL, SPACE, CLEAR). The PARAM list shows only the parameters whose name contains the text, in any letter case. "no match": no parameter contains the text. DONE closes the keyboard. The panel forgets the text when it closes.
 4. Touch a parameter in the PARAM list. This assigns it (Mode Off becomes Fixed). Touch [none] at the top of the list to remove the assignment. On a plugin track, the PARAM list shows only the parameters that the plugin reports as automatable. "no targets": the plugin has no automatable parameters.
 5. Or touch LEARN, then move the parameter on the MPC (a Q-Link, or a control on the screen). The plugin takes the first parameter that changes.
 6. X closes the panel.
+
+The hint lines in the panel and on the ASSIGN sub-page show the Q-Links. LAYER is Q-Link 7 on the ASSIGN sub-page, Q-Link 6 in the LANE panel and Q-Link 12 in the LOCK panel. In the MATRIX panel, the four knobs of the row's bank drive TRACK, PARAM, Target and LAYER ("Row knob 1: TRACK" to "Row knob 4: Layer").
 
 The lists: tap a row to pick it; drag a list up or down with the finger to move it row by row; the grey bar at the right shows which part of the list you see. The picked track and the assigned parameter have an amber background. Q-Links scroll the lists one row per step and select nothing: on the ASSIGN sub-page, Q-Link column 2 (top) scrolls TRACK and column 3 (top) scrolls PARAM; in the panel, Q-Link 12 (LANE) or Q-Link 8 (LOCK) scrolls PARAM. A second Q-Link moves PARAM by a page (10 rows) per step: MPC Q-Link 13 (LANE panel), MPC Q-Link 14 (LOCK panel), MPC Q-Link 10 (ASSIGN sub-page).
 
@@ -271,25 +293,63 @@ The chance operations PARAM and P MAX (CHANCE page, Op 1-4):
 - P MAX: when it fires on a note, it sets its target to the maximum (1000). After a note without P MAX, the target goes to 0.
 - A value is sent only when it changes. At stop, both targets go to their rest values.
 
-PARAM shows "empty" for a plugin track without a plugin, and "TODO" for keygroup, MIDI, CV and audio tracks (not measured yet). Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number.
+The locks and the PARAM and P MAX values go out 3 ms before their note (paramBridge needs up to about 3 ms).
+
+PARAM shows "empty" for a plugin track without a plugin, "use LEARN" for CV tracks (and for keygroup tracks with a paramBridge older than 0.8.0), and "TODO" for MIDI and audio tracks. Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number. With paramBridge 0.8.0 or later, the pad, keygroup, layer and Prog lists show only the parameters that paramBridge allows for the track type.
+
+Targets follow their track by name (paramBridge 0.8.0 or later). When you add or delete a track, a target stays on its track, and the PARAM names are read again. When no track has the name, the target sends nothing, and its track line shows "? " and the name (for example "? Drum 001"). It works again when a track with that name comes back. scalaSeq keeps the names of at most 64 tracks; when all 64 are in use, a new target keeps its track number, as before.
 
 Values are 0-1000 (0-1000 = the whole range of the parameter).
+
+## MATRIX
+
+The MATRIX page is a copy of the MPC's own Mod Matrix page (Track Edit > MOD MATRIX). It has 32 rows on 8 pages.
+
+- The buttons 1-8 at the top select the page (4 rows). The number is orange when the page has a used row (a SOURCE
+  or a TARGET), else green. The strip at the left of each row is orange for a used row, else green.
+- The columns of a row: SOURCE, AMT, TARGET, DIR, MIN, MAX, VIA SOURCE, AMT, SHAPER, AMT.
+- The rows belong to the edited bit. Rows 1-14 are the slots: rows 1-4 are L1-L4, rows 5-12 are Lock 1-8, row 13 is
+  PARAM, row 14 is P MAX. Their targets are the targets of the slots, and their sources are the slots. Rows 15-32 are
+  free. A lane without a target of its own runs when a row uses it.
+- **SOURCE** and **VIA SOURCE**: None; Lanes (Lane 1-4); Locks (Lock 1-8); Ops (PARAM, P MAX). The value of a source
+  is its value 0-1000. A row sends at the time of its source: a lane step, a note with a lock, a note with the
+  operation.
+- **AMT** (-100 to 100, default 100): the amount of the row.
+- **TARGET**: the parameter. Touch the cell to open the assign panel of the row.
+- **DIR**: the arrow is unipolar, +/- is bipolar. Touch it to change it.
+- **MIN**, **MAX** (0-100): the range of the row. Drag the number up or down.
+- **VIA SOURCE** and its **AMT**: a second source scales the row.
+- **SHAPER** (Linear, Square, Cubic, Inv Square, Inv Cubic, Square Root, Cube Root, Sine, Double Sine, Quantize 0025,
+  Quantize 0050, Quantize 0075, Quantize 2550, Quantize 5075) and its **AMT**: the curve of the source.
+- Touch SOURCE, VIA SOURCE or SHAPER: a list opens at the left. Touch a group (arrow) to open it, touch an item to pick
+  it. The back arrow in the title returns to the groups. The current item has a tick. A touch outside the list closes it.
+- The AMT knobs: double-tap the knob (or push Enter) to open the knob editor.
+- The rows on one target add up from 0, and the sum stays in the range of the target (0-1000) ("from 0" under TARGET). A row
+  with the default settings (AMT 100, DIR unipolar, MIN 0, MAX 100, Linear, no VIA SOURCE) sends the value of its
+  source, as the slot did before.
+- Q-Links: on MATRIX, a Q-Link bank is a row of the page (on the other pages it is a column). Knob 1 SOURCE, knob 2
+  AMT, knob 3 TARGET (one step selects the next or the previous parameter of the row's PARAM list; this can take up to
+  about 1 s), knob 4 VIA AMT.
+- While the assign panel is open on MATRIX, the row's knobs drive the panel: knob 1 scrolls TRACK, knob 2 scrolls
+  PARAM, knob 3 turns Target, knob 4 turns LAYER.
 
 ## Pages
 
 | Page | Contents |
 |---|---|
-| SEQ | The piano roll (see above). Header: COPY takes the selected note with all its settings; PASTE (lit while it waits) puts the copy where you touch the roll next: that pitch, the Snap line under the finger plus the copied Nudge, shortened if there is no room. Push PASTE again to stop waiting. The copy is shared by all scalaSeq instances. |
+| BITS | The second page of the SEQ key: the 32 bits, COPY, PASTE and CLEAR (see [BITS page](#bits-page)). |
+| SEQ | The piano roll (see above). "more" at the right end of the ruler: the view has more notes than the page can draw ("+N kept" has priority). Header: COPY takes the selected note with all its settings; PASTE (lit while it waits) puts the copy where you touch the roll next: that pitch, the Snap line under the finger plus the copied Nudge, shortened if there is no room. Push PASTE again to stop waiting. The copy is shared by all scalaSeq instances. |
 | NOTE | The selected notes, one column for each set. The controls show the first selected note: Note, Degree, Period, GLIDE / Move, Length, Nudge, DELETE / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len. DELETE removes the selected notes (one touch; it has no Q-Link). |
 | CHANCE | Header: < > select the note; NOTE and DEG as on the SEQ page. 4 chance lanes for the selected note, one column for each lane: Op, Prob, PTN, Amount. The lanes run in order 1-4; UNMUTE and UNSKIP undo an earlier lane's MUTE or SKIP (for example MUTE 100 % + UNMUTE 50 % on PTN 1:4). GLIDE (Amount = share of the note) and NO GLIDE switch the glide for one hit. DELAY delays a hit by 1/16 .. 1 step, DELAY % by 1-100 % of a step. |
 | LANE | Lane pads VEL / L1 / L2 / L3 / L4. The lane starts at Q-Link column 2 and runs to the right edge (918 px); it shows the SEQ view (View Start, Steps/Page); each step is a thin bar; drag across to draw. Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). When the VEL lane shows, they are NOTE and VEL. NOTE selects one note. VEL is 0-127 (0-100 %). VEL changes all selected notes by the same quantity. Settings of L1-L4 (per bit): Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
 | LOCK | Lock 1-8 of the selected notes (off or 0-1000), each with ASSIGN at its right / Note < > / Bit. A lock sets its target just before its note. |
 | RATE | Rate, Mode (Musical / Ratio), Ratio, Fine (Ratio mode: the step is Rate divided by Ratio + Fine) / Steps, Range Start, Range End, Direction / Swing. Mode, Ratio and Fine are per bit. |
-| SETUP | Bit (1-32), COPY, PASTE, CLEAR (PASTE and CLEAR: touch twice within 3 s; the copy is shared by all scalaSeq instances) / Steps/Page, Group / PTN Count, Velocity / Pad 1 Note (0-44 or 92-127; LAST PAD under it), Clear Ops (the chance lanes of the selected note), Clear All Ops (of all notes; touch twice within 3 s). |
+| MATRIX | The 32 MATRIX rows of the edited bit (see [MATRIX](#matrix)). |
+| SETUP | Bit (1-32) (COPY, PASTE and CLEAR are on the BITS page) / Steps/Page, Group / PTN Count, Velocity / Pad 1 Note (0-44 or 92-127; LAST PAD under it), Clear Ops (the chance lanes of the selected note), Clear All Ops (of all notes; touch twice within 3 s). |
 | OUTPUT | Scale, Root, Root Tune / Out Ch, Voices / Bend Up, Bend Down, Curve. |
 | MASK (MASK 2) | Pads laid out like the MPC pads, one for each scale degree: MASK has degrees 0-15 (degree 0 at the bottom left); push the MASK button again for MASK 2 (degrees 16-30). A lit pad (amber frame) is in the scale mask. Touch a pad to put it in or out. Q-Link n is the pad at the same place. |
 
-The page order is SEQ, NOTE, CHANCE, LANE, LOCK, RATE, SETUP, OUTPUT, MASK. On each page a Q-Link column holds one set of controls ("/" separates the columns above). The orange Q-Link frame starts above the top control, so that the MPC's Q badge does not cover its name (not yet seen on the MPC).
+The page order is SEQ (with BITS), NOTE, CHANCE (with ASSIGN), LANE, LOCK, RATE, MATRIX, SETUP, OUTPUT, MASK. On each page a Q-Link column holds one set of controls ("/" separates the columns above). The orange Q-Link frame starts above the top control, so that the MPC's Q badge does not cover its name (not yet seen on the MPC).
 
 ### Lanes
 
@@ -338,12 +398,12 @@ and .kbm files there. scalaSeq reads the list when it loads.
 ## Parameters and automation
 
 These parameters can be automated (85): Velocity, Steps, Range Start, Range End, Swing, Rate, Direction, Scale, Root, Root Tune, Out Ch, Voices, Bend Up, Bend Down, Curve, PTN Count, Group, Pad Note, Bit, Op 1-4, Prob 1-4, PTN 1-4, Amount 1-4, Deg 1-31, Rate Mode, Ratio, Fine, Lock 1-8, Lane Steps, Lane Rate, Lane Mode, Lane Ratio, Lane Fine, Lane Dir, Rest, Param Rest.
-All other parameters are saved with the project, but are not in the MPC's automation list.
+All other parameters are saved with the project, but are not in the MPC's automation list. The MATRIX rows are saved with the project; they cannot be automated.
 
 ## CPU
 
 - The engine runs for each audio sample with comparisons and a few multiplications. Chance rolls and pitch tables are calculated one time for each note or edit.
-- A worker thread sends the MIDI messages and writes the display parameters. No system calls occur on the audio thread.
+- A MIDI thread sends the MIDI messages and the paramBridge values. A worker thread writes the display parameters. No system calls occur on the audio thread.
 - Host simulator: about 0.01 % CPU for each block (desktop, transport stopped).
 - Measured 2026-11-25 (desktop, 128-frame blocks, 16 notes, playing): process() median 1.9 us (0.06 % of a block), p99 about 5 us; a block with an edit or a view change about 4-8 us (p99 about 20 us). Not measured on the MPC One G2 (aarch64, Cortex-A55); the SDK gives no factor for this CPU.
 - After a project load the copy for project saving is made on the UI thread (2026-11-25). The audio thread copies the loaded model into place once (reset()), and after an edit only the edited bit (15.5 KB).

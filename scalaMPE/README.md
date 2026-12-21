@@ -1,6 +1,6 @@
 # scalaMPE
 
-scalaMPE is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It lets you play a LinnStrument in MPE mode (one MIDI channel for each note) on the MPC, in a Scala tuning (.scl and .kbm).
+scalaMPE is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.11.0.12). It lets you play a LinnStrument in MPE mode (one MIDI channel for each note) on the MPC, in a Scala tuning (.scl and .kbm).
 
 > **The plugins are in a VERY EARLY DEVELOPMENT STAGE.** Expect bugs, missing features and changes that break saved projects. A plugin bug can freeze the MPC: save your work often.
 
@@ -18,7 +18,7 @@ The MPC ignores MIDI that a plugin sends to the host. Thus scalaMPE opens its ow
 
 ## Requirements
 
-- An Akai MPC with MPC OS 3.10.1 or later. The plugin runs only on standalone hardware.
+- An Akai MPC with MPC OS 3.11.0.12. The plugin runs only on standalone hardware.
 - Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support set to on.
 - A LinnStrument, set up for MPE (from its own menu or from a computer):
   - Left split: MIDI mode Channel Per Note, main channel 1, per-note channels 2-16 (scalaMPE accepts any of them).
@@ -49,6 +49,9 @@ The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button
 - SETUP: bank 1 Voices, First Track, Velocity, Smooth; bank 2 Bend Up, Bend Down, Curve, Input.
 - EXPR: banks 1-4 = rows X, Y, Z, R (Min, Max of slot 1, Min, Max of slot 2).
 - FADERS: banks 1-4 = the four fader rows. CC OUT: bank 1 F1-F4 CC, bank 2 F5-F8 CC.
+- MATRIX: banks 1-4 = the four rows of the page (SOURCE, AMT, TARGET, VIA AMT).
+
+The function keys: TUNE, EXPR, FADERS (with CC OUT), MATRIX, SETUP.
 
 ### TUNE
 
@@ -82,7 +85,7 @@ The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button
 
 Four rows: X, Y, Z, R. Each row has two assignment slots (for example X1 and X2). Each slot has:
 
-- **ASSIGN**: opens the assign panel for the slot. The button is amber when the slot has a target.
+- **ASSIGN**: opens the assign panel for the slot ("MOD n TARGET", n = the slot's row on the MATRIX page). The button is amber when the slot has a target.
 - The name of the target parameter under the button ("-" = no target).
 - **Min** and **Max** faders (0-1000): the target range. The fader shows the value as the target shows it. Max lower than Min inverts the direction.
 
@@ -101,17 +104,61 @@ Press FADERS a third time for **CC OUT**: F1 CC .. F8 CC, the CC number that eac
 
 ### Assign panel
 
+The title shows the MATRIX row of the slot, for example "MOD 1 TARGET" for X1 and "MOD 23 TARGET" for R1. "from 0"
+next to the title: the rows on one target add up from 0 (see [MATRIX](#matrix)).
+
 - **PARAM** list: the parameters of the track of voice 1. Touch a row to assign it. "[none]" removes the target.
   - Plugin tracks: the parameters that the plugin reports as automatable. "no targets": the plugin has none.
-  - Drum tracks: the program parameters.
+  - Drum tracks: TARGET Prog shows the program parameters. TARGET A01-H16 shows the parameters of that pad.
+  - Keygroup tracks: TARGET Prog shows the program parameters. TARGET KG 1-KG 128 shows the parameters of that keygroup.
+  - With paramBridge 0.8.0 or later, these lists show only the parameters that paramBridge allows for the track type.
   - Built-in MPC synths: "built-in: use LEARN".
-  - Other tracks (keygroup, CV ...): use LEARN.
+  - Other tracks (CV ...): use LEARN.
   - "touch POPULATE": the names are not read yet.
+- **TARGET** (drum and keygroup tracks): a pad (A01-H16), a keygroup (KG 1-KG 128) or Prog.
+- **LAYER** (drum and keygroup tracks, TARGET not Prog): Pad or Keygroup (the parameters of the pad or keygroup),
+  Layer 1-8 (the parameters of that layer), or All Layers (one target that writes the parameter on all 8 layers). A
+  layer target shows as "L2 Level", an All Layers target as "All Layers Level". When the slot has a layer parameter of
+  the shown pad or keygroup, LAYER also moves the slot to the new layer. TARGET and LAYER need paramBridge 0.8.0 or later.
+- **SEARCH**: touch the field right of PARAM. A keyboard opens over the left part of the panel (123 for digits, DEL,
+  SPACE, CLEAR). The PARAM list shows only the parameters whose name contains the text, in any letter case. "no match":
+  no parameter contains the text. DONE closes the keyboard. The panel forgets the text when it closes.
 - **LEARN**: touch it, then move a parameter on one of the voice tracks. The slot gets that parameter. On built-in MPC synths (TubeSynth ...) paramBridge has no parameter names: the slot shows "Param" and the parameter number (for example "Param 30").
 - **UNLINK**: removes the target of the slot (as "[none]"). Min and Max stay.
 - **POPULATE**: reads the track and parameter names again (for example after you change a plugin).
 - The status text shows the target, "no target", or "LEARN: move a parameter".
-- **X** closes the panel. Drag the PARAM list to scroll it, or turn knob 1 (one row) or knob 2 (one page, 9 rows) of a Q-Link bank. While the panel is open, the first slot of each row uses Min 500 and Max 500; the real values come back when the panel closes.
+- **X** closes the panel. Drag the PARAM list to scroll it, or turn knob 1 (one row) or knob 2 (one page, 9 rows) of a Q-Link bank. While the panel is open, the Min and Max knobs of the first slot of each row rest in the middle and show 500. The slot still uses its real Min and Max, and the knobs show them again when the panel closes.
+
+### MATRIX
+
+The MATRIX page is a copy of the MPC's own Mod Matrix page (Track Edit > MOD MATRIX). It has 32 rows on 8 pages.
+
+- The buttons 1-8 at the top select the page (4 rows). The number is orange when the page has a used row (a SOURCE
+  or a TARGET), else green. The strip at the left of each row is orange for a used row, else green.
+- The columns of a row: SOURCE, AMT, TARGET, DIR, MIN, MAX, VIA SOURCE, AMT, SHAPER, AMT.
+- Rows 1-24 are the slots: rows 1-6 are X1, X2, Y1, Y2, Z1, Z2; rows 7-22 are F1.1 to F8.2; rows 23-24 are R1 and R2.
+  A row starts with the source of its slot. Its TARGET is the target of the slot, and its MIN and MAX are the Min and
+  Max of the slot (MATRIX shows them as 0-100). Rows 25-32 are free.
+- **SOURCE** and **VIA SOURCE**: None; Expression (Bend X, Slide Y, Press Z); Note (Velocity, Release R, Note); Faders
+  (Fader 1-8). Bend X, Slide Y, Press Z, Release R and the faders are the values of EXPR and FADERS. Velocity is the
+  strike velocity (0-127). Note is the note number from the LinnStrument (0-127).
+- **AMT** (-100 to 100, default 100): the amount of the row.
+- **TARGET**: the parameter. Touch the cell to open the assign panel of the row.
+- **DIR**: the arrow is unipolar, +/- is bipolar. Touch it to change it.
+- **MIN**, **MAX** (0-100): the range of the row. Drag the number up or down.
+- **VIA SOURCE** and its **AMT**: a second source scales the row.
+- **SHAPER** (Linear, Square, Cubic, Inv Square, Inv Cubic, Square Root, Cube Root, Sine, Double Sine, Quantize 0025,
+  Quantize 0050, Quantize 0075, Quantize 2550, Quantize 5075) and its **AMT**: the curve of the source.
+- Touch SOURCE, VIA SOURCE or SHAPER: a list opens at the left. Touch a group (arrow) to open it, touch an item to pick
+  it. The back arrow in the title returns to the groups. The current item has a tick. A touch outside the list closes it.
+- The AMT knobs: double-tap the knob (or push Enter) to open the knob editor.
+- The rows on one target add up from 0, and the sum stays in the range of the target ("from 0" under TARGET). A row
+  with the default settings (AMT 100, DIR unipolar, Linear, no VIA SOURCE) sends Min + (Max - Min) x the source, as
+  the slot did before. Smooth glides the sum.
+- Q-Links: bank n is row n of the page. Knob 1 SOURCE, knob 2 AMT, knob 3 TARGET (one step selects the next or the
+  previous parameter of the row's PARAM list), knob 4 VIA AMT.
+- While the assign panel is open on MATRIX, the row's knobs drive the panel: knob 1 scrolls PARAM by one row, knob 2 by
+  one page, knob 3 turns TARGET, knob 4 turns LAYER.
 
 ## Voices
 
@@ -145,7 +192,7 @@ and .kbm files there. scalaMPE reads the list when it loads.
 
 paramBridge is an add-in for the MPC app. Install it as the [root README](../README.md#parambridge) tells. scalaMPE loads it from `/data/mpc-addins/paramBridge/param_bridge.so` when it starts.
 
-With paramBridge, X, Y, Z, R and the 8 faders can move parameters of the voice tracks (EXPR and FADERS pages).
+With paramBridge, X, Y, Z, R and the 8 faders can move parameters of the voice tracks (EXPR, FADERS and MATRIX pages).
 
 Without paramBridge:
 
@@ -158,13 +205,14 @@ Without paramBridge:
 ## Parameters and automation
 
 These parameters can be automated (74): Velocity, Root, Root Tune, Bend Up, Bend Down, Curve, Voices, First Track, Scale, Mapping, X/Y/Z/R 1-2 Min and Max, F1.1-F8.2 Min and Max, F1-F8 CC, Smooth, Pattern, Primes, Harm, Subharm, Bottom-Left, Row Offset, Input.
-All other parameters are saved with the project, but are not in the MPC's automation list.
+All other parameters are saved with the project, but are not in the MPC's automation list. The MATRIX rows are saved with the project. Of their settings, only the Min and Max of rows 1-24 (the slots) can be automated.
 
 ## CPU
 
 - The plugin does no work for each audio sample.
 - For each MIDI event, it reads a table and interpolates between two values.
-- A control thread does the rest each 10 ms: scale changes, the lists, paramBridge writes.
+- A control thread does the rest each 10 ms: scale changes, the lists, the pages.
+- A send thread does the paramBridge writes each 10 ms. Thus a slow paramBridge call of the control thread (LEARN, POPULATE, the lists: up to about 1 s) does not stop the writes.
 
 ## Build and test
 

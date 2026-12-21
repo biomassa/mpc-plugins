@@ -1,6 +1,6 @@
 # percSeq
 
-percSeq is a 16-row hit sequencer for MPC drum tracks and chopped samples, for Akai MPC standalone hardware (MPC OS 3.10.1 or later). It is the percussion version of [scalaSeq](../scalaSeq/README.md). It makes no sound. It plays its hits as MIDI notes on another track.
+percSeq is a 16-row hit sequencer for MPC drum tracks and chopped samples, for Akai MPC standalone hardware (MPC OS 3.11.0.12). It is the percussion version of [scalaSeq](../scalaSeq/README.md). It makes no sound. It plays its hits as MIDI notes on another track.
 
 > This software was developed with the assistance of a LLM.
 >
@@ -16,7 +16,7 @@ The user guide is in [docs-percSeq.md](../docs-percSeq.md). This README has the 
 - Each hit has a start and a length in steps of its row, and the lanes VEL, RATCH, FADE and DUTY.
 - Each hit has 4 chance lanes, as in scalaSeq. The pitch operations of scalaSeq change the sound (the row) of a hit: SND+, SND-, SND?, SND?+, SND?-, SND HOLD, SND PREV, SND NEXT. New operations: FLAM, SMP REV and CC.
 - percSeq follows the song position of the MPC. It plays when the MPC plays and stops when the MPC stops.
-- percSeq sends all hits on one MIDI channel (Out Ch) through its own MIDI port. The MPC shows this port as "percSeq MIDI Out". The MPC ignores MIDI that a plugin sends to the host, so percSeq opens its own ALSA sequencer port, as scalaSeq does. This is not part of the official SDK host contract.
+- percSeq sends all hits on one MIDI channel (Out Ch) through its own MIDI port. The MPC shows this port as "percSeq MIDI Out". A second percSeq instance takes the lowest free number ("percSeq 2 MIDI Out" ...); the number is free again when you remove the instance. The MPC ignores MIDI that a plugin sends to the host, so percSeq opens its own ALSA sequencer port, as scalaSeq does. This is not part of the official SDK host contract.
 - There are 32 bits. MIDI notes 60-91 on the percSeq track select them (see "Arrange the bits").
 
 ## After an update
@@ -25,7 +25,7 @@ Remove percSeq from its track and add it again. Otherwise the MPC can keep the Q
 
 ## Requirements
 
-- An Akai MPC with MPC OS 3.10.1 or later. percSeq runs only on standalone hardware.
+- An Akai MPC with MPC OS 3.11.0.12. percSeq runs only on standalone hardware.
 - Preferences → Enhancements (Beta) → Enable Enhancements and External Plugin Support set to on.
 
 ## Setup on the MPC
@@ -180,7 +180,7 @@ UNDO does not keep these edits:
 
 UNDO also sets the selection back to the selection before the step.
 
-These actions clear the UNDO steps: a bit change, a project load, and PASTE or CLEAR of a bit.
+These actions clear the UNDO steps: a bit change, a project load, and PASTE or CLEAR into the bit that you edit (the bit that BIT shows).
 
 The project does not keep the selection. A bit change clears the selection.
 
@@ -223,7 +223,21 @@ MIDI notes 60-91 on the percSeq track select the bits: note 60 is bit 1, note 91
 - While the MPC is stopped, the note selects the bit. Play starts it.
 - The Bit knob also selects a bit. While the MPC plays, the knob's bit starts at the next bar line.
 - The seqSwitch plugin also selects the bit. A seqSwitch command acts as a bit note. The bit notes work as before. See [seqSwitch](../seqSwitch/README.md).
+- The tiles of the BITS page also select a bit, as the Bit knob does.
 - When the MPC jumps (Play, a loop back, a locate), each row plays from the step that the song position gives.
+
+## BITS page
+
+The BITS page is the second page of the SEQ key: push SEQ again.
+
+- The header shows BIT and the number of the bit that you edit.
+- 32 tiles in 4 rows of 8 show the bits. The playing bit is amber. A bit that waits for the bar line is blue.
+- Touch a tile to select its bit, as the Bit knob does.
+- COPY copies the bit that BIT shows, with all its data and its MATRIX rows (one touch). All percSeq instances use the same copy.
+- PASTE and CLEAR are modes. A touch on PASTE or CLEAR switches the mode on (lit) and the other mode off. A second touch switches it off.
+- While PASTE is on, a touch on a tile puts the copy into that bit. While CLEAR is on, a touch on a tile clears that bit. The selected bit does not change. The playing bit changes at once.
+- After a paste the tile is green for 1 s; after a clear it is red for 1 s.
+- Q-Link 13 is Bit.
 
 ## Reset
 
@@ -258,7 +272,7 @@ The MPC stores these switches under the port's ALSA number, not its name. If ano
 
 percSeq sets MPC parameters through paramBridge, not through MIDI Learn. paramBridge is an add-in for the MPC app. Install it as the [root README](../README.md#parambridge) tells.
 
-With paramBridge, percSeq can:
+The targets are MATRIX rows (see "MATRIX page"). With paramBridge, percSeq can:
 
 - Move a parameter with a lane (L1 to L4), per step.
 - Set up to 8 parameters on a hit with locks.
@@ -274,33 +288,66 @@ Without paramBridge:
 Where you assign:
 
 - A lane: on the LANE page, show L1-L4 and touch ASSIGN (Q-Link column 1, third). The assign panel opens over the page.
+- Any MATRIX row: on the MATRIX page, touch TARGET. The assign panel opens over the page.
 - A lock: on the LOCK page, touch ASSIGN at the right of the Lock fader. The assign panel opens over the page.
 - SMP REV and CC: push the CHANCE button again (the ASSIGN sub-page). The REV and CC pads select the operation.
 
 All targets are those of the selected row (Row < >).
 
+ASSIGN of a slot (a lane, a lock, REV or CC) edits a MATRIX row: the row with the source of the selected row (for example "R5 Lock 3"), else the row with the All rows source ("All Lock 3"). If there is no such row, percSeq makes one in the first free row when you pick a parameter, use LEARN or touch ALL ROWS. The panel title is "MOD n TARGET" (n = the matrix row), or "MOD TARGET" before the row exists. If all 32 rows are used, the status shows "MATRIX full (32 rows)". "from 0" under the title: the rows on a target add their values from 0.
+
 How to assign (the panel and the sub-page work the same):
 
 1. Touch POPULATE once (again after you add a track or a plugin). It loads the track and parameter names.
 2. Touch a track in the TRACK list. This only shows its parameters in the PARAM list; it does not change the assignment. A plugin track sets Target to Plug. A drum track sets Target back to the last pad or Prog target of the slot.
-3. For a drum track, set Target: a pad (A01-H16) or Prog.
+3. For a drum track, set Target: a pad (A01-H16) or Prog. For a keygroup track, set Target: a keygroup (KG 1-128) or Prog (paramBridge 0.7.0 or later).
+   With a pad or a keygroup, set LAYER (under the TRACK list): Pad (or Keygroup), Layer 1-8 or All Layers. The PARAM list shows the parameters of the pad or keygroup, of one layer, or of all layers. All Layers writes the parameter on all 8 layers. LAYER needs paramBridge 0.7.0 or later.
 4. Touch a parameter in the PARAM list. This assigns it (Mode Off becomes Fixed). Touch [none] at the top of the list to remove the assignment. On a plugin track, the PARAM list shows only the parameters that the plugin reports as automatable. "no targets": the plugin has no automatable parameters.
 5. Or touch LEARN, then move the parameter on the MPC (a Q-Link, or a control on the screen). The plugin takes the first parameter that changes.
 6. X closes the panel.
 
-The lists: tap a row to pick it; drag a list up or down with the finger to move it row by row; the grey bar at the right shows which part of the list you see. The picked track and the assigned parameter have an amber background. Q-Links scroll the lists one row per step and select nothing: on the ASSIGN sub-page, Q-Link column 2 (top) scrolls TRACK and column 3 (top) scrolls PARAM; in the panel, Q-Link 12 (LANE) or Q-Link 8 (LOCK) scrolls PARAM. A second Q-Link moves PARAM by a page (10 rows) per step: MPC Q-Link 13 (LANE panel), MPC Q-Link 14 (LOCK panel), MPC Q-Link 10 (ASSIGN sub-page).
+Search: touch the SEARCH field right of the PARAM heading. A keyboard opens: the letters, 123 (the top row shows the digits; touch ABC to go back), DEL, SPACE and CLEAR. The PARAM list shows only the parameters whose name contains the text (any case). "no match": no parameter name contains the text. DONE closes the keyboard and keeps the text. When the panel closes, the text is cleared.
 
-Mode: Off removes the assignment. Fixed and Row Pad change an assigned slot; an empty slot waits for a PARAM touch. Row Pad: the target follows the pad of each row on the Drum Track (SETUP). All Rows copies the slot's target to every row.
+The TRACK list shows 4 rows. The hint in column 4 shows one line for each Q-Link of the panel or sub-page.
 
-PARAM shows "empty" for a plugin track without a plugin, and "TODO" for keygroup, MIDI, CV and audio tracks (not measured yet). Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number.
+With paramBridge 0.8.0 or later:
+
+- The PARAM lists of drum pads, keygroups and programs show only the parameters that paramBridge permits for that kind of target.
+- A target follows its track when you add, delete or move tracks, and when you rename the track. If no track has the name of the target's track, the target shows "? " and the name (for example "? Drum 001") and percSeq sends nothing to it. The target works again when a track with that name comes back. percSeq reads the parameter names again when the track list changes.
+
+The lists: tap a row to pick it; drag a list up or down with the finger to move it row by row; the grey bar at the right shows which part of the list you see. The picked track and the assigned parameter have an amber background. Q-Links scroll the lists one row per step and select nothing: on the ASSIGN sub-page, Q-Link column 2 (top) scrolls TRACK and column 3 (top) scrolls PARAM; in the panel, Q-Link 12 (LANE) or Q-Link 8 (LOCK) scrolls PARAM. A second Q-Link moves PARAM by a page (10 rows) per step: MPC Q-Link 13 (LANE panel), MPC Q-Link 14 (LOCK panel), MPC Q-Link 10 (ASSIGN sub-page). LAYER: MPC Q-Link 6 (LANE panel), MPC Q-Link 12 (LOCK panel), MPC Q-Link 7 (ASSIGN sub-page). On the MATRIX page, while the panel is open, knobs 1-4 of the row's bank move TRACK, PARAM, Target and LAYER.
+
+Mode: Off removes the assignment. Fixed and Row Pad change an assigned slot; an empty slot waits for a PARAM touch. Row Pad: the target is the pad of the source's row on the Drum Track (SETUP), or, for an All rows source, the pad of the row that plays. ALL ROWS gives the matrix row the All rows source of the slot: one row then serves all 16 rows, and Mode Off on it clears it for all rows. Mode Off on a matrix row that ASSIGN made, with no target and with the default settings, makes the row free again.
+
+PARAM shows "empty" for a plugin track without a plugin, the parameters of a keygroup track (paramBridge 0.7.0 or later), "use LEARN" for CV tracks, and "TODO" for MIDI and audio tracks (not measured yet). Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number.
 
 Values are 0-1000 (0-1000 = the whole range of the parameter).
+
+A project that was saved with 2.2.0 or before loads without the targets of the lanes, the locks, SMP REV and CC. Assign them again.
+
+## MATRIX page
+
+- 32 rows for each bit, on 8 pages of 4 rows, as the Mod Matrix page of the MPC (Track Edit). The buttons 1-8 at the top select the page. COPY and PASTE on the BITS page copy the rows with the bit.
+- A page number is orange when the page has a used row (a SOURCE or a TARGET), else green. The strip at the left of each row has the same colours.
+- The columns: SOURCE, AMT, TARGET, DIR, MIN, MAX, VIA SOURCE, AMT, SHAPER, AMT. Under the TARGET heading: "from 0".
+- SOURCE and VIA SOURCE: None; the slots of one row: L1-L4, Lock 1-8, REV (SMP REV) and CC ("R5 L1" = lane 1 of row 5); the slots of all rows ("All L1" = lane 1 of the row that plays). The value of a source is its value 0-1000 as 0-100 %.
+- One touch on SOURCE or VIA SOURCE opens a list at the left of the page: None, All rows, the selected row (for example Row 5) and Other rows (Row 1-16). The current choice has a tick. The arrow at the top goes back to the list before. Touch a choice to pick it. A touch outside the list closes it.
+- SHAPER: Linear, Square, Cubic, Inv Square, Inv Cubic, Square Root, Cube Root, Sine, Double Sine, Quantize 0025, Quantize 0050, Quantize 0075, Quantize 2550, Quantize 5075. One touch opens the list.
+- TARGET: two lines (the track and pad, and the parameter), or "None". One touch opens the assign panel of the row.
+- AMT (-100 to 100), VIA AMT and SHAPER AMT (0-100): knobs. Drag them, or touch two times quickly (or push Enter) for the knob pop-up.
+- MIN and MAX (0-100): drag the number up (more) or down (less).
+- DIR: a touch switches between unipolar (arrow) and bipolar (+/-).
+- The maths of a row, as measured on the Mod Matrix of the MPC, in this order: SHAPER changes the source value (SHAPER AMT mixes the straight value and the shaped value); DIR bipolar makes 0-100 % into -100 % to +100 %; MIN and MAX set the range of the result (MIN above MAX turns it upside down); AMT and VIA SOURCE with its AMT scale the result.
+- The rows on one target add their values from 0. The sum stays in 0-1000. A row with the default settings sends the value of its source.
+- Q-Links: each shown row is a bank (the top row is bank 1): SOURCE, AMT, TARGET, VIA AMT. TARGET moves the row's target to the next or the previous parameter of its PARAM list.
+- The rows are not automatable. The project keeps them.
 
 ## Pages
 
 | Page | Contents |
 |---|---|
-| SEQ | The roll (see above). |
+| SEQ | The roll (see above). Push SEQ again for BITS. |
+| BITS | The 32 bits, COPY, PASTE, CLEAR (see "BITS page"). |
 | HIT | The selected hits, one column for each set. The controls show the first selected hit: Hit, Row, Move, Length / VEL, RATCH, FADE, DUTY / Step Entry, Cursor, Snap, Entry Len / Nudge (-96 to +96 /96 step from the Move position, independent of Snap), DELETE. DELETE removes the selected hits (one touch; it has no Q-Link). |
 | CHANCE | Header: Hit < > selects one hit. Row < > sets Sel Row. The selection does not change; HIT and ROW as on the SEQ page. 4 chance lanes of the selected hits, one column for each lane: Op, Prob, PTN, Amount. |
 | LANE | Lane pads VEL / L1 / L2 / L3 / L4, Row < >, page < >, FOLLOW. VEL: the velocities of the row's hits. L1-L4: the row's parameter lanes; drag across the bars to draw. The lane starts at Q-Link column 2 and runs to the right edge (918 px). Q-Link column 1, left of the lane: STEP (Lane Step, a < value > control: the cursor, a teal column as wide as the step; a touch on the lane also moves it), VALUE (Lane Value, a fader: the value at the cursor, 0-1000) and ASSIGN (the assign panel of the shown lane). When the VEL lane shows, they are HIT and VEL. HIT selects one hit of Sel Row. VEL is 0-127 (0-100 %). VEL changes all selected hits by the same quantity. Settings: Ratio / Steps, Fine / Rate, Direction / Mode, Rest (set at stop). A lane sets its target only when the value changes. |
@@ -308,9 +355,10 @@ Values are 0-1000 (0-1000 = the whole range of the parameter).
 | ROW | The selected row: Row, MIDI Note, Velocity / CC OP: CC REST, the value of the CC operation's target after a hit without the operation. At the right, 16 row pads (laid out like the MPC pads, row 1 at the bottom left): the lit pad is the selected row; touch a pad to select a row. Push the ROW button again for RATE. |
 | RATE | The timing of the selected row: Rate, Mode (Musical / Ratio), Ratio, Fine (Ratio mode: the step is Rate divided by Ratio + Fine) / Steps, Range Start, Range End, Direction / Swing / Row < >. |
 | POOL | Header: ROWS THAT SND+ / SND- / SND? CAN PICK. 16 pads laid out like the MPC pads (row 1 at the bottom left). Each pad shows its row and note. A lit pad is in the pool: the sound operations can pick it. Touch a pad to put it in or out. Q-Link 1-16 = row 1-16. |
-| SETUP | Bit, COPY, PASTE, CLEAR (PASTE and CLEAR: touch twice within 3 s; the copy is shared by all percSeq instances) / Steps/Page, Group, Restart Rate (under Group) / PTN Count, Reset, Max Steps, Restart / Pad 1 Note (LAST PAD under it), Out Ch, Clear Ops (the chance lanes of the selected hit), Clear All Ops (of all hits; touch twice within 3 s). |
+| MATRIX | 32 rows for each bit (see "MATRIX page"). |
+| SETUP | Bit (COPY, PASTE and CLEAR are on the BITS page) / Steps/Page, Group, Restart Rate (under Group) / PTN Count, Reset, Max Steps, Restart / Pad 1 Note (LAST PAD under it), Out Ch, Clear Ops (the chance lanes of the selected hit), Clear All Ops (of all hits; touch twice within 3 s). |
 
-The page order is SEQ, HIT, CHANCE, LANE, LOCK, ROW (RATE), POOL, SETUP. On each page a Q-Link column holds one set of controls ("/" separates the columns above). The orange Q-Link frame starts above the top control, so that the MPC's Q badge does not cover its name (not yet seen on the MPC).
+The page order is SEQ (BITS), HIT, CHANCE, LANE, LOCK, ROW (RATE), POOL, MATRIX, SETUP. On each page a Q-Link column holds one set of controls ("/" separates the columns above). The orange Q-Link frame starts above the top control, so that the MPC's Q badge does not cover its name (not yet seen on the MPC).
 
 ### Row settings
 
@@ -325,7 +373,7 @@ The page order is SEQ, HIT, CHANCE, LANE, LOCK, ROW (RATE), POOL, SETUP. On each
 | Range Start, Range End | 1-64 | The play range. |
 | Direction | Fwd, Rev, Rnd | |
 | Swing | 50-75 % | Swing of pairs of steps. |
-| Rev CC, CC Num | 0-127 | Not used since 2.0.0. The parameters stay, so old projects load. The targets of SMP REV and CC are on CHANCE > ASSIGN. |
+| Rev CC, CC Num | - | Removed in 2.3.0 (they had no function since 2.0.0). The targets of SMP REV and CC are on CHANCE > ASSIGN. |
 | CC Rest | 0-127 (default 64) | The value of the CC operation's target after a hit without the operation (0-127 = 0-1000). |
 
 ### Lanes
@@ -363,7 +411,7 @@ Assign the targets of SMP REV and CC on CHANCE > ASSIGN (see MPC parameters with
 ## Parameters and automation
 
 These parameters can be automated (69): Group, Pad 1-16 Note, Out Ch, PTN Count, Reset, MIDI Note, Velocity, Rate, Steps, Range Start, Range End, Direction, Swing, CC Rest, Bit, Op 1-4, Prob 1-4, PTN 1-4, Amount 1-4, Row 1-16, Rate Mode, Ratio, Fine, Lock 1-8, Lane Steps, Lane Rate, Lane Mode, Lane Ratio, Lane Fine, Lane Dir, Rest, Max Steps, Restart, Restart Rate, Drum Track.
-All other parameters are saved with the project, but are not in the MPC's automation list.
+All other parameters are saved with the project, but are not in the MPC's automation list. The MATRIX rows cannot be automated.
 
 ## CPU
 

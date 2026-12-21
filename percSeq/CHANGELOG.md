@@ -7,6 +7,90 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-21
+
+### Added
+
+- BITS page: the second page of the SEQ key (push SEQ again). The header shows BIT and its number. 32 tiles in 4 rows
+  of 8 show the bits: the playing bit is amber, a bit that waits for the bar line is blue. Touch a tile to select its
+  bit, as the Bit knob does. Q-Link 13 is Bit.
+- COPY, PASTE and CLEAR at the top of the BITS page. COPY copies the bit that BIT shows (one touch). PASTE and CLEAR
+  are modes: see Changed.
+- A tile flashes for 1 s after a paste (green) or a clear (red).
+- MATRIX page (before SETUP): 32 rows for each bit, on 8 pages of 4 rows, as the Mod Matrix page of the MPC (Track
+  Edit). Each row has SOURCE, AMT, TARGET, DIR, MIN, MAX, VIA SOURCE, AMT (of VIA), SHAPER and AMT (of SHAPER). One
+  touch on SOURCE, VIA SOURCE, SHAPER or TARGET opens its list or the TARGET panel. MIN and MAX: drag the number. DIR:
+  a touch switches it. The page numbers and a strip at the left of each row are orange for a used row, green for an
+  empty row. MATRIX Q-Links: each shown row is a bank (the top row is bank 1): SOURCE, AMT, TARGET, VIA AMT.
+- MATRIX sources: the lanes L1-L4, Lock 1-8, REV (SMP REV) and CC of a row ("R5 L1" = lane 1 of row 5), and the
+  same of all rows ("All L1" = lane 1 of the row that plays). The SOURCE list shows None, All rows, the selected row
+  (for example Row 5) and Other rows (Row 1-16). The back arrow goes back to the list before.
+- Search in the PARAM list of the ASSIGN panel and the ASSIGN sub-page: touch the SEARCH field right of the PARAM
+  heading. A keyboard opens (letters, 123 / ABC for the digits, DEL, SPACE, CLEAR). The list shows only the
+  parameters whose name contains the text (any case). DONE closes the keyboard and keeps the text. "no match": no
+  parameter name contains the text.
+- LAYER knob under the TRACK list (drum and keygroup tracks, while Target is a pad or a keygroup): Pad or Keygroup,
+  Layer 1-8, All Layers. The PARAM list follows LAYER. All Layers writes the parameter on all 8 layers. This needs
+  paramBridge 0.7.0 or later. Q-Links: MPC Q-Link 7 (ASSIGN sub-page), 6 (LANE panel), 12 (LOCK panel).
+- Keygroup tracks: Target selects Prog or KG 1-128, and the PARAM list shows the parameters (paramBridge 0.7.0 or
+  later). Before, keygroup tracks needed LEARN.
+- With paramBridge 0.8.0 or later, a target follows its track when you add, delete or move tracks, and when you rename
+  the track. If no track has the name of the target's track, the target shows "? " and the name (for example
+  "? Drum 001") and percSeq sends nothing to it. The target works again when a track with that name comes back.
+  percSeq reads the parameter names again when the track list of the project changes.
+
+### Changed
+
+- PASTE and CLEAR are modes. A touch on PASTE or CLEAR switches the mode on (lit) and the other mode off. A second
+  touch switches it off. While PASTE is on, a touch on a tile puts the copy into that bit. While CLEAR is on, a touch
+  on a tile clears that bit. The selected bit does not change. The playing bit changes at once. Before, PASTE and
+  CLEAR were on the SETUP page, needed two touches within 3 s and changed only the selected bit.
+- The targets of the lanes, the locks, SMP REV and CC are MATRIX rows. ASSIGN (LANE, LOCK, CHANCE > ASSIGN) edits the
+  matrix row of the slot: the row with the source of the selected row ("R5 Lock 3"), else the row with the All rows
+  source ("All Lock 3"). If there is no such row, percSeq makes one in the first free row when you pick a parameter,
+  use LEARN or touch ALL ROWS. The panel title is "MOD n TARGET" (n = the matrix row), or "MOD TARGET" before the row
+  exists. If all 32 rows are used, the status shows "MATRIX full (32 rows)".
+- ALL ROWS gives the matrix row the All rows source of the slot: one row then serves all 16 rows. Mode Off on it
+  clears it for all rows. Before, ALL ROWS copied the target to the slot of every row.
+- Mode Off on a matrix row that ASSIGN made, with no target and with the default settings, makes the row free again.
+- The rows on one target add their values from 0. The sum stays in 0-1000. A row with the default settings sends the
+  value of its source. "from 0" under the title of the TARGET panel and under the TARGET heading of the MATRIX page
+  shows this.
+- Row Pad: the target is the pad of the source's row ("R5 ..."), or, for an All rows source, the pad of the row that
+  plays.
+- A project that was saved with 2.2.0 or before loads without the targets of the lanes, the locks, SMP REV and CC.
+  Assign them again.
+- COPY and PASTE copy the MATRIX rows with the bit.
+- The TRACK list shows 4 rows. The LAYER knob is under it. The hint in the panel shows one line for each Q-Link.
+- With paramBridge 0.8.0 or later, the PARAM lists of drum pads, keygroups and programs show only the parameters that
+  paramBridge permits for that kind of target. With an older paramBridge, the lists are as before.
+- While the MPC plays, the playheads of the SEQ page move at most 15 times per second, so that edits show sooner.
+- A new percSeq instance takes the lowest free number for its name and its MIDI port ("percSeq", "percSeq 2" ...).
+  The number is free again when you remove the instance. Before, the number only went up while another instance
+  stayed loaded.
+- The texts in the pictures use the Titillium Web font. The grey texts are now white.
+- Small buttons react to a touch in an area of 48 px or more around them.
+
+### Removed
+
+- COPY, PASTE and CLEAR on the SETUP page. They are on the BITS page now.
+- Parameters without a function: Rev CC, CC Num, Lane CC, Lock CC 1-4, the SEND buttons (Send Lock 1-4, Send Lane,
+  Send Rev CC, Send CC Num), Track Pick, Param Pick, Track Up / Down and Param Up / Down.
+
+### Fixed
+
+- LOCK page: with the ASSIGN panel open, a touch on the panel above an ASSIGN button of the page could open the panel
+  of that lock (for example a touch on a TRACK row opened the panel of Lock 5).
+- The names of the Lock and Lane targets could show the targets of another row or bit after a change of the
+  selected row or bit.
+- SND NEXT could take a hit after Max Steps, which does not play.
+- A change with the Lane Value knob (VEL lane) made no UNDO step.
+- The copy for the project could miss the last edit of a bit that you edited just before a bit switch.
+- Two project loads in a row, or a damaged project, could load a mix of old and new data.
+- A seqSwitch command for the next bar line did not occur when that bar line was the end of the MPC's loop: percSeq
+  waited while the loop played.
+- A seqSwitch command for the next bar line could come early or late while the tempo changed.
+
 ## [2.2.0] - 2026-12-11
 
 ### Added

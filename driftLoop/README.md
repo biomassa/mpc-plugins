@@ -2,7 +2,7 @@
 
 driftLoop is a free-running looper instrument for Akai MPC standalone hardware (MPC OS 3.10.1 or later), by blackdingus. Its loops do not follow the tempo. It is made for live performance. It is loosely based on the Max patch `oual_qroccss` (Philip Meyer, 2024, after an anonymous 2007 original).
 
-**Status: 0.3.0.** Tested on the MPC One G2, in the unit tests and in the host simulator.
+**Status: 0.8.0.** Tested on the MPC One G2, in the unit tests and in the host simulator.
 
 ## What it does
 
@@ -71,7 +71,7 @@ The granular processor of Mutable Instruments Beads (MIT, Emilie Gillet). It rec
 
 Each voice has 6 modulation sources: LFO 1, LFO 2, ENV 1, ENV 2, MSEG 1, MSEG 2. Each has an On / Off button (the button with its name at the top left of its page). All are Off in a new instance. A source that is Off costs nothing.
 
-- Each source has 4 slots: DEST (the destination) and AMOUNT (-100 % to +100 %). AMOUNT 100 % moves the destination over the full range of its knob for a UNIPOLAR source, and by half the range in each direction for a BIPOLAR source. As with the MPC's own LFOs, the knobs, faders, value texts, PLAY markers and circles show the modulated value (15 updates per second, focused voice; PLAY circles all voices). Turning a knob sets the centre that the modulation moves around; the project saves the centre.
+- Each source has 4 slots: DEST (the destination) and AMOUNT (-100 % to +100 %). AMOUNT 100 % moves the destination over the full range of its knob for a UNIPOLAR source, and by half the range in each direction for a BIPOLAR source. As with the MPC's own LFOs, the knobs, faders, value texts and circles show the modulated value (30 updates per second, focused voice; PLAY circles all voices). The start and end lines on PLAY stay at the knob values: they do not follow the modulation (moving lines made the MPC's screen slow). Turning a knob sets the centre that the modulation moves around; the project saves the centre.
 - LFO: BIPOLAR (default) = -1 to +1 around the knob, UNIPOLAR = 0 to +1 (the button above the LFO picture). ENV and MSEG: UNIPOLAR (default) = 0 to +1, BIPOLAR = -1 to +1. A negative Amount pushes the other way.
 - RUN FREE / PLAY (header button, right of V1-V4; on the ENV and MSEG pages only in LOOP mode): FREE (default) runs all the time. PLAY runs only while the MPC plays. While the MPC is stopped it gives 0 (no modulation): an LFO waits at PHASE and starts there on Play (the random, noise and chaos shapes continue); a LOOP envelope or MSEG waits at its start. A ONCE envelope or MSEG plays on a hit also while the MPC is stopped.
 - The modulation is computed once per audio block (2.9 ms at 128 frames).
@@ -101,9 +101,9 @@ Each voice has 6 modulation sources: LFO 1, LFO 2, ENV 1, ENV 2, MSEG 1, MSEG 2.
 
 - The noise and chaotic shapes (Step Rnd to Henon) have no fixed period. RATE (or the division with SYNC On) sets their speed: one cycle is one new value or one new direction. RESET On does not repeat the noise and chaotic shapes (Step Rnd to Henon): they go on with new values. Each LFO of each voice has its own random noise and start point, new each time the plugin loads, so no two LFOs and no two loads move the same.
 - The control of the shape (the PW fader): each shape has its own value for each LFO, so a change of shape keeps the values of the other shapes. Parameter names: 'V1 L1 PW', 'V1 L1 Rough', 'V1 L1 Pull', 'V1 L1 Lorenz', 'V1 L1 Roessler', 'V1 L1 Logistic', 'V1 L1 Change', 'V1 L1 Henon', 'V1 L1 Exp Curve', 'V1 L1 Shark', 'V1 L1 Decay', 'V1 L1 Steps'.
-- ENV (ENV 1, ENV 2 pages): a drawn shape (tap = add a point, drag = move, double tap = remove; default: a flat line at 100 %). BIPOLAR / UNIPOLAR (top bar, default UNIPOLAR): Unipolar = 0 to +1 (the bottom = no change); Bipolar = like PAN ENV, the centre line = no change, up = +, down = -. A change keeps the shape. CLEAR (top bar) sets the shape to the default line of the polarity (Unipolar: 100 %, Bipolar: the centre); TIME, MODE and SYNC stay. TIME (0.01-30 s, or a division with SYNC On), MODE (ONCE: plays one time when triggered, then holds its last point; before the first trigger it holds its first point. LOOP: repeats, runs free), SYNC, PAD TRIG. A ONCE envelope starts when its voice starts from its pad, and on the voice's row-3 pad (E1-E4 Note, pads 9-12) while PAD TRIG is On (default On). Default Time 2 s.
+- ENV (ENV 1, ENV 2 pages): a drawn shape (tap = add a point, drag = move, double tap = remove; default: a flat line at 100 %). While your finger is on the shape, the curve is not shown; it comes back when you lift your finger. BIPOLAR / UNIPOLAR (top bar, default UNIPOLAR): Unipolar = 0 to +1 (the bottom = no change); Bipolar = like PAN ENV, the centre line = no change, up = +, down = -. A change keeps the shape. CLEAR (top bar) sets the shape to the default line of the polarity (Unipolar: 100 %, Bipolar: the centre); TIME, MODE and SYNC stay. TIME (0.01-30 s, or a division with SYNC On), MODE (ONCE: plays one time when triggered, then holds its last point; before the first trigger it holds its first point. LOOP: repeats, runs free), SYNC, PAD TRIG. A ONCE envelope starts when its voice starts from its pad, and on the voice's row-3 pad (E1-E4 Note, pads 9-12) while PAD TRIG is On (default On). Default Time 2 s.
 - MSEG (MSEG 1, MSEG 2 pages): a curve of up to 16 marks. Each mark has a value and a SHAPE: how the value arrives at the mark from the mark before (JUMP holds the value before and then jumps, LIN goes straight, EXP starts slowly, LOG starts quickly). After the last mark, the curve goes to the first mark of the next pass.
-  - The editor: touch an empty place to add a mark on the curve (snapped to SNAP), touch a mark to select it, drag a mark to move it. The line has the colour of the focused voice; the line that arrives at the selected mark is white.
+  - The editor: touch an empty place to add a mark on the curve (snapped to SNAP), touch a mark to select it, drag a mark to move it. The line has the colour of the focused voice; the line that arrives at the selected mark is white. While your finger is on the editor, the curve is not shown; the marks move with your finger, and the curve comes back when you lift your finger.
   - Header: On / Off, BIPOLAR / UNIPOLAR, CLEAR (one flat mark at 0; BIPOLAR: at the centre), EDIT, DELETE (removes the selected mark; one mark always stays), SNAP (OFF, 1/4, 1/8, 1/16, 1/32 of the pass, default 1/16; touch for the next value), V1-V4, RUN.
   - Row 3: TIME (0.01-30 s, or a division with SYNC On), MODE (ONCE / LOOP, as ENV), SYNC, PAD TRIG. With EDIT on: VALUE, SHAPE, POSITION and MARK of the selected mark. The row-3 Q-Links follow EDIT.
   - VALUE: 0.1 % for each Q-Link click, 1 % when you turn fast (clicks less than 60 ms apart). UNIPOLAR: 0 % to 100 %; BIPOLAR: -100 % to +100 % from the centre.
@@ -132,11 +132,13 @@ driftLoop records live audio into a voice while the voice plays. driftLoop is an
 - BUF LEN (1-60 s, default 30 s): the size of the voice's buffer. A change while REC is off cuts the buffer or adds silence at its end. BUF LEN and INPUT do not change while REC is on (they are dimmed).
 - FADE (1-50 ms, default 5 ms): where a play head crosses the write head, the level dips for 2 x FADE. A play head that moves with the write head (1x, no crossing) gets no dip. The start and the end of a take also fade over FADE in the buffer.
 - LENGTH on the REC page is the voice's Length.
-- Files: when a LOOP take stops, driftLoop writes it as a 32-bit float WAV in `/storage/driftLoop Recordings` (Internal > driftLoop Recordings in the sample list). The name is `LiveLoop-YYYYMMDD-HHMMSS-VoiceN.wav` (the date and time of the MPC). IN 1 and IN 2 takes are mono. The file becomes the voice's file, and the next take on the voice overwrites it. driftLoop does not save a ROLLING buffer. When you load another file on the voice during a take, the take stops and driftLoop saves it.
+- Files: when a LOOP take stops, driftLoop writes it as a 32-bit float WAV in `/storage/driftLoop Recordings` (Internal > driftLoop Recordings in the sample list). The name is `LiveLoop-YYYYMMDD-HHMMSS-VoiceN.wav` (the date and time of the MPC). IN 1 and IN 2 takes are mono. The file becomes the voice's file, and the next take on the voice overwrites it. This applies to every LiveLoop file in `driftLoop Recordings` that the voice plays, also a take that you picked from the list or that another project uses. To keep a take, copy it to another folder first. driftLoop does not save a ROLLING buffer. When you load another file on the voice during a take, the take stops and driftLoop saves it.
 - CLEAR (header): the voice has no file and no audio after it. Files are not deleted. The voice keeps its original file for RELOAD; when it played a normal file (not a take), that file becomes the original.
-- RELOAD (header, left of CLEAR): the voice plays again the file it played before its REC (a file that is not in `driftLoop Recordings`). A running take stops (its fade, also with SYNC On) and is not saved. The voice's take file (the LiveLoop file it played) is deleted, unless another voice plays it; older takes stay in the folder. The original is saved with the project. RELOAD is grey when the voice has no original. driftLoop keeps the original in memory, so RELOAD is instant.
+- RELOAD (header, left of CLEAR): the voice plays again the file it played before its REC (a file that is not in `driftLoop Recordings`). A running take stops (its fade, also with SYNC On) and is not saved. The voice's take file (the LiveLoop file it played) is deleted, unless another voice plays it; this is also true for a take that you picked from the list or that another project uses. Other takes stay in the folder. The original is saved with the project. RELOAD is grey when the voice has no original. driftLoop keeps the original in memory, so RELOAD is instant.
 - Waveform: the same as on PLAY. While the voice records, a red square under the waveform shows the write head. In ROLLING the waveform shows the whole buffer and does not move. A bar in the voice's colour under it shows the region. The start and end lines are hidden in ROLLING (also on PLAY), and a drag on the waveform does nothing.
 - MONITOR (per voice, default Off) and MON LEVEL (-inf to +6 dB, default -12 dB): the voice plays its live INPUT through its effects, its level and its pan, also while the voice is off. The input is about 6 ms late. While driftLoop runs, driftLoop In is silent, so you hear the input only through MONITOR (the audio track can stay on its normal output).
+- A project load stops REC on all voices. A take that runs stops with its fade and is saved.
+- When the MPC has not enough memory for a REC buffer, REC goes off and the title of the list panel shows "REC: not enough memory" for 3 s. When it has not enough memory to save a take, it shows "take not saved: not enough memory"; the voice keeps playing its buffer.
 - Layout: the header, the waveform, then three rows: MONITOR, MON LEVEL; REC, MODE, SYNC, FEEDBACK; INPUT, LENGTH, BUF LEN, FADE.
 - Q-Links on the REC page work in rows (the other pages in columns), top row first: bank 1 MONITOR, MON LEVEL; bank 2 (REC has no knob), MODE, SYNC, FEEDBACK; bank 3 INPUT, LENGTH, BUF LEN, FADE. The frame on the screen shows the active row.
 
@@ -168,6 +170,24 @@ driftLoop lights the 16 pads to show what its voices do:
 
 A project also keeps which voices were playing: after a load, the Latch voices that were on start again (with their Pad Attack). Hold voices stay off.
 
+## Bits
+
+driftLoop has 32 bits, as driftMod and the sequencers of blackdingus. Each bit is a full set of voice settings.
+
+- A bit holds the settings of the 4 voices (playback, AMP ENV, PAN ENV, effects, MOD with its DEST and AMOUNT slots), the MSEG marks, the voices that play and the gestures.
+- The samples, SETUP (pad notes, MIDI Ch, Tuning, Master, Crossfade, Stop Kills), the REC page settings, MONITOR and MON LEVEL are the same in all bits. The REC buffers and takes stay.
+- BITS page (push PLAY a third time): the header shows BIT n, COPY, PASTE and CLEAR. 32 tiles in 4 rows of 8 show the bits: the playing bit is amber, a bit that waits is blue, the others are grey. Q-Link 13 is BIT.
+- Touch a tile, or turn BIT, to switch to that bit. While the MPC plays, the switch occurs at the next bar line. While the MPC is stopped, it occurs at once. Bit can be automated.
+- driftLoop follows seqSwitch: a seqSwitch command switches the bit at the time that seqSwitch gives.
+- At a switch, the LATCH voices of the new bit start as from a pad hit (from their Start, with their Pad Attack and their Re-entry). Voices that are not on in the new bit stop. A switch never starts a HOLD voice (it needs its held pad), but it can stop one.
+- A gesture that played when the bit was stored plays again from its start after the switch.
+- COPY copies the playing bit. All driftLoops share the copy. The copy is lost when the MPC app starts again.
+- PASTE is a mode. Touch PASTE (it lights). Each touch on a tile then pastes the copy into that bit. driftLoop does not switch to the bit, so the playback goes on. Touch PASTE again to stop the mode.
+- CLEAR is a mode as PASTE. Each touch on a tile sets that bit to the default settings.
+- Only one of the two modes is on at a time. In a mode, a touch on the playing bit changes the playing settings at once. BIT, automation and seqSwitch still switch the bit.
+- After a paste the tile flashes lime for 1 s, after a clear red. A paste with no copy does nothing and gives no flash.
+- The project saves all 32 bits, the playing bit and the PASTE / CLEAR mode. A project saved with an older version loads into bit 1; bits 2-32 have the default settings.
+
 ## Pages
 
 - **PLAY**
@@ -177,10 +197,11 @@ A project also keeps which voices were playing: after a load, the Latch voices t
   - The edit focus is the last voice you touched (its pad or its circle).
   - Sample list: a list of the WAV files. Drag it with the finger to scroll. Touch a row to load the file on the focused voice. X closes the list.
 - **REC** (push PLAY again): live recording of the focused voice. See "Live recording (REC page)".
+- **BITS** (push PLAY a third time): the 32 bits. See "Bits".
 - **VOICE**: all settings of the focused voice, in the same places as the Q-Links. The V1-V4 buttons at the top left change the focused voice. Touch the SAMPLE field to open the sample list. The Speed field is called PITCH while the voice is in STRETCH. Stretch has two buttons, VARI and STRETCH. The segment buttons show their words in the pictures.
 - Sample List (Q-Link 10): a turn opens the list; while it is open, a turn scrolls it. Touch a row to load the file.
 - **ENV** (press again for the next sub-page): AMP ENV and PAN ENV.
-- **AMP ENV**: the amplitude envelope of the focused voice, in its colour, like the MPC's own envelope editor. The V1-V4 buttons at the top left change the focused voice. A small white square under the envelope moves with the envelope position (white while the voice plays, grey while it is off). Touch an empty place to add a point, drag a point to move it, touch a point two times quickly to remove it. The first and the last point move up and down only. Under the envelope: LOOP / FREE and the Rate pads, then controls that you touch to select (Q-Link, data wheel, double tap for the big editor): RATE (LOOP) or TIME (FREE), PAD ATTACK, PAD RELEASE. Q-Links: 1 Rate / Time, 2 Pad Attack, 3 Pad Release, 4 Loop / Free. CLEAR (4th place of the bottom row) resets the shape: flat at 100 % (PAN: flat at the centre); the timing stays.
+- **AMP ENV**: the amplitude envelope of the focused voice, in its colour, like the MPC's own envelope editor. The V1-V4 buttons at the top left change the focused voice. A small white square under the envelope moves with the envelope position (white while the voice plays, grey while it is off). Touch an empty place to add a point, drag a point to move it, touch a point two times quickly to remove it. The first and the last point move up and down only. While your finger is on the envelope, the curve is not shown; it comes back when you lift your finger (also on PAN ENV). Under the envelope: LOOP / FREE and the Rate pads, then controls that you touch to select (Q-Link, data wheel, double tap for the big editor): RATE (LOOP) or TIME (FREE), PAD ATTACK, PAD RELEASE. Q-Links: 1 Rate / Time, 2 Pad Attack, 3 Pad Release, 4 Loop / Free. CLEAR (4th place of the bottom row) resets the shape: flat at 100 % (PAN: flat at the centre); the timing stays.
 - **PAN ENV**: the pan envelope of the focused voice, through the centre (bipolar): up = more right, down = more left, added to the voice's pan in the field. Same editing, V1-V4 buttons, square and LOOP / FREE / Rate / Time as AMP ENV. Q-Links: 1 Rate / Time, 4 Loop / Free. For a stereo sample it is off (the page shows STEREO SAMPLE: PAN ENV OFF; you can still edit it).
 - **MOD** (between ENV and EFFECTS; press again for the next sub-page): LFO 1, LFO 2, ENV 1, ENV 2, MSEG 1, MSEG 2 of the focused voice. LFO pages: column 1 RATE, SHAPE (field), the shape's control (PW fader), PHASE; column 2 SYNC, RESET and the LFO picture; column 3 DEST 1-4; column 4 AMOUNT 1-4 (the Q-Links beside them). ENV pages: the shape on the top half; row 3 TIME, MODE, SYNC, PAD TRIG; row 4 AMOUNT 1-4, each named by its destination. The V1-V4 buttons are at the top right.
 - **EFFECTS**: the effects of the focused voice, on 4 sub-pages (press EFFECTS again for the next one). FX 1: Filter (Q-Links 1-4: Morph, Cutoff, Resonance, Filt Drive) and Drive (5-8: Drive, Drive Type, Drive Tone, Dirt Mix). FX 2: Crush / SRR (1-4: Crush, Dither, SRR, SRR Jitter) and AM (5-8: AM Depth, AM Rate, AM Shape, AM Track). FX 3: Delay (1-4: Dly Time, Dly Feedback, Dly Tone, Dly Mix; 5-8: Wow, Flutter, Saturation, Ping-pong; 9: Dly Width). FX 4: Beads (1-4: Grain Time, Time Rnd, Grain Size, Size Rnd; 5-8: Grain Shape, Shape Rnd, Grain Pitch, Pitch Rnd; 9-12: Density, Feedback, Beads Mix, Reverb; 13-16: Media, Beads Out, Freeze, Seed). The function key shows the name of the open sub-page (FX 1 to FX 4). The On / Off buttons are above the blocks. The V1-V4 buttons are at the top right.
@@ -201,7 +222,7 @@ The Q-Links edit the focused voice. The VOICE page has the same knobs in the sam
 ## Samples and tunings
 
 - Samples: any WAV file on the MPC's drives (8 to 32-bit PCM or 32-bit float, mono or stereo, up to 5 minutes). The list panel is a folder browser: the top level lists "driftLoop samples" (the plugin's own Content/Samples), "Internal" (/storage) and every card or USB drive. Touch a folder to open it, ".." to go up, a file to load it on the focused voice. The panel opens in the folder of the voice's file.
-- A file loads when you pick it. Voices that use the same file share one copy. A file that no voice uses any more is freed. A file over 5 minutes, or one that cannot be read, is refused (the panel title says why) and the voice keeps its sample.
+- A file loads when you pick it. Voices that use the same file share one copy. A file that no voice uses any more is freed. A file over 5 minutes, or one that cannot be read, is refused (the panel title says why) and the voice keeps its sample. When the MPC has not enough memory for a file, the panel title shows "<name>: not enough memory" and the voice keeps its sample.
 - The project keeps the path of each voice's file. If the file is not there, the voice shows "(missing) name" and plays nothing.
 - The 4 test samples (test1-drone, test2-metal, test3-clicks, test4-swells) are made by `tools/make_test_samples.py` (synthesised, no licence issues).
 - Tunings: the built-in 12-EDO and the `.scl` files in `/storage/Scales` (see [Scales](#scales)). The default is 12-EDO.
@@ -233,8 +254,8 @@ Each voice has its own parameters (V1 Start ... V4 Re-entry, V1 Filter On ... V4
 project. The parameters without a voice number (Start, Speed ...) show the focused voice on the pages and the Q-Links.
 They cannot be automated.
 
-Only the sound and playback parameters can be automated (566 parameters):
-- Master, Crossfade.
+Only the sound and playback parameters can be automated (567 parameters):
+- Master, Crossfade, Bit.
 - Per voice: Start, Length, Speed, Pitch, Time, Level, Pan, Rand Pos, Direction, Snap, Stretch, Pad Att, Pad Rel,
   AMP ENV and PAN ENV Rate, Sync and Time.
 - Per voice, the effects: every On switch and every amount, Drive Type, AM Shape, Reso Model, Freeze.
@@ -249,6 +270,8 @@ MSEG marks.
 ## CPU
 
 Measured on the MPC One G2 (2026-11-29): about 6 % of one core with 4 voices (MPC audio threads, with and without driftLoop). A voice that is off computes no audio; only its position moves on (for Ghost re-entry).
+
+A voice that plays at Level 0 (silent) costs the same as a voice that you hear. Measured on the MPC One G2 (MPC audio threads): VARI 0.3 % and STRETCH 2.4 % of one core for each voice. To save CPU, switch the voice off.
 
 STRETCH costs more. Measured on the MPC One G2 (2026-11-29, driftLoop's own code in a test program, 128-frame blocks of 2.9 ms):
 

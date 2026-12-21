@@ -7,6 +7,50 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
+### Added
+
+- MATRIX page (function key 4, after FADERS), a copy of the MPC's own Mod Matrix page: 32 rows on 8 pages of 4 rows.
+  Each row has SOURCE, AMT, TARGET, DIR, MIN, MAX, VIA SOURCE, AMT, SHAPER and AMT. See the README (MATRIX).
+- Rows 1-24 are the slots X1 to R2 of EXPR and FADERS. A row starts with the source of its slot, and its MIN and MAX
+  are the Min and Max of the slot (they stay automatable). Rows 25-32 are free.
+- MATRIX sources: Bend X, Slide Y, Press Z, Velocity, Release R, Note and Fader 1-8.
+- The rows on one target add up from 0. The sum stays in the range of the target. One row with AMT 100 sends the
+  same values as the slot did before.
+- Assign panel: a search for the PARAM list. Touch the SEARCH field, type on the keyboard, touch DONE. The list
+  shows only the parameters whose name contains the text. "no match": no parameter contains the text. The panel
+  forgets the text when it closes.
+- Assign panel: TARGET and LAYER, shown while the track of voice 1 is a drum track or a keygroup track. TARGET
+  selects a pad (A01-H16), a keygroup (KG 1-KG 128) or Prog. LAYER selects the parameters of the pad or keygroup
+  (Pad or Keygroup), of Layer 1-8, or of All Layers. A layer target shows as "L2 Level"; an All Layers target
+  writes the parameter on all 8 layers. This needs paramBridge 0.8.0 or later.
+- New parameters at the end: Search Open, Kbd X, Kbd Y, Kbd Lit, Kbd Digits, Search Text, Search Empty,
+  Search No Match, Target, Target On, Layer, Layer On, and the parameters of the MATRIX page (410 parameters).
+
+### Changed
+
+- The assign panel has the title of its MATRIX row, for example "MOD 1 TARGET" for X1 (was "ASSIGN X1"). "from 0"
+  next to the title tells how the rows reach the target.
+- Keygroup tracks: with paramBridge 0.8.0 or later, the PARAM list shows the parameters of the keygroup that TARGET
+  selects (was "use LEARN").
+- With paramBridge 0.8.0 or later, the pad, keygroup, layer and Prog lists show only the parameters that paramBridge
+  allows for that track type.
+- While the assign panel is open, the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) keeps its real Min and Max.
+  Its knobs still rest in the middle (500) and scroll the PARAM list. Before, the slot sent the middle of its range.
+- The paramBridge writes go out on their own thread. LEARN, POPULATE and the lists no longer stop them (a
+  paramBridge call can take up to about 1 s).
+- All texts on the pages are white. The pictures with text use the font Titillium Web.
+- Small buttons have a larger touch area (at least 48 px). Their pictures did not change.
+- The SETUP page is on function key 5 (was 4).
+
+### Fixed
+
+- Fader 6 did nothing. scalaMPE took its CC 6 for a part of a LinnStrument reply.
+- A second scalaMPE instance that was removed and added again got a new name (for example "scalaMPE 3"), so the
+  tracks lost its MIDI port "scalaMPE 2 MIDI Out". Now a new instance takes the lowest free number.
+- The removal of scalaMPE during SEND or SEND CONFIG held the MPC for up to about 2 s.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

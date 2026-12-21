@@ -25,7 +25,7 @@
 
 - Display changes go to the MPC at most 6 each 10 ms. A scroll, a zoom or a bit change moves many bars, so for
   a moment the screen can show a mix of old and new bars.
-- gestureSeq has 1,908 parameters, and its skin has about 2,600 note-brightness pictures. The time to insert it on a
+- gestureSeq has 2,057 parameters, and its skin has about 2,600 note-brightness pictures. The time to insert it on a
   track is not measured.
 - Projects saved with 0.1.0: not tested. If the parameters come in shifted, remove gestureSeq and add it again.
 - Degrees above 31 have no row label. Octaves outside -2 to 12 have no octave number.
@@ -79,7 +79,7 @@
 
 ## Targets that step
 
-- Some plugins apply parameter changes in audible steps. With OP3000 (Stampman3000) as target, FM Bite and Feedback stepped also with Smooth at 50 ms; with LIVEWIRED LW37 the same moves were smooth (user test with scalaMPE, 2026-12-02). gestureSeq writes a target at most each 10 ms (measured: about 60 writes per second without Smooth, about 92 with Smooth 20 ms).
+- Some plugins apply parameter changes in audible steps. With OP3000 (Stampman3000) as target, FM Bite and Feedback stepped also with Smooth at 50 ms; with LIVEWIRED LW37 the same moves were smooth (user test with scalaMPE). gestureSeq writes a target at most each 10 ms (measured: about 60 writes per second without Smooth, about 92 with Smooth 20 ms).
 
 ## LinnStrument setup from the MPC
 
@@ -93,4 +93,4 @@
 - The MIDI channel 1 of the LinnStrument: only CC 1-8 (faders), CC 120 and CC 123 are used. Other messages on channel 1 are ignored.
 - The display parameters (lists, names, status) show in the parameter and automation lists of the MPC.
 - The output port is not part of the official SDK host contract. A future MPC OS can change this behavior.
-- While the assign panel is open, the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) sends the middle of its target range, and the knob pop-up shows its Min or Max name.
+- While the assign panel is open, the Min and Max knobs of the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) rest in the middle and show 500. The slot still sends its real range. The knob pop-up shows its Min or Max name.

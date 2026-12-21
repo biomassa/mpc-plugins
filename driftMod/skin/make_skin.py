@@ -451,9 +451,9 @@ def main():
     plist = json.load(open(params))["params"]
     # the centred Q-Link helpers are the last parameters and share their controls' names (user 2026-12-18; dm_params.h
     # kQh0, DriftMod.cpp "qhe1"..): kept out of P, found by position
-    QH_IDS = [f"qhe{k}" for k in range(1, 5)] + [f"qhl{k}" for k in range(1, 10)] + ["qhs1", "qhs2"] + [f"qhx{k}" for k in range(1, 13)]
+    QH_IDS = [f"qhe{k}" for k in range(1, 5)] + [f"qhl{k}" for k in range(1, 11)] + ["qhs1", "qhs2"] + [f"qhx{k}" for k in range(1, 13)]
     QH_NAMES = ["Mode", "Time", "E Sync", "Sus Point", "Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel",
-                "Release", "M Vel", "M Run"] + ["SOURCE", "AMT", "VIA AMT"] * 4
+                "Release", "Onset", "M Vel", "M Run"] + ["SOURCE", "AMT", "VIA AMT"] * 4
     AFTER = ["Ms Drag", "E Drag"]   # parameters appended after the helpers (review C-2)
     tailp = plist[-len(QH_NAMES) - len(AFTER):-len(AFTER)]
     assert [p["name"] for p in tailp] == QH_NAMES, "the Q-Link helpers are not followed by just AFTER"
@@ -528,7 +528,7 @@ def main():
         x = hide_under_panel(x) + panel("lp", head, lists) + seen()
         skin_ui.add_to_tab(lfo, x)
         q(2, 1, "Shape"); q(2, 4, "Sync"); q(2, 5, "Gate"); q(2, 6, "Restart"); q(2, 7, "Vel")
-        qmap[2]["Q-Link 5"] = -1   # Q-Link 5 unassigned (it was LAYER with the panel; user 2026-12-17)
+        # Q-Link 5: ONSET, from the generated page (was LAYER with the panel until 2026-12-17, then empty; ONSET again: user 2026-12-21)
         # ---- BITS (was SESSION; function key 4, user 2026-12-12): 32 buttons (4 x 8) as seqSwitch: the playing session amber, a
         # session waiting for the bar line blue, the others grey; header: SESSION n, COPY, PASTE, CLEAR (COPY one touch;
         # PASTE and CLEAR modes, lit while on: a bit button pastes into / clears its bit; user 2026-12-15); the knob on Q-Link 13 ----
@@ -638,9 +638,9 @@ def main():
         assert [qmap[1][f"Q-Link {13 + c}"] for c in range(4)] == [P["Mode"], P["Time"], P["E Sync"], P["Sus Point"]]
         for c in range(4):
             qmap[1][f"Q-Link {13 + c}"] = QLH[f"qhe{c + 1}"]
-        # LFO: 13-16 RATE, SHAPE, SHAPE PARAM, PHASE; 9-12 SYNC, GATE, RESTART, VEL; 6 RELEASE (src kQhLfo)
-        for k, (n, nm) in enumerate(zip([13, 14, 15, 16, 9, 10, 11, 12, 6],
-                                        ["Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel", "Release"])):
+        # LFO: 13-16 RATE, SHAPE, SHAPE PARAM, PHASE; 9-12 SYNC, GATE, RESTART, VEL; 6 RELEASE; 5 ONSET (src kQhLfo)
+        for k, (n, nm) in enumerate(zip([13, 14, 15, 16, 9, 10, 11, 12, 6, 5],
+                                        ["Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate", "Restart", "Vel", "Release", "Onset"])):
             assert qmap[2][f"Q-Link {n}"] == P[nm], (n, nm)
             qmap[2][f"Q-Link {n}"] = QLH[f"qhl{k + 1}"]
         # MSEG: 9 VEL, 10 RUN (13-16 are the centred msq helpers)
