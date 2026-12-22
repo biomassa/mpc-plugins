@@ -7,6 +7,20 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-22
+
+### Changed
+
+- MATRIX page: one click of a Q-Link changes AMT and VIA AMT by 1.
+
+### Fixed
+
+- The Q-Links that scroll the TRACK and PARAM lists could move a list in the wrong direction when you turned back, and
+  could miss slow clicks. Now one click moves one row, and one click of the PARAM page knob moves one page.
+- MATRIX page: the Q-Link that steps the TARGET of a row had the same fault. Now one click is one parameter.
+- MATRIX page, with the TARGET panel open: the four Q-Links of a row (TRACK, PARAM, TARGET, LAYER) had the same fault,
+  and some did not move when SOURCE, AMT or VIA AMT was at its first or last value.
+
 ## [2.3.0] - 2026-12-21
 
 ### Added

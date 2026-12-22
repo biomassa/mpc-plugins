@@ -170,6 +170,7 @@
 
 ## Page and Q-Link redesign
 
+- One turn of a list or TARGET Q-Link without a pause moves at most about 64 steps from the middle of its range. Then stop for 1 second and turn again.
 - Measured on the MPC One G2: the Q-Link button stops on every column of a page, also on a column with no controls (its 4 knobs then do nothing). The tab bar shows 5 page buttons; the other pages are behind > and <.
 - Seen on the MPC One G2: the MPC draws an orange "Q" badge at the top-left corner of the active Q-Link frame. It covered the bank title on the SEQ panel and the first letter of the top control on the other pages. The badge size (about 45 x 34 px) is estimated from a photo, not measured. The frames now start 36 px above the top control. Not yet seen on the MPC.
 - Sub-pages (MASK 2 under MASK: push the same page button again) work on the MPC One G2. The skin scripts keep a switch (SUBTABS = False) that gives each page its own button.
@@ -202,7 +203,7 @@
 5. Built-in MPC plugins (for example OPx-4, Solina) show no parameter names: the PARAM list shows numbers only. Use LEARN to assign their parameters: touch LEARN, then move the parameter on the MPC.
 6. Keygroup tracks have PARAM lists (Target KG 1-KG 128 or Prog; see the README). CV tracks: use LEARN. MIDI and audio tracks: which of their parameters paramBridge can set is not known (not measured). The PARAM list shows "TODO" for them.
 7. Long texts in the ASSIGN lists can be wider than a row (286 px at 34 px). What the MPC does with them (cut or shrink) is not checked on the MPC.
-8. The assign panel, its amber rows, the Q-Link scroll knobs and the PARAM and P MAX operations are not tested on the MPC yet. The skin validator warns that the panel crosses the Q-Link frames of LANE and LOCK; the panel hides the frames while it is open (as the pop-up lists do).
+8. The assign panel, its amber rows and the PARAM and P MAX operations are not tested on the MPC yet. The skin validator warns that the panel crosses the Q-Link frames of LANE and LOCK; the panel hides the frames while it is open (as the pop-up lists do).
 9. A PARAM or P MAX value goes out 3 ms before its note, as the locks. paramBridge needs up to about 3 ms.
 10. The "empty" text for a plugin track without a plugin is not covered by a test.
 11. The scroll hint numbers: LOCK 15 is what the user saw on the MPC; LANE 14 and the sub-page 5 / 9 are converted the same way (page x 4 + knob), not checked on the MPC.

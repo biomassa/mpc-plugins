@@ -1278,6 +1278,11 @@ def main():
             skin_ui.add_to_tab(t, [label("seen", "Value", prm("Seen Probe"), "1200 616 30 12", 12, "00000000")])
         rec = next(t for t in gtabs if t["tabName"] == "REC")
         skin_ui.add_to_tab(rec, [label("probe14", "Value", prm("Page Probe 15"), "1240 616 30 12", 12, "00000000")])
+        # MSEG 1-2: a touch on a control selects its Q-Link column, though the row-3 Q-Links turn helpers that follow EDIT
+        msb = (("Time / Value", ("MS{} Time", "Value")), ("Mode / Shape", ("MS{} Mode", "Ms Shape")),
+               ("Sync / Position", ("MS{} Sync", "Ms Position")), ("Pad Trig / Mark", ("MS{} Pad Trig", "Mark")))
+        head = skin_ui.bank_taps(head, tail, tabs + gtabs, {f"MSEG {k}": {P[nm.format(k)]: P[h] for h, names in msb for nm in names}
+                                                            for k in (1, 2)})
         tui = head + "[\n" + ",\n".join(json.dumps(t, indent=1) for t in tabs + gtabs) + "\n]" + tail
         with open(os.path.join(OUT, "TUI.json"), "w") as f:
             f.write(tui)

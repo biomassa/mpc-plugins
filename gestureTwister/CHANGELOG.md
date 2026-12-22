@@ -7,6 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
+### Fixed
+
+- The Q-Links that scroll the PARAM list could move it in the wrong direction when you turned back, and could miss slow
+  clicks. Now one click moves one row, and one click of PARAM PAGE moves one page.
+- The TRACK list did not scroll past the picked track. Now it stays where you put it. It shows the picked track when the
+  panel opens and when you pick another track.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

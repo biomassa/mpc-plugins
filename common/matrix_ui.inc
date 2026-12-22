@@ -22,6 +22,11 @@
 //                                                                                    open that group)
 //   void mxOpenPanel(int row);  bool mxPanelOpen();  void mxPanelKnobs(int r);    the target panel
 //   void mxStepTarget(int row, int dir);                                          Q-Link 15
+//   int mxHelpIdx(int k);  float knobDt();                                        the helper parameter k (0-11); the
+//                                                                                    seconds between two passes
+//   void mxPanelStep(int pos, int n);                                             the panel is open: knob pos (0-3) of
+//                                                                                    a row turned n clicks
+// The plugin calls mxHelperPass(panel) before mxPass() (panel: the row's Q-Links drive the open TARGET panel).
 // and the usual helpers: getNormalised / getInt / getBool, echo / echoNorm / setDisp / setDispN, changed, textNotify,
 // lastSeen_[].
 //
@@ -90,7 +95,6 @@
         echo(mxr(r, rMin), (float)std::lround(c.mn * 100.0f)); echo(mxr(r, rMax), (float)std::lround(c.mx * 100.0f));
         echo(mxr(r, rVia), c.via); echo(mxr(r, rVamt), (float)std::lround(c.vamt * 100.0f));
         echo(mxr(r, rShp), c.shp); echo(mxr(r, rSamt), (float)std::lround(c.samt * 100.0f));
-        echoNorm(mxr(r, rTgtStep), 0.5f);
         setDisp(mxr(r, rTgtOn), mxTargetOn(j) ? 1.0f : 0.0f);
         textNotify(mxr(r, rLine1)); textNotify(mxr(r, rLine2)); textNotify(mxr(r, rTgtStep));
     }
@@ -107,6 +111,43 @@
         rowsChanged();
         mxShownGen_ = rowsGen_;   // the mirrors already show it
     }
+    // ---- the Q-Links: clicks counted by common/rel_knob.h ----
+    // the clicks parameter i was turned since the last pass (0: none); d = the same as a change of its value
+    int knobTurn(relk::Knob& k, int i, float& d)
+    {
+        bool centre = false;
+        const int n = k.turn(getNormalised(i), knobDt(), &d, &centre);
+        if (centre) echoNorm(i, 0.5f);
+        return n;
+    }
+    int knobTurn(relk::Knob& k, int i) { float d; return knobTurn(k, i, d); }
+    // control i turned by n clicks: a choice / int / switch n steps, a continuous one by d
+    void stepControl(int i, int n, float d)
+    {
+        const mpc::Param& pr = param(i);
+        float nv = getNormalised(i) + d;
+        if (pr.kind != mpc::Param::Kind::Float)
+        {
+            const int m = pr.kind == mpc::Param::Kind::Bool ? 1 : (pr.kind == mpc::Param::Kind::Choice ? (int)pr.choices.size() - 1 : (int)std::lround(pr.max - pr.min));
+            if (m < 1) return;
+            nv = (float)(std::lround(getNormalised(i) * m) + n) / (float)m;
+        }
+        setNormalised(i, std::max(0.0f, std::min(1.0f, nv)));   // the page's own pass sees the change (lastSeen_ kept)
+        textNotify(i);   // and the MPC redraws the control (measured 2026-12-18: without it MODE showed the old choice)
+    }
+    relk::Knob mxHelpK_[kMxHelpN], mxTgtK_[mmx::kRowsShown];
+    // Q-Links SOURCE, AMT, VIA AMT of each shown row; panel: they drive the open TARGET panel (its knobs 0, 1, 3)
+    void mxHelperPass(bool panel)
+    {
+        static const int pos[3] = {0, 1, 3};
+        for (int k = 0; k < kMxHelpN; ++k)
+        {
+            float d = 0.0f;
+            const int n = knobTurn(mxHelpK_[k], mxHelpIdx(k), d);
+            if (n == 0) continue;
+            if (panel) mxPanelStep(pos[k % 3], n); else stepControl(mxHelpControl(k), n, d);
+        }
+    }
     void mxPass()
     {
         if (mxShownPage_ < 0)   // the first pass: the toggles' stored states are no touch
@@ -122,15 +163,12 @@
         const bool panel = mxPanelOpen();
         for (int r = 0; r < mmx::kRowsShown; ++r)
         {
-            if (panel) { mxPanelKnobs(r); continue; }
+            const int tn = knobTurn(mxTgtK_[r], mxr(r, rTgtStep));   // Q-Link 15
+            if (panel) { if (tn) mxPanelStep(2, tn); mxPanelKnobs(r); continue; }
             bool moved = false;
             for (int k : {rSrc, rAmt, rDir, rMin, rMax, rVia, rVamt, rShp, rSamt}) if (changed(mxr(r, k))) moved = true;
             if (moved) rowFromMirrors(r);
-            if (changed(mxr(r, rTgtStep)))   // Q-Link 15: one step per detent through the row's PARAM list
-            {
-                const float v = getNormalised(mxr(r, rTgtStep));
-                if (v != 0.5f) { mxStepTarget(rowOfShown(r), v > 0.5f ? 1 : -1); echoNorm(mxr(r, rTgtStep), 0.5f); }
-            }
+            for (int k = 0; k < std::abs(tn); ++k) mxStepTarget(rowOfShown(r), tn > 0 ? 1 : -1);   // one parameter of the row's PARAM list per click
             if (changed(mxr(r, rOpenTgt))) mxOpenPanel(rowOfShown(r));
             if (changed(mxr(r, rOpenSrc))) openPicker(rowOfShown(r), 1);
             if (changed(mxr(r, rOpenVia))) openPicker(rowOfShown(r), 2);
@@ -170,6 +208,8 @@
         pkL_.lastX = getNormalised(mx(mxPkTX)); pkL_.lastY = getNormalised(mx(mxPkTY));
         for (int r = 0; r < mmx::kRowsShown; ++r)
             for (int k : {rOpenSrc, rOpenTgt, rOpenVia, rOpenShp}) lastSeen_[mxr(r, k)] = getNormalised(mxr(r, k));
+        for (int k = 0; k < kMxHelpN; ++k) mxHelpK_[k].seed(getNormalised(mxHelpIdx(k)));   // loaded knob values are no turn
+        for (int r = 0; r < mmx::kRowsShown; ++r) mxTgtK_[r].seed(getNormalised(mxr(r, rTgtStep)));
         mxShownPage_ = -1;
         ++rowsGen_;
     }

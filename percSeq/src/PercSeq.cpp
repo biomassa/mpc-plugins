@@ -36,6 +36,7 @@
 #include "../../common/seq_bus.h"
 #include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 #include "../../common/finger_list.h"   // the MATRIX picker (common/matrix_ui.inc)
+#include "../../common/rel_knob.h"   // Q-Links that step: the clicks of a turn
 
 #include <array>
 #include <atomic>
@@ -173,7 +174,8 @@ enum ParamIndex
 };
 constexpr int kMx0 = kMxFirst;
 #include "../../common/mod_matrix_params.h"
-constexpr int kNumAll = kMx0 + kMxCore;   // every parameter
+constexpr int kMxHelp0 = kMx0 + kMxCore;   // the MATRIX Q-Links' helpers
+constexpr int kNumAll = kMxHelp0 + kMxHelpN;   // every parameter
 constexpr int kFirstEdit = kGroup, kLastEdit = kCCRest;
 // direct-params: parameter index of lock k (0-3 kept from 1.3, 4-7 appended)
 constexpr int lockParam(int k) { return k < 4 ? kLock0 + k : kLock4 + (k - 4); }
@@ -527,6 +529,9 @@ public:
         }
         for (int k = 0; k < 8; ++k) addParam(mpc::boolParam(("mxpgu" + std::to_string(k + 1)).c_str(), ("Pg Used " + std::to_string(k + 1)).c_str(), false));   // user 2026-12-18
         for (int k = 0; k < 4; ++k) addParam(mpc::boolParam(("mxrwu" + std::to_string(k + 1)).c_str(), ("Row Used " + std::to_string(k + 1)).c_str(), false));
+        // the MATRIX Q-Links' helpers (common/mod_matrix_params.h): not automatable
+        static const char* helpName[3] = {"SOURCE", "AMT", "VIA AMT"};
+        for (int k = 0; k < kMxHelpN; ++k) addParam(mpc::floatParam(("qhx" + std::to_string(k + 1)).c_str(), helpName[k % 3], 0, 1, 0.5f, "", 3));
         // automation targets: the Q-Link controls without navigation and note/hit editing (user 2026-12-12);
         // screen markers, touch pads, buttons and texts are not automatable
         keepauto::apply(params_, {
@@ -604,6 +609,8 @@ public:
         echo(kListOpen, 0);
         searchInit();   // the PARAM list search (user 2026-12-16)
         mxAfterLoad();   // MATRIX: the picker closed, restored touch values are no touch (2026-12-17)
+        trK_.seed(getNormalised(kTrQS)); prK_.seed(getNormalised(kPrQS)); pgK_.seed(getNormalised(kPrPage));   // loaded knob values are no turn
+        mxStepTries_ = 0;
         for (int i = kHitPrev; i <= kLenNext; ++i) echo(i, 0);   // momentary buttons start off
         echo(kSeqCopy, 0);   // PASTE and CLEAR modes come back as saved (user 2026-12-15)
         echo(kBitPick, 0);
@@ -644,6 +651,7 @@ public:
     {
         bool sent = false;
         mxUsedOf(model_->seqs[engSeq_]);   // MATRIX: which sources a row with a target uses (user 2026-12-17)
+        knobDt_ = (float)(ctx.numFrames / (ctx.sampleRate > 0 ? ctx.sampleRate : 44100.0));
         pollEdits();
         if (previewNote_ >= 0 && msNow() >= previewOffMs_) { sendNow(0x80, (uint8_t)previewNote_, 0); previewNote_ = -1; sent = true; }
         if (previewSent_) { previewSent_ = false; sent = true; }
@@ -915,6 +923,7 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index >= kMxHelp0) { const int c = mxHelpControl(index - kMxHelp0); return mxText(c - kMx0, getInt(c), out); }   // the text of the control it turns
         if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out);   // MATRIX (user 2026-12-17)
         char b[40];
         const int v = (int)std::lround(plain);
@@ -1298,7 +1307,7 @@ private:
         info.name = "percSeq";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'P', 'q');
-        info.version = 2300;   // plugin.json (review PS-15 / GS-13; user 2026-12-19)
+        info.version = 2310;   // plugin.json (review PS-15 / GS-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -1766,25 +1775,32 @@ private:
         textNotify(kAsTitle); textNotify(kAsHint);
     }
     bool mxPanelOpen() { return choiceAt(kAsOpen) == 1; }
-    // the panel is open: the row's Q-Links drive it (as driftMod): 13 TRACK, 14 PARAM (one row per detent), 15 TARGET,
-    // 16 LAYER; written as if their own knobs moved (the assign code handles them); the row keeps its values
+    relk::Knob trK_, prK_, pgK_;   // the list knobs: TRACK, PARAM, Param Page
+    float knobDt_ = 0.0f;          // the length of this block in seconds (set in process)
+    float knobDt() const { return knobDt_; }
+    int mxHelpIdx(int k) const { return kMxHelp0 + k; }
+    void scrollList(bool pr, int rows)
+    {
+        std::atomic<int>& sc = pr ? prScroll_ : trScroll_;
+        sc.store(std::max(0, std::min(std::max(0, (pr ? prCount_ : trCount_).load() - (pr ? kPrRows : kTrRows)), sc.load() + rows)));
+        listsNotify();
+    }
+    // the panel is open: the row's Q-Links drive it (as driftMod): 13 TRACK, 14 PARAM (one row per click), 15 TARGET,
+    // 16 LAYER; TARGET and LAYER as if their own knobs moved (the assign code handles them)
+    void mxPanelStep(int pos, int n)
+    {
+        if (pos < 2) scrollList(pos == 1, n);
+        else if (pos == 2) setNormalised(kAsTarget, param(kAsTarget).toNormalised((float)std::max(0, std::min(129, getInt(kAsTarget) + n))));
+        else if (getBool(kLayerOn)) setNormalised(kAsLayer, param(kAsLayer).toNormalised((float)std::max(0, std::min(9, getInt(kAsLayer) + n))));
+    }
+    // a mirror changed while the panel is open: the same, and the row keeps its values
     void mxPanelKnobs(int r)
     {
         auto moved = [&](int i) { const float d = getNormalised(i) - lastSeen_[i]; return d > 0 ? 1 : (d < 0 ? -1 : 0); };
         bool back = false;
-        if (const int d = moved(mxr(r, rSrc))) { setNormalised(kTrQS, d > 0 ? 0.75f : 0.25f); back = true; }
-        if (const int d = moved(mxr(r, rAmt))) { setNormalised(kPrQS, d > 0 ? 0.75f : 0.25f); back = true; }
-        if (moved(mxr(r, rTgtStep)))
-        {
-            const float v = getNormalised(mxr(r, rTgtStep));
-            if (v != 0.5f) setNormalised(kAsTarget, param(kAsTarget).toNormalised((float)std::max(0, std::min(129, getInt(kAsTarget) + (v > 0.5f ? 1 : -1)))));
-            echoNorm(mxr(r, rTgtStep), 0.5f);
-        }
-        if (const int d = moved(mxr(r, rVamt)))
-        {
-            if (getBool(kLayerOn)) setNormalised(kAsLayer, param(kAsLayer).toNormalised((float)std::max(0, std::min(9, getInt(kAsLayer) + d))));
-            back = true;
-        }
+        if (const int d = moved(mxr(r, rSrc))) { mxPanelStep(0, d); back = true; }
+        if (const int d = moved(mxr(r, rAmt))) { mxPanelStep(1, d); back = true; }
+        if (const int d = moved(mxr(r, rVamt))) { mxPanelStep(3, d); back = true; }
         if (back) mirrorsFromRow(r);
         mxSwallow(r, {rSrc, rAmt, rDir, rMin, rMax, rVia, rVamt, rShp, rSamt, rOpenSrc, rOpenTgt, rOpenVia, rOpenShp});
     }
@@ -1794,7 +1810,8 @@ private:
     {
         if (!ed().mx.t[row].on()) return;
         if (asMx_ != row) { asMx_ = row; asMxPinned_ = true; echoAssign(); }
-        mxStepRow_ = row; mxStepDir_ = dir; mxStepTries_ = 400;
+        mxStepDir_ = (mxStepTries_ > 0 && mxStepRow_ == row ? mxStepDir_ : 0) + dir;   // clicks while the list is on its way add up
+        mxStepRow_ = row; mxStepTries_ = 400;
         mxStepPending();
     }
     void mxStepPending()
@@ -1809,9 +1826,9 @@ private:
             int k = -1;
             for (int i = 0; i < (int)prList_.size(); ++i) if (prList_[i].id == t.id) { k = i; break; }
             if (k < 0) { mxStepTries_ = 0; return; }
-            int n = k;
-            do n += mxStepDir_; while (n >= 0 && n < (int)prList_.size() && prList_[n].id < 0);
-            if (n >= 0 && n < (int)prList_.size()) nid = prList_[n].id;
+            const int dir = mxStepDir_ > 0 ? 1 : -1;
+            for (int left = std::abs(mxStepDir_), n = k + dir; left > 0 && n >= 0 && n < (int)prList_.size(); n += dir)
+                if (prList_[n].id >= 0) { nid = prList_[n].id; --left; }
         }
         mxStepTries_ = 0;
         if (nid < 0) return;
@@ -2184,7 +2201,7 @@ private:
         }
         pollTouch(0, kRollTX); pollTouch(1, kRulTX); pollTouch(2, kLabTX); pollTouch(3, kVelTX); pollTouch(4, kFreeTX);
         pollList(0, kLtTX); pollList(1, kLpTX); listBars(); panelPass();   // 2026-11-28: the ASSIGN lists, the panel
-        mxPrePass(); mxPass();   // the MATRIX page (user 2026-12-17; common/matrix_ui.inc)
+        mxPrePass(); mxHelperPass(mxPanelOpen()); mxPass();   // the MATRIX page (user 2026-12-17; common/matrix_ui.inc)
     }
 
     // 1.1: a Q-Link writes values between two choices (measured on the MPC One G2: steps of 1/128 for
@@ -2966,35 +2983,17 @@ private:
             for (int k = 0; k < 2; ++k) setDisp(kOpMark0 + k, slotTgt(selRow_, 12 + k).on() ? 1.0f : 0.0f);
             if (ls != lastLaneSel_) { lastLaneSel_ = ls; textNotify(kLaneName); }
         }
-        if (getNormalised(kPrPage) != lastSeen_[kPrPage])   // user 2026-12-12: Param Page, one page (the shown rows) per Q-Link step
-        {
-            const float v = getNormalised(kPrPage);
-            lastSeen_[kPrPage] = v;
-            if (v != 0.5f)
-            {
-                const int count = prCount_.load();
-                prScroll_.store(std::max(0, std::min(std::max(0, count - kPrRows), prScroll_.load() + (v > 0.5f ? 1 : -1) * kPrRows)));
-                echo(kPrPage, 0.5f);
-                listsNotify();
-            }
-        }
+        // the PARAM and TRACK list Q-Links: one row per click; Param Page one page (the shown rows) per click
+        if (const int n = knobTurn(trK_, kTrQS)) scrollList(false, n);
+        if (const int n = knobTurn(prK_, kPrQS)) scrollList(true, n);
+        if (const int n = knobTurn(pgK_, kPrPage)) scrollList(true, n * kPrRows);
         for (int i = kTrQS; i < kLockName0; ++i)
         {
-            if (i == kAsTitle || i == kAsHint) continue;
+            if (i == kAsTitle || i == kAsHint || i == kTrQS || i == kPrQS) continue;
             const float v = getNormalised(i);
             if (v == lastSeen_[i]) continue;
             lastSeen_[i] = v;
-            if (i == kTrQS || i == kPrQS)
-            {
-                if (v == 0.5f) continue;
-                const bool pr = i == kPrQS;
-                const int rows = pr ? kPrRows : kTrRows, count = (pr ? prCount_ : trCount_).load();
-                std::atomic<int>& sc = pr ? prScroll_ : trScroll_;
-                sc.store(std::max(0, std::min(std::max(0, count - rows), sc.load() + (v > 0.5f ? 1 : -1))));
-                echo(i, 0.5f);   // back to the middle: the next Q-Link step is again one row
-                listsNotify();
-            }
-            else if (i == kAsOp) { echo(kAsSlot, (float)(12 + choiceAt(kAsOp))); echoAssign(); }
+            if (i == kAsOp) { echo(kAsSlot, (float)(12 + choiceAt(kAsOp))); echoAssign(); }
             else if (i == kAsOpen)
             {
                 if (choiceAt(kAsOpen) == 0) { asMxPinned_ = false; echo(kAsSlot, (float)(12 + choiceAt(kAsOp))); echoAssign(); searchReset(); }   // user 2026-12-16: closing forgets the search

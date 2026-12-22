@@ -10,6 +10,7 @@
 #define private public
 #include "../src/GestureTwister.cpp"
 #undef private
+#include "../../common/tests/mpc_qlink.h"
 
 static int fails = 0, checks = 0;
 #define CHECK(c, msg) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, msg); } } while (0)
@@ -228,12 +229,13 @@ int main()
     // PARAM PAGE: one page (9 rows) per Q-Link step, on a long list (track 3: 400 parameters)
     p.brTrack_ = 3; p.listsDirty_ = true; p.prShowSlot_ = true; run(p, 8.050, 8.062);
     CHECK(p.prL_.scroll == 0 && p.prL_.count == 401, "PARAM list of 400 + [none]");
-    p.setNormalised(kPrPage, 0.6f); run(p, 8.063, 8.075);
-    CHECK(p.prL_.scroll == 9 && near(p.getNormalised(kPrPage), 0.5f), "PARAM PAGE up: 9 rows, knob back to the middle");
-    p.setNormalised(kPrPage, 0.7f); run(p, 8.076, 8.088);
-    p.setNormalised(kPrPage, 0.4f); run(p, 8.089, 8.101);
+    const float pg = p.getNormalised(kPrPage), ro = p.getNormalised(kPrQS), ck = 1.0f / 128;
+    p.setNormalised(kPrPage, pg + ck); run(p, 8.063, 8.075);
+    CHECK(p.prL_.scroll == 9, "PARAM PAGE up: 9 rows");
+    p.setNormalised(kPrPage, pg + 2 * ck); run(p, 8.076, 8.088);
+    p.setNormalised(kPrPage, pg + ck); run(p, 8.089, 8.101);
     CHECK(p.prL_.scroll == 9, "PARAM PAGE down: 9 rows");
-    p.setNormalised(kPrQS, 0.6f); run(p, 8.102, 8.114);
+    p.setNormalised(kPrQS, ro + ck); run(p, 8.102, 8.114);
     CHECK(p.prL_.scroll == 10, "PARAM: 1 row");
     p.brTrack_ = 1;
     p.echo(kAsOpen, 0); run(p, 8.115, 8.13);
@@ -605,6 +607,42 @@ int main()
         g_sets.clear();
         cc(k2, 1, 40, 951.2); run(k2, 951.2, 951.21);
         CHECKF(setsOf(1, PB_PLUG_ID_BASE + 1) == 1 && k2.textOf(kCellLine1) == "1 percSeq", "PB-15: reloaded: track 1 by name ('%s')", k2.textOf(kCellLine1).c_str());
+    }
+    // the panel's list Q-Links as the MPC turns them (common/tests/mpc_qlink.h), up and back
+    {
+        static PbApi big = g_api;   // 40 tracks, all plugins with 400 parameters
+        big.track_count = [] { return 40; };
+        big.track_info = [](int t, char* ty, int tl, char* pl, int pll) {
+            if (t < 1 || t > 40) return -1;
+            std::snprintf(ty, (size_t)tl, "plugin"); std::snprintf(pl, (size_t)pll, "Px"); return 0; };
+        big.plug_param_count = [](int) { return 400; };
+        GestureTwister& p = *make();
+        p.pb_ = &big;
+        double t = 2000.0;
+        auto go = [&](double sec) { run(p, t, t + sec); t += sec + 0.001; };
+        go(0.05);
+        p.openPanel(0); p.populateReq_ = true; go(0.5);
+        p.brTrack_ = 3; p.targetFromSlot(); p.listsDirty_ = true; go(0.05);
+        CHECKF(p.prL_.count == 401 && p.trL_.count == 40, "long lists (%d, %d)", p.prL_.count, p.trL_.count);
+        mpcq::Qlink<GestureTwister> q(p, [&] { go(0.012); });
+        const std::function<int()> param = [&] { return p.prL_.scroll; }, track = [&] { return p.trL_.scroll; };
+        CHECK(mpcq::upAndBack<GestureTwister>(q, kPrQS, param, 1, 10, 4, [&] { go(1.1); }, "PARAM"), "PARAM knob: one row per click, both ways");
+        CHECK(mpcq::upAndBack<GestureTwister>(q, kPrPage, param, kPrRows, 5, 2, nullptr, "PARAM page"), "PARAM page knob: one page per click, both ways");
+        CHECK(mpcq::upAndBack<GestureTwister>(q, kTrQS, track, 1, 10, 4, nullptr, "TRACK"), "TRACK knob: one row per click, both ways");
+        // the list scrolls past the picked track (3) and stays there; an opened panel shows the picked track again
+        q.click(kTrQS, 20); p.listsDirty_ = true; go(0.03);
+        CHECKF(p.trL_.scroll == 20 && p.brTrack_ == 3, "TRACK scrolls past the picked track (%d, track %d)", p.trL_.scroll, p.brTrack_);
+        p.openPanel(1); p.brTrack_ = 3; go(0.03);
+        CHECKF(p.trL_.scroll == 2, "an opened panel shows the picked track (%d)", p.trL_.scroll);
+        // turned while the panel is closed: nothing; opened again: the next click is one row
+        p.echo(kAsOpen, 0); go(0.03);
+        q.click(kPrQS, 7);
+        p.openPanel(0); p.listsDirty_ = true; go(0.03);
+        const int s0 = p.prL_.scroll;
+        go(0.03);
+        CHECK(p.prL_.scroll == s0, "a turn while the panel was closed scrolls nothing");
+        q.click(kPrQS, 1);
+        CHECKF(p.prL_.scroll == s0 + 1, "one click, one row (%d -> %d)", s0, p.prL_.scroll);
     }
     std::printf("plugin: %d checks, %d failed\n", checks, fails);
     std::fflush(stdout);

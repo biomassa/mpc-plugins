@@ -11,7 +11,7 @@
 
 ## Not tested on the MPC
 
-- **Status (0.8.0):** tested on the MPC One G2 by the author, in the unit tests and in the host simulator. The items below were open when they were written; some may be answered by now.
+- **Status (0.8.1):** tested on the MPC One G2 by the author, in the unit tests and in the host simulator. The items below were open when they were written; some may be answered by now.
 - The waveform uses 240 film-strip columns driven by parameters, as Loopop's Grain Synth does on the MPC One G2. Seen and measured in driftLoop on the MPC One G2: after a voice change, the waveform is complete in 0.7 s or less.
 - Not known: does the MPC record automation of a voice parameter (V2 Speed ...) when you turn its mirror (Speed) on a Q-Link? The plugin writes the voice parameter and tells the host.
 - The mirror parameters (Start, Speed ... without a voice number) cannot be automated. Not known: do the MPC's Q-Links still drive a parameter that cannot be automated? Test this first on the MPC.

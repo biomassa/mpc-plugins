@@ -7,6 +7,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-22
+
+### Fixed
+
+- MATRIX page: the Q-Link that steps the TARGET of a row could step in the wrong direction when you turned back, and
+  could miss slow clicks. Now one click is one step.
+- A fast turn of a Q-Link could lose clicks on controls with steps (for example SHAPE, SYNC and SOURCE).
+- The TRACK list did not scroll past the picked track. Now it stays where you put it. It shows the picked track when the
+  panel opens and when you pick another track.
+- A touch on a knob or a fader of the LFO, ENV and MSEG pages, or on a cell of the MATRIX page, did not move the Q-Link
+  frame to its row.
+
 ## [0.3.1] - 2026-12-22
 
 ### Fixed

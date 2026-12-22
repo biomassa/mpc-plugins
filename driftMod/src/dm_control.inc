@@ -128,6 +128,7 @@ private:
         resend_.store(~0u, std::memory_order_release);   // every value goes out again (send thread)
         rowsChanged();
         mxAfterLoad();   // MATRIX: the picker closed, restored touch values are no touch (2026-12-17)
+        seedKnobs();
         // SESSIONS: the project's sessions, or (an older project) session 1 = its settings, 2-32 default
         {
             std::lock_guard<std::mutex> l(sesM_);
@@ -583,16 +584,16 @@ private:
         return up(st[q]);
     }
     // centred (user 2026-12-18, as the other Q-Link helpers): a turn steps the control (or drives the TARGET panel opened
-    // on the MSEG page: TRACK, PARAM, TARGET, LAYER) and the helper goes back to 0.5, so both directions always work
+    // on the MSEG page: TRACK, PARAM, TARGET, LAYER), one step per click
     void msQPass()
     {
         const bool panel = getBool(up(uAsOpen)) && asFromMod_ >= 0 && asFromMod_ < kM;
         for (int q = 0; q < 4; ++q)
         {
             float d = 0.0f;
-            const int dir = qhTurn(ms(msQ0 + q), d);
-            if (!dir) continue;
-            if (panel) panelKnob(q, dir); else stepControl(msQTarget(q), d);
+            const int n = knobTurn(msK_[q], ms(msQ0 + q), d);
+            if (!n) continue;
+            if (panel) panelKnob(q, n); else stepControl(msQTarget(q), n, d);
         }
     }
     void msegPass(int mi)
@@ -636,6 +637,7 @@ private:
     std::vector<std::array<int, 3>> learnIgnore_;   // changes seen in the first 0.3 s after arming (as the seqs)
     // track list (POPULATE)
     int trackCount_ = 0;
+    int trShown_ = 0;   // the track last brought into view (0: bring it at the next redraw)
     bool populated_ = false, populateReq_ = false;
     std::string trackType_[64], trackName_[64];
     std::vector<std::string> plugNames_[64];   // VST parameter names per plugin track
@@ -661,6 +663,7 @@ private:
         centreShow();
         listsDirty_ = true;
         prShowSlot_ = true;
+        trShown_ = 0;
     }
     bool prShowSlot_ = false;
     const std::string& typeOf(int track) const { static const std::string none; return track >= 1 && track <= 64 ? trackType_[track - 1] : none; }
@@ -733,8 +736,8 @@ private:
         const int pp = prL_.touch(getNormalised(up(uPrTX)), getNormalised(up(uPrTY)), &scroll);
         if (scroll) listsDirty_ = true;
         if (pp >= 0) pickParam(pp);
-        if (changed(up(uTrQS))) { if (trL_.knob(getNormalised(up(uTrQS)))) { echoNorm(up(uTrQS), 0.5f); listsDirty_ = true; } }
-        if (changed(up(uPrQS))) { if (prL_.knob(getNormalised(up(uPrQS)))) { echoNorm(up(uPrQS), 0.5f); listsDirty_ = true; } }
+        if (const int n = knobTurn(trK_, up(uTrQS))) { trL_.step(n); listsDirty_ = true; }
+        if (const int n = knobTurn(prK_, up(uPrQS))) { prL_.step(n); listsDirty_ = true; }
         if (changed(up(uAsTarget))) targetEdit();
         if (changed(kAsLayer)) layerEdit();
         if (changed(up(uAsLearn)))
@@ -1008,7 +1011,11 @@ private:
         // TRACK
         trL_.rows = kTrRows;
         trL_.count = populated_ ? trackCount_ : 1;
-        trL_.show(brTrack_ - 1);
+        // the picked track comes into view when it changes, when the panel opens and at the first POPULATE; else the list
+        // stays where the finger or the Q-Link put it
+        const int trKey = populated_ ? brTrack_ : -brTrack_;
+        if (trKey != trShown_) { trShown_ = trKey; trL_.show(brTrack_ - 1); }
+        trL_.clampScroll();
         for (int r = 0; r < kTrRows; ++r)
         {
             const int t = trL_.scroll + r;
@@ -1073,6 +1080,7 @@ private:
         std::string name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : "id " + std::to_string(pid));
         if (tr >= 1 && tr <= 64) { trackType_[tr - 1] = ty; trackName_[tr - 1] = pn[0] ? pn : ty; }   // review PB-15: also a stale entry
         brTrack_ = tr;
+        trShown_ = 0;
         if (in >= 0 && in < 128 && layerOfId(pid) > 0) { const size_t sp = name.find(' ', 6); if (sp != std::string::npos) name = name.substr(sp + 1); }
         assign({keys_.keyOf(pb_, tr), in, pid}, trackLine(tr, in), slotName(pid, name));   // review PB-15: a key
         learnArmed_ = false;

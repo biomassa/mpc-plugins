@@ -12,6 +12,7 @@
 
 ## Limits
 
+- One turn of a list or TARGET Q-Link without a pause moves at most about 64 steps from the middle of its range. Then stop for 1 second and turn again.
 - Bank 4 knob 16 has no looper. Its press sends 127 and then 0 on the CC of its turn, so a press moves its target like a turn.
 - Bank 4 knob 16 gets no colours from the plugin (it has no press CC).
 - gestureTwister expects the Twister mapping in the README. With another mapping, the knobs do not work as described.

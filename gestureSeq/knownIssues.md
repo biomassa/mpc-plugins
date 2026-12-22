@@ -71,7 +71,7 @@
 
 ## Q-Link list scroll
 
-- The PARAM list's scroll knob (assign panel) scrolls the list with the same method as percSeq. In percSeq the Q-Link scroll sometimes moved several rows for one step, and sometimes backwards. The cause is not known. A finger drag on the list works.
+- One turn of a list or TARGET Q-Link without a pause moves at most about 64 steps from the middle of its range. Then stop for 1 second and turn again.
 
 ## Faders as MIDI
 

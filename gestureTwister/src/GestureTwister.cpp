@@ -29,6 +29,7 @@
 #include "../../common/alsa_in.h"
 #include "../../common/alsa_out.h"
 #include "../../common/finger_list.h"
+#include "../../common/rel_knob.h"   // Q-Links that step: the clicks of a turn
 #include "../../common/param_bridge_api.h"
 #include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/rt_util.h"
@@ -56,7 +57,7 @@ public:
         info.name = "gestureTwister";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 200;   // 0.2.0.0
+        info.version = 210;   // 0.2.1
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -595,6 +596,7 @@ private:
         }
         resyncAfterLoad_ = true;
         resyncTries_ = 0;
+        listK_[0].seed(getNormalised(kTrQS)); listK_[1].seed(getNormalised(kPrQS)); listK_[2].seed(getNormalised(kPrPage));   // loaded knob values are no turn
         // review GT-10: momentary UI states saved with the project start off (LEARN, panels, lists, POPULATE, CLEAR)
         for (int p : {(int)kLearn, (int)kAsOpen, (int)kAsLearn, (int)kListOpen, (int)kAsPop}) if (getNormalised(p) != 0.0f) echo(p, 0.0f);
         echoNorm(kClearTX, 0.0f); echoNorm(kClearTY, 0.0f);
@@ -733,6 +735,7 @@ private:
         }
         if (changed(kResync) && getBool(kResync)) { echo(kResync, 0); resync(); }
         clearHold(now);
+        knobDt_ = knobAt_ < 0.0 ? 0.0f : (float)std::max(0.0, std::min(0.1, now - knobAt_)); knobAt_ = now;
         if (getBool(kAsOpen)) panelPass(now, tr);
         else ignorePanelKnobs();
         if (changed(kAsOpen) && !getBool(kAsOpen)) { if (getBool(kAsLearn)) echo(kAsLearn, 0); if (getInt(kListOpen)) echo(kListOpen, 0); searchReset(); }   // user 2026-12-16: closing forgets the search
@@ -818,13 +821,14 @@ private:
         const int knob = panel ? asKnob_ : learnKnob_;
         assign(knob, {keys_.keyOf(pb_, tr), in, pid}, trackLine(tr, in), name);   // review PB-15: a key for the track
         pb_->watch_end(); watching_ = false;
-        if (panel) { echo(kAsLearn, 0); brTrack_ = tr; targetFromSlot(); prShowSlot_ = true; listsDirty_ = true; }
+        if (panel) { echo(kAsLearn, 0); brTrack_ = tr; trShown_ = 0; targetFromSlot(); prShowSlot_ = true; listsDirty_ = true; }
         else { colSent_[learnKnob_] = -1; learnKnob_ = -1; learnText(); }   // stays armed for the next knob
     }
 
     // ===== panel =====================================================================================================
     int asKnob_ = 0, brTrack_ = 1;
     int trackCount_ = 0;
+    int trShown_ = 0;   // the track last brought into view (0: bring it at the next redraw)
     bool populated_ = false, populateReq_ = false, listsDirty_ = true, prShowSlot_ = false;
     std::string trackType_[64], trackName_[64];
     std::vector<std::string> plugNames_[64];
@@ -844,15 +848,13 @@ private:
         panelShow();
         listsDirty_ = true;
         prShowSlot_ = true;
+        trShown_ = 0;
     }
     void panelShow()
     {
         setText(titleText_, "KNOB " + std::to_string(asKnob_ % kCells + 1) + "  BANK " + std::to_string(asKnob_ / kCells + 1), kAsTitle);
         echo(kMode, eng_.k[(size_t)asKnob_].mode == gte::kQuant ? 1.0f : 0.0f);
         echo(kDiv, (float)eng_.k[(size_t)asKnob_].div);
-        echoNorm(kTrQS, 0.5f);
-        echoNorm(kPrQS, 0.5f);
-        echoNorm(kPrPage, 0.5f);
         targetTexts();
     }
     // review PB-15: the track line with today's number ("3 percSeq"), or "? <track name>" when the track is gone
@@ -869,14 +871,24 @@ private:
         setText(tgt1Text_, line1Of(s), kTgt1);
         setText(tgt2Text_, s.t.on() ? s.line2 : "no target", kTgt2);
     }
+    // the list Q-Links (common/rel_knob.h): 0 TRACK row, 1 PARAM row, 2 PARAM page; returns the clicks
+    relk::Knob listK_[3];
+    float knobDt_ = 0.0f;       // seconds since the last pass
+    double knobAt_ = -1.0;
+    int listKnob(int k)
+    {
+        static const int idx[3] = {kTrQS, kPrQS, kPrPage};
+        float d; bool centre;
+        const int n = listK_[k].turn(getNormalised(idx[k]), knobDt_, &d, &centre);
+        if (centre) echoNorm(idx[k], 0.5f);
+        return n;
+    }
     // the panel Q-Links act only while the panel is open: a turn while it is closed is put back
     void ignorePanelKnobs()
     {
         if (changed(kMode)) echo(kMode, eng_.k[(size_t)asKnob_].mode == gte::kQuant ? 1.0f : 0.0f);
         if (changed(kDiv)) echo(kDiv, (float)eng_.k[(size_t)asKnob_].div);
-        if (changed(kTrQS)) echoNorm(kTrQS, 0.5f);
-        if (changed(kPrQS)) echoNorm(kPrQS, 0.5f);
-        if (changed(kPrPage)) echoNorm(kPrPage, 0.5f);
+        for (int k = 0; k < 3; ++k) listKnob(k);   // counted and dropped
         if (changed(kClearLoop) && getBool(kClearLoop)) echo(kClearLoop, 0);
         if (changed(kAsPop) && getBool(kAsPop)) echo(kAsPop, 0);
         for (int i : {(int)kAsTgt, (int)kAsLayer})   // PAD / KG and LAYER (user 2026-12-16): Q-Links too, only while open
@@ -904,19 +916,9 @@ private:
         const int pp = prL_.touch(getNormalised(kPrTX), getNormalised(kPrTY), &scroll);
         if (scroll) listsDirty_ = true;
         if (pp >= 0) pickParam(pp);
-        if (changed(kTrQS)) { if (trL_.knob(getNormalised(kTrQS))) { echoNorm(kTrQS, 0.5f); listsDirty_ = true; } }
-        if (changed(kPrQS)) { if (prL_.knob(getNormalised(kPrQS))) { echoNorm(kPrQS, 0.5f); listsDirty_ = true; } }
-        if (changed(kPrPage))   // one page (kPrRows rows) per step
-        {
-            const float v = getNormalised(kPrPage);
-            if (v != 0.5f)
-            {
-                prL_.scroll += (v > 0.5f ? 1 : -1) * kPrRows;
-                prL_.clampScroll();
-                echoNorm(kPrPage, 0.5f);
-                listsDirty_ = true;
-            }
-        }
+        if (const int n = listKnob(0)) { trL_.step(n); listsDirty_ = true; }
+        if (const int n = listKnob(1)) { prL_.step(n); listsDirty_ = true; }
+        if (const int n = listKnob(2)) { prL_.step(n * kPrRows); listsDirty_ = true; }   // one page (kPrRows rows) per click
         if (changed(kAsLearn))
         {
             if (getBool(kAsLearn) && !pb_) echo(kAsLearn, 0);
@@ -1256,7 +1258,11 @@ private:
         listsDirty_ = false;
         trL_.rows = kTrRowsShown;   // user 2026-12-16
         trL_.count = populated_ ? trackCount_ : 1;
-        trL_.show(brTrack_ - 1);
+        // the picked track comes into view when it changes, when the panel opens and at the first POPULATE; else the list
+        // stays where the finger or the Q-Link put it
+        const int trKey = populated_ ? brTrack_ : -brTrack_;
+        if (trKey != trShown_) { trShown_ = trKey; trL_.show(brTrack_ - 1); }
+        trL_.clampScroll();
         for (int r = 0; r < kTrRowsShown; ++r)
         {
             const int t = trL_.scroll + r;

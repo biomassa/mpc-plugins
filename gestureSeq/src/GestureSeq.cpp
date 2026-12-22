@@ -56,6 +56,7 @@
 #include "../../common/rt_util.h"
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 #include "../../common/finger_list.h"
+#include "../../common/rel_knob.h"   // Q-Links that step: the clicks of a turn
 #include "../../common/scale_files.h"   // 0.3.0: the lists (built-in 12-EDO / Linear first)
 #include "../../common/param_bridge_api.h"
 #include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
@@ -176,7 +177,8 @@ enum ParamIndex
 };
 constexpr int kMx0 = kMxFirst;
 #include "../../common/mod_matrix_params.h"
-constexpr int kNumAll = kMx0 + kMxCore;   // every parameter
+constexpr int kMxHelp0 = kMx0 + kMxCore;   // the MATRIX Q-Links' helpers
+constexpr int kNumAll = kMxHelp0 + kMxHelpN;   // every parameter
 constexpr int kRows = mmx::kRows;          // 32 rows: rows 1-24 are the slots X1 .. R2 (their Min / Max), 25-32 free
 // SOURCE / VIA SOURCE (user 2026-12-17): None, the expressions, the note, the faders
 enum MxSrc { sNone = 0, sBend, sSlide, sPress, sVel, sRel, sNote, sFader1, kSources = sFader1 + 8 };
@@ -470,6 +472,9 @@ public:
         }
         for (int k = 0; k < 8; ++k) addParam(mpc::boolParam(("mxpgu" + std::to_string(k + 1)).c_str(), ("Pg Used " + std::to_string(k + 1)).c_str(), false));   // user 2026-12-18
         for (int k = 0; k < 4; ++k) addParam(mpc::boolParam(("mxrwu" + std::to_string(k + 1)).c_str(), ("Row Used " + std::to_string(k + 1)).c_str(), false));
+        // the MATRIX Q-Links' helpers (common/mod_matrix_params.h): not automatable
+        static const char* helpName[3] = {"SOURCE", "AMT", "VIA AMT"};
+        for (int k = 0; k < kMxHelpN; ++k) addParam(mpc::floatParam(("qhx" + std::to_string(k + 1)).c_str(), helpName[k % 3], 0, 1, 0.5f, "", 3));
         for (int j = 0; j < kSlots; ++j) slots_[(size_t)j].c.src = (uint8_t)slotSource(j);   // rows 1-24: the slots' sources
         // automation targets: the Q-Link controls without navigation and note editing (user 2026-12-12);
         // screen markers, touch pads, buttons and texts are not automatable
@@ -818,6 +823,7 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index >= kMxHelp0) { const int c = mxHelpControl(index - kMxHelp0); return mxText(c - kMx0, getInt(c), out); }   // the text of the control it turns
         if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out);   // MATRIX (user 2026-12-17)
         char b[48];
         if (index == kRoot)
@@ -1059,7 +1065,7 @@ private:
         info.name         = "gestureSeq";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 500;   // 0.5.0 = plugin.json (review GS-13; user 2026-12-19)
+        info.version      = 510;   // 0.5.1 = plugin.json (review GS-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -2210,7 +2216,7 @@ private:
         // 0.3.0: the Scale / Mapping knobs are list entries 1-64: a step picks; past the last entry back to the last one.
         // After a state load the project's names win: the restored knob values are taken as seen (the list refresh then
         // moves the knobs to the names' entries)
-        if (stateLoaded_.exchange(false)) { lastSeen_[kScaleQS] = getNormalised(kScaleQS); lastSeen_[kMapQS] = getNormalised(kMapQS); searchInit(); mxAfterLoad(); }
+        if (stateLoaded_.exchange(false)) { lastSeen_[kScaleQS] = getNormalised(kScaleQS); lastSeen_[kMapQS] = getNormalised(kMapQS); searchInit(); mxAfterLoad(); prK_.seed(getNormalised(kPrQS)); }
         for (int qs : {kScaleQS, kMapQS})
             if (changed(qs))
             {
@@ -2220,17 +2226,7 @@ private:
                 if (qs == kScaleQS) pickScale(e); else pickMap(e);
                 listsDirty_ = true;
             }
-        for (int qs : {kPrQS})
-            if (changed(qs))
-            {
-                bool moved;
-                {
-                    std::lock_guard<std::mutex> l(textMutex_);
-                    flist::List& L = pr_;
-                    moved = L.knob(getNormalised(qs));
-                }
-                if (moved) { echo(qs, 0.5f); listsDirty_ = true; }
-            }
+        if (const int n = knobTurn(prK_, kPrQS)) scrollParam(n);
         // ASSIGN buttons: open the panel for that slot
         for (int s = 0; s < kSlots; ++s)
             if (changed(asBtnIdx(s)) && getNormalised(asBtnIdx(s)) >= 0.5f)
@@ -2269,12 +2265,13 @@ private:
         }
         for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); resendAll_.store(true, std::memory_order_release); }
         // user 2026-12-12: while the assign panel is open, knob 1 (Min) and knob 2 (Max) of the first slot of each row
-        // (X1, Y1, Z1, R1, F1.1-F8.1) rest in the middle and scroll the PARAM list: knob 1 one row, knob 2 one page per
-        // step. The real Min / Max come back when the panel closes.
+        // (X1, Y1, Z1, R1, F1.1-F8.1) start in the middle and scroll the PARAM list: knob 1 one row, knob 2 one page per
+        // click (common/rel_knob.h). The real Min / Max come back when the panel closes.
         if (const int pl = parkLoad_.exchange(0); pl == 1)   // a state saved while parked: its real values
         {
             for (int j = 0; j < kParkSlots; ++j) { parkMin_[j].store(loadMin_[j].load()); parkMax_[j].store(loadMax_[j].load()); }
             parked_.store(true);
+            for (int s = 0; s < kSlots; s += 2) { parkK_[s].seed(getNormalised(minIdx(s))); parkK_[s + 1].seed(getNormalised(maxIdx(s))); }
         }
         else if (pl == 2) parked_.store(false);   // any other state: its values are the real ones
         const bool open = getInt(kAsOpen) == 1;
@@ -2284,6 +2281,7 @@ private:
             {
                 const int s = 2 * j;
                 if (open) { parkMin_[j].store(getInt(minIdx(s))); parkMax_[j].store(getInt(maxIdx(s))); }
+                if (open) { parkK_[s].centred(getNormalised(minIdx(s))); parkK_[s + 1].centred(getNormalised(maxIdx(s))); }
                 echo(minIdx(s), (float)(open ? kParkMid : parkMin_[j].load()));
                 echo(maxIdx(s), (float)(open ? kParkMid : parkMax_[j].load()));
                 slotDirty_[s] = textsDirty_ = true;
@@ -2295,18 +2293,15 @@ private:
                 for (int k = 0; k < 2; ++k)
                 {
                     const int i = k == 0 ? minIdx(s) : maxIdx(s);
-                    const int v = getInt(i);
-                    if (v == kParkMid) continue;
-                    echo(i, (float)kParkMid);
-                    std::lock_guard<std::mutex> l(textMutex_);
-                    pr_.scroll += (v > kParkMid ? 1 : -1) * (k == 0 ? 1 : kPrRows);
-                    pr_.clampScroll();
-                    listsDirty_ = true;
+                    const int n = knobTurn(parkK_[s + k], i);
+                    lastSeen_[i] = getNormalised(i);   // not a turn of Min / Max
+                    if (n) scrollParam(n * (k == 0 ? 1 : kPrRows));
                 }
         bool mm = false;
         for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) { slotDirty_[s] = textsDirty_ = true; mm = true; } }
         if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; resendAll_.store(true, std::memory_order_release); mm = true; }
         if (mm) rowsChanged();
+        mxHelperPass(mxPanelOpen());
         mxPass();   // the MATRIX page (user 2026-12-17; common/matrix_ui.inc)
     }
     void openPanel(int s)
@@ -2832,33 +2827,35 @@ private:
     static const char* mxSrcGroupTitle(int g) { static const char* t[4] = {"", "EXPRESSION", "NOTE", "FADERS"}; return t[g & 3]; }
     void mxOpenPanel(int row) { openPanel(row); }
     bool mxPanelOpen() { return getInt(kAsOpen) == 1; }
+    relk::Knob prK_, parkK_[kSlots];   // Param Scroll; the parked Min / Max knobs (slot s: s Min, s + 1 Max)
+    float knobDt() const { return kTickMs * 0.001f; }
+    int mxHelpIdx(int k) const { return kMxHelp0 + k; }
+    void scrollParam(int rows)
+    {
+        { std::lock_guard<std::mutex> l(textMutex_); pr_.step(rows); }
+        listsDirty_ = true;
+    }
     // the panel is open: the row's Q-Links drive it (as driftMod, no TRACK list here): 13 PARAM one row, 14 PARAM one
-    // page, 15 TARGET (pad / KG), 16 LAYER; the row keeps its values (the mirrors go back)
+    // page, 15 TARGET (pad / KG), 16 LAYER
+    void mxPanelStep(int pos, int n)
+    {
+        if (pos < 2) scrollParam(n * (pos == 0 ? 1 : kPrRows));
+        else if (pos == 2)
+        {
+            if (!getBool(kTgtOn)) return;
+            echo(kAsTarget, (float)std::max(0, std::min(128, getInt(kAsTarget) + n)));
+            listReq_ = true; prShowSlot_ = true; tgtShow();
+        }
+        else if (getBool(kLayerOn)) { echo(kAsLayer, (float)std::max(0, std::min(9, getInt(kAsLayer) + n))); layerEdit(); }
+    }
+    // a mirror changed while the panel is open: the same, and the row keeps its values (the mirrors go back)
     void mxPanelKnobs(int r)
     {
         auto moved = [&](int i) { const float d = getNormalised(i) - lastSeen_[i]; return d > 0 ? 1 : (d < 0 ? -1 : 0); };
         bool back = false;
-        for (int k : {rSrc, rAmt})
-            if (const int d = moved(mxr(r, k)))
-            {
-                { std::lock_guard<std::mutex> l(textMutex_); pr_.scroll += d * (k == rSrc ? 1 : kPrRows); pr_.clampScroll(); }
-                listsDirty_ = true; back = true;
-            }
-        if (moved(mxr(r, rTgtStep)))
-        {
-            const float v = getNormalised(mxr(r, rTgtStep));
-            if (v != 0.5f && getBool(kTgtOn))
-            {
-                echo(kAsTarget, (float)std::max(0, std::min(128, getInt(kAsTarget) + (v > 0.5f ? 1 : -1))));
-                listReq_ = true; prShowSlot_ = true; tgtShow();
-            }
-            echoNorm(mxr(r, rTgtStep), 0.5f);
-        }
-        if (const int d = moved(mxr(r, rVamt)))
-        {
-            if (getBool(kLayerOn)) { echo(kAsLayer, (float)std::max(0, std::min(9, getInt(kAsLayer) + d))); layerEdit(); }
-            back = true;
-        }
+        if (const int d = moved(mxr(r, rSrc))) { mxPanelStep(0, d); back = true; }
+        if (const int d = moved(mxr(r, rAmt))) { mxPanelStep(1, d); back = true; }
+        if (const int d = moved(mxr(r, rVamt))) { mxPanelStep(3, d); back = true; }
         if (back) mirrorsFromRow(r);
         mxSwallow(r, {rSrc, rAmt, rDir, rMin, rMax, rVia, rVamt, rShp, rSamt, rOpenSrc, rOpenTgt, rOpenVia, rOpenShp});
     }

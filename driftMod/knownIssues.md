@@ -11,6 +11,7 @@
 
 ## Limits
 
+- One turn of a list or TARGET Q-Link without a pause moves at most about 64 steps from the middle of its range. Then stop for 1 second and turn again.
 - A switch changes about 300 parameters. The sound changes at once; driftMod reports the new values to the MPC within about 0.5 s.
 - A switch can come up to 10 ms after the bar line.
 - Not known: does the MPC record a bit switch as automation while it records automation? Not tested on the MPC.

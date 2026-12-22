@@ -297,7 +297,7 @@ next to the title: the rows on one target add up from 0 (see [MATRIX](#matrix)).
 - **UNLINK**: removes the target of the slot (as "[none]"). Min and Max stay.
 - **POPULATE**: reads the track and parameter names again (for example after you change a plugin).
 - The status text shows the target, "no target", or "LEARN: move a parameter".
-- **X** closes the panel. Drag the PARAM list to scroll it, or turn knob 1 (one row) or knob 2 (one page, 9 rows) of a Q-Link bank. While the panel is open, the Min and Max knobs of the first slot of each row rest in the middle and show 500. The slot still uses its real Min and Max, and the knobs show them again when the panel closes.
+- **X** closes the panel. Drag the PARAM list to scroll it, or turn knob 1 (one row) or knob 2 (one page, 9 rows) of a Q-Link bank. While the panel is open, the Min and Max knobs of the first slot of each row scroll the list, and their values on the page do not show the real Min and Max. The slot still uses its real Min and Max, and the knobs show them again when the panel closes.
 
 ### MATRIX
 

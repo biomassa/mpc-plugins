@@ -30,6 +30,7 @@
 #endif
 
 #include "../../common/finger_list.h"
+#include "../../common/rel_knob.h"   // Q-Links that step: the clicks of a turn
 #include "../../common/search_kbd.h"     // the ASSIGN panel search (user 2026-12-16)
 #include "../../common/param_bridge_api.h"
 #include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
@@ -59,7 +60,7 @@ public:
         info.name = "driftMod";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 310;   // 0.3.1
+        info.version = 320;   // 0.3.2
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;

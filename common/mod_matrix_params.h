@@ -11,7 +11,7 @@ constexpr int kMxPkRows = 6;   // the picker: 6 rows of 80 px under a 110 px tit
 constexpr float kMxPkPitch = 80;
 enum MxRowField {
     rSrc = 0, rAmt, rDir, rMin, rMax, rVia, rVamt, rShp, rSamt,
-    rTgtStep,                        // Q-Link 15: steps the row's target through its PARAM list (rests in the middle)
+    rTgtStep,                        // Q-Link 15: steps the row's target through its PARAM list (common/rel_knob.h)
     rOpenSrc, rOpenTgt, rOpenVia, rOpenShp,   // a double tap / Enter on a cell toggles one: the plugin opens the picker
     rLine1, rLine2,                  // the TARGET cell's two lines (texts)
     rTgtOn,                          // the row has a target
@@ -34,5 +34,11 @@ enum MxField {
     mxRowUsed0 = mxPgUsed0 + 8,      // shown row r is used: an orange strip at its left, else green
     kMxCore = mxRowUsed0 + 4
 };
+// The Q-Links SOURCE, AMT and VIA AMT of the 4 shown rows turn 12 helper parameters (common/rel_knob.h), not the mirrors:
+// a mirror at its end (AMT 100, SOURCE None) could turn only one way while the TARGET panel is open. The plugin appends
+// them where it has room (kMxHelp0; driftMod: qh(qhMx0)); helper k: row k / 3, field kMxHelpField[k % 3].
+constexpr int kMxHelpN = 12;
+constexpr int kMxHelpField[3] = {rSrc, rAmt, rVamt};
 constexpr int mx(int f) { return kMx0 + f; }
 constexpr int mxr(int r, int f) { return kMx0 + mxRow0 + r * kMxRowF + f; }
+constexpr int mxHelpControl(int k) { return mxr(k / 3, kMxHelpField[k % 3]); }

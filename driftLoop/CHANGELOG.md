@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-22
+
+### Fixed
+
+- MSEG pages: a touch on a control of the first row (TIME, SYNC, PAD TRIG and, with EDIT on, VALUE, POSITION, MARK) did
+  not move the Q-Link frame to its column.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

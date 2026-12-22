@@ -75,12 +75,6 @@
         {
             prL_.scroll += dirOf(mxr(r, rAmt)); prL_.clampScroll(); listsDirty_ = true; back = true;
         }
-        if (getNormalised(mxr(r, rTgtStep)) != lastSeen_[mxr(r, rTgtStep)])
-        {
-            const float v = getNormalised(mxr(r, rTgtStep));
-            if (v != 0.5f) panelKnob(2, v > 0.5f ? 1 : -1);
-            echoNorm(mxr(r, rTgtStep), 0.5f);
-        }
         if (getNormalised(mxr(r, rVamt)) != lastSeen_[mxr(r, rVamt)])
         {
             panelKnob(3, dirOf(mxr(r, rVamt)));
@@ -92,7 +86,7 @@
 
     // ---- the panel open on the LFO / ENV / MSEG page (user 2026-12-18: "as on MATRIX"): knob 1-4 of the active bank
     // drive TRACK, PARAM, TARGET (pad / KG), LAYER; the page value they moved goes back (dm_qlinks.h from the skin) ----
-    void panelKnob(int pos, int dir)
+    void panelKnob(int pos, int dir)   // dir: the clicks
     {
         if (dir == 0) return;
         if (pos == 0) { trL_.scroll += dir; trL_.clampScroll(); listsDirty_ = true; }
@@ -111,9 +105,9 @@
             layerEdit();
         }
     }
-    // ---- centred Q-Link helpers (user 2026-12-18): the helper rests at 0.5; a turn moves its control by the same amount
-    // (a choice / int / switch by one step) or, with the TARGET panel open on that page, drives the panel (knob position
-    // in its bank: 0 TRACK, 1 PARAM, 2 TARGET, 3 LAYER); then it goes back to 0.5, so both directions always work ----
+    // ---- centred Q-Link helpers (user 2026-12-18): a turn of the helper moves its control by the same amount
+    // (a choice / int / switch by one step per click) or, with the TARGET panel open on that page, drives the panel (knob position
+    // in its bank: 0 TRACK, 1 PARAM, 2 TARGET, 3 LAYER) ----
     struct QhSet { int f0, n; int ctl[12]; int pos[12]; };
     static constexpr QhSet kQhEnv{qhEnv0, 4, {uMMode, uMTime, uMESync, uMSus}, {0, 1, 2, 3}};
     static constexpr QhSet kQhLfo{qhLfo0, 10, {uMRate, uMShape, uMSP, uMPhase, uMSync, uMGate, uMRestart, uMVel, uMRelease, uMOnset},
@@ -122,60 +116,29 @@
     int qhControl(int index) const
     {
         const int f = index - kQh0;
-        if (f >= qhMx0) { static const int k[3] = {rSrc, rAmt, rVamt}; return mxr((f - qhMx0) / 3, k[(f - qhMx0) % 3]); }
+        if (f >= qhMx0) return mxHelpControl(f - qhMx0);
         const QhSet& q = f >= qhMs0 ? kQhMs : (f >= qhLfo0 ? kQhLfo : kQhEnv);
         return up(q.ctl[f - q.f0]);
     }
-    void stepControl(int i, float d)
+    // the clicks of a turn: common/rel_knob.h (knobTurn and stepControl: common/matrix_ui.inc)
+    float knobDt() const { return kTickMs * 0.001f; }
+    int mxHelpIdx(int k) const { return qh(qhMx0 + k); }
+    void mxPanelStep(int pos, int n) { panelKnob(pos, n); }
+    relk::Knob qhK_[qhMx0], msK_[4], trK_, prK_;   // the helpers of the ENV / LFO / MSEG pages, MSEG bank 1, TRACK, PARAM
+    void seedKnobs()   // after a project load: loaded knob values are no turn
     {
-        const mpc::Param& pr = param(i);
-        float nv = getNormalised(i) + d;
-        if (pr.kind != mpc::Param::Kind::Float)
-        {
-            const int n = pr.kind == mpc::Param::Kind::Bool ? 1 : (pr.kind == mpc::Param::Kind::Choice ? (int)pr.choices.size() - 1 : (int)std::lround(pr.max - pr.min));
-            if (n < 1) return;
-            nv = (std::lround(getNormalised(i) * n) + (d > 0 ? 1 : -1)) / (float)n;
-        }
-        setNormalised(i, std::max(0.0f, std::min(1.0f, nv)));   // the page's own pass sees the change (lastSeen_ kept)
-        textNotify(i);   // and the MPC redraws the control (measured 2026-12-18: without it MODE showed the old choice)
-    }
-    // one helper: -1 / +1 when it was turned, else 0; d = the turn. Measured on the MPC One G2 (2026-12-22, a logging
-    // build): the MPC turns a Q-Link on its own copy of the value, 1/128 per click, and does not take over the plugin's
-    // writes while the knob turns (sometimes not even seconds later). So the turn is the change from the last value the
-    // MPC sent, and the helper stays where the MPC put it. Only near its ends (more than kQhEdge from 0.5) and after
-    // kQhStill passes without a turn does it go back to 0.5 (user 2026-12-22); the next value then counts from whichever
-    // base gives the smaller step: the MPC's old value (it did not take the 0.5 over) or 0.5 (it did).
-    static constexpr float kQhEdge = 50.0f / 128.0f;
-    static constexpr int kQhStill = 100;   // helper passes (10 ms each): 1 s
-    float qhBase_[kNumParams] = {}, qhOld_[kNumParams] = {};
-    int qhStill_[kNumParams] = {};
-    bool qhSeen_[kNumParams] = {}, qhReset_[kNumParams] = {};
-    int qhTurn(int h, float& d)
-    {
-        const float v = getNormalised(h);
-        if (!qhSeen_[h]) { qhSeen_[h] = true; qhBase_[h] = v; }
-        if (v == qhBase_[h])
-        {
-            if (!qhReset_[h] && std::fabs(v - 0.5f) > kQhEdge && ++qhStill_[h] >= kQhStill)
-            {
-                qhOld_[h] = v; qhBase_[h] = 0.5f; qhReset_[h] = true;
-                echoNorm(h, 0.5f);
-            }
-            return 0;
-        }
-        d = v - qhBase_[h];
-        if (qhReset_[h] && std::fabs(v - qhOld_[h]) < std::fabs(d)) d = v - qhOld_[h];
-        qhBase_[h] = v; qhReset_[h] = false; qhStill_[h] = 0;
-        return d > 0 ? 1 : -1;
+        for (int k = 0; k < qhMx0; ++k) qhK_[k].seed(getNormalised(qh(k)));
+        for (int q = 0; q < 4; ++q) msK_[q].seed(getNormalised(ms(msQ0 + q)));
+        trK_.seed(getNormalised(up(uTrQS))); prK_.seed(getNormalised(up(uPrQS)));
     }
     void helperSet(const QhSet& q, bool panel)
     {
         for (int k = 0; k < q.n; ++k)
         {
             float d = 0.0f;
-            const int dir = qhTurn(qh(q.f0 + k), d);
-            if (!dir) continue;
-            if (panel) panelKnob(q.pos[k], dir); else stepControl(up(q.ctl[k]), d);
+            const int n = knobTurn(qhK_[q.f0 + k], qh(q.f0 + k), d);
+            if (!n) continue;
+            if (panel) panelKnob(q.pos[k], n); else stepControl(up(q.ctl[k]), n, d);
         }
     }
     void helperPass()
@@ -185,14 +148,7 @@
         helperSet(kQhLfo, open && asFromMod_ >= kEnv);
         helperSet(kQhMs, open && asFromMod_ >= 0 && asFromMod_ < kM);
         // MATRIX rows: SOURCE, AMT, VIA AMT (TRACK, PARAM, LAYER while the panel is open from MATRIX)
-        static const int field[3] = {rSrc, rAmt, rVamt}, pos[3] = {0, 1, 3};
-        for (int k = 0; k < 12; ++k)
-        {
-            float d = 0.0f;
-            const int dir = qhTurn(qh(qhMx0 + k), d);
-            if (!dir) continue;
-            if (open && asFromMod_ < 0) panelKnob(pos[k % 3], dir); else stepControl(mxr(k / 3, field[k % 3]), d);
-        }
+        mxHelperPass(open && asFromMod_ < 0);
     }
 
     // ---- Q-Link 15: the next / previous parameter of the row's PARAM list (track, pad / keygroup, layer kept) ----

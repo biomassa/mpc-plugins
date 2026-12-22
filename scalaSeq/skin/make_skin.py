@@ -1019,7 +1019,7 @@ def main():
         qmap["MATRIX"] = {f"Q-Link {n}": -1 for n in range(1, 17)}
         for r in range(4):   # row r -> SOURCE, AMT, TARGET, VIA AMT (as the MPC), top row = Q-Links 13-16
             for c, f in enumerate(("Source", "Amt", "Target", "Via Amt")):
-                qmap["MATRIX"][f"Q-Link {13 - 4 * r + c}"] = int(mxs.mxp(f"Mx{r + 1} {f}").split()[1])
+                qmap["MATRIX"][f"Q-Link {13 - 4 * r + c}"] = mxs.mx_qlink(r, f)
         by_name = {t["tabName"]: t for t in tabs}
         by_name["MATRIX"] = mtab
         by_name["SEQ"] = seq_tab(lists)

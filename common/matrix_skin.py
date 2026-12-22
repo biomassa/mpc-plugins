@@ -45,6 +45,14 @@ def mxp(name):
     return f"Parameter {H.P['Mx Page'] + 1 + (int(r[2:]) - 1) * len(MX_FIELDS) + MX_FIELDS.index(f)}"
 
 
+def mx_qlink(r, field):
+    """The parameter number for the Q-Link of shown row r (0-3): SOURCE, AMT and VIA AMT turn the helper parameters, the
+    last ones of the plugin (common/mod_matrix_params.h kMxHelpN), Target its own."""
+    if field == "Target":
+        return int(mxp(f"Mx{r + 1} Target").split()[1])
+    return H.P["Row Used 4"] + 1 + 3 * r + ("Source", "Amt", "Via Amt").index(field)
+
+
 def mx_def(name, actions, children):
     H.DEFS[name] = {"version": 2, "actions": actions,
                   "backgroundData": {"version": 1, "focussed": {"version": 1, "colour": "00000000", "image": ""},
@@ -70,7 +78,7 @@ def mx_cell(r, kind, x, y, w, h):
     the knob overlay (MIN, MAX, the AMT knobs; the MPC opens the same overlay, measured 2026-12-17)."""
     row = f"Mx{r + 1} "
     data = mxp(row + MX_PARAM[kind])
-    acts = [act("Mouse Down", "Q-Link", mxp(row + "Source"))]
+    acts = [act("Mouse Down", "Q-Link", mxp(row + "Target"))]   # TARGET: the one mirror a Q-Link turns itself (mx_qlink)
     if kind in MX_OPEN:   # one tap opens the picker / TARGET panel (user 2026-12-18; was a double tap as on the MPC)
         acts += [act("Mouse Down", "Toggle Switch", mxp(row + MX_OPEN[kind])), act("Enter Pressed", "Toggle Switch", mxp(row + MX_OPEN[kind]))]
     elif kind in ("dir", "min", "max"):

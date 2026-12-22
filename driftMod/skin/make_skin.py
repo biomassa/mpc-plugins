@@ -626,6 +626,16 @@ def main():
         head = skin_ui.add_definitions(head, lists)
         key2 = '"localComponentDefinitions": ['
         head = head.replace(key2, key2 + "\n" + ",\n".join(json.dumps({"key": n, "value": d}) for n, d in DEFS.items()) + ",", 1)
+        # a touch on a control selects its Q-Link row, though the Q-Link turns a helper
+        msb = {nm: P[h] for h, names in (("Time / Value", ("M Time", "Value")), ("Mode / Shape", ("M Mode", "Ms Shape")),
+                                         ("Sync / Position", ("M Sync", "Position")), ("Sus / Mark", ("M Sus", "M Gate", "Mark")))
+               for nm in names}
+        msb.update({"M Vel": QLH["qhs1"], "M Run": QLH["qhs2"]})
+        taps = {"ENV": {nm: QLH[f"qhe{k + 1}"] for k, nm in enumerate(("Mode", "Time", "E Sync", "Sus Point"))},
+                "LFO": {nm: QLH[f"qhl{k + 1}"] for k, nm in enumerate(("Rate", "Shape", "Shape Param", "Phase", "Sync", "Gate",
+                                                                       "Restart", "Vel", "Release", "Onset"))},
+                "MSEG": msb}
+        head = skin_ui.bank_taps(head, tail, tabs, {t: {P[nm]: h for nm, h in m.items()} for t, m in taps.items()})
         with open(os.path.join(OUT, "TUI.json"), "w") as f:
             f.write(head + "[\n" + ",\n".join(json.dumps(t, indent=1) for t in tabs) + "\n]" + tail)
         # ENV: the knob rows 3-4 are banks 1-2 (user 2026-12-10): row 3 -> Q-Links 13-16, row 4 -> 9-12

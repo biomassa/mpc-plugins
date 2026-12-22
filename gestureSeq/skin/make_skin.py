@@ -742,7 +742,7 @@ def main():
             m = {f"Q-Link {n}": -1 for n in range(1, 17)}
             for r in range(4):
                 for c, f in enumerate(("Source", "Amt", "Target", "Via Amt")):
-                    m[f"Q-Link {13 - 4 * r + c}"] = int(mxp(f"Mx{r + 1} {f}").split()[1])
+                    m[f"Q-Link {13 - 4 * r + c}"] = matrix_skin.mx_qlink(r, f)
             return m
         entries = [{"Tab": 1, "SubTab": 1, "Bank Direction": "Column", "Q-Links": seq_q},
                    {"Tab": 1, "SubTab": 2, "Bank Direction": "Column", "Q-Links": bits_skin.bits_qlinks(P, BIT_NAMES)}]

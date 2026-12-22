@@ -13,3 +13,5 @@ c++ -std=c++17 -O2 -Wall -Wextra -o "$OUT.instance_slot" tests/test_instance_slo
 "$OUT.instance_slot"
 c++ -std=c++17 -O2 -Wall -Wextra -o "$OUT.track_keys" tests/test_track_keys.cpp
 "$OUT.track_keys"
+c++ -std=c++17 -O2 -Wall -Wextra -o "$OUT.rel_knob" tests/test_rel_knob.cpp
+"$OUT.rel_knob"

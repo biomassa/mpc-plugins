@@ -367,6 +367,36 @@ def add_definitions(head, lists):
     return head.replace(key, key + "\n" + lists.definitions_json() + ",", 1) if lists.defs else head
 
 
+def bank_taps(head, tail, tabs, links):
+    """A touch on a control selects its Q-Link bank only when its "Q-Link" action names a parameter of the page's Q-Link
+    map. Where a Q-Link turns a helper parameter instead of the control's own, the control gets a copy of its component
+    whose action names the helper. links: tab name -> {the control's parameter number: the helper's}. Call it on the final
+    head (all definitions in it) before the tabs are written; returns the new head."""
+    page = json.loads(head + "[]" + tail)["pageData"]
+    defs = {d["key"]: d["value"] for d in page["componentDefinitions"]["localComponentDefinitions"]}
+    new = {}
+    for t in tabs:
+        m, done = links.get(t["tabName"], {}), set()
+        for e in t["componentDefinition"]["componentsData"]:
+            d = defs.get(e["componentData"]["type"])
+            data = next((x["value"] for x in (e.get("handle remapping") or {}).get("map", []) if x["key"] == "Data"), "")
+            own = int(data.rsplit("Parameter ", 1)[1]) if "Parameter " in data else -1
+            if d is None or own not in m or not any(a["handler"] == "Q-Link" for a in d["actions"]):
+                continue
+            name = f"{e['componentData']['type']}_q{m[own]}"
+            c = json.loads(json.dumps(d))
+            for a in c["actions"]:
+                if a["handler"] == "Q-Link":
+                    a["handleName"] = f"Parameter {m[own]}"
+            new[name] = c
+            e["componentData"]["type"] = name
+            done.add(own)
+        assert done or not m, f"{t['tabName']}: no control found for the Q-Link helpers"
+    key = '"localComponentDefinitions": ['
+    assert head.count(key) == 1
+    return head.replace(key, key + "\n" + "".join(json.dumps({"key": n, "value": d}) + ",\n" for n, d in new.items()), 1)
+
+
 def set_qlink(qlinks, tab_number, k, pidx):
     for m in qlinks["Screen Mode Q-Links"]["map"]:
         if m["Tab"] == tab_number:

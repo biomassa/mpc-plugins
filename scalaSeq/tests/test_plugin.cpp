@@ -5,6 +5,7 @@
 #define SEQBUS_NAME "/blackdingus-seqbus-test-ssq"
 #include <thread>
 #include "../src/ScalaSeq.cpp"
+#include "../../common/tests/mpc_qlink.h"
 #undef private
 
 #include <cstdio>
@@ -1391,7 +1392,7 @@ int main()
         CHECK(rowTxt(0) == "[none]", "the list stops at the first entry (%s)", rowTxt(0).c_str());
         u.set(kPrQS, 0.5f + 1.0f / 128); block(u, {}); block(u, {});
         u.formatValue(kPrQS, 0, txt);
-        CHECK(rowTxt(0) == "0" && u.get(kPrQS) == 0.5f && txt == "2 / 257", "a Q-Link step scrolls one row and selects nothing (%s)", txt.c_str());
+        CHECK(rowTxt(0) == "0" && txt == "2 / 257", "a Q-Link step scrolls one row and selects nothing (%s)", txt.c_str());
         for (int k = 0; k < 40; ++k) touchList(kLpTX, kPrRowsV, 500, 0);
         CHECK(rowTxt(kPrRowsV - 1) == "255", "the list stops at the last entry (%s)", rowTxt(kPrRowsV - 1).c_str());
         // the panel and the sub-page ops
@@ -2379,6 +2380,57 @@ int main()
         u.testRetrack();
         const auto nm = u.testPlugNames(2);
         CHECK(u.testTrackText(2) == "Px" && nm.size() == 2 && nm[0] == "Grain" && nm[1] == "Smear", "PB-15 names: Px's names follow it to track 2 (%zu)", nm.size());
+    }
+    // ---- the Q-Links as the MPC turns them (common/tests/mpc_qlink.h): the assign lists and the MATRIX rows, up and back
+    {
+        ScalaSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        waitWorker(); block(u, {});
+        u.testSetPb(&fakepb::api);
+        auto knob = [&](int i, float v) { u.set(i, v); block(u, {}); block(u, {}); };
+        auto settle = [&]() { for (int k = 0; k < 4; ++k) { waitWorker(); block(u, {}); } };
+        auto first = [&](int i) { std::string t; u.formatValue(i, 0, t); return std::atoi(t.c_str()); };   // "first shown / entries"
+        auto still = [&] { for (int k = 0; k < 800; ++k) block(u, {}); };   // 1.07 s of 64 frames at 48 kHz
+        mpcq::Qlink<ScalaSeq> q(u, [&] { block(u, {}); block(u, {}); });
+        knob(kAsPopulate, 1); settle();
+        knob(kAsTrack, 1); knob(kAsTarget, 129); settle();   // a plugin without names: 257 entries
+        auto param = [&] { return first(kPrQS); };
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, kPrQS, param, 1, 10, 4, still, "Param Scroll"), "Param Scroll: one row per click, both ways");
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, kPrPage, param, 10, 5, 2, nullptr, "Param Page"), "Param Page: one page per click, both ways");
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, kTrQS, [&] { return first(kTrQS); }, 1, 1, 1, nullptr, "Track Scroll"), "Track Scroll: up and back");
+        q.click(kPrQS, 12);
+        {   // a project saved with the knob away from the middle: the load is no turn
+            const std::vector<uint8_t> st = u.internalSaveState();
+            u.internalLoadState(st.data(), st.size()); u.reset(); block(u, {}); settle();
+            const int s0 = param();
+            block(u, {}); block(u, {});
+            CHECK(u.getNormalised(kPrQS) != 0.5f && param() == s0, "a loaded knob value scrolls nothing (%d, %d)", s0, param());
+            q.click(kPrQS, -1); q.click(kPrQS, 3);
+            CHECK(param() == std::max(1, s0 - 1) + 3, "and the next clicks count from it (%d -> %d)", s0, param());
+        }
+        // MATRIX, panel closed: SOURCE, AMT, VIA AMT one step per click, also from an end (AMT 100)
+        const int hs = kMxHelp0, ha = kMxHelp0 + 1, hv = kMxHelp0 + 2;
+        const int src0 = u.getInt(mxr(0, rSrc));
+        CHECK(u.getInt(mxr(0, rAmt)) == 100, "MATRIX row 1: AMT 100");
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, hs, [&] { return u.getInt(mxr(0, rSrc)); }, 1, 8, 3, nullptr, "SOURCE"), "MATRIX: SOURCE one step per click, both ways");
+        q.click(ha, -30);
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, ha, [&] { return u.getInt(mxr(0, rAmt)); }, 1, 10, 4, nullptr, "AMT"), "MATRIX: AMT one step per click, both ways");
+        q.click(ha, 30);
+        std::string ta, tb;
+        u.formatValue(ha, u.get(ha), ta); u.formatValue(mxr(0, rAmt), u.get(mxr(0, rAmt)), tb);
+        CHECK(u.getInt(mxr(0, rAmt)) == 100 && ta == tb && ta == "100", "AMT is 100 again, the helper shows it ('%s' '%s')", ta.c_str(), tb.c_str());
+        // MATRIX, the TARGET panel open: SOURCE's knob TRACK, AMT's PARAM (AMT is at its end), Q-Link 15 TARGET, VIA AMT's LAYER
+        u.set(mxr(0, rOpenTgt), u.getBool(mxr(0, rOpenTgt)) ? 0 : 1); block(u, {}); settle();
+        CHECK(u.get(kAsOpen) == 1, "the TARGET panel is open");
+        knob(kAsTrack, 1); knob(kAsTarget, 129); settle();
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, ha, param, 1, 10, 4, still, "MATRIX PARAM"), "MATRIX panel: PARAM one row per click, both ways, with AMT at 100");
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, hs, [&] { return first(kTrQS); }, 1, 1, 1, nullptr, "MATRIX TRACK"), "MATRIX panel: TRACK up and back");
+        CHECK(u.getInt(mxr(0, rAmt)) == 100 && u.getInt(mxr(0, rSrc)) == src0, "the row keeps its SOURCE and AMT");
+        knob(kAsTrack, 2); knob(kAsTarget, 5); settle();
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, mxr(0, rTgtStep), [&] { return u.getInt(kAsTarget); }, 1, 10, 4, nullptr, "MATRIX TARGET"), "MATRIX panel: TARGET one step per click, both ways");
+        settle();
+        CHECK(u.getBool(kLayerOn), "a drum pad has layers");
+        CHECK(mpcq::upAndBack<ScalaSeq>(q, hv, [&] { return u.getInt(kAsLayer); }, 1, 5, 2, nullptr, "MATRIX LAYER"), "MATRIX panel: LAYER one step per click, both ways");
     }
     std::printf(g_fail ? "%d FAILED\n" : "plugin tests passed\n", g_fail);
     return g_fail ? 1 : 0;

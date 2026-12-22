@@ -10,6 +10,7 @@
 #define private public
 #include "../src/DriftMod.cpp"
 #undef private
+#include "../../common/tests/mpc_qlink.h"
 
 static int fails = 0, checks = 0;
 #define CHECK(c, msg) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, msg); } } while (0)
@@ -64,21 +65,9 @@ static void ticks(DriftMod& p, int n) { static int t = 0; for (int k = 0; k < n;
 // the knob turns (measured 2026-12-22 with a logging build on the MPC One G2: after the helper went back to 0.5 the MPC
 // went on from its old count). A model of that: one counter per helper; adopt = the MPC takes over the plugin's value
 // after a still pause (seen once on the MPC; another time it did not).
-struct MpcQlink
+struct MpcQlink : mpcq::Qlink<DriftMod>
 {
-    DriftMod& p;
-    std::map<int, float> c;
-    void click(int h, int n, bool tick = true)
-    {
-        float& v = c.try_emplace(h, p.getNormalised(h)).first->second;
-        for (int k = 0; k < std::abs(n); ++k)
-        {
-            v = std::max(0.0f, std::min(1.0f, v + (n > 0 ? 1.0f : -1.0f) / 128.0f));
-            p.setNormalised(h, v);
-            if (tick && (k % 2 == 1 || k + 1 == std::abs(n))) ticks(p, 1);   // about 2 clicks per 10 ms tick
-        }
-    }
-    void adopt(int h) { c[h] = p.getNormalised(h); }
+    MpcQlink(DriftMod& d) : mpcq::Qlink<DriftMod>(d, [&d] { ticks(d, 1); }) {}
 };
 // MATRIX (user 2026-12-16/17): a double tap on shown row r's TARGET cell toggles its open parameter
 static void openRow(DriftMod& p, int r) { p.set(mxr(r, rOpenTgt), p.getBool(mxr(r, rOpenTgt)) ? 0.0f : 1.0f); ticks(p, 1); }
@@ -311,7 +300,7 @@ static void testPageQlinks()
     p.brTrack_ = 2; p.targetFromSlot(); ticks(p, 1);
     p.set(up(uAsTarget), 0); ticks(p, 1);
     p.listsDirty_ = true; ticks(p, 1);
-    p.setNormalised(mxr(0, rTgtStep), 0.6f); ticks(p, 1);
+    p.setNormalised(mxr(0, rTgtStep), 0.5f + 1.0f / 128); ticks(p, 1);
     CHECK(p.getInt(up(uAsTarget)) == 1, "MATRIX, panel open: Q-Link 15 steps TARGET");
     p.set(kAsLayer, 2); ticks(p, 1);
     p.setNormalised(mxr(0, rVamt), p.getNormalised(mxr(0, rVamt)) - 0.1f); ticks(p, 1);   // VIA AMT is 100: only left moves
@@ -351,6 +340,47 @@ static void testHelperMpcCount()
                     s0, p.getNormalised(c), (int)reset);
         CHECK(reset && near(p.getNormalised(c), s0, 1e-4), "52 clicks up, still, 52 down: helper reset to 0.5, back to the start");
     }
+}
+// the TARGET panel's knobs and Q-Link 15 as the MPC turns them (common/tests/mpc_qlink.h), up and back
+static void testListKnobsMpcCount()
+{
+    DriftMod p;
+    static PbApi big = g_api6;   // 40 tracks, all plugins with 400 parameters
+    big.track_count = [] { return 40; };
+    big.track_info = [](int t, char* ty, int tl, char* pl, int pll) {
+        if (t < 1 || t > 40) return -1;
+        std::snprintf(ty, (size_t)tl, "plugin"); std::snprintf(pl, (size_t)pll, "Px"); return 0; };
+    big.plug_param_count = [](int) { return 400; };
+    p.testSetBridge(&big);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    MpcQlink m{p};
+    const std::function<void()> still = [&] { ticks(p, 120); };
+    openRow(p, 0);
+    ticks(p, 2);
+    p.set(up(uAsPopulate), 1); ticks(p, 2);
+    p.brTrack_ = 4; p.targetFromSlot(); p.listsDirty_ = true; ticks(p, 1);
+    CHECK(p.prL_.count == 401 && p.trL_.count == 40, "long lists");
+    const std::function<int()> param = [&] { return p.prL_.scroll; }, target = [&] { return p.getInt(up(uAsTarget)); };
+    for (int h : {up(uPrQS), qh(qhMx0 + 1)})
+        CHECK(mpcq::upAndBack<DriftMod>(m, h, param, 1, 10, 4, still, "PARAM"), "PARAM: one row per click, both ways");
+    p.trL_.scroll = 0;
+    CHECK(mpcq::upAndBack<DriftMod>(m, up(uTrQS), [&] { return p.trL_.scroll; }, 1, 10, 4, nullptr, "TRACK"), "TRACK: one row per click, both ways");
+    // the list scrolls past the picked track (4) and stays there; an opened panel shows the picked track again
+    m.click(up(uTrQS), 20); p.listsDirty_ = true; ticks(p, 1);
+    CHECK(p.trL_.scroll == 20 && p.brTrack_ == 4, "TRACK scrolls past the picked track");
+    p.openPanel(0); ticks(p, 1);
+    CHECK(p.trL_.scroll == 3, "an opened panel shows the picked track");
+    p.testSetBridge(&g_api6);   // track 2 is a drum track
+    p.set(up(uAsPopulate), 1); ticks(p, 2);
+    p.brTrack_ = 2; p.targetFromSlot(); ticks(p, 1);
+    p.set(up(uAsTarget), 0); ticks(p, 1);
+    p.listsDirty_ = true; ticks(p, 1);
+    CHECK(mpcq::upAndBack<DriftMod>(m, mxr(0, rTgtStep), target, 1, 10, 4, still, "Q-Link 15"), "MATRIX panel: TARGET one step per click, both ways");
+    // a discrete control: two clicks in one pass are two steps
+    p.set(up(uAsOpen), 0); ticks(p, 1);
+    CHECK(mpcq::upAndBack<DriftMod>(m, qh(qhMx0), [&] { return p.getInt(mxr(0, rSrc)); }, 1, 10, 4, nullptr, "SOURCE"), "MATRIX: SOURCE one step per click, both ways");
 }
 static void testHelpersAll()
 {
@@ -1060,9 +1090,9 @@ int main()
         t.asRow_ = 0;
         t.assign({1, 256, 4096}, "1 percSeq", "Swing");
         ticks(t, 1);
-        t.setNormalised(mxr(0, rTgtStep), 0.6f); ticks(t, 1);
-        CHECK(t.slotOf(0).t.id == 4097 && t.slotOf(0).line2 == "Max Steps" && near(t.getNormalised(mxr(0, rTgtStep)), 0.5), "(5) Q-Link 15 up: the next parameter (Max Steps), the knob rests");
-        t.setNormalised(mxr(0, rTgtStep), 0.4f); ticks(t, 1);
+        t.setNormalised(mxr(0, rTgtStep), 0.5f + 1.0f / 128); ticks(t, 1);
+        CHECK(t.slotOf(0).t.id == 4097 && t.slotOf(0).line2 == "Max Steps", "(5) Q-Link 15 up: the next parameter (Max Steps)");
+        t.setNormalised(mxr(0, rTgtStep), 0.5f); ticks(t, 1);
         CHECK(t.slotOf(0).t.id == 4096, "(5) Q-Link 15 down: back to Swing");
         t.set(mxr(0, rOpenSrc), 1); ticks(t, 1);
         CHECK(t.getInt(mx(mxPkOpen)) == 1 && mxt(t, mx(mxPkTitle)) == "MOD 1 SOURCE" && mxt(t, mx(mxPkRow0 + 1)) == "MSEGs" && t.getBool(mx(mxPkArrow0 + 1)) && t.getBool(mx(mxPkTick0)),
@@ -1118,6 +1148,7 @@ int main()
     testPageQlinks();
     testHelpersAll();
     testHelperMpcCount();
+    testListKnobsMpcCount();
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;
 }

@@ -4,7 +4,7 @@
 //
 // A list on the screen is: N rows of value labels (the plugin fills their texts), one amber "picked" row,
 // one touch pad (an XYPad with ResetOnGestureEnd on both handles) over the rows, a thin position bar made
-// of pieces 1, 2, 4 .. 512 px high, and a Q-Link knob that scrolls one row per step.
+// of pieces 1, 2, 4 .. 512 px high, and a Q-Link knob that scrolls one row per click.
 //
 // Touch (measured on the MPC One G2 with percSeq): the MPC resets X, then Y, when the finger lifts. Less than
 // half a row of movement is a tap (it picks the row under the finger); more is a drag (the list moves in
@@ -84,15 +84,8 @@ struct List
         return -1;
     }
 
-    // The Q-Link scroll knob: it rests at 0.5; a step up or down moves one row. Returns true if the knob
-    // moved (the caller writes 0.5 back).
-    bool knob(float v)
-    {
-        if (v == 0.5f) return false;
-        scroll += v > 0.5f ? 1 : -1;
-        clampScroll();
-        return true;
-    }
+    // The Q-Link scroll knob: n rows (the clicks counted by common/rel_knob.h)
+    void step(int n) { scroll += n; clampScroll(); }
 
     // The position bar: for piece p (0 = 1 px .. 9 = 512 px), x = 1 shown / 0 parked, y = 1 - top / height.
     void bar(float x[kBarPieces], float y[kBarPieces]) const

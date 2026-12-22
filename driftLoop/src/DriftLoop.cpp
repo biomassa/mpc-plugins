@@ -1434,7 +1434,7 @@ private:
         info.name = "driftLoop";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'D', 'l');
-        info.version = 800;   // 0.8.0
+        info.version = 810;   // 0.8.1
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;

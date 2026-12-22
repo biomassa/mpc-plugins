@@ -2,6 +2,7 @@
 // Build + run: sh tests/run.sh
 #define SCALAMPE_TEST 1
 #include "../src/ScalaMPE.cpp"
+#include "../../common/tests/mpc_qlink.h"
 
 #include <cstdio>
 #include <cstring>
@@ -749,7 +750,7 @@ int main()
         // the R parameters exist with the right names and ranges
         CHECK(p.param(ScalaMPE::kTestRMin0).name == std::string("R1 Min") && p.param(ScalaMPE::kTestRMax0 + 1).name == std::string("R2 Max"),
               "R names '%s' '%s'", p.param(ScalaMPE::kTestRMin0).name.c_str(), p.param(ScalaMPE::kTestRMax0 + 1).name.c_str());
-        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("mxrwu4"), "last id (the MATRIX row-used flags, user 2026-12-18) '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("qhx12"), "last id (the MATRIX Q-Link helpers) '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());
         CHECK(p.param(ScalaMPE::kTestLayerOn).id == std::string("layeron") && p.param(ScalaMPE::kTestLayerOn + 1).id == std::string("mxpage"),
               "the MATRIX parameters come after Layer On (ids permanent, appended)");
         run(p, {cc(0, 123, 0)});
@@ -858,7 +859,7 @@ int main()
                   "MATRIX: state keeps row 25 (src %d amt %d '%s')", q.getInt(mxr(0, rSrc)), q.getInt(mxr(0, rAmt)), q.testText(mxr(0, rLine2)).c_str());
         }
         // (8) Q-Link 15 steps row 25's target: P1 -> P2
-        p.setNormalised(mxr(0, rTgtStep), 0.6f); ticks(2);
+        p.setNormalised(mxr(0, rTgtStep), 0.5f + 1.0f / 128); ticks(2);
         CHECK(p.testText(mxr(0, rLine2)) == "P2", "MATRIX: Q-Link 15 steps the target ('%s')", p.testText(mxr(0, rLine2)).c_str());
         // (9) panel open: the row's SOURCE knob scrolls PARAM; the row keeps its SOURCE
         setP(mxr(0, rOpenTgt), 0);
@@ -867,6 +868,68 @@ int main()
         CHECK(p.getInt(mxr(0, rSrc)) == sVel, "MATRIX: panel open: SOURCE knob leaves the row alone");
         setP(ScalaMPE::kTestAsOpen, 0);
         run(p, {cc(0, 123, 0)});
+    }
+
+    // --- 15. the Q-Links as the MPC turns them (common/tests/mpc_qlink.h): the PARAM list and the MATRIX rows, up and back
+    {
+        static PbApi big = g_fake;   // 300 parameters on every plugin track
+        big.plug_param_count = [](int) { return 300; };
+        big.plug_param_name = [](int, int k, char* o, int n) { std::snprintf(o, (size_t)n, "P%d", k); return 0; };
+        ScalaMPE p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&big);
+        auto ticks = [&](int n) { for (int k = 0; k < n; ++k) p.ctlTick(++tick); };
+        auto setP = [&](int i, float plain) { p.setNormalised(i, p.param(i).toNormalised(plain)); ticks(2); };
+        auto first = [&] { return std::atoi(p.testText(kPrQS).c_str()); };   // "first shown / entries"
+        const std::function<void()> still = [&] { ticks(110); };   // 1.1 s of 10 ms ticks
+        mpcq::Qlink<ScalaMPE> q(p, [&] { ticks(1); });
+        using P = ScalaMPE;
+        ticks(6);
+        p.testAssign(1, PB_INST_PLUG, PB_PLUG_ID_BASE + 0, "P0");   // row 2
+        // MATRIX, panel closed: one step per click, also from the ends (AMT 100)
+        const int hs = kMxHelp0, ha = kMxHelp0 + 1;
+        const int src0 = p.getInt(mxr(0, rSrc));
+        CHECK(p.getInt(mxr(0, rAmt)) == 100, "MATRIX row 1: AMT 100");
+        CHECK(mpcq::upAndBack<P>(q, hs, [&] { return p.getInt(mxr(0, rSrc)); }, 1, 8, 3, nullptr, "SOURCE"), "MATRIX: SOURCE one step per click, both ways");
+        q.click(ha, -30);
+        CHECK(mpcq::upAndBack<P>(q, ha, [&] { return p.getInt(mxr(0, rAmt)); }, 1, 10, 4, nullptr, "AMT"), "MATRIX: AMT one step per click, both ways");
+        q.click(ha, 30);
+        CHECK(p.getInt(mxr(0, rAmt)) == 100 && p.testText(ha) == "100", "AMT is 100 again, the helper shows it ('%s')", p.testText(ha).c_str());
+        auto target = [&] { return std::atoi(p.testText(mxr(1, rLine2)).c_str() + 1); };
+        CHECK(mpcq::upAndBack<P>(q, mxr(1, rTgtStep), target, 1, 10, 4, still, "Q-Link 15"), "MATRIX: Q-Link 15 one parameter per click, both ways");
+        // a project saved with that knob away from the middle: the load steps nothing
+        q.click(mxr(1, rTgtStep), 12);
+        {
+            const std::vector<uint8_t> st = p.internalSaveState();
+            P z;
+            trackInput(z);
+            z.testSetBridge(&big);
+            z.internalLoadState(st.data(), st.size());
+            int zt = 0;
+            for (int k = 0; k < 20; ++k) z.ctlTick(++zt);
+            CHECK(z.getNormalised(mxr(1, rTgtStep)) != 0.5f && z.testText(mxr(1, rLine2)) == "P12", "a loaded knob value steps no target ('%s')", z.testText(mxr(1, rLine2)).c_str());
+        }
+        // the panel open from MATRIX: SOURCE's knob PARAM one row, AMT's one page (AMT is at its end)
+        setP(mxr(0, rOpenTgt), 1); ticks(20);
+        CHECK(p.getInt(P::kTestAsOpen) == 1, "the TARGET panel is open");
+        CHECK(mpcq::upAndBack<P>(q, hs, first, 1, 10, 4, still, "MATRIX PARAM"), "MATRIX panel: PARAM one row per click, both ways");
+        CHECK(mpcq::upAndBack<P>(q, ha, first, kPrRows, 5, 2, nullptr, "MATRIX PARAM page"), "MATRIX panel: PARAM one page per click, both ways");
+        CHECK(p.getInt(mxr(0, rSrc)) == src0 && p.getInt(mxr(0, rAmt)) == 100, "the row keeps its SOURCE and AMT");
+        setP(P::kTestAsOpen, 0);
+        // the assign panel from the slot pages: Min one row, Max one page; the MPC may still count from the old Min
+        setP(P::kTestMin0, 250); setP(P::kTestMax0, 600);
+        for (int adopt = 0; adopt < 2; ++adopt)
+        {
+            q.c.clear(); q.adopt(P::kTestMin0); q.adopt(P::kTestMax0);
+            setP(P::kTestAsBtn0, 1); ticks(20);
+            CHECK(p.getInt(P::kTestAsOpen) == 1, "the assign panel is open");
+            if (adopt) { q.adopt(P::kTestMin0); q.adopt(P::kTestMax0); }
+            CHECK(mpcq::upAndBack<P>(q, P::kTestMin0, first, 1, 10, 4, nullptr, "Min knob"), "assign panel: the Min knob one row per click, both ways (%d)", adopt);
+            CHECK(mpcq::upAndBack<P>(q, P::kTestMax0, first, kPrRows, 5, 2, nullptr, "Max knob"), "assign panel: the Max knob one page per click, both ways (%d)", adopt);
+            setP(P::kTestAsOpen, 0);
+            CHECK(p.getInt(P::kTestMin0) == 250 && p.getInt(P::kTestMax0) == 600, "Min / Max are back after the panel (%d, %d)", p.getInt(P::kTestMin0), p.getInt(P::kTestMax0));
+        }
     }
 
     std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);
