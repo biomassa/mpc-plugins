@@ -10,6 +10,7 @@
 #define private public
 #include "../src/GestureTwister.cpp"
 #undef private
+#include "../../common/tests/fake_inserts.h"
 #include "../../common/tests/mpc_qlink.h"
 
 static int fails = 0, checks = 0;
@@ -607,6 +608,58 @@ int main()
         g_sets.clear();
         cc(k2, 1, 40, 951.2); run(k2, 951.2, 951.21);
         CHECKF(setsOf(1, PB_PLUG_ID_BASE + 1) == 1 && k2.textOf(kCellLine1) == "1 percSeq", "PB-15: reloaded: track 1 by name ('%s')", k2.textOf(kCellLine1).c_str());
+    }
+    // ---- insert effects as targets (user 2026-12-26; paramBridge API 10) ----
+    {
+        static PbApi a10 = g_api6;
+        a10.track_info = [](int t, char* ty, int tl, char* pn, int pl) { if (t < 1 || t > 3) return -1; const char* T[3] = {"drum", "plugin", "audio"}; std::snprintf(ty, (size_t)tl, "%s", T[t - 1]); std::snprintf(pn, (size_t)pl, "%s", t == 2 ? "percSeq" : ""); return 0; };
+        a10.track_count = [] { return 3; };
+        a10 = fakefx::make(a10, 3);
+        fakefx::g_masters = {{"submix", "Submix 1"}, {"return", "Return 1"}};
+        fakefx::g_fx[{1, 1}] = {"vastFX", 4};
+        fakefx::g_fx[{1, 3}] = {"AIR Delay", 3};
+        fakefx::g_fx[{5, 2}] = {"AIR Reverb", 3};
+        GestureTwister& k = *make();
+        k.pb_ = &a10;
+        run(k, 1899.0, 1899.05);
+        k.openPanel(0);
+        k.populateReq_ = true; k.brTrack_ = 1;
+        run(k, 1900.0, 1900.6);
+        CHECKF(k.trackCount_ == 4 && k.textOf(kTrRow0) == "1 drum" && k.textOf(kTrRow0 + 3) == "Return 1", "inserts: the TRACK rows (%d, '%s')", k.trackCount_, k.textOf(kTrRow0 + 3).c_str());
+        double at = 1900.7;
+        auto tgt = [&](int v) { k.set(kAsTgt, (float)v); run(k, at, at + 0.02); at += 0.03; return k.textOf(kAsTgt); };
+        tgt(128);
+        CHECKF(tgt(129) == "Insert 1 vastFX" && tgt(131) == "Insert 3 AIR Delay" && tgt(133) == "Insert 3 AIR Delay" && tgt(131) == "Insert 1 vastFX", "inserts: after Prog, the empty ones skipped ('%s')", k.textOf(kAsTgt).c_str());
+        k.pickParam(2);   // [none], FxPar 0, FxPar 2 (1 cannot be automated)
+        run(k, 1901.0, 1901.1);
+        CHECKF(k.slotOf(0).t.id == 4098 && k.textOf(kCellLine1) == "1 drum: vastFX", "inserts: assigned ('%s', %d)", k.textOf(kCellLine1).c_str(), k.slotOf(0).t.id);
+        const int want = fakefx::inst(1, "vastFX");
+        auto sets = [&](int t, int in) { int n = 0; for (auto& e : g_sets) n += e.track == t && e.inst == in && e.id == 4098; return n; };
+        g_sets.clear(); cc(k, 1, 77, 1901.2); run(k, 1901.2, 1901.21);
+        CHECK(sets(1, want) == 1, "inserts: the knob writes insert 1 with vastFX");
+        fakefx::g_fx[{1, 1}] = {"AIR Chorus", 4};
+        run(k, 1901.3, 1902.0);
+        g_sets.clear(); cc(k, 1, 20, 1902.1); run(k, 1902.1, 1902.11);
+        CHECKF(g_sets.empty() && k.textOf(kCellLine1) == "? vastFX", "inserts: another effect: paused ('%s')", k.textOf(kCellLine1).c_str());
+        fakefx::g_fx[{1, 1}] = {"vastFX", 4};
+        run(k, 1902.2, 1902.9);
+        g_sets.clear(); cc(k, 1, 30, 1903.0); run(k, 1903.0, 1903.01);
+        CHECKF(sets(1, want) == 1 && k.textOf(kCellLine1) == "1 drum: vastFX", "inserts: back: writes again ('%s')", k.textOf(kCellLine1).c_str());
+        // LEARN on the return
+        k.setNormalised(kAsLearn, 1.0f); run(k, 1903.1, 1903.5);
+        g_wTr = 5; g_wIn = fakefx::inst(2, "AIR Reverb"); g_wId = 4098; g_pollReady = 1;
+        run(k, 1903.51, 1903.8);
+        CHECKF(k.textOf(kCellLine1) == "Return 1: AIR Reverb" && k.brTrack_ == 5, "inserts: LEARN on a return ('%s')", k.textOf(kCellLine1).c_str());
+        g_sets.clear(); cc(k, 1, 55, 1904.0); run(k, 1904.0, 1904.01);
+        CHECK(sets(5, fakefx::inst(2, "AIR Reverb")) == 1, "inserts: the knob writes the return's insert");
+        std::vector<uint8_t> st;
+        k.saveExtraState(st);
+        GestureTwister& k2 = *make();
+        k2.pb_ = &a10;
+        k2.loadExtraState(st.data(), st.size());
+        run(k2, 1950.0, 1951.1);
+        g_sets.clear(); cc(k2, 1, 40, 1951.2); run(k2, 1951.2, 1951.21);
+        CHECKF(sets(5, fakefx::inst(2, "AIR Reverb")) == 1 && k2.textOf(kCellLine1) == "Return 1: AIR Reverb", "inserts: a loaded project ('%s')", k2.textOf(kCellLine1).c_str());
     }
     // the panel's list Q-Links as the MPC turns them (common/tests/mpc_qlink.h), up and back
     {

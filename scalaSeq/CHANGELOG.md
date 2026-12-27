@@ -7,6 +7,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-26
+
+### Added
+
+- Insert effects can be targets. Pick a track, then turn TARGET past Prog: Insert 1 to Insert 4 with the name of the
+  effect. Empty inserts are skipped. PARAM shows the parameters that can be automated, also for the MPC's own effects.
+- Returns, submixes and outputs are in the TRACK list, after the tracks, if they have an insert effect.
+- LEARN also finds a control that you move on an insert effect.
+- If a different effect is in the insert, the plugin sends nothing and shows "? <effect>". The target works again when
+  the effect is back in that insert.
+- This needs paramBridge 0.9.0.
+
 ## [3.4.1] - 2026-12-22
 
 ### Changed

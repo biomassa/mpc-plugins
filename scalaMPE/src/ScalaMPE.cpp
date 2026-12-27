@@ -49,6 +49,7 @@
 #include "../../common/scale_files.h"   // 0.3.0: the lists (built-in 12-EDO / Linear first)
 #include "../../common/param_bridge_api.h"
 #include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
+#include "../../common/insert_targets.h"   // insert effects as targets (user 2026-12-26)
 #include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 #include "../../common/mod_matrix.h"   // the MATRIX rows (user 2026-12-17)
 #include "linn_lights.h"
@@ -275,7 +276,7 @@ public:
         disp("srtext", "Search Text");
         addParam(mpc::boolParam  ("srempty",  "Search Empty", true));
         addParam(mpc::boolParam  ("srnone",   "Search No Match", false));
-        addParam(mpc::intParam   ("astarget", "Target",     0, 128, 128));   // user 2026-12-16: starts on Prog
+        addParam(mpc::intParam   ("astarget", "Target",     0, 133, 128));   // user 2026-12-16: starts on Prog
         addParam(mpc::boolParam  ("tgton",    "Target On",  false));
         addParam(mpc::intParam   ("aslayer",  "Layer",      0, 9, 0));
         addParam(mpc::boolParam  ("layeron",  "Layer On",   false));
@@ -589,7 +590,8 @@ public:
         {
             const int v = (int)std::lround(plain);
             const bool kg = voiceType_ == "keygroup";   // textMutex_ is held from above
-            if (v >= 128) out = "Prog";
+            if (v >= fxt::kKnobFirst) { out = vFx_.knobText(v); if (out.empty()) out = "Insert " + std::to_string(v - fxt::kKnobFirst + 1); }
+            else if (v >= 128) out = voiceType_ == "plugin" ? "Plug" : "Prog";
             else if (kg) out = "KG " + std::to_string(v + 1);
             else { std::snprintf(b, sizeof b, "%c%02d", 'A' + v / 16, v % 16 + 1); out = b; }
             return true;
@@ -619,6 +621,7 @@ public:
             out.insert(out.end(), {c.src, c.via, c.shp, (uint8_t)(c.bip ? 1 : 0)});
             for (float f : {c.amt, c.mn, c.mx, c.vamt, c.samt}) { uint32_t u; std::memcpy(&u, &f, 4); put32(out, u); }
         }
+        fx_.save(out);   // the insert effects (user 2026-12-26)
         if (parked_.load())   // user 2026-12-12: saved while the assign panel is open: the real Min / Max of the parked knobs
         {
             for (int j = 0; j < kParkSlots; ++j) { put32(out, (uint32_t)parkMin_[j].load()); put32(out, (uint32_t)parkMax_[j].load()); }
@@ -677,6 +680,7 @@ public:
                     if (i < kRows) sl[(size_t)i].c = c;
                 }
             }
+            if (!fx_.load(data, size, pos)) fx_.clear();   // the insert effects (user 2026-12-26)
         }
         {
             std::lock_guard<std::mutex> l(textMutex_);
@@ -711,7 +715,7 @@ private:
         info.name         = "scalaMPE";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 510;   // 0.5.1 = plugin.json (review MPE-13; user 2026-12-19)
+        info.version      = 600;   // 0.6.0 = plugin.json (review MPE-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;
@@ -948,6 +952,7 @@ public:
         if (pb_) bridgePass();   // the tests drive the sends here; otherwise sendLoop does
 #endif
         if (tick % 5 == 0) { learnPass(); fetchPass(); }
+        fxWatch(tick);   // insert effects: gone or back (user 2026-12-26)
         listPass();   // the PARAM list for voice 1's track, TARGET, LAYER and the search (user 2026-12-16)
         refreshTexts();
         if (tick % kNotifyTicks == 0) notifyPass();
@@ -1045,7 +1050,7 @@ private:
             }
         if (changed(kAsOpen) && getInt(kAsOpen) == 0) { learnArmed_ = false; echo(kLearn, 0); searchReset(); }   // user 2026-12-16: closing forgets the search
         searchPass();
-        if (changed(kAsTarget)) { listReq_ = true; prShowSlot_ = true; tgtShow(); }
+        if (changed(kAsTarget)) { snapTarget(); listReq_ = true; prShowSlot_ = true; tgtShow(); }
         if (changed(kAsLayer)) layerEdit();
         setDisp(kSrNoMatch, prNoMatch_.load() ? 1.0f : 0.0f);
         if (changed(kLearn))
@@ -1072,7 +1077,7 @@ private:
             slotsChanged_.store(true);
             statusAssign();
         }
-        for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; allSlotsDirty(); resendAll_.store(true, std::memory_order_release); }
+        for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; fxDue_ = true; allSlotsDirty(); resendAll_.store(true, std::memory_order_release); }
         // user 2026-12-12: while the assign panel is open, knob 1 (Min) and knob 2 (Max) of the first slot of each row
         // (X1, Y1, Z1, R1, F1.1-F8.1) start in the middle and scroll the PARAM list: knob 1 one row, knob 2 one page per
         // click (common/rel_knob.h). The real Min / Max come back when the panel closes.
@@ -1108,7 +1113,7 @@ private:
                 }
         bool mm = false;
         for (int s = 0; s < kSlots; ++s) { const bool a = changed(minIdx(s)), b = changed(maxIdx(s)); if (a || b) { slotDirty_[s] = textsDirty_ = true; mm = true; } }
-        if (slotsChanged_.exchange(false)) { allSlotsDirty(); listsDirty_ = true; resendAll_.store(true, std::memory_order_release); mm = true; }
+        if (slotsChanged_.exchange(false)) { fxDue_ = true; allSlotsDirty(); listsDirty_ = true; resendAll_.store(true, std::memory_order_release); mm = true; }
         if (mm) rowsChanged();
         mxHelperPass(mxPanelOpen());
         mxPass();   // the MATRIX page (user 2026-12-17; common/matrix_ui.inc)
@@ -1173,7 +1178,9 @@ private:
             {
                 const PrEntry& p = prEntries_[(size_t)e - 1];
                 if (p.id < 0) return;   // a hint row ("use LEARN")
-                s.inst = p.inst; s.id = p.id; s.name = layerName(p.id, p.name);   // "L2 Level" (user 2026-12-16)
+                const int in = storeInst(p.inst, vFx_);
+                if (in < 0 && p.inst >= 0) return;
+                s.inst = in; s.id = p.id; s.name = layerName(p.id, p.name);   // "L2 Level" (user 2026-12-16)
             }
             else return;
         }
@@ -1182,6 +1189,7 @@ private:
     }
 
     // ---- paramBridge: the voice tracks ----
+#include "../../common/voice_inserts.inc"
     struct PrEntry { int inst = -1, id = -1; std::string name; };
 
     // ---- the PARAM list (user 2026-12-16): built on this (control) thread when voice 1's track, TARGET, LAYER or the
@@ -1208,7 +1216,7 @@ private:
     // track's type, plugin and parameter count, PAD / KG, LAYER, the search text, the layer table); a scroll step reuses
     // it. The two calls below keep it live (a plugin change shows at once); the costly part (4096 ids, every name) is
     // skipped when nothing changed.
-    struct EntriesKey { int first = -1, tgt = -1, layer = -1, np = -2; bool layers = false; std::string ty, pn, search; };
+    struct EntriesKey { unsigned fx = 0; int first = -1, tgt = -1, layer = -1, np = -2; bool layers = false; std::string ty, pn, search; };
     EntriesKey entriesKey_;
     std::vector<PrEntry> entriesCache_;
     bool entriesNoMatch_ = false, entriesValid_ = false;
@@ -1217,12 +1225,14 @@ private:
     {
         EntriesKey k;
         k.first = getInt(kFirstTrack);
+        fetchVoiceFx(false);   // an effect loaded or changed since POPULATE
+        k.fx = vFxGen_;
         char ty[16] = {0}, pn[64] = {0};
         if (pb_->track_info(k.first, ty, sizeof ty, pn, sizeof pn) != 0) { e.clear(); entriesValid_ = false; return; }
         k.ty = ty; k.pn = pn;
         k.np = std::strcmp(ty, "plugin") == 0 ? pb_->plug_param_count(k.first) : -1;
         k.tgt = getInt(kAsTarget); k.layer = getInt(kAsLayer); k.layers = layersReady_.load(); k.search = kbd_.text;
-        const bool same = entriesValid_ && k.first == entriesKey_.first && k.tgt == entriesKey_.tgt && k.layer == entriesKey_.layer
+        const bool same = entriesValid_ && k.fx == entriesKey_.fx && k.first == entriesKey_.first && k.tgt == entriesKey_.tgt && k.layer == entriesKey_.layer
                           && k.np == entriesKey_.np && k.layers == entriesKey_.layers && k.ty == entriesKey_.ty && k.pn == entriesKey_.pn
                           && k.search == entriesKey_.search;
         if (!same)
@@ -1241,9 +1251,17 @@ private:
         const bool plug = std::strcmp(ty, "plugin") == 0, drumKg = std::strcmp(ty, "drum") == 0 || std::strcmp(ty, "keygroup") == 0;
         const int np = plug ? pb_->plug_param_count(first) : -1;
         const int tgt = getInt(kAsTarget), L = getInt(kAsLayer);
-        if (plug && std::strcmp(pn, "(empty)") == 0) { e.push_back({-1, -1, "empty"}); return; }
-        if (plug && np < 0) { e.push_back({-1, -1, "built-in: use LEARN"}); return; }   // MPC built-in synth: no names (user 2026-12-01)
-        if (np > 0)
+        const fxt::Insert* fxI = vFx_.at(tgt);
+        if (tgt < fxt::kKnobFirst) fxI = nullptr;
+        else if (!fxI) { e.push_back({-1, -1, "empty"}); return; }
+        if (!fxI && plug && std::strcmp(pn, "(empty)") == 0) { e.push_back({-1, -1, "empty"}); return; }
+        if (!fxI && plug && np < 0) { e.push_back({-1, -1, "built-in: use LEARN"}); return; }   // MPC built-in synth: no names (user 2026-12-01)
+        if (fxI)   // an insert effect: its parameters that can be automated
+        {
+            for (int k = 0; k < (int)fxI->params.size(); ++k) if (fxI->autom[(size_t)k]) e.push_back({fxI->inst, PB_PLUG_ID_BASE + k, fxI->params[(size_t)k]});
+            if (e.empty()) { e.push_back({-1, -1, "no targets"}); return; }
+        }
+        else if (np > 0)
         {
             for (int k = 0; k < np && k < 4096; ++k)
             {
@@ -1302,7 +1320,7 @@ private:
         std::string ty;
         { std::lock_guard<std::mutex> l(textMutex_); ty = voiceType_; }
         const bool dk = ty == "drum" || ty == "keygroup";
-        setDisp(kTgtOn, dk ? 1.0f : 0.0f);
+        setDisp(kTgtOn, dk || vFx_.any() ? 1.0f : 0.0f);
         setDisp(kLayerOn, dk && getInt(kAsTarget) < 128 && layersOk() ? 1.0f : 0.0f);
         textNotify(kAsTarget); textNotify(kAsLayer);
     }
@@ -1313,6 +1331,9 @@ private:
         { std::lock_guard<std::mutex> l(textMutex_); s = slots_[(size_t)asSlot_]; }
         if (s.on() && s.inst >= 0 && s.inst < 128) { echo(kAsTarget, (float)s.inst); echo(kAsLayer, (float)layerStepOf(s.id)); }
         else if (s.on() && s.inst == PB_INST_PROG) echo(kAsTarget, 128);
+        else if (s.on() && fxt::isCode(s.inst) && vFx_.at(targetKnobOf(s.inst))) echo(kAsTarget, (float)targetKnobOf(s.inst));
+        else if (getInt(kAsTarget) >= fxt::kKnobFirst) echo(kAsTarget, 128);
+        snapTarget();
         listReq_ = true;
         tgtShow();
     }
@@ -1439,6 +1460,8 @@ private:
             voiceType_ = ty;
             populated_ = true;
         }
+        fetchVoiceFx(true);
+        snapTarget();
         buildLayers();
         listReq_ = true;
         tgtShow();
@@ -1463,15 +1486,25 @@ private:
         if (tr < first || tr >= first + count) return;   // only the voice tracks
         char nm[64] = {0};
         if (in == PB_INST_PLUG) pb_->plug_param_name(tr, pid - PB_PLUG_ID_BASE, nm, sizeof nm);
+        else if (PB_INST_IS_INSERT(in)) pb_->insert_param_name(tr, PB_INSERT_OF(in), pid - PB_PLUG_ID_BASE, nm, sizeof nm);
         else if (pb_->version >= 3) pb_->param_name(pid, nm, sizeof nm, nullptr, nullptr);
+        const bool isFx = PB_INST_IS_INSERT(in);
+        if (isFx)
+        {
+            if (tr > pb_->track_count()) return;   // a return or an output is not a voice track
+            fxt::TrackInserts x;
+            fxt::fetch(pb_, tr, x);
+            in = storeInst(in, x);
+            if (in < 0) return;
+        }
         {
             std::lock_guard<std::mutex> l(textMutex_);
             Slot& s = slots_[(size_t)asSlot_];
             // built-in synths have no names in paramBridge: "Param <plugin parameter number>" (user 2026-12-01)
             s.inst = in; s.id = pid;
-            s.name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : std::to_string(pid));
+            s.name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG || isFx ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : std::to_string(pid));
             int ln = 0, pos = 0;
-            if (in != PB_INST_PLUG && std::sscanf(s.name.c_str(), "Layer %d %n", &ln, &pos) == 1 && pos > 0) s.name = layerName(pid, s.name.substr((size_t)pos));   // user 2026-12-16
+            if (in != PB_INST_PLUG && !isFx && std::sscanf(s.name.c_str(), "Layer %d %n", &ln, &pos) == 1 && pos > 0) s.name = layerName(pid, s.name.substr((size_t)pos));   // user 2026-12-16
         }
         learnArmed_ = false;
         echo(kLearn, 0);
@@ -1547,6 +1580,7 @@ private:
                     sum += mmx::rowOut(c, x[c.src], x[c.via]);
                 }
                 if (!any) continue;
+                if (!fxMay(j, lead.inst, v)) { lastSent_[j][v] = -1.0f; glide_[j][v].left = 0; continue; }   // this voice's track has another effect
                 const float target = sum < 0.0f ? 0.0f : (sum > 1.0f ? 1.0f : sum);
                 // Smooth (user 2026-12-01): glide to each new value in 10 ms steps (one write per tick, as before)
                 Glide& g = glide_[j][v];
@@ -1564,7 +1598,7 @@ private:
                 bool ok = false;
                 // user 2026-12-16: all 8 layers. Review MPE-6: sent only when every layer took it (a full queue: all again next tick)
                 if (tid & kAllLayers) { ok = true; bool anyL = false; for (int n = 1; n <= 8; ++n) if (const int lid = layerId(tid, n)) { anyL = true; ok = pb_->set(first + v, lead.inst, lid, val) && ok; } ok = ok && anyL; }
-                else ok = pb_->set(first + v, lead.inst, tid, val);
+                else ok = pb_->set(first + v, fx_.pb(lead.inst), tid, val);
                 if (ok) lastSent_[j][v] = val;
 #ifdef SCALAMPE_TEST
                 { std::lock_guard<std::mutex> l(testMutex_); testSets_.push_back({first + v, tid, val}); }
@@ -1611,6 +1645,7 @@ private:
         char b[16];
         if (s.inst == PB_INST_PROG) l1 = "Prog";
         else if (s.inst == PB_INST_PLUG) l1 = "Plugin";
+        else if (fxt::isCode(s.inst)) l1 = insertLine(row, s.inst);   // "vastFX" (user 2026-12-26)
         else if (voiceType_ == "keygroup") l1 = "KG " + std::to_string(s.inst + 1);
         else { std::snprintf(b, sizeof b, "%c%02d", 'A' + s.inst / 16, s.inst % 16 + 1); l1 = b; }
         l2 = s.name;
@@ -1652,7 +1687,8 @@ private:
         else if (pos == 2)
         {
             if (!getBool(kTgtOn)) return;
-            echo(kAsTarget, (float)std::max(0, std::min(128, getInt(kAsTarget) + n)));
+            echo(kAsTarget, (float)std::max(0, std::min(fxt::kKnobLast, getInt(kAsTarget) + n)));
+            snapTarget();
             listReq_ = true; prShowSlot_ = true; tgtShow();
         }
         else if (getBool(kLayerOn)) { echo(kAsLayer, (float)std::max(0, std::min(9, getInt(kAsLayer) + n))); layerEdit(); }
@@ -1675,18 +1711,18 @@ private:
         { std::lock_guard<std::mutex> l(textMutex_); s = slots_[(size_t)row]; }
         if (!s.on() || !pb_) return;
         const float kt = getNormalised(kAsTarget), kl = getNormalised(kAsLayer);
-        echo(kAsTarget, (float)(s.inst >= 0 && s.inst < 128 ? s.inst : 128));
+        echo(kAsTarget, (float)targetKnobOf(s.inst));
         echo(kAsLayer, (float)(s.inst >= 0 && s.inst < 128 ? layerStepOf(s.id) : 0));
         std::vector<PrEntry> e;
         bool nm = false;
         buildEntries(e, nm);
         int k = -1;
-        for (int i = 0; i < (int)e.size(); ++i) if (e[(size_t)i].inst == s.inst && e[(size_t)i].id == s.id) { k = i; break; }
+        for (int i = 0; i < (int)e.size(); ++i) if (e[(size_t)i].inst == fx_.pb(s.inst) && e[(size_t)i].id == s.id) { k = i; break; }
         int n = k;
         if (k >= 0) do n += dir; while (n >= 0 && n < (int)e.size() && e[(size_t)n].id < 0);
         if (k >= 0 && n >= 0 && n < (int)e.size())
         {
-            { std::lock_guard<std::mutex> l(textMutex_); Slot& z = slots_[(size_t)row]; z.inst = e[(size_t)n].inst; z.id = e[(size_t)n].id; z.name = layerName(z.id, e[(size_t)n].name); }
+            { std::lock_guard<std::mutex> l(textMutex_); Slot& z = slots_[(size_t)row]; z.inst = fxt::isCode(s.inst) ? s.inst : e[(size_t)n].inst; z.id = e[(size_t)n].id; z.name = layerName(z.id, e[(size_t)n].name); }
             slotsChanged_.store(true);
         }
         echoNorm(kAsTarget, kt); echoNorm(kAsLayer, kl);
@@ -1743,7 +1779,7 @@ private:
             const Slot& s = slots_[(size_t)asSlot_];
             int hiP = s.on() ? -1 : 0;
             for (int i = 0; i < (int)prEntries_.size() && s.on(); ++i)
-                if (prEntries_[(size_t)i].id == s.id && prEntries_[(size_t)i].inst == s.inst) hiP = i + 1;
+                if (prEntries_[(size_t)i].id == s.id && prEntries_[(size_t)i].inst == fx_.pb(s.inst)) hiP = i + 1;
             if (prShowSlot_) { prShowSlot_ = false; pr_.scroll = hiP > 0 ? hiP : 0; }
             pr_.clampScroll();
             for (int r = 0; r < kPrRows; ++r)
@@ -1787,9 +1823,9 @@ private:
                 if (sl[(size_t)s].on() && pb_)
                 {
                     char b[64] = {0};
-                    if (pb_->display(first, sl[(size_t)s].inst, sl[(size_t)s].id & kAllLayers ? layerId(sl[(size_t)s].id, 1) : sl[(size_t)s].id, getInt(minIdx(s)) / (float)kValMax, b, sizeof b) == 0) mn = b;
+                    if (pb_->display(first, fx_.pb(sl[(size_t)s].inst), sl[(size_t)s].id & kAllLayers ? layerId(sl[(size_t)s].id, 1) : sl[(size_t)s].id, getInt(minIdx(s)) / (float)kValMax, b, sizeof b) == 0) mn = b;
                     b[0] = 0;
-                    if (pb_->display(first, sl[(size_t)s].inst, sl[(size_t)s].id & kAllLayers ? layerId(sl[(size_t)s].id, 1) : sl[(size_t)s].id, getInt(maxIdx(s)) / (float)kValMax, b, sizeof b) == 0) mx = b;
+                    if (pb_->display(first, fx_.pb(sl[(size_t)s].inst), sl[(size_t)s].id & kAllLayers ? layerId(sl[(size_t)s].id, 1) : sl[(size_t)s].id, getInt(maxIdx(s)) / (float)kValMax, b, sizeof b) == 0) mx = b;
                 }
                 std::lock_guard<std::mutex> l(textMutex_);
                 if (mn != minText_[s]) { minText_[s] = mn; textNotify(minIdx(s)); }
@@ -2166,6 +2202,7 @@ public:
         slotsChanged_.store(true);
     }
     std::string testText(int i) { std::string s; formatValue(i, get(i), s); return s; }
+    void testPickParam(int e) { pickParam(e); }   // insert effects (2026-12-26)
     static constexpr int kTestMin0 = kMin0, kTestMax0 = kMax0, kTestScTX = kScTX, kTestScRow0 = kScRow0,
                          kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
                          kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumAll,

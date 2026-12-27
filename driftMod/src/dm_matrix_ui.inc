@@ -94,7 +94,7 @@
         else if (pos == 2)
         {
             if (!getBool(up(uTargetOn))) return;
-            echo(up(uAsTarget), (float)std::max(0, std::min(128, getInt(up(uAsTarget)) + dir)));
+            echo(up(uAsTarget), (float)std::max(0, std::min(fxt::kKnobLast, getInt(up(uAsTarget)) + dir)));
             lastSeen_[up(uAsTarget)] = getNormalised(up(uAsTarget));
             targetEdit();
         }
@@ -164,14 +164,14 @@
         std::vector<PrEntry> e;
         buildEntries(e);
         int k = -1;
-        for (int i = 0; i < (int)e.size(); ++i) if (e[(size_t)i].inst == s.t.inst && e[(size_t)i].id == s.t.id) { k = i; break; }
+        for (int i = 0; i < (int)e.size(); ++i) if (e[(size_t)i].inst == fx_.pb(s.t.inst) && e[(size_t)i].id == s.t.id) { k = i; break; }
         int n = k;
         if (k >= 0)
             do n += dir; while (n >= 0 && n < (int)e.size() && e[(size_t)n].id < 0);
         if (k >= 0 && n >= 0 && n < (int)e.size())
         {
             asRow_ = row;
-            assign({s.t.track, e[(size_t)n].inst, e[(size_t)n].id}, s.line1, slotName(e[(size_t)n].id, e[(size_t)n].name));
+            assign({s.t.track, s.t.inst, e[(size_t)n].id}, s.line1, slotName(e[(size_t)n].id, e[(size_t)n].name));
         }
         asRow_ = keepRow; brTrack_ = keepTrack;
         echoNorm(up(uAsTarget), keepTgt); echoNorm(kAsLayer, keepLay);

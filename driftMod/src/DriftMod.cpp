@@ -36,6 +36,7 @@
 #include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/rt_util.h"
 #include "../../common/track_keys.h"   // review PB-15: targets follow their track by name
+#include "../../common/insert_targets.h"   // insert effects as targets (user 2026-12-26)
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 #include "../../common/seq_bus.h"           // seqSwitch: the sessions follow its commands (user 2026-12-12)
 #include "dm_engine.h"
@@ -60,7 +61,7 @@ public:
         info.name = "driftMod";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 320;   // 0.3.2
+        info.version = 400;   // 0.4.0
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -175,7 +176,7 @@ public:
         addDisp(mpc::floatParam("status", "Status", 0, 1, 0, "", 0));
         addDisp(mpc::boolParam("asopen", "Assign Open", false));
         addDisp(mpc::floatParam("astitle", "Assign Title", 0, 1, 0, "", 0));
-        addDisp(mpc::intParam("astarget", "Target", 0, 129, 128));
+        addDisp(mpc::intParam("astarget", "Target", 0, 133, 128));
         addDisp(mpc::boolParam("aslearn", "As Learn", false));
         addDisp(mpc::boolParam("aspop", "Populate", false));
         addDisp(mpc::floatParam("ascentre", "Centre", 0, 1, 0.5f, "", 3));
@@ -586,7 +587,7 @@ public:
         }
         ses[(size_t)cur] = capture();
         std::lock_guard<std::mutex> l(slotM_);
-        out.push_back(6);   // 5: the MATRIX row settings (user 2026-12-17); 6: the track key table (review PB-15)
+        out.push_back(7);   // 5: the MATRIX row settings (user 2026-12-17); 6: the track key table (review PB-15); 7: the insert effects
         auto put32 = [&](int32_t v) { for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(v >> (8 * b))); };
         auto putF = [&](float f) { int32_t v; std::memcpy(&v, &f, 4); put32(v); };
         auto putS = [&](const std::string& s) { put32((int32_t)s.size()); out.insert(out.end(), s.begin(), s.end()); };
@@ -618,10 +619,11 @@ public:
         }
         for (int m = 0; m < kM; ++m) putMs(msStore_[m]);
         keys_.save(out);   // review PB-15
+        fx_.save(out);
     }
     void loadExtraState(const uint8_t* d, size_t n) override
     {
-        if (n < 1 || d[0] < 4 || d[0] > 6) return;   // another version: keep what we have (4: before the MATRIX; 6: track keys)
+        if (n < 1 || d[0] < 4 || d[0] > 7) return;   // another version: keep what we have (4: before the MATRIX; 6: track keys; 7: insert effects)
         const bool rowsIn = d[0] >= 5;
         size_t p = 1;
         bool ok = true;
@@ -673,7 +675,7 @@ public:
         std::array<mseg::Marks, kM> msNow;
         for (int m = 0; m < kM && ok; ++m) getMs(msNow[(size_t)m]);
         if (!ok) return;
-        { size_t kp = p; if (d[0] < 6 || !keys_.load(d, n, kp)) keys_.clear(); }   // review PB-15: the targets' track names
+        { size_t kp = p; if (d[0] < 6 || !keys_.load(d, n, kp)) keys_.clear(); if (d[0] < 7 || !fx_.load(d, n, kp)) fx_.clear(); }   // review PB-15: the targets' track names
         {
             std::lock_guard<std::mutex> l2(sesM_);
             stagedSes_ = ses; stagedCur_ = cur; stagedHasSes_ = cur >= 0 && cur < kSessions;

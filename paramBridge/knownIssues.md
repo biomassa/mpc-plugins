@@ -18,3 +18,4 @@
 14. **Many tempo changes per second are not measured.** The cost on the MPC screen and, without `direct`, the growth of the undo list are not known.
 15. **The safe lists can leave out ids that work.** On drum and keygroup tracks, paramBridge refuses every id that is not in its safe lists (see the README). The lists come from the MPC's own Q-Link menus and a write test. Some parts of the menus were not read item by item.
 16. **Test settings are in the release build.** The environment variables `PARAMBRIDGE_EXE`, `PARAMBRIDGE_TEMPO_FN` and `PARAMBRIDGE_PROPSET_FN` skip the build ID check or the code checks (see the README, Test). Only root can set them for the MPC app.
+17. **The MPC's own effects give no value text and no range.** `d` values do not work. Use 0 to 1.

@@ -1,4 +1,4 @@
-// paramBridge 0.8.0: control MPC parameters directly, without MIDI Learn.
+// paramBridge 0.9.0: control MPC parameters directly, without MIDI Learn.
 //
 // MIT licence, see LICENSE in the repository root.
 //
@@ -17,6 +17,8 @@
 //   4. Plugin names: PluginProgram+0x2f10 points to the JUCE plugin object; for a VST plugin (class
 //      juce::VSTPluginInstance), +0x148 holds its AEffect, so paramBridge can ask the plugin for parameter names
 //      and display text. No hooks: nothing of paramBridge runs on the audio thread.
+//   5. Insert effects: every program (tracks, returns, submixes, outputs) has a mixer channel with up to 4 inserts. The
+//      same setter/getter take them at the program level (257), id 0x6000 + 0x1000 * (insert - 1) + parameter index.
 // The offsets are for one MPC build. The library arms only if the app's GNU build ID matches.
 // 0.6.0 (port to 3.11.0.12, 2026-12-15, offline from the 3.11.0 update image): every offset, vtable slot and the
 // parameter registry are the same as in 3.10.1.12 (same code at every place that uses them); only the two tempo
@@ -57,7 +59,7 @@
 
 typedef struct AEffect AEffect;
 
-#define PB_VERSION      "0.8.0"
+#define PB_VERSION      "0.9.0"
 #define PB_MPC_VERSION  "3.11.0.12"
 #define PB_DEFAULT_SOCK "/run/paramBridge.sock"
 #define PB_DISABLE_FILE "/data/mpc-addins/paramBridge/disabled"
@@ -105,13 +107,13 @@ static uint64_t now_ns(void)
 // The values paramBridge itself wrote in the last second (queued sets, ramps, SET). WATCH
 // (LEARN) ignores a change of one of these: it is our own write (a lane, a lock, an op), not a move by the user.
 #define RW_N 512
-typedef struct { int16_t track, inst; int32_t id; uint64_t t; } RecentWrite;
+typedef struct { int16_t track; int32_t inst, id; uint64_t t; } RecentWrite;   // inst: 32 bits for an insert effect
 static RecentWrite rw_ring[RW_N];
 static unsigned rw_pos;
 static void note_write(int track, int inst, int id)
 {
     RecentWrite* w = &rw_ring[rw_pos++ % RW_N];
-    w->track = (int16_t)track; w->inst = (int16_t)inst; w->id = id; w->t = now_ns();
+    w->track = (int16_t)track; w->inst = inst; w->id = id; w->t = now_ns();
 }
 static int recently_written(int track, int inst, int id, uint64_t now)
 {
@@ -607,10 +609,155 @@ static void plugin_name(const Target* t, char* out, size_t n)
     else snprintf(out, n, "?");
 }
 
+// ---- insert effects (0.9.0, API 10) ----
+// Read in the 3.11.0.12 app and measured on the MPC (notes/mpc-plugins/parambridge-inserts.md). A target names the insert
+// AND the effect (a hash of its name, PB_INST_FX): with another effect in that insert, nothing is read or written.
+#define OFF_PROG_INSERTS (0x78 + 0x9b8)   // program -> mixer channel (+0x78) -> list of inserts
+#define OFF_INS_BEGIN    0xc0
+#define OFF_INS_END      0xc8
+#define OFF_IFX_JUCE     0xd0             // InsertEffect -> its JUCE plugin object (a track plugin has it elsewhere)
+#define OFF_VT_NPARAMS   0xc0             // juce::AudioProcessor::getNumParameters()
+#define OFF_VT_PNAME     0xc8             // juce::AudioProcessor::getParameterName(int)
+#define FX_ID_BASE       0x6000
+#define FX_BIT           0x40000000
+#define FX_HASH          0x0fffffff
+#define IS_FX(inst)      ((inst) >= FX_BIT)
+#define FX_SLOT(inst)    ((((inst) >> 28) & 3) + 1)
+
+typedef struct {
+    uintptr_t prog, list, slot, obj, juce;   // how it was found
+    uintptr_t vptr, eff, namep;              // what the JUCE object was (another effect at the same address differs here)
+    int n;                                   // insert 1..4; 0 = unused entry
+    AEffect* e;                              // VST effects
+    int params;
+    int hash;                                // of name, 1..FX_HASH
+    char name[96];
+} InsFx;
+#define FX_CACHE 32
+static InsFx fx_cache[FX_CACHE];
+
+static int fx_hash(const char* name)
+{
+    uint32_t h = 2166136261u;
+    for (; *name; ++name) h = (h ^ (uint8_t)*name) * 16777619u;
+    h = (h ^ (h >> 28)) & FX_HASH;
+    return h ? (int)h : 1;
+}
+
+// Still the same effect in the same insert (one system call).
+static int fx_still(const InsFx* x)
+{
+    uintptr_t g[7] = { 0 };
+    const uintptr_t at[7] = { x->prog + OFF_PROG_INSERTS, x->list + OFF_INS_BEGIN, x->slot, x->obj + OFF_IFX_JUCE, x->juce, x->juce + OFF_JUCE_EFFECT, x->juce + OFF_JUCE_NAME };
+    struct iovec l[7], rv[7];
+    for (int i = 0; i < 7; ++i) { l[i].iov_base = &g[i]; l[i].iov_len = 8; rv[i].iov_base = (void*)at[i]; rv[i].iov_len = 8; }
+    // the slot address is begin + 8 * (n - 1), so a moved list (another begin) is found again
+    return process_vm_readv(self_pid(), l, 7, rv, 7, 0) == 56 && g[0] == x->list && g[1] + 8 * (uintptr_t)(x->n - 1) == x->slot && g[2] == x->obj
+        && g[3] == x->juce && g[4] == x->vptr && g[5] == x->eff && g[6] == x->namep;
+}
+
+// The effect in insert n (1..4) of a program, or NULL (empty, or not recognised). Under g_work.
+static const InsFx* fx_find(uintptr_t prog, int n)
+{
+    if (n < 1 || n > 4 || !prog) return NULL;
+    InsFx* c = &fx_cache[((prog >> 5) ^ (prog >> 12) ^ (uintptr_t)(n * 7)) % FX_CACHE];
+    if (c->n == n && c->prog == prog && fx_still(c)) return c;
+    c->n = 0;
+    InsFx x;
+    memset(&x, 0, sizeof x);
+    x.prog = prog;
+    x.list = rd_ptr(prog + OFF_PROG_INSERTS);
+    if (!x.list) return NULL;
+    const uintptr_t b = rd_ptr(x.list + OFF_INS_BEGIN), e = rd_ptr(x.list + OFF_INS_END);
+    if (!b || e < b || (e - b) % 8 || (e - b) / 8 > 64 || (uintptr_t)n > (e - b) / 8) return NULL;
+    x.slot = b + 8 * (uintptr_t)(n - 1);
+    char cls[128];
+    x.obj = rd_ptr(x.slot);
+    if (!x.obj || !class_of_obj(x.obj, cls, sizeof cls) || !ends_with(cls, "InsertEffect")) return NULL;
+    x.juce = rd_ptr(x.obj + OFF_IFX_JUCE);
+    if (!x.juce || !class_of_obj(x.juce, cls, sizeof cls)) return NULL;
+    x.vptr = rd_ptr(x.juce);
+    x.eff = rd_ptr(x.juce + OFF_JUCE_EFFECT);
+    x.namep = rd_ptr(x.juce + OFF_JUCE_NAME);
+    x.e = effect_of_juce(x.juce);
+    if (x.e) {
+        char nm[256] = { 0 };
+        x.e->dispatcher(x.e, effGetEffectName, 0, 0, nm, 0);
+        snprintf(x.name, sizeof x.name, "%.95s", nm);
+        x.params = x.e->numParams;
+    } else {
+        if (strcmp(cls, "N4juce17VSTPluginInstanceE") == 0) return NULL;   // a VST that is not ready
+        const uintptr_t f = rd_ptr(x.vptr + OFF_VT_NPARAMS);
+        const Map* m = map_of(f);
+        char nm[64];
+        if (!m || !m->x || !x.namep || !safe_read(x.namep, nm, sizeof nm)) return NULL;
+        size_t k = 0;
+        while (k < sizeof nm && nm[k] >= 32 && nm[k] < 127) k++;
+        if (k == 0 || k == sizeof nm || nm[k] != 0) return NULL;
+        snprintf(x.name, sizeof x.name, "%s", nm);
+        x.params = ((int (*)(void*))f)((void*)x.juce);
+    }
+    if (!x.name[0] || x.params < 0) return NULL;
+    if (x.params > 4096) x.params = 4096;
+    x.hash = fx_hash(x.name);
+    x.n = n;
+    *c = x;
+    return c;
+}
+
+// The MPC's own address of an insert target: 1 and *mid, or 0 (another effect or none, or no such parameter).
+static int fx_resolve(uintptr_t prog, int inst, int id, int* mid)
+{
+    const InsFx* x = fx_find(prog, FX_SLOT(inst));
+    const int h = inst & FX_HASH, i = id - PLUG_ID_BASE;
+    if (!x || (h && h != x->hash) || i < 0 || i >= x->params) return 0;   // hash 0 (the socket's "ins1"): any effect
+    *mid = FX_ID_BASE + 0x1000 * (FX_SLOT(inst) - 1) + i;
+    return 1;
+}
+
+// Parameter names of the MPC's own effects. The JUCE call returns a counted string that paramBridge does not free, so
+// each effect's names are read once and kept.
+#define FX_NAMES 96
+typedef struct { int hash, n; char (*name)[40]; } FxNames;
+static FxNames fx_names[FX_NAMES];
+static int fx_param_name(const InsFx* x, int i, char* out, size_t n)
+{
+    if (i < 0 || i >= x->params) return -1;
+    if (x->e) {
+        char nm[256] = { 0 };
+        x->e->dispatcher(x->e, effGetParamName, i, 0, nm, 0);
+        snprintf(out, n, "%s", nm);
+        return 0;
+    }
+    FxNames* f = NULL;
+    for (int k = 0; k < FX_NAMES && !f; ++k) {
+        if (fx_names[k].hash == x->hash && fx_names[k].n == x->params) f = &fx_names[k];
+        else if (!fx_names[k].hash) {
+            const uintptr_t fn = rd_ptr(x->vptr + OFF_VT_PNAME);
+            const Map* m = map_of(fn);
+            if (!m || !m->x) return -1;
+            char (*nm)[40] = calloc((size_t)x->params, sizeof *nm);
+            if (!nm) return -1;
+            typedef struct { const char* text; void* more[3]; } StrRet;   // over 16 bytes: returned through x8, as a C++ juce::String is
+            for (int p = 0; p < x->params; ++p) {
+                const StrRet r = ((StrRet (*)(void*, int))fn)((void*)x->juce, p);
+                char b[40] = { 0 };
+                if (r.text && safe_read((uintptr_t)r.text, b, sizeof b - 1)) snprintf(nm[p], sizeof nm[p], "%s", b);
+            }
+            fx_names[k].name = nm; fx_names[k].n = x->params; fx_names[k].hash = x->hash;
+            f = &fx_names[k];
+        }
+    }
+    if (!f) return -1;
+    snprintf(out, n, "%s", f->name[i]);
+    return 0;
+}
+
 static int safe_target(const Target* t, int inst, int id);   // review 2026-12-20 (defined with the id tables)
 static int fan_of(const Target* t, int inst, int id);
 static void fan_set(int fan, ApsSetFn set, ApsGetFn get, uintptr_t aps, int inst, int id, float v);
 static float fan_get(int fan, ApsGetFn get, uintptr_t aps, int inst, int id);
+// Not for insert targets: fx_resolve() first, then t.set / t.get at INST_PROG.
 #define T_SET(t, inst, id, v) fan_set(fan_of(&(t), inst, id), (t).set, (t).get, (t).aps, inst, id, v)
 #define T_GET(t, inst, id) fan_get(fan_of(&(t), inst, id), (t).get, (t).aps, inst, id)
 static const char* track_type(const char* cls)
@@ -658,11 +805,12 @@ static int parse_int(const char* s, int* out)
     return 1;
 }
 
-// Target word: A01..H16 -> 0..127, prog -> 257, plug -> 256, or a number 0..257.
+// Target word: A01..H16 -> 0..127, prog -> 257, plug -> 256, ins1..ins4 -> the insert effect, or a number 0..257.
 static int parse_inst(const char* s, int* out)
 {
     if (strcasecmp(s, "prog") == 0) { *out = INST_PROG; return 1; }
     if (strcasecmp(s, "plug") == 0) { *out = INST_PLUG; return 1; }
+    if (strncasecmp(s, "ins", 3) == 0 && s[3] >= '1' && s[3] <= '4' && !s[4]) { *out = FX_BIT | ((s[3] - '1') << 28); return 1; }
     int c = toupper((unsigned char)s[0]);
     if (c >= 'A' && c <= 'H' && isdigit((unsigned char)s[1]) && isdigit((unsigned char)s[2]) && !s[3]) {
         int p = (s[1] - '0') * 10 + (s[2] - '0');
@@ -690,6 +838,24 @@ static const char* resolve_param(const Target* t, int inst_idx, const char* word
     p->vst_index = -1;
     int num;
     int is_num = parse_int(word, &num);
+    if (IS_FX(inst_idx)) {
+        const InsFx* x = fx_find(t->prog, FX_SLOT(inst_idx));
+        if (!x) return "no effect in this insert";
+        int found = -1, count = 0;
+        if (is_num) { found = num; count = 1; }
+        else for (int i = 0; i < x->params; ++i) {
+            char nm[256];
+            if ((i & 255) == 255 && !fx_still(x)) return "the project changed";
+            if (fx_param_name(x, i, nm, sizeof nm) == 0 && strcasecmp(nm, word) == 0) { if (found < 0) found = i; count++; }
+        }
+        if (count > 1) return "ambiguous name, use the index";
+        if (count == 0 || found < 0 || found >= x->params) return "unknown parameter";
+        p->effect = x->e;
+        p->vst_index = x->e ? found : -1;
+        p->id = PLUG_ID_BASE + found;
+        p->inst = inst_idx | x->hash;   // this effect only: a ramp stops when another one is loaded
+        return NULL;
+    }
     if (inst_idx == INST_PLUG) {
         uintptr_t j = plugin_obj(t);
         if (!j) return "no plugin on track";
@@ -817,14 +983,19 @@ static void ramps_tick(void)
         struct iovec l[2] = { { &got[0], 8 }, { &got[1], 8 } };
         struct iovec rv[2] = { { (void*)(run_addr + (uintptr_t)(r->track_no - 1) * 8), 8 }, { (void*)(r->track + OFF_TRACK_PROG), 8 } };
         if (process_vm_readv(self_pid(), l, 2, rv, 2, 0) != 16 || got[0] != r->track || got[1] != r->prog) { r->active = 0; continue; }
+        int mid = 0;   // an insert target: the MPC's id; the ramp stops when the effect is gone
+        if (IS_FX(r->inst) && !fx_resolve(r->prog, r->inst, r->id, &mid)) { r->active = 0; continue; }
         float f = r->dur ? (float)((double)(now - r->t0) / (double)r->dur) : 1.0f;
         if (f >= 1.0f) {
-            fan_set(r->fan, r->set, r->get, r->aps, r->inst, r->id, r->to);
+            if (mid) r->set((void*)r->aps, INST_PROG, mid, r->to);
+            else fan_set(r->fan, r->set, r->get, r->aps, r->inst, r->id, r->to);
             note_write(r->track_no, r->inst, r->id);
             r->active = 0;
             continue;
         }
-        fan_set(r->fan, r->set, r->get, r->aps, r->inst, r->id, r->from + (r->to - r->from) * shape(r->curve, f));
+        const float rv1 = r->from + (r->to - r->from) * shape(r->curve, f);
+        if (mid) r->set((void*)r->aps, INST_PROG, mid, rv1);
+        else fan_set(r->fan, r->set, r->get, r->aps, r->inst, r->id, rv1);
         note_write(r->track_no, r->inst, r->id);
     }
 }
@@ -901,10 +1072,60 @@ static void cmd_tracks(Out* o)
     out_add(o, "END count=%d\n", count);
 }
 
+// INSERTS: every loaded insert effect: normal tracks, returns, submixes, outputs
+static const char* master_type(const char* cls)
+{
+    if (strcmp(cls, "11SendProgram") == 0) return "return";
+    if (strcmp(cls, "13SubmixProgram") == 0) return "submix";
+    if (strcmp(cls, "13OutputProgram") == 0) return "output";
+    if (strcmp(cls, "19MasterOutputProgram") == 0) return "main";
+    return NULL;
+}
+static void cmd_inserts(Out* o)
+{
+    if (!ensure_tracks()) { out_add(o, "ERR no track list found\n"); return; }
+    int count = 0;
+    for (int n = 1; n <= run_len; ++n) {
+        Target t;
+        if (resolve_track(n, &t)) continue;
+        const char* ty = track_type(t.prog_cls);
+        if (!ty) ty = master_type(t.prog_cls);
+        char tn[64] = "";
+        track_name_of(t.track, tn, sizeof tn);
+        for (int k = 1; k <= 4; ++k) {
+            const InsFx* x = fx_find(t.prog, k);
+            if (!x) continue;
+            out_add(o, "INSERT track=%d type=%s name=\"%s\" target=ins%d effect=\"%s\" params=%d\n", n, ty ? ty : "other", tn, k, x->name, x->params);
+            count++;
+        }
+    }
+    out_add(o, "END count=%d\n", count);
+}
+
 static void cmd_params(Out* o, char** tok, int nt)
 {
-    // PARAMS [filter]  |  PARAMS <track> plug [filter]
-    int track_no;
+    // PARAMS [filter]  |  PARAMS <track> plug [filter]  |  PARAMS <track> ins1..ins4 [filter]
+    int track_no, fxi;
+    if (nt >= 3 && parse_int(tok[1], &track_no) && parse_inst(tok[2], &fxi) && IS_FX(fxi)) {
+        Target t;
+        const char* err = resolve_track(track_no, &t);
+        if (err) { out_add(o, "ERR %s\n", err); return; }
+        const InsFx* x = fx_find(t.prog, FX_SLOT(fxi));
+        if (!x) { out_add(o, "ERR no effect in this insert\n"); return; }
+        const char* filter = nt >= 4 ? tok[3] : NULL;
+        int count = 0;
+        for (int i = 0; i < x->params; ++i) {
+            if ((i & 255) == 255 && !fx_still(x)) { out_add(o, "ERR the project changed\n"); return; }
+            char nm[256] = { 0 }, d[256] = { 0 };
+            fx_param_name(x, i, nm, sizeof nm);
+            if (!contains_ci(nm, filter)) continue;
+            if (x->e) x->e->dispatcher(x->e, effGetParamDisplay, i, 0, d, 0);
+            out_add(o, "PARAM index=%d name=\"%s\" display=\"%s\" automatable=%d\n", i, nm, d, x->e ? vst_automatable(x->e, i) : 1);
+            count++;
+        }
+        out_add(o, "END count=%d\n", count);
+        return;
+    }
     if (nt >= 3 && parse_int(tok[1], &track_no) && strcasecmp(tok[2], "plug") == 0) {
         Target t;
         const char* err = resolve_track(track_no, &t);
@@ -943,7 +1164,7 @@ static const char* parse_tpp(char** tok, int nt, int need, Target* t, Param* p)
     int track_no, inst_idx;
     if (nt < need) return "missing words";
     if (!parse_int(tok[1], &track_no)) return "bad track number";
-    if (!parse_inst(tok[2], &inst_idx)) return "bad target, use A01..H16, prog, plug or a number";
+    if (!parse_inst(tok[2], &inst_idx)) return "bad target, use A01..H16, prog, plug, ins1..ins4 or a number";
     const char* err = resolve_track(track_no, t);
     if (err) return err;
     err = resolve_param(t, inst_idx, tok[3], p);
@@ -957,7 +1178,9 @@ static void cmd_get(Out* o, char** tok, int nt)
     Param p;
     const char* err = parse_tpp(tok, nt, 4, &t, &p);
     if (err) { out_add(o, "ERR %s\n", err); return; }
-    float v = T_GET(t, p.inst, p.id);
+    int mid = 0;
+    if (IS_FX(p.inst) && !fx_resolve(t.prog, p.inst, p.id, &mid)) { out_add(o, "ERR unknown parameter\n"); return; }
+    float v = mid ? t.get((void*)t.aps, INST_PROG, mid) : T_GET(t, p.inst, p.id);
     char d[300];
     format_display(&p, v, d, sizeof d);
     out_add(o, "OK value=%.6f display=%s\n", v, d);
@@ -974,7 +1197,10 @@ static void cmd_set(Out* o, char** tok, int nt)
     if (err) { out_add(o, "ERR %s\n", err); return; }
     int r = ramp_find(t.track_no, p.inst, p.id);
     if (r >= 0) ramps[r].active = 0;   // a new SET replaces a running ramp
-    T_SET(t, p.inst, p.id, v);
+    int mid = 0;
+    if (IS_FX(p.inst) && !fx_resolve(t.prog, p.inst, p.id, &mid)) { out_add(o, "ERR unknown parameter\n"); return; }
+    if (mid) t.set((void*)t.aps, INST_PROG, mid, v);
+    else T_SET(t, p.inst, p.id, v);
     note_write(t.track_no, p.inst, p.id);
     out_add(o, "OK\n");
 }
@@ -1008,7 +1234,9 @@ static void cmd_ramp(Out* o, char** tok, int nt)
     if (slot < 0) { out_add(o, "ERR too many ramps\n"); return; }
     Ramp* r = &ramps[slot];
     r->active = 0;
-    float from = T_GET(t, p.inst, p.id);   // replaces a running ramp from where it is now
+    int mid = 0;
+    if (IS_FX(p.inst) && !fx_resolve(t.prog, p.inst, p.id, &mid)) { out_add(o, "ERR unknown parameter\n"); return; }
+    float from = mid ? t.get((void*)t.aps, INST_PROG, mid) : T_GET(t, p.inst, p.id);   // replaces a running ramp from where it is now
     r->track_no = t.track_no;
     r->inst = p.inst;
     r->id = p.id;
@@ -1470,6 +1698,7 @@ static void handle_line(char* line, Out* o)
     const char* c = tok[0];
     if (strcasecmp(c, "HELLO") == 0) cmd_hello(o);
     else if (strcasecmp(c, "TRACKS") == 0) cmd_tracks(o);
+    else if (strcasecmp(c, "INSERTS") == 0) cmd_inserts(o);
     else if (strcasecmp(c, "PARAMS") == 0) cmd_params(o, tok, nt);
     else if (strcasecmp(c, "GET") == 0) cmd_get(o, tok, nt);
     else if (strcasecmp(c, "SET") == 0) cmd_set(o, tok, nt);
@@ -1574,6 +1803,15 @@ static void q_drain(void)
             if (resolve_track(track, &t)) continue;
             have = 1;
         }
+        if (IS_FX(inst)) {
+            int mid;
+            if (!fx_resolve(t.prog, inst, id, &mid)) continue;   // another effect or none: nothing is written
+            const int rf = ramp_find(track, inst, id);
+            if (rf >= 0) ramps[rf].active = 0;
+            t.set((void*)t.aps, INST_PROG, mid, v);
+            note_write(track, inst, id);
+            continue;
+        }
         if (inst == INST_PLUG) {   // review PB-4: a VST plugin's index must exist
             AEffect* e = effect_of_juce(plugin_obj(&t));
             if (e && id - PLUG_ID_BASE >= e->numParams) continue;
@@ -1607,7 +1845,7 @@ static void build_id_bits(void)
 // other track types are as before.
 static int safe_target(const Target* t, int inst, int id)
 {
-    if (inst == INST_PLUG) return 1;
+    if (inst == INST_PLUG || IS_FX(inst)) return 1;
     const char* ty = track_type(t->prog_cls);
     if (!ty) return 1;
     const int drum = strcmp(ty, "drum") == 0, kg = strcmp(ty, "keygroup") == 0;
@@ -1643,7 +1881,7 @@ static float fan_get(int hid, ApsGetFn get, uintptr_t aps, int inst, int id)
 }
 static int valid_target(int inst, int id)
 {
-    if (inst == INST_PLUG) return id >= PLUG_ID_BASE && id < PLUG_ID_BASE + 4096;
+    if (inst == INST_PLUG || IS_FX(inst)) return id >= PLUG_ID_BASE && id < PLUG_ID_BASE + 4096;
     if (!((inst >= 0 && inst < 128) || inst == INST_PROG)) return 0;
     return id >= 0 && id < PB_ID_LIMIT && (id_known[id / 8] >> (id % 8) & 1);
 }
@@ -1670,7 +1908,9 @@ static int api_get(int track, int inst, int id, float* value)
         if (e && id - PLUG_ID_BASE >= e->numParams) ok = 0;
     }
     if (ok && !safe_target(&t, inst, id)) ok = 0;   // review 2026-12-20
-    if (ok) *value = T_GET(t, inst, id);
+    int mid = 0;
+    if (ok && IS_FX(inst) && !fx_resolve(t.prog, inst, id, &mid)) ok = 0;
+    if (ok) *value = mid ? t.get((void*)t.aps, INST_PROG, mid) : T_GET(t, inst, id);
     pthread_mutex_unlock(&g_work);
     return ok ? 0 : -1;
 }
@@ -1753,6 +1993,64 @@ static int api_plug_param_name(int track, int index, char* out, int n)
     return rc;
 }
 
+// ---- API 10: insert effects, and the tracks after the normal ones ----
+static int api_track_count_all(void)
+{
+    if (work_lock()) return 0;
+    const int n = ensure_tracks() ? run_len : 0;
+    pthread_mutex_unlock(&g_work);
+    return n;
+}
+static int api_track_any(int track, char* type, int tl, char* name, int nl, uint64_t* uid)
+{
+    if (work_lock()) return -1;
+    Target t;
+    int rc = -1;
+    if (track >= 1 && ensure_tracks() && track <= run_len && !resolve_track(track, &t)) {
+        const char* ty = track_type(t.prog_cls);
+        if (!ty) ty = master_type(t.prog_cls);
+        if (type && tl > 0) snprintf(type, (size_t)tl, "%s", ty ? ty : "other");
+        if (name && nl > 0) { name[0] = 0; track_name_of(t.track, name, (size_t)nl); }
+        if (uid) *uid = (uint64_t)t.track;
+        rc = 0;
+    }
+    pthread_mutex_unlock(&g_work);
+    return rc;
+}
+static const InsFx* fx_at_locked(int track, int insert)
+{
+    Target t;
+    return resolve_track(track, &t) ? NULL : fx_find(t.prog, insert);
+}
+static int api_insert_info(int track, int insert, char* name, int len, int* inst)
+{
+    if (work_lock()) return -1;
+    const InsFx* x = fx_at_locked(track, insert);
+    const int n = x ? x->params : -1;
+    if (x && name && len > 0) snprintf(name, (size_t)len, "%s", x->name);
+    if (x && inst) *inst = FX_BIT | ((insert - 1) << 28) | x->hash;
+    pthread_mutex_unlock(&g_work);
+    return n;
+}
+static int api_insert_param_name(int track, int insert, int index, char* out, int len)
+{
+    if (!out || len <= 0) return -1;
+    if (work_lock()) return -1;
+    const InsFx* x = fx_at_locked(track, insert);
+    const int rc = x ? fx_param_name(x, index, out, (size_t)len) : -1;
+    pthread_mutex_unlock(&g_work);
+    return rc;
+}
+static int api_insert_param_automatable(int track, int insert, int index)
+{
+    if (work_lock()) return -1;
+    const InsFx* x = fx_at_locked(track, insert);
+    int rc = -1;
+    if (x && index >= 0 && index < x->params) rc = x->e ? vst_automatable(x->e, index) : 1;
+    pthread_mutex_unlock(&g_work);
+    return rc;
+}
+
 // 0.3.4: the API table is the old (listed) part of pb_params, so the seqs' lists stay as they were
 static int listed_idx[PB_NPARAMS];
 static int n_listed = -1;
@@ -1821,8 +2119,11 @@ static int api_display(int track, int inst, int id, float v, char* out, int n)
         p.inst = inst;
         p.id = id;
         p.vst_index = -1;
-        if (inst == INST_PLUG && id >= PLUG_ID_BASE) {
-            p.effect = effect_of_juce(plugin_obj(&t));
+        int fxmid = 0;
+        const int fx_ok = !IS_FX(inst) || fx_resolve(t.prog, inst, id, &fxmid);
+        if (!fx_ok) { pthread_mutex_unlock(&g_work); return -1; }   // another effect or none
+        if ((inst == INST_PLUG || IS_FX(inst)) && id >= PLUG_ID_BASE) {
+            p.effect = IS_FX(inst) ? fx_find(t.prog, FX_SLOT(inst))->e : effect_of_juce(plugin_obj(&t));
             p.vst_index = id - PLUG_ID_BASE;
             // The plugin shows its current value; for another value, use the table/plain number.
             if (p.effect && p.vst_index < p.effect->numParams) {
@@ -1862,14 +2163,29 @@ static long w_owner;
 static uint64_t w_seen;
 static long my_tid(void) { return (long)syscall(SYS_gettid); }
 static int w_other_owner(void) { return w_owner && w_owner != my_tid() && now_ns() - w_seen < W_OWNER_NS; }
-typedef struct { int16_t track, inst; int32_t id; float v; uint8_t noisy; } WItem;
+typedef struct { int16_t track; uint8_t noisy; int32_t inst, id; float v; } WItem;
 static WItem w_items[W_MAX];
 static int w_n;
 static uint32_t w_epoch;
 
 static void w_add(int track, int inst, int id, float v)
 {
-    if (w_n < W_MAX) { w_items[w_n].track = (int16_t)track; w_items[w_n].inst = (int16_t)inst; w_items[w_n].id = id; w_items[w_n].v = v; w_items[w_n].noisy = 0; w_n++; }
+    if (w_n < W_MAX) { w_items[w_n].track = (int16_t)track; w_items[w_n].inst = inst; w_items[w_n].id = id; w_items[w_n].v = v; w_items[w_n].noisy = 0; w_n++; }
+}
+
+// The insert effects of a track, return, submix or output (API 10): the parameters that can be automated
+static void w_add_inserts(int track, const Target* t)
+{
+    for (int k = 1; k <= 4; ++k) {
+        const InsFx* x = fx_find(t->prog, k);
+        if (!x) continue;
+        const int inst = FX_BIT | ((k - 1) << 28) | x->hash;
+        for (int i = 0; i < x->params; ++i) {
+            if ((i & 255) == 255 && !fx_still(x)) break;   // review PB-7
+            if (x->e && !vst_automatable(x->e, i)) continue;
+            w_add(track, inst, PLUG_ID_BASE + i, t->get((void*)t->aps, INST_PROG, FX_ID_BASE + 0x1000 * (k - 1) + i));
+        }
+    }
 }
 
 static int api_watch_begin(void)
@@ -1917,6 +2233,11 @@ static int api_watch_begin(void)
             if (!safe_target(&t, INST_PROG, id)) continue;   // review 2026-12-20
             w_add(tr, INST_PROG, id, T_GET(t, INST_PROG, id));   // keygroup program: the hidden id
         }
+        w_add_inserts(tr, &t);
+    }
+    for (int tr = nt + 1; tr <= run_len; ++tr) {   // returns, submixes, outputs: their inserts only
+        Target t;
+        if (!resolve_track(tr, &t)) w_add_inserts(tr, &t);
     }
     w_epoch = project_epoch;
     w_t0 = now_ns();
@@ -1933,15 +2254,22 @@ static int api_watch_poll(int* track, int* inst, int* id, float* value)
     if (w_owner != my_tid()) { rc = -1; goto done; }   // review PB-9: not (or no longer) the owner: watch_begin again
     w_seen = now_ns();
     if (!ensure_tracks() || project_epoch != w_epoch) { rc = -1; goto done; }
-    int last_tr = -1;
+    int last_tr = -1, last_inst = -1;
     Target t;
     int tok = 0;
     for (int k = 0; k < w_n; ++k) {
         WItem* w = &w_items[k];
-        if (w->track != last_tr) { last_tr = w->track; tok = resolve_track(w->track, &t) == NULL; }
+        if (w->track != last_tr) { last_tr = w->track; last_inst = -1; tok = resolve_track(w->track, &t) == NULL; }
         else if ((k & 1023) == 1023 && tok && !target_still(&t)) { rc = -1; goto done; }   // review PB-7: the project changed
         if (!tok) continue;
-        float v = T_GET(t, w->inst, w->id);
+        float v;
+        if (IS_FX(w->inst)) {
+            int mid = FX_ID_BASE + 0x1000 * (FX_SLOT(w->inst) - 1) + w->id - PLUG_ID_BASE;
+            // the effect is checked once per insert and poll, and every 256 values: another one: a new snapshot
+            if ((w->inst != last_inst || (k & 255) == 255) && !fx_resolve(t.prog, w->inst, w->id, &mid)) { rc = -1; goto done; }
+            v = t.get((void*)t.aps, INST_PROG, mid);
+        } else v = T_GET(t, w->inst, w->id);
+        last_inst = w->inst;
         if (fabsf(v - w->v) > 1e-4f) {
             // Not a move by the user: a value that changes by itself (in the first 0.3 s
             // or before), or one that paramBridge wrote in the last second
@@ -2039,6 +2367,7 @@ static const PbApi pb_api = {
     api_plug_param_name, api_param_table_count, api_param_table_entry, api_display,
     api_watch_begin, api_watch_poll, api_watch_end, api_param_name, api_plug_param_automatable,
     api_tempo_get, api_tempo_set, api_seq_current, api_seq_tempo, api_param_flags, api_seq_tempo_set, api_track_name,
+    api_track_count_all, api_track_any, api_insert_info, api_insert_param_name, api_insert_param_automatable,
 };
 
 // 0.8.0 (review TD-16): the library's version text, for a plugin's status line (look it up with dlsym; older libraries
@@ -2047,7 +2376,7 @@ __attribute__((visibility("default"))) const char* paramBridge_version(void) { r
 
 __attribute__((visibility("default"))) const PbApi* paramBridge_api(int version)
 {
-    if (!armed || version < 2 || version > PB_API_VERSION) return NULL;   // 0.3.4: API 3 extends API 2; 0.4.1: API 4 extends 3; 5 extends 4; 6 extends 5; 7 extends 6; 8 extends 7; 9 extends 8
+    if (!armed || version < 2 || version > PB_API_VERSION) return NULL;   // 0.3.4: API 3 extends API 2; 0.4.1: API 4 extends 3; 5 extends 4; 6 extends 5; 7 extends 6; 8 extends 7; 9 extends 8; 10 extends 9
     return &pb_api;
 }
 

@@ -94,3 +94,4 @@
 - The display parameters (lists, names, status) show in the parameter and automation lists of the MPC.
 - The output port is not part of the official SDK host contract. A future MPC OS can change this behavior.
 - While the assign panel is open, the Min and Max knobs of the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) rest in the middle and show 500. The slot still sends its real range. The knob pop-up shows its Min or Max name.
+- Some effects change their parameters while they run (for example when you load another effect in a slot of vastFX). A target keeps the number of the parameter. It can then control a different parameter and still show the old name. Touch POPULATE and pick the target again.

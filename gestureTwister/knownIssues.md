@@ -30,3 +30,5 @@
 - gestureTwister keeps up to 64 track names. When all 64 are in use, a new target takes the place of a track that is gone. The old targets of that track then move the new track.
 - A very short USB dropout of the Twister (less than about 2 s) can leave the Twister silent: gestureTwister looks for the Twister every 2 s and does not see the dropout. To fix it, disconnect the Twister for 3 s, then connect it again.
 - A recording that is in progress when the project is saved is not saved.
+- Track numbers go up to 64. The MPC counts returns, submixes and outputs after the tracks. In a project with more than about 36 tracks, some of them are not in the TRACK list.
+- Some effects change their parameters while they run (for example when you load another effect in a slot of vastFX). A target keeps the number of the parameter. It can then control a different parameter and still show the old name. Touch POPULATE and pick the target again.

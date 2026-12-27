@@ -104,7 +104,7 @@
 - A GLIDE must stay inside the bend range of the target (Bend Up, Bend Down). If it goes outside, the note starts again at the new pitch.
 - Sustain on keygroup targets: see Scala Retuner's known issues (the MPC ignores pedal up on keygroup tracks). scalaSeq does not forward CC64.
 
-## The audio can crackle while you drag the roll
+## The audio crackled while you dragged the roll (before 3.1.0)
 
 - When you drag the roll (for example the row labels), the MPC redraws the screen. Measured on the MPC One G2: the MPC's screen thread used 30-56 % of a core, and its audio thread did up to twice its normal work. scalaSeq's own audio work stayed at 6 % of a block or less.
 - 2.4.1 sends display changes every 50 ms at most (was 16 ms). Measured: the MPC's screen thread stayed at 12-56 % of a core and its audio thread at 8-19 % during the drag, and the audio still crackled. So the update rate of scalaSeq is not the cause.
@@ -114,7 +114,7 @@
   - A real drag gave late blocks of up to 6.3 ms and a crackle. Late blocks of about 4.8 ms were not audible.
   - One row step sends about 147 display changes with 16 notes, because the notes change display slots when a note scrolls in or out of view.
 - 3.1.0 sends at most 6 display changes each 10 ms (the fix for the same clicks in gestureSeq, where it
-  removed them). Not yet checked on the MPC with scalaSeq.
+  removed them). On the MPC One G2, the crackle is no longer heard with 3.4.1. The audio blocks were not measured again.
 - Not known: if a drag on other controls (another plugin, the MPC's own screens) also makes the audio crackle.
 
 ## Mask pads (2.6.0)
@@ -207,6 +207,8 @@
 9. A PARAM or P MAX value goes out 3 ms before its note, as the locks. paramBridge needs up to about 3 ms.
 10. The "empty" text for a plugin track without a plugin is not covered by a test.
 11. The scroll hint numbers: LOCK 15 is what the user saw on the MPC; LANE 14 and the sub-page 5 / 9 are converted the same way (page x 4 + knob), not checked on the MPC.
+12. Track numbers go up to 64. The MPC counts returns, submixes and outputs after the tracks. In a project with more than about 36 tracks, some of them are not in the TRACK list.
+13. Some effects change their parameters while they run (for example when you load another effect in a slot of vastFX). A target keeps the number of the parameter. It can then control a different parameter and still show the old name. Touch POPULATE and pick the target again.
 
 ## LEARN on keygroup and CV tracks
 

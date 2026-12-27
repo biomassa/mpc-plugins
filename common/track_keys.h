@@ -5,7 +5,7 @@
 // Measured on the MPC (2026-12-19): deleting a track renumbers the tracks after it, so a target stored as a track
 // number points at another track or at nothing. Track names are unique in a project (the MPC refers to tracks by name),
 // and paramBridge API 8 gives each track's name and a session id (the same while the app runs, also when the number
-// changes).
+// changes). API 10 adds the returns, submixes and outputs after the normal tracks (up to number 64).
 //
 // A plugin keeps the track field of its targets, but stores a KEY there (1..64) instead of a track number. This table
 // maps each key to a track name (saved with the project) and finds today's number for it:
@@ -128,7 +128,7 @@ public:
         if (t < 1 || t > kKeys) return 0;
         char nm[kName] = {0};
         uint64_t uid = 0;
-        if (!pb || pb->version < 8 || !pb->track_name || pb->track_name(t, nm, sizeof nm, &uid) != 0 || !nm[0]) return t;
+        if (!pb || pb->version < 8 || !pb->track_name || nameAt(pb, t, nm, sizeof nm, &uid) != 0 || !nm[0]) return t;
         int key = 0;
         {
             std::lock_guard<std::mutex> l(m_);
@@ -238,15 +238,20 @@ private:
     int n_ = 0;
     char name_[kKeys][kName];
     uint64_t uid_[kKeys];
+    static bool all(const PbApi* pb) { return pb->version >= 10 && pb->track_count_all && pb->track_any; }
+    static int nameAt(const PbApi* pb, int t, char* out, int len, uint64_t* uid)
+    {
+        return all(pb) ? pb->track_any(t, nullptr, 0, out, len, uid) : pb->track_name(t, out, len, uid);
+    }
     bool readTracks(const PbApi* pb)
     {
-        const int n = pb->track_count();
+        const int n = all(pb) ? pb->track_count_all() : pb->track_count();   // API 10: returns, submixes, outputs too
         if (n <= 0) return false;   // no track list yet (app start, a project loading): keep the last map
         n_ = n < kKeys ? n : kKeys;
         for (int i = 0; i < n_; ++i)
         {
             uid_[i] = 0;
-            if (pb->track_name(i + 1, name_[i], kName, &uid_[i]) != 0) name_[i][0] = 0;
+            if (nameAt(pb, i + 1, name_[i], kName, &uid_[i]) != 0) name_[i][0] = 0;
         }
         return true;
     }

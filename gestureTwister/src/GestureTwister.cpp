@@ -34,6 +34,7 @@
 #include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/rt_util.h"
 #include "../../common/track_keys.h"   // review PB-15: targets follow their track by name
+#include "../../common/insert_targets.h"   // insert effects as targets (user 2026-12-26)
 #include "../../common/search_kbd.h"   // the PARAM list search (user 2026-12-16)
 #include "gt_engine.h"
 #include "gt_params.h"
@@ -57,7 +58,7 @@ public:
         info.name = "gestureTwister";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);   // must match plugin.json "uid"
-        info.version = 210;   // 0.2.1
+        info.version = 300;   // 0.3.0
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
@@ -166,7 +167,7 @@ public:
         addDisp(mpc::floatParam("srtext", "Search Text", 0, 1, 0, "", 0));
         addDisp(mpc::boolParam("srempty", "Search Empty", true));
         addDisp(mpc::boolParam("srnone", "Search No Match", false));
-        addDisp(mpc::intParam("astgt", "Pad KG", 0, 128, 128));   // PAD / KG (user 2026-12-16: starts on Prog)
+        addDisp(mpc::intParam("astgt", "Pad KG", 0, 133, 128));   // PAD / KG (user 2026-12-16: starts on Prog)
         addDisp(mpc::boolParam("tgton", "Target On", false));
         addDisp(mpc::intParam("aslayer", "Layer", 0, 9, 0));
         addDisp(mpc::boolParam("layeron", "Layer On", false));
@@ -302,7 +303,9 @@ public:
         if (!pbTried_) { pbTried_ = true; pb_ = pb_load(); statusDirty_ = true; }
         if (pb_ && !layersReady_) buildLayers();
         if (pb_) keys_.refresh(pb_, now);   // review PB-15: targets follow their tracks (every 0.5 s)
-        if (keys_.gen() != keysGen_) { keysGen_ = keys_.gen(); for (int i = 0; i < kKnobs; ++i) knobChanged(i); targetTexts(); }
+        const bool moved = keys_.gen() != keysGen_;
+        if (moved) { keysGen_ = keys_.gen(); for (int i = 0; i < kKnobs; ++i) knobChanged(i); targetTexts(); }
+        if (pb_ && (moved || now - fxAt_ >= 0.5)) { fxAt_ = now; fxWatch(); }   // insert effects: gone or back
         if (keys_.listGen() != listGen_) { listGen_ = keys_.listGen(); if (populated_) populateReq_ = true; }   // review PB-15: lists follow (user 2026-12-20)   // review GT-1: All Layers targets of a loaded project need the table (param_name never blocks)
         const gte::Transport tr = transport();
         applyStaged(now, tr);
@@ -453,14 +456,38 @@ private:
         if (!pb_ || !t.on()) return;
         const int tr = keys_.trackOf(t.track);   // review PB-15: today's number of the target's track
         if (!tr) return;                         // its track is gone: nothing is sent (user 2026-12-19)
+        if (fxGone_[(size_t)i]) return;          // its insert has another effect: the same (user 2026-12-26)
         if (v01 == lastSent_[i]) return;   // only changes
         // user 2026-12-16: All Layers writes the 8 layers. Review GT-5: sent only when every write was queued (a full queue
         // or no layer table: the value goes out again next time)
         bool ok;
         if (t.id & kAllLayers) { ok = true; bool any = false; for (int n = 1; n <= 8; ++n) if (const int lid = layerId(t.id, n)) { any = true; ok = pb_->set(tr, t.inst, lid, v01) == 1 && ok; } ok = ok && any; }
-        else ok = pb_->set(tr, t.inst, t.id, v01) == 1;
+        else ok = pb_->set(tr, fx_.pb(t.inst), t.id, v01) == 1;
         if (ok) lastSent_[i] = v01;
     }
+
+    // ---- insert effects as targets (user 2026-12-26; common/insert_targets.h) ----
+    fxt::Table fx_;                       // the codes in Target::inst (control thread)
+    std::array<bool, kKnobs> fxGone_{};   // the target's effect is not in its insert now: nothing is sent, "? <effect>"
+    double fxAt_ = -1.0;
+    void fxWatch()
+    {
+        for (int i = 0; i < kKnobs; ++i)
+        {
+            const Target& t = slots_[(size_t)i].t;
+            const bool gone = t.on() && fxt::isCode(t.inst) && !keys_.gone(t.track) && !fxt::present(pb_, fx_, keys_.trackOf(t.track), t.inst);
+            if (gone == fxGone_[(size_t)i]) continue;
+            fxGone_[(size_t)i] = gone;
+            lastSent_[i] = -1.0f;   // back: the next value goes out also when it did not change
+            knobChanged(i);
+            if (i == asKnob_) targetTexts();
+            if (!gone) resync(i);   // the ring shows its value again
+        }
+    }
+    const fxt::TrackInserts& insOf(int track) const { static const fxt::TrackInserts none; return track >= 1 && track <= 64 ? trFx_[(size_t)track - 1] : none; }
+    std::string typeOf(int track) const { return track >= 1 && track <= 64 ? trackType_[track - 1] : std::string(); }
+    // paramBridge's inst -> the stored one (an insert effect: its code; -1: none free)
+    int storeInst(int pbInst, int track) { return PB_INST_IS_INSERT(pbInst) ? fx_.codeFor(pbInst, insOf(track).ins[PB_INSERT_OF(pbInst) - 1].name.c_str()) : pbInst; }
 
     void inputPass(double now, const gte::Transport& tr)
     {
@@ -551,7 +578,7 @@ private:
             {
                 float v = 0;
                 const int gid = t.id & kAllLayers ? layerId(t.id, 1) : t.id;   // review GT-1: the real id of layer 1
-                if (gid > 0 && keys_.trackOf(t.track) && pb_->get(keys_.trackOf(t.track), t.inst, gid, &v) == 0)
+                if (gid > 0 && keys_.trackOf(t.track) && pb_->get(keys_.trackOf(t.track), fx_.pb(t.inst), gid, &v) == 0)
                 {
                     x.value = std::max(0.0f, std::min(127.0f, v * 127.0f));
                     lastSent_[i] = -1.0f;
@@ -579,7 +606,7 @@ private:
         if (!stagedReady_.exchange(false, std::memory_order_acquire)) return;
         Staged s;
         { std::lock_guard<std::mutex> l(stageM_); s = staged_; }
-        { size_t kp = 0; if (s.keys.empty() || !keys_.load(s.keys.data(), s.keys.size(), kp)) keys_.clear(); }   // review PB-15
+        { size_t kp = 0; if (s.keys.empty() || !keys_.load(s.keys.data(), s.keys.size(), kp)) keys_.clear(); if (s.keys.empty() || !fx_.load(s.keys.data(), s.keys.size(), kp)) fx_.clear(); fxGone_.fill(false); fxAt_ = -1.0; }   // review PB-15
         for (int i = 0; i < kKnobs; ++i)
         {
             const StagedKnob& k = s.k[(size_t)i];
@@ -641,6 +668,7 @@ private:
             for (int j = 0; j < ne; ++j) { putD(o, x.ev[(size_t)j].pos); o.push_back(x.ev[(size_t)j].v); }
         }
         keys_.save(o);   // review PB-15: the targets' track names
+        fx_.save(o);
         std::lock_guard<std::mutex> l(savedM_);
         saved_.swap(o);
     }
@@ -798,26 +826,36 @@ private:
         if (rc == -1) { pb_->watch_begin(); return; }
         if (rc != 1) return;
         char ty[16] = {0}, pn[64] = {0};
-        pb_->track_info(tr, ty, sizeof ty, pn, sizeof pn);
+        if (tr > 64) return;   // past the TRACK list
+        if (pb_->track_info(tr, ty, sizeof ty, pn, sizeof pn) != 0 && fxt::api(pb_)) pb_->track_any(tr, ty, sizeof ty, pn, sizeof pn, nullptr);   // a return ...
         if (in == PB_INST_PLUG && std::strcmp(pn, "gestureTwister") == 0) return;   // our own parameters
+        const bool isFx = PB_INST_IS_INSERT(in);
         // changes in the first 0.3 s after arming are noise and stay ignored (as the seqs and driftMod)
         const std::array<int, 3> key = {tr, in, pid};
         if (now - armedAt_ < 0.3) { learnIgnore_.push_back(key); return; }
         for (int i = 0; i < kKnobs; ++i)   // review GT-11: a target of one of our playing loops moves by itself
         {
             const Target& t = slots_[(size_t)i].t;
-            if (eng_.k[(size_t)i].state != gte::kPlay || !t.on() || keys_.trackOf(t.track) != tr || t.inst != in) continue;
+            if (eng_.k[(size_t)i].state != gte::kPlay || !t.on() || keys_.trackOf(t.track) != tr || fx_.pb(t.inst) != in) continue;
             if (t.id == pid) return;
             if (t.id & kAllLayers) for (int n = 1; n <= 8; ++n) if (layerId(t.id, n) == pid) return;   // All Layers writes these
         }
         for (auto& k : learnIgnore_) if (k == key) return;
         char nm[64] = {0};
         if (in == PB_INST_PLUG) pb_->plug_param_name(tr, pid - PB_PLUG_ID_BASE, nm, sizeof nm);
+        else if (isFx) pb_->insert_param_name(tr, PB_INSERT_OF(in), pid - PB_PLUG_ID_BASE, nm, sizeof nm);
         else if (pb_->version >= 3) pb_->param_name(pid, nm, sizeof nm, nullptr, nullptr);
-        std::string name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : "id " + std::to_string(pid));
+        std::string name = nm[0] ? std::string(nm) : (in == PB_INST_PLUG || isFx ? "Param " + std::to_string(pid - PB_PLUG_ID_BASE) : "id " + std::to_string(pid));
         int ln = 0, lpos = 0;
-        if (in != PB_INST_PLUG && std::sscanf(name.c_str(), "Layer %d %n", &ln, &lpos) == 1 && lpos > 0) name = layerName(pid, name.substr((size_t)lpos));   // "L2 Level" (user 2026-12-16)
+        if (in != PB_INST_PLUG && !isFx && std::sscanf(name.c_str(), "Layer %d %n", &ln, &lpos) == 1 && lpos > 0) name = layerName(pid, name.substr((size_t)lpos));   // "L2 Level" (user 2026-12-16)
         if (tr >= 1 && tr <= 64) { trackType_[tr - 1] = ty; trackName_[tr - 1] = pn[0] ? pn : ty; }   // review PB-15: also a stale entry (tracks renumbered since POPULATE)
+        if (isFx)
+        {
+            fxt::fetch(pb_, tr, trFx_[(size_t)tr - 1]);   // also an effect loaded after POPULATE
+            in = storeInst(in, tr);
+            if (in < 0) return;
+            if (populated_ && fxt::rowOf(trList_, tr) < 0) populateReq_ = true;   // a return ... that had no effect
+        }
         const int knob = panel ? asKnob_ : learnKnob_;
         assign(knob, {keys_.keyOf(pb_, tr), in, pid}, trackLine(tr, in), name);   // review PB-15: a key for the track
         pb_->watch_end(); watching_ = false;
@@ -834,6 +872,9 @@ private:
     std::vector<std::string> plugNames_[64];
     std::vector<uint8_t> plugAuto_[64];   // per name: 1 = automatable (API 4; user 2026-12-11: only these are listed)
     bool plugNoNames_[64] = {};
+    std::array<fxt::TrackInserts, 64> trFx_;   // the insert effects per track (POPULATE)
+    std::vector<int> trList_;                  // the TRACK rows: track numbers (then the returns ... with an effect)
+    int tgtPrev_ = 128;                        // the last PAD / KG step (the direction of a turn)
     flist::List trL_, prL_;
     struct PrEntry { int inst = -1, id = -1; std::string name; };
     std::vector<PrEntry> prEntries_;
@@ -862,8 +903,8 @@ private:
     {
         if (!s.t.on()) return std::string();
         if (keys_.gone(s.t.track)) return tkey::goneLine(keys_, s.t.track);
-        const size_t sp = s.line1.find(' ');
-        return std::to_string(keys_.trackOf(s.t.track)) + (sp == std::string::npos ? std::string() : s.line1.substr(sp));
+        if (fxt::isCode(s.t.inst) && fxGone_[(size_t)(&s - slots_.data())]) return fxt::goneLine(fx_, s.t.inst);
+        return fxt::renumber(s.line1, keys_.trackOf(s.t.track));
     }
     void targetTexts()
     {
@@ -909,9 +950,15 @@ private:
         bool scroll = false;
         const int tp = trL_.touch(getNormalised(kTrTX), getNormalised(kTrTY), &scroll);
         if (scroll) listsDirty_ = true;
-        if (tp >= 0 && tp < trackCount_) { brTrack_ = tp + 1; targetFromSlot(); listsDirty_ = true; prShowSlot_ = true; }
+        if (tp >= 0 && tp < trackCount_) { brTrack_ = trList_[(size_t)tp]; targetFromSlot(); listsDirty_ = true; prShowSlot_ = true; }
         searchPass();   // user 2026-12-16
-        if (changed(kAsTgt)) { listsDirty_ = true; prShowSlot_ = true; tgtShow(); }
+        if (changed(kAsTgt))
+        {
+            const int k0 = getInt(kAsTgt), k = fxt::snapKnob(k0, tgtPrev_, padType(brTrack_), insOf(brTrack_));   // empty inserts are skipped
+            if (k != k0) echo(kAsTgt, (float)k);
+            tgtPrev_ = k;
+            listsDirty_ = true; prShowSlot_ = true; tgtShow();
+        }
         if (changed(kAsLayer)) layerEdit();
         const int pp = prL_.touch(getNormalised(kPrTX), getNormalised(kPrTY), &scroll);
         if (scroll) listsDirty_ = true;
@@ -936,15 +983,16 @@ private:
         if (r - 1 >= (int)prEntries_.size()) return;
         const PrEntry e = prEntries_[(size_t)r - 1];
         if (e.id < 0) return;   // a hint row
-        assign(asKnob_, {keys_.keyOf(pb_, brTrack_), e.inst, e.id}, trackLine(brTrack_, e.inst), layerName(e.id, e.name));   // "L2 Level" (user 2026-12-16)
+        const int in = storeInst(e.inst, brTrack_);
+        if (in < 0) return;
+        assign(asKnob_, {keys_.keyOf(pb_, brTrack_), in, e.id}, trackLine(brTrack_, in), layerName(e.id, e.name));   // "L2 Level" (user 2026-12-16)
         listsDirty_ = true;
     }
     std::string trackLine(int track, int inst) const
     {
-        std::string s = std::to_string(track);
-        const std::string& nm = track >= 1 && track <= 64 ? trackName_[track - 1] : std::string();
-        if (!nm.empty()) s += " " + nm;
-        const std::string ty = track >= 1 && track <= 64 ? trackType_[track - 1] : std::string();
+        const std::string ty = typeOf(track);
+        std::string s = fxt::rowText(track, ty, track >= 1 && track <= 64 ? trackName_[track - 1] : std::string());
+        if (fxt::isCode(inst)) return s + ": " + insOf(track).label(std::max(1, fx_.insertOf(inst)));   // "1 drum: vastFX" (user 2026-12-26)
         if (inst == PB_INST_PROG && ty != "cv") s += " Prog";
         else if (inst >= 0 && inst < 128 && ty == "keygroup") s += " KG " + std::to_string(inst + 1);
         else if (inst >= 0 && inst < 128) { char b[8]; std::snprintf(b, sizeof b, " %c%02d", 'A' + inst / 16, inst % 16 + 1); s += b; }
@@ -954,6 +1002,7 @@ private:
     {
         Slot& s = slots_[(size_t)knob];
         s.t = t; s.line1 = t.on() ? l1 : ""; s.line2 = t.on() ? l2 : "";
+        fxGone_[(size_t)knob] = false;   // picked or learned: it is there
         lastSent_[knob] = -1.0f;
         knobChanged(knob);
         stateDirty_ = true;
@@ -969,6 +1018,8 @@ private:
         std::vector<std::string> names[64];
         std::vector<uint8_t> autoF[64];
         bool noNames[64] = {};
+        std::array<fxt::TrackInserts, 64> fx;
+        std::vector<int> list;
     };
     static void populateInto(const PbApi* pb, PopResult& r)
     {
@@ -993,6 +1044,7 @@ private:
                 }
             }
         }
+        fxt::fetchAll(pb, r.n, r.type, r.name, r.fx, r.list);   // insert effects; returns ... with one
     }
     std::thread pop_;
     std::mutex popM_;
@@ -1046,11 +1098,15 @@ private:
             plugAuto_[t - 1].swap(r->autoF[t - 1]);
             plugNoNames_[t - 1] = r->noNames[t - 1];
         }
-        trackCount_ = n;
+        trFx_.swap(r->fx);
+        trList_.swap(r->list);
+        for (int t : trList_) if (t > n) { trackType_[t - 1] = r->type[t - 1]; trackName_[t - 1] = r->name[t - 1]; }
+        trackCount_ = (int)trList_.size();
         populated_ = true;
         ++popGen_;   // review GT-7: the lists are new
         echo(kAsPop, 0);
-        if (brTrack_ > n) brTrack_ = 1;
+        if (fxt::rowOf(trList_, brTrack_) < 0) brTrack_ = 1;
+        targetFromSlot();   // the inserts of the browsed track may be new
         listsDirty_ = true;
         prShowSlot_ = true;
     }
@@ -1076,7 +1132,14 @@ private:
         const int ti = brTrack_ - 1;
         const std::string ty = ti >= 0 && ti < 64 ? trackType_[ti] : std::string();
         const int tgt = getInt(kAsTgt), L = getInt(kAsLayer);
-        if (ty == "plugin")
+        if (tgt >= fxt::kKnobFirst)   // an insert effect: its parameters that can be automated
+        {
+            const fxt::Insert* x = insOf(brTrack_).at(tgt);
+            if (!x) { e.push_back({-1, -1, "empty"}); return; }
+            for (int k = 0; k < (int)x->params.size(); ++k) if (x->autom[(size_t)k]) e.push_back({x->inst, PB_PLUG_ID_BASE + k, x->params[(size_t)k]});
+            if (e.empty()) { e.push_back({-1, -1, "no targets"}); return; }
+        }
+        else if (ty == "plugin")
         {
             if (trackName_[ti] == "(empty)") { e.push_back({-1, -1, "empty"}); return; }
             if (plugNoNames_[ti]) { e.push_back({-1, -1, "built-in: use LEARN"}); return; }
@@ -1121,7 +1184,7 @@ private:
         else
         {
             const Slot& s = slots_[(size_t)asKnob_];
-            if (s.t.on() && keys_.trackOf(s.t.track) == brTrack_) e.push_back({s.t.inst, s.t.id, s.line2});
+            if (s.t.on() && keys_.trackOf(s.t.track) == brTrack_ && !fxt::isCode(s.t.inst)) e.push_back({s.t.inst, s.t.id, s.line2});
             else e.push_back({-1, -1, "use LEARN"});
             return;
         }
@@ -1141,24 +1204,36 @@ private:
         const std::string ty = brTrack_ >= 1 && brTrack_ <= 64 ? trackType_[brTrack_ - 1] : std::string();
         const bool dk = ty == "drum" || ty == "keygroup";
         const int k = getInt(kAsTgt), L = getInt(kAsLayer);
-        setDisp(kTgtOn, dk ? 1.0f : 0.0f);
+        setDisp(kTgtOn, dk || insOf(brTrack_).any() ? 1.0f : 0.0f);
         setDisp(kLayerOn, dk && k < 128 && layersOk() ? 1.0f : 0.0f);
         std::string t;
-        if (k >= 128) t = "Prog";
+        if (k >= fxt::kKnobFirst) t = insOf(brTrack_).knobText(k);
+        else if (ty == "plugin") t = "Plug";
+        else if (k >= 128) t = "Prog";
         else if (ty == "keygroup") t = "KG " + std::to_string(k + 1);
         else { char b[8]; std::snprintf(b, sizeof b, "%c%02d", 'A' + k / 16, k % 16 + 1); t = b; }
         setText(tgtText_, t, kAsTgt);
         setText(layerText_, L <= 0 ? (ty == "keygroup" ? "Keygroup" : "Pad") : L >= 9 ? "All Layers" : "Layer " + std::to_string(L), kAsLayer);
     }
+    // the knob's own steps of a track: a plugin track keeps whatever pad step is set (its list does not use it): Prog's step
+    std::string padType(int track) const { const std::string ty = typeOf(track); return ty == "plugin" ? std::string("other") : ty; }
     // PAD / KG and LAYER follow the knob's target while its track is browsed
     void targetFromSlot()
     {
         const Slot& s = slots_[(size_t)asKnob_];
-        if (s.t.on() && keys_.trackOf(s.t.track) == brTrack_)
+        const fxt::TrackInserts& ins = insOf(brTrack_);
+        const std::string ty = padType(brTrack_);
+        const bool here = s.t.on() && keys_.trackOf(s.t.track) == brTrack_;
+        const int kf = here && fxt::isCode(s.t.inst) ? fxt::kKnobFirst - 1 + fx_.insertOf(s.t.inst) : 0;
+        if (kf && ins.at(kf)) echo(kAsTgt, (float)kf);
+        else if (fxt::isMaster(ty)) echo(kAsTgt, (float)(fxt::kKnobFirst + std::max(0, ins.first())));
+        else if (getInt(kAsTgt) > 128 || (ins.any() && ty != "drum" && ty != "keygroup")) echo(kAsTgt, 128);
+        else if (here)
         {
             if (s.t.inst >= 0 && s.t.inst < 128) { echo(kAsTgt, (float)s.t.inst); echo(kAsLayer, (float)layerStepOf(s.t.id)); }
             else if (s.t.inst == PB_INST_PROG) echo(kAsTgt, 128);
         }
+        tgtPrev_ = getInt(kAsTgt);
         tgtShow();
     }
     // LAYER turned: the list follows; a target on a layer parameter of this pad / keygroup moves to that layer
@@ -1261,16 +1336,17 @@ private:
         // the picked track comes into view when it changes, when the panel opens and at the first POPULATE; else the list
         // stays where the finger or the Q-Link put it
         const int trKey = populated_ ? brTrack_ : -brTrack_;
-        if (trKey != trShown_) { trShown_ = trKey; trL_.show(brTrack_ - 1); }
+        const int brRow = populated_ ? fxt::rowOf(trList_, brTrack_) : brTrack_ - 1;
+        if (trKey != trShown_) { trShown_ = trKey; trL_.show(std::max(0, brRow)); }
         trL_.clampScroll();
         for (int r = 0; r < kTrRowsShown; ++r)
         {
             const int t = trL_.scroll + r;
             std::string s;
             if (!populated_) s = r == 0 ? "touch POPULATE" : "";
-            else if (t < trackCount_) s = std::to_string(t + 1) + " " + trackName_[t];
+            else if (t < trackCount_) { const int n = trList_[(size_t)t]; s = fxt::rowText(n, trackType_[n - 1], trackName_[n - 1]); }
             setText(trRowText_[r], s, kTrRow0 + r);
-            setDisp(kTrSel0 + r, populated_ && t == brTrack_ - 1 ? 1.0f : 0.0f);
+            setDisp(kTrSel0 + r, populated_ && t == brRow ? 1.0f : 0.0f);
         }
         float bx[kBar], by[kBar];
         trL_.bar(bx, by);
@@ -1285,7 +1361,7 @@ private:
         const Slot& s = slots_[(size_t)asKnob_];
         int hi = s.t.on() ? -1 : 0;
         for (int k = 0; k < (int)prEntries_.size() && s.t.on(); ++k)
-            if (keys_.trackOf(s.t.track) == brTrack_ && prEntries_[(size_t)k].inst == s.t.inst && prEntries_[(size_t)k].id == s.t.id) { hi = k + 1; break; }
+            if (keys_.trackOf(s.t.track) == brTrack_ && prEntries_[(size_t)k].inst == fx_.pb(s.t.inst) && prEntries_[(size_t)k].id == s.t.id) { hi = k + 1; break; }
         prL_.rows = kPrRows;
         prL_.count = (int)prEntries_.size() + 1;
         if (prShowSlot_) { prShowSlot_ = false; prL_.scroll = hi > 0 ? hi : 0; }

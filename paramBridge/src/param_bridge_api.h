@@ -14,6 +14,9 @@
 //
 // Addressing: track = 1-based normal track number (as on the MPC screen); inst = pad 0..127, 256 = plugin,
 // 257 = program; id = MPC parameter id (plugin parameters: 4096 + index). Values are 0..1.
+// Insert effects (version 10): inst = the value insert_info() gives (it holds the insert and the effect's name), id =
+// 4096 + index. set / get / display work on it only while that effect is in that insert. track can then also be a return,
+// a submix or an output (after the normal tracks, see track_count_all).
 
 #ifndef PARAM_BRIDGE_API_H
 #define PARAM_BRIDGE_API_H
@@ -21,7 +24,7 @@
 #include <dlfcn.h>
 #include <stdint.h>
 
-#define PB_API_VERSION 9
+#define PB_API_VERSION 10
 #define PB_INST_PLUG 256
 #define PB_INST_PROG 257
 #define PB_PLUG_ID_BASE 4096
@@ -84,7 +87,22 @@ typedef struct PbApi {
     // are deleted and its number changes; not kept across a project load). 0 = ok, -1 = no such track. May block (first
     // call). Check version >= 8.
     int (*track_name)(int track, char* out, int out_len, uint64_t* uid);
+    // Version 10 (paramBridge 0.9.0): the whole track list: the normal tracks (track_count), then the submixes, returns
+    // and outputs (0: no track list was found). track_any: type (as track_info, and "return", "submix", "output", "main"),
+    // name and session id of any of them (0 = ok, -1 = no such track). Check version >= 10.
+    int (*track_count_all)(void);
+    int (*track_any)(int track, char* type, int type_len, char* name, int name_len, uint64_t* uid);
+    // Version 10: the effect in insert 1..4 of a track. Returns its number of parameters, or -1 (no effect). name: the
+    // effect's name; *inst: the inst value of this insert with this effect, for set / get / display (watch_poll gives the
+    // same). Each may be NULL. May block (first call).
+    int (*insert_info)(int track, int insert, char* name, int len, int* inst);
+    // Version 10: a parameter's name (0 = ok, -1 = none; the MPC's own effects too), and whether it can be automated (1 =
+    // yes, 0 = no, -1 = unknown).
+    int (*insert_param_name)(int track, int insert, int index, char* out, int out_len);
+    int (*insert_param_automatable)(int track, int insert, int index);
 } PbApi;
+#define PB_INST_IS_INSERT(inst) ((inst) >= 0x40000000)
+#define PB_INSERT_OF(inst) ((((inst) >> 28) & 3) + 1)   // 1..4
 #define PB_PF_LISTED 1        // in param_table_count / param_table_entry (the first 260-id table)
 #define PB_PF_INSTRUMENT 2    // a parameter of a drum pad or a keygroup (inst = pad or keygroup index)
 #define PB_PF_LAYER 4         // a layer's parameter ("Layer 1 ..." to "Layer 8 ...")

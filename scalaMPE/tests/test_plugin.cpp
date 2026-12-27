@@ -3,6 +3,7 @@
 #define SCALAMPE_TEST 1
 #include "../src/ScalaMPE.cpp"
 #include "../../common/tests/mpc_qlink.h"
+#include "../../common/tests/fake_inserts.h"
 
 #include <cstdio>
 #include <cstring>
@@ -545,6 +546,62 @@ int main()
         knob(ScalaMPE::kTestAsTarget, 5);
         CHECK(row(1) == "Filter Cutoff" && row(2) == "Level", "API 9: an id off the pad list is not offered ('%s', '%s')", row(1).c_str(), row(2).c_str());
         f9TuningSafe = true;
+    }
+    // --- 7d. insert effects as targets (user 2026-12-26; paramBridge API 10): insert n on each voice's own track ----------
+    {
+        static PbApi a10 = fakefx::make(g_fake6, 3);   // 3 normal tracks (drums); voices 1-3 = tracks 2, 3, 4: 4 is the return
+        a10.track_count = [] { return 3; };
+        a10.track_info = [](int t, char* ty, int tl, char* pn, int pl) { return t >= 1 && t <= 3 ? f6_info(t, ty, tl, pn, pl) : -1; };
+        fakefx::g_masters = {{"return", "Return 1"}};
+        for (int t = 2; t <= 4; ++t) fakefx::g_fx[{t, 1}] = {"vastFX", 4};
+        fakefx::g_fx[{2, 4}] = {"AIR Delay", 3};
+        ScalaMPE p;
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&a10);
+        auto ticks = [&](int n) { for (int k = 0; k < n; ++k) p.ctlTick(++tick); };
+        auto knob = [&](int i, float v) { p.setNormalised(i, p.param(i).toNormalised(v)); ticks(2); return p.testText(i); };
+        ticks(6);
+        p.setNormalised(ScalaMPE::kTestAsBtn0 + 4, 1.0f); ticks(2);   // Z1
+        const std::string a = knob(ScalaMPE::kTestAsTarget, 129), b = knob(ScalaMPE::kTestAsTarget, 131), c = knob(ScalaMPE::kTestAsTarget, 132), d = knob(ScalaMPE::kTestAsTarget, 129);
+        CHECK(a == "Insert 1 vastFX" && b == "Insert 4 AIR Delay" && c == a && d == "Prog", "inserts: TARGET after Prog, the empty ones skipped ('%s' '%s' '%s' '%s')", a.c_str(), b.c_str(), c.c_str(), d.c_str());
+        knob(ScalaMPE::kTestAsTarget, 130); ticks(3);
+        CHECK(p.testText(ScalaMPE::kTestPrRow0 + 1) == "FxPar 0" && p.testText(ScalaMPE::kTestPrRow0 + 2) == "FxPar 2", "inserts: PARAM ('%s')", p.testText(ScalaMPE::kTestPrRow0 + 2).c_str());
+        p.testPickParam(2); ticks(3);
+        p.setNormalised(mx(mxPage), p.param(mx(mxPage)).toNormalised(1)); ticks(2);   // rows 5-8 (Z1 = row 5)
+        CHECK(p.testText(mxr(0, rLine1)) == "vastFX" && p.testText(mxr(0, rLine2)) == "FxPar 2", "inserts: the row's lines ('%s' / '%s')", p.testText(mxr(0, rLine1)).c_str(), p.testText(mxr(0, rLine2)).c_str());
+        const int want = fakefx::inst(1, "vastFX");
+        auto press = [&](int val) { g_sets6.clear(); for (int ch = 2; ch <= 4; ++ch) run(p, {at(ch, val)}); ticks(1); };
+        auto n = [&](int t) { int k = 0; for (auto& s : g_sets6) k += s[0] == t && s[1] == want && s[2] == PB_PLUG_ID_BASE + 2; return k; };
+        for (int ch = 2; ch <= 4; ++ch) run(p, {on(ch, 58 + ch)});
+        press(50);
+        CHECK(n(2) == 1 && n(3) == 1 && n(4) == 0, "inserts: voices 1 and 2 write their own track's insert, voice 3 not the return's (%d %d %d)", n(2), n(3), n(4));
+        // voice 2's track gets another effect: only voice 1 goes on; both gone: "? vastFX"; back: the held value goes out
+        fakefx::g_fx[{3, 1}] = {"AIR Chorus", 4};
+        ticks(55); press(60);
+        CHECK(n(2) == 1 && g_sets6.size() == 1 && p.testText(mxr(0, rLine1)) == "vastFX", "inserts: another effect on voice 2's track: nothing there (%zu writes)", g_sets6.size());
+        fakefx::g_fx[{2, 1}] = {"AIR Chorus", 4};
+        ticks(55); press(70);
+        CHECK(g_sets6.empty() && p.testText(mxr(0, rLine1)) == "? vastFX", "inserts: on no voice track: paused ('%s')", p.testText(mxr(0, rLine1)).c_str());
+        fakefx::g_fx[{2, 1}] = {"vastFX", 4}; fakefx::g_fx[{3, 1}] = {"vastFX", 4};
+        g_sets6.clear(); ticks(55);
+        CHECK(n(2) == 1 && n(3) == 1 && n(4) == 0 && p.testText(mxr(0, rLine1)) == "vastFX", "inserts: back: the held value goes out (%d %d %d)", n(2), n(3), n(4));
+        // the project
+        std::vector<uint8_t> st;
+        p.saveExtraState(st);
+        ScalaMPE q;
+        trackInput(q);
+        q.testSetBridge(&a10);
+        q.loadExtraState(st.data(), st.size());
+        q.setNormalised(mx(mxPage), q.param(mx(mxPage)).toNormalised(1));
+        for (int k = 0; k < 60; ++k) q.ctlTick(++tick);
+        g_sets6.clear(); run(q, {on(2, 60)}); run(q, {at(2, 90)}); q.ctlTick(++tick);
+        CHECK(n(2) == 1 && q.testText(mxr(0, rLine1)) == "vastFX", "inserts: a loaded project ('%s', %d)", q.testText(mxr(0, rLine1)).c_str(), n(2));
+        // LEARN: insert 4 of voice 1's track is taken; the return is not
+        p.setNormalised(ScalaMPE::kTestLearn, 1.0f);
+        g_moves = {{4, want, PB_PLUG_ID_BASE + 1}, {2, fakefx::inst(4, "AIR Delay"), PB_PLUG_ID_BASE + 2}};
+        ticks(25);
+        CHECK(p.testText(mxr(0, rLine1)) == "AIR Delay" && p.testText(mxr(0, rLine2)) == "FxPar 2" && g_moves.empty(), "inserts: LEARN ('%s')", p.testText(mxr(0, rLine1)).c_str());
     }
     // --- 8. LEARN: a move on a voice track is taken, a move on another track is not ---------------------------------
     {

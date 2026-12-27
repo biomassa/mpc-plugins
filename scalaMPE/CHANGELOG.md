@@ -7,6 +7,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+### Added
+
+- Insert effects can be targets: turn TARGET past Prog. Each voice uses the same insert on its own track. If a voice's
+  track has a different effect in that insert, the plugin sends nothing for this voice. If no voice track has the
+  effect, the row shows "? <effect>".
+- LEARN also finds a control that you move on an insert effect of a voice track.
+- This needs paramBridge 0.9.0.
+
 ## [0.5.1] - 2026-12-22
 
 ### Changed

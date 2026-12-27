@@ -2,6 +2,16 @@
 
 All notable changes to paramBridge are in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-26
+
+### Added
+
+- Insert effects of tracks, returns, submixes and outputs. API version 10: `insert_info`, `insert_param_name`,
+  `insert_param_automatable`, `track_count_all`, `track_any`. An insert target holds the insert and the name of the
+  effect: paramBridge reads and writes only while this effect is in this insert.
+- `inserts` shows all loaded insert effects. `params`, `get`, `set` and `ramp` accept the targets `ins1` to `ins4`.
+- LEARN (`watch`) also watches the insert effects.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

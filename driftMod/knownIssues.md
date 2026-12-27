@@ -35,3 +35,6 @@
   is in progress come to its end.
 - MSEG page: the texts in row A are 30 px high in cells 203 px wide. A long value (for example POSITION 100.0 %) may
   not fit. Not seen on the MPC yet.
+- Track numbers go up to 64. The MPC counts returns, submixes and outputs after the tracks. In a project with more than about 36 tracks, some of them are not in the TRACK list.
+- Some effects change their parameters while they run (for example when you load another effect in a slot of vastFX). A target keeps the number of the parameter. It can then control a different parameter and still show the old name. Touch POPULATE and pick the target again.
+- On the LFO, ENV and MSEG pages, the text of a MATRIX row has at most 31 characters. The end of a long target name is cut off.

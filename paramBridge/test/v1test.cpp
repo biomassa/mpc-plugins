@@ -67,6 +67,35 @@ struct MasterOutputProgram : Big, AutomationParameterSettable {};
 // 0.3.1: a built-in plugin (not a VST): its display name is a text pointer at +0x150 (measured: "OPx-4" in Fm6Synth)
 struct Fm6Synth { virtual ~Fm6Synth() {} char pad[0x148 - 8]; const char* vendor = "AIR Music Technology"; const char* name = "OPx-4"; };
 static_assert(offsetof(Fm6Synth, name) == 0x150, "display name at +0x150");
+// 0.9.0: insert effects. Program+0xa30 -> the list object (begin/end of the insert pointers at +0xc0/+0xc8) -> InsertEffect
+// (+0xd0: the JUCE plugin). An MPC effect (AirEffect): count and names by virtual calls, slots +0xc0 and +0xc8.
+struct FakeString { const char* t; explicit FakeString(const char* s) : t(s) {} FakeString(const FakeString& o) : t(o.t) {} ~FakeString() {} };
+struct AirEffect {
+    virtual ~AirEffect() {}
+#define V(n) virtual int v##n() { return -(n); }
+    V(2) V(3) V(4) V(5) V(6) V(7) V(8) V(9) V(10) V(11) V(12) V(13) V(14) V(15) V(16) V(17) V(18) V(19) V(20) V(21) V(22) V(23)
+#undef V
+    virtual int getNumParameters() { return count; }                                          // slot 24 (+0xc0)
+    virtual FakeString getParameterName(int i) { static const char* n[4] = {"Time", "Sync", "Feedback", "Mix"}; return FakeString(n[i & 3]); }   // slot 25
+    char pad[0x150 - 8];
+    const char* name = "Fake Delay";
+    int count = 4;
+};
+static_assert(offsetof(AirEffect, name) == 0x150, "effect name at +0x150");
+struct InsertEffect { virtual ~InsertEffect() {} char pad[0xd0 - 8]; void* juce = nullptr; };
+static_assert(offsetof(InsertEffect, juce) == 0xd0, "plugin at +0xd0");
+struct Inserts { virtual ~Inserts() {} char pad[0xc0 - 8]; InsertEffect** b = nullptr; InsertEffect** e = nullptr; };
+static_assert(offsetof(Inserts, b) == 0xc0, "insert list at +0xc0");
+static InsertEffect* add_inserts(void* program)   // 4 empty inserts
+{
+    auto* l = new Inserts();
+    l->b = new InsertEffect*[4];
+    for (int i = 0; i < 4; ++i) l->b[i] = new InsertEffect();
+    l->e = l->b + 4;
+    *(Inserts**)((char*)program + 0xa30) = l;
+    return l->b[0];
+}
+static InsertEffect* insert_of(void* program, int n) { return (*(Inserts**)((char*)program + 0xa30))->b[n - 1]; }
 struct Track { virtual ~Track() {} char pad[0xc00]; void* program = nullptr; };
 
 // 0.4.0 tempo: the MPC's CommandFactory -> ThreadQueues (+0x30 LockingQueueEnqueuer, slot 2 = post) and SequencerTime
@@ -246,6 +275,7 @@ int main(int argc, char** argv)
 {
     if (argc < 5) { std::fprintf(stderr, "usage: v1test <socket> <percSeq.so> <pbctl> <param_bridge.so>\n"); return 2; }
     g_sock = argv[1];
+    setvbuf(stdout, nullptr, _IOLBF, 0);   // a crash keeps the lines before it
     void* h = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL);
     if (!h) { std::printf("FAIL dlopen\nFAILED\n"); return 1; }
     auto m = (VstMain)dlsym(h, "VSTPluginMain");
@@ -278,6 +308,13 @@ int main(int argc, char** argv)
     (*tracks)[2]->program = empty;
     (*tracks)[3]->program = new SubmixProgram();   // a master track: not listed by TRACKS
     (*tracks)[4]->program = new MasterOutputProgram();   // every MPC track list has it (measured); paramBridge needs it
+    void* const submix = (*tracks)[3]->program;
+    const uint64_t submixTrack = (uint64_t)(uintptr_t)(*tracks)[3];
+    auto* delay = new AirEffect();
+    add_inserts(drum); add_inserts(plug); add_inserts(submix);
+    insert_of(drum, 1)->juce = jv;      // a VST effect (percSeq stands for one)
+    insert_of(drum, 3)->juce = delay;   // an effect of the MPC; insert 2 stays empty
+    insert_of(submix, 2)->juce = delay;
     // review PB-15: the track names (Track+0x870, a juce::String text pointer, measured on 3.11.0.12)
     {
         static const char* names[5] = {"Drum 001", "Plugin 001", "Plugin 002", "Submix 1", "Output"};
@@ -319,13 +356,13 @@ int main(int argc, char** argv)
     check(getapi && getapi(99) == nullptr, "a wrong API version gets NULL");
     {   // review TD-16: the version text for a plugin's status line
         auto ver = lib ? (const char* (*)(void))dlsym(lib, "paramBridge_version") : nullptr;
-        check(ver && !std::strcmp(ver(), "0.8.0"), "paramBridge_version() = 0.8.0", ver ? ver() : "none");
+        check(ver && !std::strcmp(ver(), "0.9.0"), "paramBridge_version() = 0.9.0", ver ? ver() : "none");
     }
     if (!api) { std::printf("FAILED (%d failures)\n", fails); return 1; }
     for (int i = 0; i < 50 && cmd("HELLO") == "NOCONNECT"; ++i) sleep_ms(50);
 
     std::string r = cmd("HELLO");
-    check(has(r, "OK version=0.8.0") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
+    check(has(r, "OK version=0.9.0") && has(r, "ready=1 tracks=5"), "HELLO: ready, 5 tracks (3 normal + 2 master)", r);
 
     r = cmd("TRACKS");
     check(has(r, "TRACK n=1 type=drum") && has(r, "TRACK n=2 type=plugin plugin=\"percSeq\"")
@@ -876,6 +913,87 @@ int main(int argc, char** argv)
                   std::to_string(factory->project->seqs[1]->value));
         } else check(false, "TD-6: the API is version 7", std::to_string(api->version));
     }
+    if (api->version >= 10) {   // 0.9.0 (API 10): insert effects
+        const int I1 = 0x6000, I2 = 0x7000, I3 = 0x8000;   // the MPC's ids of inserts 1, 2, 3 at the program level (257)
+        auto wait_set = [](int id, int before) { for (int i = 0; i < 100 && g_sets[{ 257, id }] == before; ++i) sleep_ms(5); return g_sets[{ 257, id }] - before; };
+        // 1. found by track and name, empty ones left out
+        r = cmd("INSERTS");
+        check(has(r, "INSERT track=1 type=drum name=\"Drum 001\" target=ins1 effect=\"percSeq\"") && has(r, "track=1 type=drum name=\"Drum 001\" target=ins3 effect=\"Fake Delay\" params=4")
+                  && has(r, "INSERT track=4 type=submix name=\"Submix 1\" target=ins2 effect=\"Fake Delay\"") && has(r, "END count=3"), "INSERTS: the 3 loaded inserts, submix included, empty ones left out", r);
+        char nm[128] = { 0 };
+        int i1 = 0, i3 = 0, s2 = 0;
+        check(api->track_count() == 3 && api->track_count_all() == 5, "API: 3 normal tracks, 5 in all");
+        check(api->insert_info(1, 1, nm, sizeof nm, &i1) == e->numParams && !std::strcmp(nm, "percSeq") && PB_INST_IS_INSERT(i1) && PB_INSERT_OF(i1) == 1, "API: insert 1 = percSeq, its parameter count", nm);
+        check(api->insert_info(1, 3, nm, sizeof nm, &i3) == 4 && !std::strcmp(nm, "Fake Delay") && PB_INSERT_OF(i3) == 3, "API: insert 3 = the MPC effect", nm);
+        check(api->insert_info(4, 2, nm, sizeof nm, &s2) == 4 && PB_INSERT_OF(s2) == 2, "API: insert 2 of the submix");
+        check(api->insert_info(1, 2, nm, sizeof nm, nullptr) == -1 && api->insert_info(1, 5, nm, sizeof nm, nullptr) == -1 && api->insert_info(1, 0, nm, sizeof nm, nullptr) == -1
+                  && api->insert_info(3, 1, nm, sizeof nm, nullptr) == -1 && api->insert_info(9, 1, nm, sizeof nm, nullptr) == -1, "API: empty insert, wrong insert, no mixer, no track: -1");
+        check(api->insert_param_name(1, 3, 2, nm, sizeof nm) == 0 && !std::strcmp(nm, "Feedback") && api->insert_param_name(1, 3, 4, nm, sizeof nm) == -1, "API: parameter name of an MPC effect", nm);
+        check(api->insert_param_name(1, 1, 0, nm, sizeof nm) == 0 && nm[0] && api->insert_param_automatable(1, 3, 0) == 1, "API: parameter name of a VST effect");
+        char ty[16] = { 0 };
+        uint64_t u4 = 0;
+        check(api->track_any(4, ty, sizeof ty, nm, sizeof nm, &u4) == 0 && !std::strcmp(ty, "submix") && !std::strcmp(nm, "Submix 1") && u4 == submixTrack
+                  && api->track_any(5, ty, sizeof ty, nm, sizeof nm, nullptr) == 0 && !std::strcmp(ty, "main") && api->track_any(6, ty, sizeof ty, nm, sizeof nm, nullptr) == -1, "API: type and name after the normal tracks", ty);
+        // 2. reads and writes reach the right insert; wrong ones are refused
+        int b = g_sets[{ 257, I3 + 2 }];
+        check(api->set(1, i3, 4096 + 2, 0.7f) == 1 && wait_set(I3 + 2, b) == 1 && std::fabs(val(257, I3 + 2) - 0.7f) < 1e-6, "set: insert 3, parameter 2 -> (257, 0x8002)");
+        float v = 0;
+        check(api->get(1, i3, 4096 + 2, &v) == 0 && std::fabs(v - 0.7f) < 1e-6, "get reads it back");
+        b = g_sets[{ 257, I1 + 5 }];
+        check(api->set(1, i1, 4096 + 5, 0.3f) == 1 && wait_set(I1 + 5, b) == 1, "set: insert 1, parameter 5 -> (257, 0x6005)");
+        const int all0 = [] { int n = 0; for (auto& p : g_sets) n += p.second; return n; }();
+        api->set(1, i3, 4096 + 4, 0.5f);            // past the effect's last parameter
+        api->set(1, i1 ^ i3 ^ i1 ^ 1, 4096, 0.5f);  // insert 3 with another effect's code
+        api->set(3, i3, 4096, 0.5f);                // a track without inserts
+        api->set(2, i3, 4096, 0.5f);                // a track whose insert 3 is empty
+        sleep_ms(60);
+        const int all1 = [] { int n = 0; for (auto& p : g_sets) n += p.second; return n; }();
+        check(all1 == all0, "set: past the end, another effect's code, no or empty insert: nothing written", std::to_string(all1 - all0));
+        check(api->get(1, i3, 4096 + 4, &v) == -1 && api->get(2, i3, 4096, &v) == -1 && api->set(1, i3, 100, 0.5f) == 0, "get / set refuse them too");
+        r = cmd("SET 1 ins3 Feedback 0.2");
+        check(has(r, "OK") && std::fabs(val(257, I3 + 2) - 0.2f) < 1e-6, "SET 1 ins3 Feedback 0.2", r);
+        r = cmd("GET 1 ins3 2");
+        check(has(r, "OK value=0.200000"), "GET 1 ins3 2", r);
+        r = cmd("GET 1 ins2 0");
+        check(has(r, "ERR no effect in this insert"), "GET 1 ins2 0: empty", r);
+        r = cmd("PARAMS 4 ins2");
+        check(has(r, "PARAM index=3 name=\"Mix\"") && has(r, "END count=4"), "PARAMS 4 ins2", r);
+        // 3. another effect in the insert: nothing is written, a ramp stops; the old one is back: it works again
+        auto* reverb = new AirEffect();
+        reverb->name = "Fake Reverb";
+        cmd("RAMP 1 ins3 0 1.0 3000");
+        sleep_ms(50);
+        insert_of(drum, 3)->juce = reverb;
+        sleep_ms(50);
+        b = g_sets[{ 257, I3 }];
+        api->set(1, i3, 4096, 0.9f);
+        sleep_ms(80);
+        check(g_sets[{ 257, I3 }] == b && api->get(1, i3, 4096, &v) == -1 && api->display(1, i3, 4096, 0.5f, nm, sizeof nm) == -1, "swapped effect: no write, no read, the ramp stopped");
+        int r3 = 0;
+        check(api->insert_info(1, 3, nm, sizeof nm, &r3) == 4 && !std::strcmp(nm, "Fake Reverb") && r3 != i3, "swapped effect: the new name, another code", nm);
+        insert_of(drum, 3)->juce = delay;
+        check(api->set(1, i3, 4096, 0.9f) == 1 && wait_set(I3, b) == 1, "the old effect is back: writes work again");
+        delay->name = "Fake Chorus";   // another effect at the same address
+        b = g_sets[{ 257, I3 }];
+        api->set(1, i3, 4096, 0.1f);
+        sleep_ms(60);
+        check(g_sets[{ 257, I3 }] == b, "another effect at the same address: no write");
+        delay->name = "Fake Delay";
+        // 4. LEARN catches a control moved on an insert, also on a submix
+        int wt = 0, wi = 0, wid = 0;
+        g_vals[{ 257, I2 + 1 }] = 0.1f;
+        sleep_ms(1100);   // paramBridge's own writes of the last second do not count
+        check(api->watch_begin() > 5000, "LEARN: snapshot");
+        for (int i = 0; i < 8; ++i) { api->watch_poll(&wt, &wi, &wid, &v); sleep_ms(50); }
+        g_vals[{ 257, I3 + 1 }] = 0.42f;
+        check(api->watch_poll(&wt, &wi, &wid, &v) == 1 && wt == 1 && wi == i3 && wid == 4096 + 1 && std::fabs(v - 0.42f) < 1e-6, "LEARN: insert 3, parameter 1 on track 1", std::to_string(wi) + " " + std::to_string(wid));
+        g_vals[{ 257, I2 + 1 }] = 0.66f;
+        check(api->watch_poll(&wt, &wi, &wid, &v) == 1 && wt == 4 && wi == s2 && wid == 4096 + 1, "LEARN: insert 2 of the submix", std::to_string(wt));
+        insert_of(drum, 3)->juce = reverb;
+        check(api->watch_poll(&wt, &wi, &wid, &v) == -1, "LEARN: a swapped effect asks for a new snapshot");
+        insert_of(drum, 3)->juce = delay;
+        api->watch_end();
+    } else check(false, "the API is version 10", std::to_string(api->version));
     e->dispatcher(e, effClose, 0, 0, nullptr, 0);
     std::printf("%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);
     return fails ? 1 : 0;

@@ -5,6 +5,7 @@
 #include <thread>
 #include "../src/PercSeq.cpp"
 #include "../../common/tests/mpc_qlink.h"
+#include "../../common/tests/fake_inserts.h"
 
 #include <cstdio>
 #include <set>
@@ -2830,6 +2831,73 @@ int main()
     }
 
 
+    // ---- insert effects as targets (user 2026-12-26; paramBridge API 10) ----
+    {
+        static PbApi a10 = fakefx::make(fakepb::api, 5);   // tracks 1, 2 drum, 3 plugin, 4 keygroup, 5 cv
+        a10.track_info = [](int t, char* ty, int tl, char* pn, int pl) { return t >= 1 && t <= 5 ? fakepb::f_info(t, ty, tl, pn, pl) : -1; };   // as paramBridge
+        fakefx::g_masters = {{"submix", "Submix 1"}, {"return", "Return 1"}};
+        fakefx::g_fx[{1, 1}] = {"vastFX", 4};
+        fakefx::g_fx[{1, 3}] = {"AIR Delay", 3};
+        fakefx::g_fx[{3, 2}] = {"vastFX", 4};
+        fakefx::g_fx[{7, 1}] = {"AIR Reverb", 3};
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(kFr); u.internalResume();
+        u.testSetPb(&a10);
+        waitWorker(); block(u, {});
+        auto knob = [&](int i, float v) { u.set(i, v); block(u, {}); block(u, {}); };
+        auto settle = [&]() { for (int k = 0; k < 4; ++k) { waitWorker(); block(u, {}); } };
+        auto txt = [&](int i) { std::string t; u.formatValue(i, u.get(i), t); return t; };
+        auto tgt = [&](int v) { knob(kAsTarget, (float)v); return txt(kAsTarget); };
+        knob(kAsPopulate, 1); settle(); settle();
+        CHECK(txt(kTrRow0) == "1 drum" && u.testTrRows() == 6 && u.testTrRow(5) == "Return 1", "inserts: TRACK: 5 tracks, then the return with an effect (%d, '%s')", u.testTrRows(), u.testTrRow(5).c_str());
+        knob(kAsSlot, 0); knob(kAsTrack, 1); tgt(128);
+        const std::string a = tgt(129), b = tgt(131), c = tgt(133), d = tgt(131), e = tgt(129);
+        CHECK(a == "Insert 1 vastFX" && b == "Insert 3 AIR Delay" && c == b && d == a && e == "Prog", "inserts: after Prog, the empty ones skipped ('%s' '%s' '%s' '%s' '%s')", a.c_str(), b.c_str(), c.c_str(), d.c_str(), e.c_str());
+        knob(kAsTrack, 3);
+        CHECK(txt(kAsTarget) == "Plug" && u.get(kTgtOn) == 1, "inserts: a plugin track with an insert shows TARGET ('%s')", txt(kAsTarget).c_str());
+        knob(kAsTrack, 5);
+        CHECK(u.get(kTgtOn) == 0, "inserts: a CV track without one still hides it");
+        knob(kAsTrack, 7);
+        CHECK(txt(kAsTarget) == "Insert 1 AIR Reverb" && txt(kAsTrack) == "Return 1", "inserts: a return starts on its insert ('%s', '%s')", txt(kAsTarget).c_str(), txt(kAsTrack).c_str());
+        knob(kAsTrack, 1); tgt(130); settle();
+        std::string r1, r2;
+        u.formatValue(kPrRow0 + 1, 0, r1); u.formatValue(kPrRow0 + 2, 0, r2);
+        CHECK(r1 == "FxPar 0" && r2 == "FxPar 2", "inserts: PARAM: what can be automated ('%s', '%s')", r1.c_str(), r2.c_str());
+        u.testPickParam(2); block(u, {}); settle();
+        const Target t1 = u.testSlotGet(0, 0, 0);
+        CHECK(t1.on() && t1.id == 4098 && u.testTargetName(t1) == "1 drum: vastFX: FxPar 2", "inserts: assigned ('%s')", u.testTargetName(t1).c_str());
+        const int want = fakefx::inst(1, "vastFX");
+        auto sent = [&](const Target& t) { fakepb::setLog.clear(); u.testPbSend(u.testKeys().trackOf(t.track), t.inst, t.id, 500); int n = 0; for (auto& x : fakepb::setLog) n += x[0] == u.testKeys().trackOf(t.track) && x[1] == want && x[2] == 4098; return n; };
+        CHECK(sent(t1) == 1, "inserts: a value goes to insert 1 with vastFX, parameter 2");
+        // another effect: the text says so (paramBridge itself writes nothing: paramBridge's v1test); back
+        fakefx::g_fx[{1, 1}] = {"AIR Chorus", 4};
+        std::this_thread::sleep_for(std::chrono::milliseconds(750)); settle();
+        CHECK(u.testTargetName(t1).rfind("? vastFX", 0) == 0 && !fakefx::live(1, want), "inserts: another effect: '%s'", u.testTargetName(t1).c_str());
+        fakefx::g_fx[{1, 1}] = {"vastFX", 4};
+        std::this_thread::sleep_for(std::chrono::milliseconds(750)); settle();
+        CHECK(u.testTargetName(t1) == "1 drum: vastFX: FxPar 2" && sent(t1) == 1, "inserts: back: '%s'", u.testTargetName(t1).c_str());
+        // LEARN on the return
+        fakepb::learnT = 7; fakepb::learnI = fakefx::inst(1, "AIR Reverb"); fakepb::learnId = 4098;
+        knob(kAsLearn, 1);
+        for (int k = 0; k < 40 && u.testTargetName(u.testSlotGet(0, 0, 0)).rfind("Return", 0) != 0; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+        settle();
+        const Target t2 = u.testSlotGet(0, 0, 0);
+        CHECK(u.testTargetName(t2) == "Return 1: AIR Reverb: FxPar 2" && (int)std::lround(u.get(kAsTrack)) == 7, "inserts: LEARN on a return ('%s')", u.testTargetName(t2).c_str());
+        // the project
+        std::this_thread::sleep_for(std::chrono::milliseconds(750)); block(u, {});
+        u.testSaveAll();
+        std::vector<uint8_t> st;
+        u.saveExtraState(st);
+        PercSeq w;
+        w.internalSetSampleRate(48000); w.internalSetBlockSize(kFr); w.internalResume();
+        w.testSetPb(&a10);
+        w.loadExtraState(st.data(), st.size());
+        w.internalResume();
+        block(w, {}); std::this_thread::sleep_for(std::chrono::milliseconds(750)); block(w, {});
+        const Target t3 = w.testSlotGet(0, 0, 0);
+        fakepb::setLog.clear(); w.testPbSend(w.testKeys().trackOf(t3.track), t3.inst, t3.id, 500);
+        CHECK(fakepb::setLog.size() == 1 && fakepb::setLog[0][0] == 7 && fakepb::setLog[0][1] == fakefx::inst(1, "AIR Reverb"), "inserts: a loaded project writes the return's insert (%zu sets, track %d, inst %x, key %d)", fakepb::setLog.size(), fakepb::setLog.empty() ? -1 : fakepb::setLog[0][0], fakepb::setLog.empty() ? 0 : fakepb::setLog[0][1], (int)t3.track);
+    }
     // ---- review PB-15 (user 2026-12-20): after a renumbering the moved plugin track's parameter names are read again ----
     {
         static std::vector<std::array<std::string, 3>> tr;   // type, plugin, name

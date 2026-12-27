@@ -25,7 +25,7 @@
 ## Not tested on the MPC
 
 - **First check on the MPC:** do the pads of a drum track play the notes of "percSeq MIDI Out"? In the CC test a drum track did not play the notes of a test program on the same ALSA path (the cause is not known). scalaSeq's notes on this path play on keygroup and OPx-4 tracks. Check the Track switch of the port (Preferences → MIDI), the MIDI Input Channel and MIDI Monitor of the drum track, and which pad note 36 plays.
-- **Status (2.3.1):** tested in the unit tests and the host simulator. Some parts are seen or measured on the MPC One G2 (see the items in this file).
+- **Status (2.4.0):** tested in the unit tests and the host simulator. Some parts are seen or measured on the MPC One G2 (see the items in this file).
 - 1.0.0 on the MPC One G2: the SEQ page button did not react, the audio crackled at each touch or Q-Link edit, Q-Links sometimes stopped, touches sometimes gave no note, and the Q-Link status pop-up stayed open. Cause not proven. Measured offline: one touch on a hit made 51 display reports, one scroll step 252 (scalaSeq: about 23 for a jump). 1.0.1 draws 32 hits. The display reports go at most 6 each 10 ms.
 - 1.0.1 had 1,145 parameters (scalaSeq had 1,298). 2.3.0 has 1,973 parameters.
 - Seen on the MPC One G2: the row labels draw (the square and the note). The grey row number does not show at the left of the label (not known why: covered by the square, or cut). The row numbers at the right of the roll show. Not checked: the per-row playheads.
@@ -147,6 +147,8 @@
 9. The assign panel and its amber rows are not tested on the MPC yet. The skin validator warns that the panel crosses the Q-Link frames of LANE and LOCK; the panel hides the frames while it is open (as the pop-up lists do).
 10. The "empty" text for a plugin track without a plugin is not covered by a test (the test has no such track).
 11. The scroll hint numbers: LOCK 15 is what the user saw on the MPC; LANE 14 and the sub-page 5 / 9 are converted the same way (page x 4 + knob), not checked on the MPC.
+12. Track numbers go up to 64. The MPC counts returns, submixes and outputs after the tracks. In a project with more than about 36 tracks, some of them are not in the TRACK list.
+13. Some effects change their parameters while they run (for example when you load another effect in a slot of vastFX). A target keeps the number of the parameter. It can then control a different parameter and still show the old name. Touch POPULATE and pick the target again.
 
 ## LEARN on keygroup and CV tracks
 

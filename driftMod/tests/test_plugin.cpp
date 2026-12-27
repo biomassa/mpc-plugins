@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #define private public
+#include "../../common/tests/fake_inserts.h"
 #include "../src/DriftMod.cpp"
 #undef private
 #include "../../common/tests/mpc_qlink.h"
@@ -699,6 +700,86 @@ static void testTrackKeys()
     { std::lock_guard<std::mutex> l(g_setM); int n1 = 0; for (auto& e : g_sets) n1 += e.track == 1 && e.id == PB_PLUG_ID_BASE + 1; CHECKF(n1 >= 1, "PB-15: reloaded: track 1 by name (%d sets)", n1); }
 }
 
+// insert effects as targets (user 2026-12-26; paramBridge API 10): the lists, a pick, the sends, pause and resume when the
+// effect changes, LEARN, the saved project
+static void testInserts()
+{
+    static PbApi a10 = g_api6;
+    a10.track_info = [](int t, char* ty, int tl, char* pn, int pl) { if (t < 1 || t > 3) return -1; const char* T[3] = {"drum", "plugin", "audio"}; std::snprintf(ty, (size_t)tl, "%s", T[t - 1]); std::snprintf(pn, (size_t)pl, "%s", t == 2 ? "percSeq" : ""); return 0; };
+    a10.track_count = [] { return 3; };
+    a10 = fakefx::make(a10, 3);
+    fakefx::g_masters = {{"submix", "Submix 1"}, {"return", "Return 1"}, {"main", "Output 1/2"}};
+    fakefx::g_fx[{1, 1}] = {"vastFX", 4};
+    fakefx::g_fx[{1, 3}] = {"AIR Delay", 3};
+    fakefx::g_fx[{5, 1}] = {"AIR Reverb", 3};
+    DriftMod p;
+    p.testSetBridge(&a10);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    p.populateReq_ = true; p.openPanel(0); ticks(p, 2);
+    CHECKF(mxt(p, up(uTrRow0)) == "1 drum" && mxt(p, up(uTrRow0 + 1)) == "2 percSeq" && mxt(p, up(uTrRow0 + 2)) == "3 audio" && mxt(p, up(uTrRow0 + 3)) == "Return 1" && p.trackCount_ == 4,
+           "inserts: the TRACK rows: 3 tracks, then the return with an effect ('%s', %d rows)", mxt(p, up(uTrRow0 + 3)).c_str(), p.trackCount_);
+    // TARGET: after Prog the loaded inserts, the empty one skipped, both ways
+    p.set(up(uAsTarget), 128); ticks(p, 1);
+    p.set(up(uAsTarget), 129); ticks(p, 1);
+    CHECKF(p.getInt(up(uAsTarget)) == 130 && mxt(p, up(uAsTarget)) == "Insert 1 vastFX", "inserts: TARGET after Prog ('%s')", mxt(p, up(uAsTarget)).c_str());
+    p.set(up(uAsTarget), 131); ticks(p, 1);
+    CHECKF(mxt(p, up(uAsTarget)) == "Insert 3 AIR Delay", "inserts: the empty insert 2 is skipped ('%s')", mxt(p, up(uAsTarget)).c_str());
+    p.set(up(uAsTarget), 133); ticks(p, 1);
+    CHECK(p.getInt(up(uAsTarget)) == 132, "inserts: the last loaded insert is the end");
+    p.set(up(uAsTarget), 131); ticks(p, 1);
+    CHECK(p.getInt(up(uAsTarget)) == 130, "inserts: back over the empty one");
+    p.buildEntries(p.prEntries_);
+    CHECKF(p.prEntries_.size() == 3 && p.prEntries_[0].name == "FxPar 0" && p.prEntries_[1].name == "FxPar 2", "inserts: PARAM lists what can be automated (%d)", (int)p.prEntries_.size());
+    p.pickParam(2);   // FxPar 2
+    auto line = [&](DriftMod& q) { std::string l1, l2; q.mxTarget(0, l1, l2); return l1 + "/" + l2; };
+    CHECKF(line(p) == "1 drum: vastFX/FxPar 2", "inserts: the target's lines ('%s')", line(p).c_str());
+    auto setCentre = [&](DriftMod& q, float c) { { std::lock_guard<std::mutex> l(q.slotM_); q.slots_[0].centre = c; q.slots_[0].c = dmx::RowCfg(); } q.rowsChanged(); };
+    const int want = fakefx::inst(1, "vastFX");
+    auto sets = [&](int track, int inst, int id) { std::lock_guard<std::mutex> l(g_setM); int n = 0; for (auto& e : g_sets) n += e.track == track && e.inst == inst && e.id == id; return n; };
+    auto clear = [&] { std::lock_guard<std::mutex> l(g_setM); g_sets.clear(); };
+    clear(); setCentre(p, 0.3f); ticks(p, 3);
+    CHECK(sets(1, want, 4098) >= 1, "inserts: the value goes to insert 1 with vastFX, parameter 2");
+    // another effect in the insert: nothing sent, "? vastFX"; back: the value goes out without a change
+    fakefx::g_fx[{1, 1}] = {"AIR Chorus", 4};
+    ticks(p, 60);
+    clear(); setCentre(p, 0.4f); ticks(p, 3);
+    { std::lock_guard<std::mutex> l(g_setM); CHECKF(g_sets.empty() && line(p) == "? vastFX/FxPar 2", "inserts: another effect: paused (%d sets, '%s')", (int)g_sets.size(), line(p).c_str()); }
+    fakefx::g_fx[{1, 1}] = {"vastFX", 4};
+    clear(); ticks(p, 60);
+    CHECKF(sets(1, want, 4098) >= 1 && line(p) == "1 drum: vastFX/FxPar 2", "inserts: back: sent again ('%s')", line(p).c_str());
+    // the same effect twice on the track: the insert number shows
+    fakefx::g_fx[{1, 3}] = {"vastFX", 4};
+    p.populateReq_ = true; ticks(p, 1);
+    p.set(up(uAsTarget), 132); ticks(p, 1); p.pickParam(1);
+    CHECKF(line(p) == "1 drum: vastFX (3)/FxPar 0", "inserts: twice the same effect ('%s')", line(p).c_str());
+    // LEARN on the return
+    p.set(up(uAsLearn), 1); ticks(p, 10);
+    p.armedAt_ -= 1000.0;
+    g_wTr = 5; g_wIn = fakefx::inst(1, "AIR Reverb"); g_wId = 4096 + 2; g_pollReady = 1;
+    ticks(p, 10);
+    CHECKF(line(p) == "Return 1: AIR Reverb/FxPar 2" && p.brTrack_ == 5, "inserts: LEARN on a return ('%s')", line(p).c_str());
+    clear(); setCentre(p, 0.6f); ticks(p, 3);
+    CHECK(sets(5, fakefx::inst(1, "AIR Reverb"), 4098) >= 1, "inserts: the value goes to the return's insert");
+    // a normal track added: the return has another number; the target follows it by name
+    std::vector<uint8_t> st;
+    p.saveExtraState(st);
+    fakefx::g_normal = 4;
+    fakefx::g_fx.erase({5, 1}); fakefx::g_fx[{6, 1}] = {"AIR Reverb", 3};
+    ticks(p, 60);
+    clear(); setCentre(p, 0.7f); ticks(p, 3);
+    CHECKF(sets(6, fakefx::inst(1, "AIR Reverb"), 4098) >= 1 && line(p) == "Return 1: AIR Reverb/FxPar 2", "inserts: the return after a new track ('%s')", line(p).c_str());
+    // the project: a new instance sends to the same insert
+    DriftMod q;
+    q.testSetBridge(&a10);
+    q.prepare(44100, 128);
+    q.loadExtraState(st.data(), st.size());
+    q.reset();
+    clear(); ticks(q, 60);
+    CHECKF(sets(6, fakefx::inst(1, "AIR Reverb"), 4098) >= 1 && line(q) == "Return 1: AIR Reverb/FxPar 2", "inserts: a loaded project ('%s')", line(q).c_str());
+}
+
 int main()
 {
     DriftMod p;
@@ -1145,6 +1226,7 @@ int main()
     testSafeLists9();
     testQueueFull();
     testTrackKeys();
+    testInserts();
     testPageQlinks();
     testHelpersAll();
     testHelperMpcCount();
