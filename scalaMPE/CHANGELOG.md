@@ -7,6 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- REL CC 119 on the SETUP page: the release velocity of each note also goes out as CC 119, before the note-off. It is on at
+  the start, also in projects from before.
+
+### Changed
+
+- On the SETUP page, the status of SEND CONFIG and FADERS has its own line below the buttons.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

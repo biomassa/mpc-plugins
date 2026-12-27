@@ -118831,6 +118831,35 @@
      "version": 2,
      "componentData": {
       "version": 1,
+      "name": "relcc",
+      "type": "Button",
+      "data": {
+       "version": 2,
+       "onImage": "smp_rc_on.png",
+       "offImage": "smp_rc_off.png",
+       "buttonId": 1,
+       "numButtonsInGroup": 1,
+       "handleName": "Parameter 2069",
+       "gestureBehaviour": "Instant"
+      }
+     },
+     "handle remapping": {
+      "version": 1,
+      "map": []
+     },
+     "bounds": {
+      "version": 1,
+      "acceptsHWFocus": "No",
+      "showWhenDataModelInvalid": "Show",
+      "whenVisible": "Always",
+      "boundsType": "Absolute",
+      "bounds": "940 380 260 64"
+     }
+    },
+    {
+     "version": 2,
+     "componentData": {
+      "version": 1,
       "name": "configstatus",
       "type": "Label",
       "data": {

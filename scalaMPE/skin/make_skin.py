@@ -214,7 +214,11 @@ def setup_tab(lists):
     on = lists._img("fd_on", 260, 64, "FADERS", skin_ui.ON_C, skin_ui.DARK_C, 30)
     off = lists._img("fd_off", 260, 64, "FADERS", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 30)
     c.append(button("faders", prm("Faders"), on, off, 1, 1, f"{cols[1]} {by} 260 64"))
-    c.append(label("configstatus", prm("Config"), "Value", f"{cols[2]} {by} 560 64", 30, WHITE))
+    # the release velocity also as CC 119 (lit = On)
+    on = lists._img("rc_on", 260, 64, "REL CC 119", skin_ui.ON_C, skin_ui.DARK_C, 30)
+    off = lists._img("rc_off", 260, 64, "REL CC 119", skin_ui.OFF_C, (0xe4, 0xe4, 0xe6), 30)
+    c.append(button("relcc", prm("Rel CC 119"), on, off, 1, 1, f"{cols[2]} {by} 260 64"))
+    c.append(label("configstatus", prm("Config"), "Value", f"{cols[0]} {by + 66} 1200 44", 30, WHITE))   # its own line
     c.append(label("status", prm("Status"), "Value", f"{cols[0]} 490 1200 44", 32, WHITE))
     c.append(label("status2", prm("Status 2"), "Value", f"{cols[0]} 536 1200 44", 32, WHITE))
     q = [bank_frame([x for x, nm in zip(cols, names) if nm], 260, y) for y, names in rows]

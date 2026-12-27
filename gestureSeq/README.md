@@ -244,6 +244,9 @@ The MPC One G2 has 4 Q-Link knobs in one column. On each page, the Q-Link button
 - **SEND CONFIG**: sends the LinnStrument global settings stored in `Content/LinnStrument/linnstrument-globals.json` (65 settings, not the split), then saves them in the LinnStrument.
 - **FADERS**: turns the LinnStrument's right split into 8 CC faders, or off again. Lit while the LinnStrument shows the faders.
 - **IGNORE JUMPS**: MPC Jump (lit = Ignore). See [The MPC loop](#the-mpc-loop).
+- **REL CC 119** (default on, lit = On): the plugin sends the release velocity of each note also as CC 119, on the voice's channel,
+  before the note-off. A plugin on an MPC track gets the velocity 64 for each note-off, but CC 119 comes through. G1 Native uses it.
+  Only with Input Direct. A note that is stopped or that loses its voice sends no CC 119.
 - The config status (the result of SEND CONFIG and FADERS) is on its own line under the buttons.
 - The status lines: the voice tracks and their names, or a problem:
   - "Voices on tracks 2-4" / "Solina x3"

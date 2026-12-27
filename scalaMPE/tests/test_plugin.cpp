@@ -755,7 +755,8 @@ int main()
         p.testDirect(0x82, 60, 37);
         run(p, {});
         log = takeLog(p);
-        CHECK(log.size() == 1 && log[0][0] == 0x80 && log[0][1] == 60 && log[0][2] == 37, "note-off with release velocity 37");
+        CHECK(log.size() == 2 && log[0][0] == 0xB0 && log[0][1] == 119 && log[0][2] == 37, "REL CC 119: the release velocity before the note-off");
+        CHECK(log.size() == 2 && log[1][0] == 0x80 && log[1][1] == 60 && log[1][2] == 37, "note-off with release velocity 37");
         p.ctlTick(++tick);
         CHECK(g_sets.size() == 1, "R: one write after the note-off, got %zu", g_sets.size());
         if (!g_sets.empty())
@@ -764,6 +765,18 @@ int main()
         g_sets.clear();
         p.ctlTick(++tick);
         CHECK(g_sets.empty(), "R: held, no further writes");
+        // REL CC 119 off: the note-off alone
+        p.setNormalised(ScalaMPE::kTestRelCC, 0.0f);
+        p.testDirect(0x92, 60, 100);
+        run(p, {});
+        takeLog(p);
+        p.testDirect(0x82, 60, 38);
+        run(p, {});
+        log = takeLog(p);
+        CHECK(log.size() == 1 && (log[0][0] & 0xF0) == 0x80 && log[0][2] == 38, "REL CC 119 off: only the note-off");
+        p.setNormalised(ScalaMPE::kTestRelCC, 1.0f);
+        p.ctlTick(++tick);
+        g_sets.clear();
         // the MPC's All Notes Off from the track still releases the direct notes
         p.testDirect(0x93, 64, 90);
         run(p, {});
@@ -773,6 +786,7 @@ int main()
         bool released = false;
         for (auto& m : log) released |= (m[0] & 0xF0) == 0x80 && m[1] == 64 && m[2] == 0;
         CHECK(released, "Direct: the track's All Notes Off releases the voice");
+        for (auto& m : log) CHECK(!((m[0] & 0xF0) == 0xB0 && m[1] == 119), "a stopped note has no release velocity: no CC 119");
         // Input Track: a held direct note is released at the switch; the direct input is dropped; the note-off has
         // velocity 0; the held R value is not written again (also when Min changes)
         p.testDirect(0x94, 65, 80);
@@ -807,7 +821,7 @@ int main()
         // the R parameters exist with the right names and ranges
         CHECK(p.param(ScalaMPE::kTestRMin0).name == std::string("R1 Min") && p.param(ScalaMPE::kTestRMax0 + 1).name == std::string("R2 Max"),
               "R names '%s' '%s'", p.param(ScalaMPE::kTestRMin0).name.c_str(), p.param(ScalaMPE::kTestRMax0 + 1).name.c_str());
-        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("qhx12"), "last id (the MATRIX Q-Link helpers) '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(ScalaMPE::kTestNumParams - 1).id == std::string("relcc") && p.param(ScalaMPE::kTestNumParams - 2).id == std::string("qhx12"), "last id (REL CC 119, after the MATRIX Q-Link helpers) '%s'", p.param(ScalaMPE::kTestNumParams - 1).id.c_str());
         CHECK(p.param(ScalaMPE::kTestLayerOn).id == std::string("layeron") && p.param(ScalaMPE::kTestLayerOn + 1).id == std::string("mxpage"),
               "the MATRIX parameters come after Layer On (ids permanent, appended)");
         run(p, {cc(0, 123, 0)});

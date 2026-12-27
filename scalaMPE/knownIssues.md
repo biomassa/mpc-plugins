@@ -11,6 +11,7 @@
 
 ## Release velocity
 
+- REL CC 119: a voice track whose instrument has a function on CC 119 gets it too. Set REL CC 119 off then.
 - Input Track: the MPC sends every note-off to the plugin with velocity 64 (measured on the MPC One G2, MPC OS 3.10.1). scalaMPE sends note-offs with velocity 0, and R writes nothing.
 - Input Direct gets the real release velocity (measured with a test plugin: the same events as the track input, plus the release velocity; about 1 ms earlier than the track input).
 

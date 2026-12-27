@@ -118,7 +118,9 @@ enum ParamIndex
 constexpr int kMx0 = kMxFirst;
 #include "../../common/mod_matrix_params.h"
 constexpr int kMxHelp0 = kMx0 + kMxCore;   // the MATRIX Q-Links' helpers
-constexpr int kNumAll = kMxHelp0 + kMxHelpN;   // every parameter
+constexpr int kRelCC = kMxHelp0 + kMxHelpN;   // SETUP: REL CC 119, the release velocity also as a controller
+constexpr int kNumAll = kRelCC + 1;   // every parameter
+constexpr int kRelCCNumber = 119;   // the MPC gives a plugin track velocity 64 for every note-off, but it lets controllers through
 constexpr int kRows = mmx::kRows;          // 32 rows: rows 1-24 are the slots X1 .. R2 (their Min / Max), 25-32 free
 // SOURCE / VIA SOURCE (user 2026-12-17): None, the expressions, the note, the faders
 enum MxSrc { sNone = 0, sBend, sSlide, sPress, sVel, sRel, sNote, sFader1, kSources = sFader1 + 8 };
@@ -321,6 +323,7 @@ public:
         // the MATRIX Q-Links' helpers (common/mod_matrix_params.h): not automatable
         static const char* helpName[3] = {"SOURCE", "AMT", "VIA AMT"};
         for (int k = 0; k < kMxHelpN; ++k) addParam(mpc::floatParam(("qhx" + std::to_string(k + 1)).c_str(), helpName[k % 3], 0, 1, 0.5f, "", 3));
+        addParam(mpc::choiceParam("relcc", "Rel CC 119", {"Off", "On"}, 1));
         for (int j = 0; j < kSlots; ++j) slots_[(size_t)j].c.src = (uint8_t)slotSource(j);   // rows 1-24: the slots' sources
         // automation targets: the Q-Link controls (user 2026-12-12); the assign panel, the lists, the touch
         // pads and the texts are not automatable
@@ -449,7 +452,7 @@ public:
                         srcR_[v].store(rv / 127.0f, std::memory_order_relaxed);
                         srcRSeen_[v].store(true, std::memory_order_release);
                     }
-                    releaseVoice(v, rv);
+                    releaseVoice(v, rv, direct && type == 0x80);
                     sent = true;
                 }
             }
@@ -523,6 +526,7 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index == kRelCC) return false;
         if (index >= kMxHelp0) { const int c = mxHelpControl(index - kMxHelp0); return mxText(c - kMx0, getInt(c), out); }   // the text of the control it turns
         if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out);   // MATRIX (user 2026-12-17)
         char b[48];
@@ -815,10 +819,12 @@ private:
         ov = ov < 1 ? 1 : (ov > 127 ? 127 : ov);
         ring_.push((uint8_t)(0x90 | v), (uint8_t)note, (uint8_t)ov);
     }
-    void releaseVoice(int v, int vel = 0)
+    // lifted: vel is the real release velocity of a finger (not a stolen or stopped note), so it can also go out as CC 119
+    void releaseVoice(int v, int vel = 0, bool lifted = false)
     {
         Voice& w = voices_[v];
         if (!w.active) return;
+        if (lifted && getInt(kRelCC)) ring_.push((uint8_t)(0xB0 | v), kRelCCNumber, (uint8_t)vel);
         ring_.push((uint8_t)(0x80 | v), (uint8_t)w.note, (uint8_t)vel);
         w.active = false;
         w.released = ++clock_;
@@ -2206,7 +2212,7 @@ public:
     static constexpr int kTestMin0 = kMin0, kTestMax0 = kMax0, kTestScTX = kScTX, kTestScRow0 = kScRow0,
                          kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
                          kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumAll,
-                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumAll, kTestScName = kScName, kTestMpName = kMpName,
+                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumAll, kTestRelCC = kRelCC, kTestScName = kScName, kTestMpName = kMpName,
                          kTestSrOpen = kSrOpen, kTestKbdX = kKbdX, kTestKbdDig = kKbdDig, kTestSrText = kSrText, kTestSrEmpty = kSrEmpty, kTestSrNoMatch = kSrNoMatch,
                          kTestAsTarget = kAsTarget, kTestTgtOn = kTgtOn, kTestAsLayer = kAsLayer, kTestLayerOn = kLayerOn;
 #endif
