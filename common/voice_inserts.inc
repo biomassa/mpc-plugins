@@ -4,7 +4,8 @@
 //
 // These plugins send every row to one track per voice (First Track + voice). An insert target is "insert n with effect X" on
 // each voice's own track: a voice track with another effect there gets nothing, and a voice past the last normal track
-// (where the returns and outputs are) is not sent at all. The lists come from voice 1's track.
+// (where the returns and outputs are) is not sent at all. The lists come from voice 1's track. With MPEtoOneTrk on, only that
+// track gets targets (voiceTracks()).
     fxt::Table fx_;                           // the codes in Slot::inst (the send thread uses pb())
     fxt::TrackInserts vFx_;                   // voice 1's track (written by the control thread, under textMutex_)
     unsigned vFxGen_ = 0;                     // control thread: +1 when vFx_ changed
@@ -19,7 +20,7 @@
         fxDue_ = false;
         std::array<Slot, kRows> sl;
         { std::lock_guard<std::mutex> l(textMutex_); sl = slots_; }
-        const int first = getInt(kFirstTrack), count = getInt(kVoices);
+        const int first = getInt(kFirstTrack), count = voiceTracks();
         int normal = -1;
         bool changedText = false;
         for (int j = 0; j < kRows; ++j)

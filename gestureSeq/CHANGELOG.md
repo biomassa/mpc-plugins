@@ -11,6 +11,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 - REL CC 119 on the SETUP page: the release velocity of each note also goes out as CC 119, before the note-off. It is on at
   the start, also in projects from before.
+- MPEtoOneTrk on the SETUP page: all voices play one MPE instrument on one track. The targets then go only to the track
+  First Track. It is on at the start, also in projects from before: set it off for one track for each voice.
+
+### Changed
+
+- The buttons on the SETUP page are narrower, so that five are in the row.
 
 ## [0.6.0] - 2026-12-26
 

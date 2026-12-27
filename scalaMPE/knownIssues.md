@@ -9,6 +9,11 @@
   of the range (measured with gestureSeq Steps). These knobs have 64 fixed steps in the skin. In gestureSeq, a knob
   with 32 fixed steps moved one value for each detent (seen on the MPC, not logged).
 
+## Voice tracks
+
+- MPEtoOneTrk off: a target goes to the same parameter number on each voice track. The plugin does not check that the tracks have the
+  same instrument. If scalaMPE or gestureSeq itself is on one of them, its own controls move.
+
 ## Release velocity
 
 - REL CC 119: a voice track whose instrument has a function on CC 119 gets it too. Set REL CC 119 off then.

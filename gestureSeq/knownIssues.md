@@ -40,6 +40,11 @@
   (median 1.3 ms) after it reads it. The note waits for the next audio block (128 frames, 2.9 ms). The MPC then needs
   about 6 ms until the voice track plays, and its audio output about 9 ms.
 
+## Voice tracks
+
+- MPEtoOneTrk off: a target goes to the same parameter number on each voice track. The plugin does not check that the tracks have the
+  same instrument. If scalaMPE or gestureSeq itself is on one of them, its own controls move.
+
 ## Release velocity
 
 - REL CC 119: a voice track whose instrument has a function on CC 119 gets it too. Set REL CC 119 off then.

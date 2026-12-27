@@ -39,7 +39,7 @@ The MPC ignores MIDI that a plugin sends to the host. Thus scalaMPE opens its ow
    - MIDI Monitor: In.
 4. In Preferences → Hardware → Global Pitch Bend, set the bend range (24 recommended). Set Bend Up and Bend Down in scalaMPE to the same values.
 5. Set Curve: Symmetric for keygroups, OPx-4 for OPx-4.
-6. Set First Track to the track of voice 1 (only for paramBridge assignments).
+6. Set First Track to the track of voice 1 (only for paramBridge assignments), and MPEtoOneTrk on the SETUP page off.
 
 ## Pages
 
@@ -78,8 +78,13 @@ The function keys: TUNE, EXPR, FADERS (with CC OUT), MATRIX, SETUP.
 - **REL CC 119** (default on, lit = On): the plugin sends the release velocity of each note also as CC 119, on the voice's channel,
   before the note-off. A plugin on an MPC track gets the velocity 64 for each note-off, but CC 119 comes through. G1 Native uses it.
   Only with Input Direct. A note that is stopped or that loses its voice sends no CC 119.
+- **MPEtoOneTrk** (default on, lit = On): all voices play one MPE instrument on one track, for example G1 Native. Set First Track to
+  this track, and its MIDI Input Channel to All. Then all targets (EXPR, FADERS, MATRIX) go to this track only. X, Y and Z come from
+  the last note that you played, and stay when you let it go. R comes from the last note that you let go. The MIDI output is the same.
+  Off: one track for each voice, as in [Setup on the MPC](#setup-on-the-mpc). The targets go to each voice track.
 - The status lines: the voice tracks and their names, or a problem:
   - "Voices on tracks 2-4" / "Solina x3"
+  - "All voices on track 1" / "G1 Native" (MPEtoOneTrk on)
   - "Direct: no LinnStrument" (Input Direct: the LinnStrument is not found, or the connection failed)
   - "paramBridge not loaded: MIDI only"
   - "No /storage/Scales: 12-EDO only"

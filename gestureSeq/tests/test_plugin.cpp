@@ -41,6 +41,8 @@ static void run(GestureSeq& p, std::vector<mpc::MidiEvent> ev)
 
 static mpc::MidiEvent ev3(int status, int ch, int a, int b) { mpc::MidiEvent e; e.size = 3; e.data[0] = (uint8_t)(status | ch); e.data[1] = (uint8_t)a; e.data[2] = (uint8_t)b; return e; }
 static mpc::MidiEvent on(int ch, int key, int vel = 100) { return ev3(0x90, ch, key, vel); }
+// MPEtoOneTrk off: one track for each voice, as most of these tests expect. It is on in a new plugin (part 4b)
+static void perVoice(GestureSeq& p) { p.setNormalised(GestureSeq::kTestOneTrk, 0.0f); }
 static mpc::MidiEvent off(int ch, int key) { return ev3(0x80, ch, key, 64); }
 static mpc::MidiEvent bend(int ch, int v) { const int x = v + 8192; return ev3(0xE0, ch, x & 0x7F, x >> 7); }
 static mpc::MidiEvent cc(int ch, int n, int v) { return ev3(0xB0, ch, n, v); }
@@ -185,7 +187,7 @@ int main()
 
     // --- 3. plugin: voices, order, stealing, expression --------------------------------------------------------
     {
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.ctlTick(++tick);
@@ -267,9 +269,47 @@ int main()
         takeLog(p);
     }
 
-    // --- 4. paramBridge: Z1 -> parameter 2 of each voice track, at most one write per tick ------------------------
+    // --- 4b. MPEtoOneTrk (on in a new plugin): all voices play one instrument on First Track; the targets go there alone ---
     {
         GestureSeq p;
+        trackInput(p);
+        int tick = 0;
+        CHECK(p.getNormalised(GestureSeq::kTestOneTrk) > 0.5f, "on in a new plugin");
+        p.setNormalised(GestureSeq::kTestSmooth, 0.0f);
+        p.testSetBridge(&g_fake);
+        p.ctlTick(++tick);
+        CHECK(p.testText(GestureSeq::kTestStatus) == "All voices on track 2", "status '%s'", p.testText(GestureSeq::kTestStatus).c_str());
+        p.testAssign(4, PB_INST_PLUG, PB_PLUG_ID_BASE + 2, "P2");       // Z1
+        p.testAssign(6 + 2, PB_INST_PLUG, PB_PLUG_ID_BASE + 5, "P5");   // F2.1
+        p.ctlTick(++tick);
+        auto writes = [&](int par) { p.ctlTick(++tick); std::vector<float> w; for (auto& x : g_sets) if ((int)x[1] == PB_PLUG_ID_BASE + par) { CHECK((int)x[0] == 2, "only First Track gets it, not track %d", (int)x[0]); w.push_back(x[2]); } g_sets.clear(); return w; };
+        auto isOne = [](const std::vector<float>& w, float v) { return w.size() == 1 && std::fabs(w[0] - v) < 1e-4; };
+        g_sets.clear();
+        run(p, {cc(0, 2, 127)});
+        CHECK(isOne(writes(5), 1.0f), "a fader: one write");
+        run(p, {on(2, 60)}); run(p, {at(2, 100)});
+        CHECK(isOne(writes(2), 100 / 127.0f), "the first finger moves it");
+        run(p, {on(3, 64)}); run(p, {at(3, 20)});
+        CHECK(isOne(writes(2), 20 / 127.0f), "the newer finger takes it");
+        run(p, {at(2, 110)});
+        CHECK(writes(2).empty(), "the older one does not move it now");
+        run(p, {off(3, 64)}); run(p, {at(2, 90)});
+        CHECK(writes(2).empty(), "the newest let go: it stays");
+        run(p, {at(4, 50), on(4, 67)});
+        CHECK(isOne(writes(2), 50 / 127.0f), "the next note takes it");
+        perVoice(p);
+        p.ctlTick(++tick);
+        CHECK(p.testText(GestureSeq::kTestStatus) == "Voices on tracks 2-4", "off: status '%s'", p.testText(GestureSeq::kTestStatus).c_str());
+        g_sets.clear();
+        run(p, {cc(0, 2, 0)});
+        p.ctlTick(++tick);
+        CHECK(g_sets.size() == 3, "off: a fader goes to the three voice tracks, got %zu", g_sets.size());
+        run(p, {cc(0, 123, 0)});
+    }
+
+    // --- 4. paramBridge: Z1 -> parameter 2 of each voice track, at most one write per tick ------------------------
+    {
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
@@ -340,7 +380,7 @@ int main()
 
     // --- 5. the SCALE list: a tap picks a scale; state round trip ------------------------------------------------
     {
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
@@ -354,7 +394,7 @@ int main()
         CHECK(std::fabs(t.pitch[61 + MpeTable::kExt] - (60 + 1200.0 / 22 / 100)) < 1e-3, "table is 22edo");
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        GestureSeq q;
+        GestureSeq q; perVoice(q);
         trackInput(q);
         q.loadExtraState(st.data(), st.size());
         for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
@@ -377,7 +417,7 @@ int main()
         p.saveExtraState(s2);
         for (size_t i = 0; i + 5 <= s2.size(); ++i)
             if (std::memcmp(s2.data() + i, "22edo", 5) == 0) { std::memcpy(s2.data() + i, "gone1", 5); break; }
-        GestureSeq g;
+        GestureSeq g; perVoice(g);
         trackInput(g);
         g.set(8, 2.0f);   // as the framework: the parameters (here the knob, entry 2 = 22edo) come back before the extra state
         g.loadExtraState(s2.data(), s2.size());
@@ -391,7 +431,7 @@ int main()
     // --- 6. no shared folder: built-in 12-EDO and the status text ----------------------------------------------
     {
         setenv("MPC_SCALES_DIR", "/nonexistent-scalampe", 1);
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
@@ -402,7 +442,7 @@ int main()
 
     // --- 7. the assign path: ASSIGN button -> panel -> PARAM row; [none]; save / load of the targets ----------------
     {
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
@@ -422,7 +462,7 @@ int main()
         tap(p, GestureSeq::kTestPrTX, 9, 0, tick);   // [none]
         p.ctlTick(++tick);
         CHECK(p.getInt(GestureSeq::kTestAsOn0 + 2) == 0 && p.testText(GestureSeq::kTestAsName0 + 2) == "-", "[none] clears");
-        GestureSeq q;
+        GestureSeq q; perVoice(q);
         trackInput(q);
         q.testSetBridge(&g_fake);
         q.loadExtraState(st.data(), st.size());
@@ -437,7 +477,7 @@ int main()
 
     // --- 7b. TARGET / LAYER / search (user 2026-12-16; paramBridge API 6, drum voice tracks) ------------------------
     {
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake6);
@@ -514,7 +554,7 @@ int main()
     {
         static PbApi a9 = g_fake6;
         a9.version = 9; a9.param_flags = f9_flags;
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&a9);
@@ -537,7 +577,7 @@ int main()
         fakefx::g_masters = {{"return", "Return 1"}};
         for (int t = 2; t <= 4; ++t) fakefx::g_fx[{t, 1}] = {"vastFX", 4};
         fakefx::g_fx[{2, 4}] = {"AIR Delay", 3};
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&a10);
@@ -571,7 +611,7 @@ int main()
         // the project
         std::vector<uint8_t> st;
         p.saveExtraState(st);
-        GestureSeq q;
+        GestureSeq q; perVoice(q);
         trackInput(q);
         q.testSetBridge(&a10);
         q.loadExtraState(st.data(), st.size());
@@ -587,7 +627,7 @@ int main()
     }
     // --- 8. LEARN: a move on a voice track is taken, a move on another track is not ---------------------------------
     {
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
@@ -615,7 +655,7 @@ int main()
     // --- 9. MAPPING: a tap picks the .kbm; Linear again ------------------------------------------------------------
     {
         setenv("MPC_SCALES_DIR", scales.c_str(), 1);
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         for (int k = 0; k < 3; ++k) p.ctlTick(++tick);
@@ -639,7 +679,7 @@ int main()
     // --- 10. built-in synths on the voice tracks: 'TubeSynth x3', PARAM row 'built-in: use LEARN' ----------------------
     {
         g_builtin = true;
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
@@ -659,7 +699,7 @@ int main()
     // --- 11. LinnStrument: replies, SEND sequence, pattern, legend ------------------------------------------------
     {
         setenv("MPC_SCALES_DIR", scales.c_str(), 1);
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.ctlTick(++tick);
@@ -699,7 +739,7 @@ int main()
 
     // --- 12. Input Direct (0.2.0): the LinnStrument read through the plugin's own ALSA input -------------------------
     {
-        GestureSeq p;   // default Input: Direct
+        GestureSeq p; perVoice(p);   // default Input: Direct
         int tick = 0;
         p.testSetBridge(&g_fake);
         p.ctlTick(++tick);
@@ -796,7 +836,7 @@ int main()
         CHECK(p.param(GestureSeq::kTestSeqStatus).id == std::string("seqstatus"), "Seq Status id '%s'", p.param(GestureSeq::kTestSeqStatus).id.c_str());
         // the SEQ page's parameters follow (0.2.0); the last is MPC Jump
         CHECK(p.param(GestureSeq::kTestSeqStatus + 1).id == std::string("note"), "first SEQ page id '%s'", p.param(GestureSeq::kTestSeqStatus + 1).id.c_str());
-        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("relcc") && p.param(GestureSeq::kTestNumParams - 2).id == std::string("qhx12"), "last id (REL CC 119, after the MATRIX Q-Link helpers) '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
+        CHECK(p.param(GestureSeq::kTestNumParams - 1).id == std::string("onetrk") && p.param(GestureSeq::kTestNumParams - 2).id == std::string("relcc") && p.param(GestureSeq::kTestNumParams - 3).id == std::string("qhx12"), "last id (MPEtoOneTrk, after REL CC 119 and the MATRIX Q-Link helpers) '%s'", p.param(GestureSeq::kTestNumParams - 1).id.c_str());
         CHECK(p.param(GestureSeq::kTestLayerOn).id == std::string("layeron") && p.param(GestureSeq::kTestLayerOn + 1).id == std::string("mxpage"),
               "the MATRIX parameters come after Layer On (ids permanent, appended)");
         run(p, {cc(0, 123, 0)});
@@ -814,7 +854,7 @@ int main()
             if (i == 4) { put32((uint32_t)PB_INST_PLUG); put32((uint32_t)(PB_PLUG_ID_BASE + 2)); putStr("P2"); }
             else { put32((uint32_t)-1); put32((uint32_t)-1); putStr(""); }
         }
-        GestureSeq q;
+        GestureSeq q; perVoice(q);
         int tick = 0;
         q.testSetBridge(&g_fake);
         q.loadExtraState(st.data(), st.size());
@@ -835,7 +875,7 @@ int main()
 
     // --- 14. MATRIX (user 2026-12-17): rows 1-24 = the slots, the picker, the TARGET cell, sums, state, Q-Links ---------
     {
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&g_fake);
@@ -897,7 +937,7 @@ int main()
         std::vector<uint8_t> st;
         p.saveExtraState(st);
         {
-            GestureSeq q;
+            GestureSeq q; perVoice(q);
             q.loadExtraState(st.data(), st.size());
             q.setNormalised(mx(mxPage), q.param(mx(mxPage)).toNormalised(6));
             for (int k = 0; k < 3; ++k) q.ctlTick(++tick);
@@ -921,7 +961,7 @@ int main()
         static PbApi big = g_fake;   // 300 parameters on every plugin track
         big.plug_param_count = [](int) { return 300; };
         big.plug_param_name = [](int, int k, char* o, int n) { std::snprintf(o, (size_t)n, "P%d", k); return 0; };
-        GestureSeq p;
+        GestureSeq p; perVoice(p);
         trackInput(p);
         int tick = 0;
         p.testSetBridge(&big);

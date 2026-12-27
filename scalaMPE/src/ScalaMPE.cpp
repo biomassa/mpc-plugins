@@ -119,7 +119,8 @@ constexpr int kMx0 = kMxFirst;
 #include "../../common/mod_matrix_params.h"
 constexpr int kMxHelp0 = kMx0 + kMxCore;   // the MATRIX Q-Links' helpers
 constexpr int kRelCC = kMxHelp0 + kMxHelpN;   // SETUP: REL CC 119, the release velocity also as a controller
-constexpr int kNumAll = kRelCC + 1;   // every parameter
+constexpr int kOneTrk = kRelCC + 1;         // SETUP: MPEtoOneTrk, all voices play one MPE instrument on the track First Track
+constexpr int kNumAll = kOneTrk + 1;   // every parameter
 constexpr int kRelCCNumber = 119;   // the MPC gives a plugin track velocity 64 for every note-off, but it lets controllers through
 constexpr int kRows = mmx::kRows;          // 32 rows: rows 1-24 are the slots X1 .. R2 (their Min / Max), 25-32 free
 // SOURCE / VIA SOURCE (user 2026-12-17): None, the expressions, the note, the faders
@@ -324,6 +325,7 @@ public:
         static const char* helpName[3] = {"SOURCE", "AMT", "VIA AMT"};
         for (int k = 0; k < kMxHelpN; ++k) addParam(mpc::floatParam(("qhx" + std::to_string(k + 1)).c_str(), helpName[k % 3], 0, 1, 0.5f, "", 3));
         addParam(mpc::choiceParam("relcc", "Rel CC 119", {"Off", "On"}, 1));
+        addParam(mpc::choiceParam("onetrk", "MPEtoOneTrk", {"Off", "On"}, 1));
         for (int j = 0; j < kSlots; ++j) slots_[(size_t)j].c.src = (uint8_t)slotSource(j);   // rows 1-24: the slots' sources
         // automation targets: the Q-Link controls (user 2026-12-12); the assign panel, the lists, the touch
         // pads and the texts are not automatable
@@ -451,6 +453,7 @@ public:
                     {
                         srcR_[v].store(rv / 127.0f, std::memory_order_relaxed);
                         srcRSeen_[v].store(true, std::memory_order_release);
+                        lastLift_.store(v, std::memory_order_release);
                     }
                     releaseVoice(v, rv, direct && type == 0x80);
                     sent = true;
@@ -526,7 +529,7 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
-        if (index == kRelCC) return false;
+        if (index == kRelCC || index == kOneTrk) return false;
         if (index >= kMxHelp0) { const int c = mxHelpControl(index - kMxHelp0); return mxText(c - kMx0, getInt(c), out); }   // the text of the control it turns
         if (index >= kMx0) return mxText(index - kMx0, (int)std::lround(plain), out);   // MATRIX (user 2026-12-17)
         char b[48];
@@ -815,6 +818,7 @@ private:
         srcV_[v].store(vel / 127.0f, std::memory_order_relaxed);   // MATRIX sources Velocity and Note (user 2026-12-17)
         srcN_[v].store(key / 127.0f, std::memory_order_relaxed);
         srcSeen_[v].store(true, std::memory_order_relaxed);
+        lastVoice_.store(v, std::memory_order_release);
         int ov = (int)std::lround(vel * velScale);
         ov = ov < 1 ? 1 : (ov > 127 ? 127 : ov);
         ring_.push((uint8_t)(0x90 | v), (uint8_t)note, (uint8_t)ov);
@@ -1083,7 +1087,7 @@ private:
             slotsChanged_.store(true);
             statusAssign();
         }
-        for (int i : {kFirstTrack, kVoices}) if (changed(i)) { tracksReq_ = true; fxDue_ = true; allSlotsDirty(); resendAll_.store(true, std::memory_order_release); }
+        for (int i : {(int)kFirstTrack, (int)kVoices, kOneTrk}) if (changed(i)) { tracksReq_ = true; fxDue_ = true; allSlotsDirty(); resendAll_.store(true, std::memory_order_release); }
         // user 2026-12-12: while the assign panel is open, knob 1 (Min) and knob 2 (Max) of the first slot of each row
         // (X1, Y1, Z1, R1, F1.1-F8.1) start in the middle and scroll the PARAM list: knob 1 one row, knob 2 one page per
         // click (common/rel_knob.h). The real Min / Max come back when the panel closes.
@@ -1196,6 +1200,10 @@ private:
 
     // ---- paramBridge: the voice tracks ----
 #include "../../common/voice_inserts.inc"
+    // the tracks that get the targets: one per voice, or with MPEtoOneTrk First Track alone. Then a finger's rows follow the
+    // last note played (its values stay after it is let go), and R the last note let go
+    int voiceTracks() const { return getInt(kOneTrk) ? 1 : getInt(kVoices); }
+    std::atomic<int> lastVoice_{0}, lastLift_{0};
     struct PrEntry { int inst = -1, id = -1; std::string name; };
 
     // ---- the PARAM list (user 2026-12-16): built on this (control) thread when voice 1's track, TARGET, LAYER or the
@@ -1449,7 +1457,7 @@ private:
         if (!tracksReq_ && !populateReq_) return;
         const bool full = populateReq_;
         tracksReq_ = false; populateReq_ = false;
-        const int first = getInt(kFirstTrack), count = getInt(kVoices);
+        const int first = getInt(kFirstTrack), count = voiceTracks();
         std::array<std::string, kMaxVoices> names;
         for (int v = 0; v < count; ++v)
         {
@@ -1488,7 +1496,7 @@ private:
         char ty[16] = {0}, pn[64] = {0};
         pb_->track_info(tr, ty, sizeof ty, pn, sizeof pn);
         if (in == PB_INST_PLUG && std::strcmp(pn, "scalaMPE") == 0) return;   // our own knobs
-        const int first = getInt(kFirstTrack), count = getInt(kVoices);
+        const int first = getInt(kFirstTrack), count = voiceTracks();
         if (tr < first || tr >= first + count) return;   // only the voice tracks
         char nm[64] = {0};
         if (in == PB_INST_PLUG) pb_->plug_param_name(tr, pid - PB_PLUG_ID_BASE, nm, sizeof nm);
@@ -1553,7 +1561,7 @@ private:
     {
         if (resendAll_.exchange(false, std::memory_order_acquire)) for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f;
         if (rtGen_ != rowsGen_.load()) rebuildRt();
-        const int first = getInt(kFirstTrack), count = getInt(kVoices);
+        const int first = getInt(kFirstTrack), count = voiceTracks();
         const int smoothTicks = (getInt(kSmooth) + kTickMs - 1) / kTickMs;   // 10 ms -> 1 step ... 50 ms -> 5 steps
         const bool direct = getInt(kInput) == 0;
         float x[kSources] = {};
@@ -1563,15 +1571,17 @@ private:
             x[sFader1 + f] = fader_[f].load(std::memory_order_relaxed);
             seen[sFader1 + f] = faderSeen_[f].load(std::memory_order_relaxed);
         }
+        const bool one = getInt(kOneTrk) != 0;
         for (int v = 0; v < count; ++v)
         {
-            const bool sv = srcSeen_[v].load(std::memory_order_relaxed);
-            x[sBend] = srcX_[v].load(std::memory_order_relaxed); x[sSlide] = srcY_[v].load(std::memory_order_relaxed);
-            x[sPress] = srcZ_[v].load(std::memory_order_relaxed); x[sVel] = srcV_[v].load(std::memory_order_relaxed);
-            x[sNote] = srcN_[v].load(std::memory_order_relaxed);
+            const int u = one ? lastVoice_.load(std::memory_order_acquire) : v, ur = one ? lastLift_.load(std::memory_order_acquire) : v;   // the voices whose fingers these are
+            const bool sv = srcSeen_[u].load(std::memory_order_relaxed);
+            x[sBend] = srcX_[u].load(std::memory_order_relaxed); x[sSlide] = srcY_[u].load(std::memory_order_relaxed);
+            x[sPress] = srcZ_[u].load(std::memory_order_relaxed); x[sVel] = srcV_[u].load(std::memory_order_relaxed);
+            x[sNote] = srcN_[u].load(std::memory_order_relaxed);
             seen[sBend] = seen[sSlide] = seen[sPress] = seen[sVel] = seen[sNote] = sv;
-            seen[sRel] = direct && srcRSeen_[v].load(std::memory_order_acquire);   // R: Direct only
-            x[sRel] = srcR_[v].load(std::memory_order_relaxed);
+            seen[sRel] = direct && srcRSeen_[ur].load(std::memory_order_acquire);   // R: Direct only
+            x[sRel] = srcR_[ur].load(std::memory_order_relaxed);
             for (int j = 0; j < kRows; ++j)
             {
                 const RowRt& lead = rt_[(size_t)j];
@@ -1847,8 +1857,9 @@ private:
         else if (getInt(kInput) == 0 && !inConnected_.load()) st = "Direct: no LinnStrument";   // user 2026-12-05
         else
         {
-            const int first = getInt(kFirstTrack), count = getInt(kVoices);
-            st = count == 1 ? "Voices on track " + std::to_string(first)
+            const int first = getInt(kFirstTrack), count = voiceTracks();
+            st = getInt(kOneTrk) ? "All voices on track " + std::to_string(first)
+               : count == 1 ? "Voices on track " + std::to_string(first)
                             : "Voices on tracks " + std::to_string(first) + "-" + std::to_string(first + count - 1);
             std::lock_guard<std::mutex> l(textMutex_);
             if (namesKnown_)
@@ -2212,7 +2223,7 @@ public:
     static constexpr int kTestMin0 = kMin0, kTestMax0 = kMax0, kTestScTX = kScTX, kTestScRow0 = kScRow0,
                          kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
                          kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumAll,
-                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumAll, kTestRelCC = kRelCC, kTestScName = kScName, kTestMpName = kMpName,
+                         kTestLearn = kLearn, kTestAsOn0 = kAsOn0, kTestMpTX = kMpTX, kTestMpSel0 = kMpSel0, kTestAsName0 = kAsName0, kTestOutCC0 = kOutCC0, kTestStatus2 = kStatus2, kTestUnlink = kUnlink, kTestSmooth = kSmooth, kTestPattern = kPattern, kTestRowOffset = kRowOffset, kTestLegend1 = kLegend1, kTestInput = kInput, kTestRMin0 = kRMin0, kTestRMax0 = kRMax0, kTestRAsOn0 = kRAsOn0, kTestNumParams = kNumAll, kTestRelCC = kRelCC, kTestOneTrk = kOneTrk, kTestScName = kScName, kTestMpName = kMpName,
                          kTestSrOpen = kSrOpen, kTestKbdX = kKbdX, kTestKbdDig = kKbdDig, kTestSrText = kSrText, kTestSrEmpty = kSrEmpty, kTestSrNoMatch = kSrNoMatch,
                          kTestAsTarget = kAsTarget, kTestTgtOn = kTgtOn, kTestAsLayer = kAsLayer, kTestLayerOn = kLayerOn;
 #endif
