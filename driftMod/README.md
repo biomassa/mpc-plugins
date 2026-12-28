@@ -14,6 +14,7 @@ See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 - A modulator gives its rows a value of 0-100 %. A UNIPOLAR modulator gives its own value. A BIPOLAR modulator gives 0 % at -100 %, 50 % at its centre line and 100 % at +100 %. The DIR of the row decides: unipolar (arrow) uses the value as it is; bipolar (+/-) makes 0-100 % into -100 % to +100 %.
 - Each target has a centre. The rows on a target add their results to its centre. The result stays in the range of the target. A row with AMT 100, MIN 0 and MAX 100 can move its target by the full range of the target.
 - driftMod sends a new value to a target at most once in 10 ms, and only when the value changes by 1/1000 of the target's range or more. 0 % and 100 % always go out.
+- A CV Out target is faster: driftMod sends a new value after every audio block, when the voltage changes by 1 mV or more. The CV outputs of the MPC change at most once in 2.9 ms.
 
 ## LFOs (LFO page)
 
@@ -122,8 +123,8 @@ Touch a row of a row list, + ADD, or TARGET on the MATRIX page. The TARGET panel
 6. Or use LEARN: touch LEARN, then move the parameter on the MPC. driftMod ignores its own parameters and the changes in the first 0.3 s.
 
 - Search: touch the SEARCH field right of the PARAM heading. A keyboard opens over the left part of the panel: the letters, 123 (the top row shows the digits; touch ABC to go back), DEL, SPACE and CLEAR. The PARAM list shows only the parameters whose name contains the text (any case). "no match": no parameter name contains the text. DONE closes the keyboard and keeps the text. X closes the panel and clears the text.
-- CV, MIDI and audio tracks: use LEARN. The PARAM list shows the learned parameter or "use LEARN".
-- CV outputs: LEARN "CV Out 1" to "CV Out 8" on a CV track.
+- CV tracks: PARAM shows CV Out 1 to CV Out 8. The two outputs of a socket are together: 1 and 5, 2 and 6, 3 and 7, 4 and 8. LEARN also works.
+- MIDI and audio tracks: use LEARN. The PARAM list shows the learned parameter or "use LEARN".
 - With paramBridge 0.8.0 or later, the PARAM lists of drum pads, keygroups and programs show only the parameters that paramBridge permits for that kind of target.
 - CENTRE: when you assign a target, driftMod reads its value and keeps it as the centre. If another row has the same target, the row gets that centre. The CENTRE knob (in the panel, shown while the row has a target) changes the centre. All rows on that target use the same centre. The knob shows the value as the target shows it.
 - When the last row of a target loses the target, driftMod sends the centre to the target one time.
@@ -202,6 +203,7 @@ The Q-Link groups are rows. The top row is bank 1.
 
 - Host simulator (desktop): 0.02-0.08 % per audio block.
 - paramBridge, measured on the MPC One G2 with 16 ramps at the same time (10 ms steps): the paramBridge thread used 1.5 % of one core and the audio thread 1.6-2.0 % more. A target that is on the screen at that time costs the MPC's screen about 0.17 ms for each change.
+- CV outputs, measured on the MPC One G2 (3 rounds): with one LFO on all 8 CV outputs, the MPC app used 5.5 % of one core more.
 - driftMod itself on the MPC: not measured yet.
 
 ## Build and test

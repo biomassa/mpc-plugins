@@ -165,6 +165,9 @@ public:
         return any;
     }
 
+    // one loop's value at time now, between two ticks (Direct CV, user 2026-12-28)
+    void play(int i, double now, const Transport& tr) { Knob& x = k[i]; if (x.state == kPlay) x.value = played(x, now, tr); }
+
     // review GT-22: an erased loop gives its event memory back (131 kB per knob, reserved at the first press)
     void erase(int i) { Knob& x = k[i]; if (x.state != kLive) { x.state = kLive; x.n = 0; } std::vector<Event>().swap(x.ev); }
     void eraseAll() { for (int i = 0; i < kKnobs; ++i) erase(i); }

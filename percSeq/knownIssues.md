@@ -142,7 +142,7 @@
 4. A lock goes out 3 ms before its hit. That paramBridge's changes reach the sound before the hit is measured only as "the MPC stores the value within about 3 ms", not by listening.
 5. With paramBridge 0.8.0 or later, the PARAM lists of drum pads, keygroups and programs show only the parameters that paramBridge permits for that kind of target. With an older paramBridge: the Param knob shows the MPC parameter list by index. For pad targets the list shows the pad parameters (ids 512-553); Tuning, Filter Cutoff and Level are measured on the MPC, the others are not. For Prog the list shows all other ids of the MPC's parameter table; which of them act on a program is not measured (some are track and clip actions).
 6. Built-in MPC plugins (for example OPx-4, Solina) show no parameter names: the PARAM list shows numbers only. Use LEARN to assign their parameters: touch LEARN, then move the parameter on the MPC.
-7. MIDI and audio tracks: which of their parameters paramBridge can set is not known (not measured). The PARAM list shows "TODO" for them. CV tracks: the PARAM list shows "use LEARN". Keygroup tracks have PARAM lists (paramBridge 0.7.0 or later).
+7. MIDI and audio tracks: which of their parameters paramBridge can set is not known (not measured). The PARAM list shows "TODO" for them. CV tracks have a PARAM list (CV Out 1 to CV Out 8); LEARN also works. Keygroup tracks have PARAM lists (paramBridge 0.7.0 or later).
 8. Long texts in the ASSIGN lists can be wider than a row (286 px at 34 px). What the MPC does with them (cut or shrink) is not checked on the MPC.
 9. The assign panel and its amber rows are not tested on the MPC yet. The skin validator warns that the panel crosses the Q-Link frames of LANE and LOCK; the panel hides the frames while it is open (as the pop-up lists do).
 10. The "empty" text for a plugin track without a plugin is not covered by a test (the test has no such track).
@@ -154,5 +154,5 @@
 
 - LEARN watches keygroups 1-16 only (user decision: CPU). A move on keygroup 17-128 is not found.
 - LEARN ignores a value that changes by itself in the first 0.3 s after LEARN is switched on. A value that changes by itself more slowly (for example a playhead display at a slow step rate) can still be taken. Workaround: switch LEARN off and on again.
-- CV tracks: assigning works only with LEARN; the PARAM list shows the assigned parameter or "use LEARN". Keygroup tracks: with paramBridge 0.7.0 or later the PARAM list shows the parameters; with an older paramBridge, only LEARN. MIDI and audio tracks still show "TODO".
+- CV tracks have a PARAM list: CV Out 1 to CV Out 8. LEARN also works. Keygroup tracks: with paramBridge 0.7.0 or later the PARAM list shows the parameters; with an older paramBridge, only LEARN. MIDI and audio tracks still show "TODO".
 - MIDI and audio tracks are not supported (user decision).

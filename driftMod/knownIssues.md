@@ -18,12 +18,14 @@
 - The copy is lost when the MPC app restarts.
 - While the TARGET panel is open, knobs 1-4 of a bank move TRACK, PARAM, TARGET and LAYER, but the knob pop-up of the MPC shows the names of the knobs of the page (for example SOURCE, AMT and VIA AMT on the MATRIX page). Not checked on the MPC.
 - Not known: does the CENTRE knob in the TARGET panel follow the finger without delay on the MPC? Each change reads the target's value text through paramBridge.
-- driftMod sends a value to a target at most once in 10 ms. Fast LFOs (above about 10 Hz) move a target in steps.
+- driftMod sends a value to a target at most once in 10 ms. Fast LFOs (above about 10 Hz) move a target in steps. CV Out targets are faster: see the next line.
+- The CV outputs change about 344 times a second (at an audio buffer of 128 samples), without smoothing. Fast and deep modulation has steps that you can hear: a 7 Hz sine from 0 to 5 V moves about 0.3 V in one step. A slew limiter or a low-pass filter after the jack makes it smoother.
+- CV outputs: the size and the evenness of the steps at the jack are not measured. The number of updates is.
 - A target that is on the screen costs the MPC's screen about 0.17 ms for each change (measured). Many visible targets that move all the time make the screen slower.
 - The value that driftMod sends replaces the value of the target. When you turn the target's own knob, driftMod sets it back at its next change. Use CENTRE to move the centre.
 - paramBridge works only on MPC OS 3.11.0.12 (Gen 2). See the known issues of paramBridge.
 - On a plugin track without parameter names (the MPC's own plugins), use LEARN. The PARAM list shows "built-in: use LEARN".
-- CV, MIDI and audio tracks: only LEARN, no list of parameters. The PARAM list shows the learned parameter or "use LEARN". Keygroup tracks have PARAM lists (paramBridge 0.7.0 or later).
+- MIDI and audio tracks: only LEARN, no list of parameters. The PARAM list shows the learned parameter or "use LEARN". Keygroup tracks have PARAM lists (paramBridge 0.7.0 or later).
 - With paramBridge older than 0.8.0, a target on a track that you delete or move keeps the old track number. With paramBridge 0.8.0 or later, the target follows its track (see the README).
 - A pad hit flashes on the MPC; while a pad is held, and 0.4 s after you release it, driftMod paints all 16 pads every 30 ms.
 - Not known: what the MPC does with automation recorded before 0.2.0 on a parameter that can no longer be

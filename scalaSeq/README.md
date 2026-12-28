@@ -296,7 +296,7 @@ The chance operations PARAM and P MAX (CHANCE page, Op 1-4):
 
 The locks and the PARAM and P MAX values go out 3 ms before their note (paramBridge needs up to about 3 ms).
 
-PARAM shows "empty" for a plugin track without a plugin, "use LEARN" for CV tracks (and for keygroup tracks with a paramBridge older than 0.8.0), and "TODO" for MIDI and audio tracks. Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number. With paramBridge 0.8.0 or later, the pad, keygroup, layer and Prog lists show only the parameters that paramBridge allows for the track type.
+PARAM shows "empty" for a plugin track without a plugin, "use LEARN" for keygroup tracks with a paramBridge older than 0.8.0, and "TODO" for MIDI and audio tracks. CV tracks show CV Out 1 to CV Out 8. The two outputs of a socket are together: 1 and 5, 2 and 6, 3 and 7, 4 and 8. Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number. With paramBridge 0.8.0 or later, the pad, keygroup, layer and Prog lists show only the parameters that paramBridge allows for the track type.
 
 Targets follow their track by name (paramBridge 0.8.0 or later). When you add or delete a track, a target stays on its track, and the PARAM names are read again. When no track has the name, the target sends nothing, and its track line shows "? " and the name (for example "? Drum 001"). It works again when a track with that name comes back. scalaSeq keeps the names of at most 64 tracks; when all 64 are in use, a new target keeps its track number, as before.
 

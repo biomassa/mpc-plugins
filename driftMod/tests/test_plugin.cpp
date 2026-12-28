@@ -9,6 +9,7 @@
 
 #define private public
 #include "../../common/tests/fake_inserts.h"
+#include "../../common/tests/cv_list_test.h"
 #include "../src/DriftMod.cpp"
 #undef private
 #include "../../common/tests/mpc_qlink.h"
@@ -780,8 +781,117 @@ static void testInserts()
     CHECKF(sets(6, fakefx::inst(1, "AIR Reverb"), 4098) >= 1 && line(q) == "Return 1: AIR Reverb/FxPar 2", "inserts: a loaded project ('%s')", line(q).c_str());
 }
 
+// the PARAM list of a CV track (user 2026-12-28; common/tests/cv_list_test.h)
+static void testCvList()
+{
+    static PbApi api = fakecv::make(g_api6);
+    DriftMod p;
+    p.testSetBridge(&api);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    p.populateReq_ = true; p.brTrack_ = fakecv::kTrack; p.openPanel(0); ticks(p, 2);
+    p.brTrack_ = fakecv::kTrack; p.listsDirty_ = true; ticks(p, 2);
+    fakecv::Hooks h;
+    h.names = [&] { std::vector<std::string> v; for (auto& e : p.prEntries_) v.push_back(e.name); return v; };
+    h.amber = [&] { for (int r = 0; r < kPrRows; ++r) if (p.getBool(up(uPrSel0 + r))) return p.prRowText_[r]; return std::string("-"); };
+    h.pick = [&](int k) { p.pickParam(k); p.prShowSlot_ = true; ticks(p, 2); };
+    h.target = [&] { const auto t = p.slotOf(0).t; return std::array<int, 3>{t.on() ? p.keys_.trackOf(t.track) : 0, t.inst, t.id}; };
+    h.learn = [&](int id) {
+        p.set(up(uAsLearn), 1); ticks(p, 10); p.armedAt_ -= 1000.0;
+        g_wTr = fakecv::kTrack; g_wIn = PB_INST_PROG; g_wId = id; g_pollReady = 1; ticks(p, 10); };
+    h.key = [&](int i) {
+            const skbd::KeyBox b = skbd::keyBox(i);
+            const float x = (b.x + b.w / 2.0f - skbd::kPadX) / skbd::kPadW, y = 1.0f - (b.y + b.h / 2.0f - skbd::kPadY) / skbd::kPadH;
+            for (auto q : {std::make_pair(x, 0.0f), std::make_pair(x, y), std::make_pair(0.0f, y), std::make_pair(0.0f, 0.0f)}) { p.setNormalised(kKbdX, q.first); p.setNormalised(kKbdY, q.second); ticks(p, 1); }
+            ticks(p, 1);
+        };
+    h.step = [&](int d) { p.mxStepTarget(0, d); p.prShowSlot_ = true; p.listsDirty_ = true; ticks(p, 2); };
+    h.check = [&](bool ok, const std::string& m) { CHECK(ok, m.c_str()); };
+    fakecv::test(h);
+    // a row of another slot on a learned parameter: Q-Link 15 steps it back into the outputs (its own list)
+    { std::lock_guard<std::mutex> l(p.slotM_); p.slots_[1].t = {p.slots_[0].t.track, PB_INST_PROG, fakecv::kOther}; }
+    p.mxStepTarget(1, -1);
+    CHECK(p.slotOf(1).t.id == 1424 && p.slotIndex() == 0, "CV list: Q-Link 15 from a learned parameter of another row");
+    { std::lock_guard<std::mutex> l(p.slotM_); p.slots_[1].t = dme::Target(); p.slots_[0].centre = 0.6f; p.slots_[0].c = dmx::RowCfg(); }
+    p.rowsChanged();
+    g_sets.clear(); ticks(p, 3);
+    bool got = false;
+    for (auto& e : g_sets) got |= e.track == fakecv::kTrack && e.inst == PB_INST_PROG && e.id == 1424 && near(e.v, 0.6);
+    CHECK(got, "CV list: the value goes to CV Out 8 of track 2");
+}
+// Direct CV (user 2026-12-28): a CV Out target goes out after every audio block and by 1 mV steps, another target every
+// 10 ms and by 1/1000; without a CV Out target the audio thread wakes nobody
+static void testDirectCv()
+{
+    static PbApi api = fakecv::make(g_api6);
+    auto run = [](DriftMod& p, int ms) {
+        static float l[128], r[128]; float* o[2] = {l, r};
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        int blocks = 0;
+        while (std::chrono::steady_clock::now() < end)
+        {
+            mpc::ProcessContext c; c.outputs = o; c.numOutputs = 2; c.numFrames = 128; c.sampleRate = 44100;
+            p.process(c); ++blocks;
+            std::this_thread::sleep_for(std::chrono::microseconds(2900));
+        }
+        return blocks;
+    };
+    auto count = [](int track, int id) { std::lock_guard<std::mutex> lk(g_setM); int n = 0; for (auto& e : g_sets) n += e.track == track && e.id == id; return n; };
+    auto clear = [] { std::lock_guard<std::mutex> lk(g_setM); g_sets.clear(); };
+    {
+        DriftMod p;
+        p.prepare(44100, 128);
+        p.reset();
+        p.testSetBridgeLive(&api);
+        p.set(lp(0, lGate), 2); p.set(lp(0, lShape), mshape::kSine); p.set(lp(0, lRate), 1.0f);
+        dmx::RowCfg c; c.src = (uint8_t)(kEnv + 1);   // LFO 1, always, 1 Hz
+        {
+            std::lock_guard<std::mutex> l(p.slotM_);
+            p.slots_[0].t = {1, PB_INST_PROG, 513}; p.slots_[0].centre = 0.0f; p.slots_[0].c = c;
+        }
+        p.rowsChanged();
+        run(p, 200); clear();
+        run(p, 100);
+        CHECK(!p.cv_.on.load() && !p.cv_.posted(), "Direct CV: off without a CV Out target");
+        {
+            std::lock_guard<std::mutex> l(p.slotM_);
+            p.slots_[1].t = {2, PB_INST_PROG, 1417}; p.slots_[1].centre = 0.0f; p.slots_[1].c = c;
+        }
+        p.rowsChanged();
+        run(p, 60); clear();
+        const int blocks = run(p, 600);
+        const int cv = count(2, 1417), other = count(1, 513);
+        std::printf("   Direct CV: %d blocks: %d CV writes, %d writes to another target\n", blocks, cv, other);
+        CHECK(p.cv_.on.load() && cv > blocks * 6 / 10, "Direct CV: the output gets about one value per audio block");
+        CHECK(other > 10 && other <= 66, "Direct CV: the other target keeps its 10 ms");
+        {
+            std::lock_guard<std::mutex> l(p.slotM_);
+            p.slots_[1].t = dme::Target();
+        }
+        p.rowsChanged();
+        run(p, 60);
+        CHECK(!p.cv_.on.load(), "Direct CV: off again when the target goes");
+    }
+    DriftMod p;   // the steps: the tests drive the sends
+    p.testSetBridge(&api);
+    p.prepare(44100, 128);
+    p.reset();
+    ticks(p, 2);
+    auto centre = [&](int id, float v) {
+        { std::lock_guard<std::mutex> l(p.slotM_); p.slots_[0].t = {2, PB_INST_PROG, id}; p.slots_[0].centre = v; p.slots_[0].c = dmx::RowCfg(); }
+        p.rowsChanged(); clear(); ticks(p, 3); return count(2, id); };
+    centre(1417, 0.3f);
+    CHECK(centre(1417, 0.3001f) == 0, "Direct CV: under 1 mV: nothing");
+    CHECK(centre(1417, 0.3003f) == 1, "Direct CV: 1 mV or more goes out");
+    centre(1500, 0.3f);
+    CHECK(centre(1500, 0.3003f) == 0, "Direct CV: another parameter keeps the 1/1000 step");
+}
+
 int main()
 {
+    testCvList();
+    testDirectCv();
     DriftMod p;
     p.testSetBridge(&g_api);
     p.prepare(44100, 128);

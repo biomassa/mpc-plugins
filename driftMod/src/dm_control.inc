@@ -62,14 +62,18 @@ private:
     // control thread's blocking paramBridge calls (POPULATE, LEARN, display / get, up to about 1 s) do not freeze it.
     // It uses only set() (never blocks), the rows under slotM_ and the audio thread's outputs.
     std::atomic<bool> pbReady_{false};
+    // CV Out targets go out once per audio block, not every 10 ms (user 2026-12-28): the MPC updates its CV jacks every
+    // 128 samples (measured: 2.903 ms). cv_.on: a row has one (the audio thread wakes the send thread only then).
+    dcv::Pacer cv_;
     std::atomic<uint32_t> resend_{0};   // slots whose value must go out again (bit j), set by the control thread
     void sendLoop()
     {
         while (!quit_.load())
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(kTickMs));
+            const bool tick = cv_.waitTick(kTickMs);
             if (testMode_.load() || !pbReady_.load(std::memory_order_acquire)) continue;
-            sendPass();
+            if (tick) sendPass();
+            else if (cv_.on.load()) sendCvPass();
         }
     }
 
@@ -937,19 +941,26 @@ private:
     // the PARAM list entries for the browsed track and TARGET
     // review DM-3 (user 2026-12-19): the list is made again only when what it depends on changes (track, its type,
     // PAD / KG, LAYER, the search text, a POPULATE, the layer table); a scroll step or a panel knob reuses it
-    struct EntriesKey { int track = -1, tgt = -1, layer = -1; unsigned pop = 0; bool layers = false; std::string type, search; };
+    struct EntriesKey { int track = -1, tgt = -1, layer = -1; unsigned pop = 0; bool layers = false; std::string type, search; int own = -1; };
     EntriesKey entriesKey_;
     std::vector<PrEntry> entriesCache_;
     bool entriesValid_ = false;
     unsigned popGen_ = 0;   // +1 at each POPULATE
     unsigned entriesBuilds_ = 0;   // how often the list was made (the tests read it)
+    // the row's program-level target on the browsed track, if that is a CV track (LEARN can give one that is not a CV Out)
+    int cvOwn()
+    {
+        if (typeOf(brTrack_) != "cv") return -1;
+        const Slot s = slotOf(slotIndex());
+        return s.t.on() && s.t.inst == PB_INST_PROG && keys_.trackOf(s.t.track) == brTrack_ ? s.t.id : -1;
+    }
     void buildEntries(std::vector<PrEntry>& e)
     {
         EntriesKey k;
         k.track = brTrack_; k.tgt = getInt(up(uAsTarget)); k.layer = getInt(kAsLayer); k.pop = popGen_;
-        k.layers = layersReady_.load(); k.type = typeOf(brTrack_); k.search = kbd_.text;
+        k.layers = layersReady_.load(); k.type = typeOf(brTrack_); k.search = kbd_.text; k.own = cvOwn();
         const bool same = entriesValid_ && k.track == entriesKey_.track && k.tgt == entriesKey_.tgt && k.layer == entriesKey_.layer
-                          && k.pop == entriesKey_.pop && k.layers == entriesKey_.layers && k.type == entriesKey_.type && k.search == entriesKey_.search;
+                          && k.pop == entriesKey_.pop && k.layers == entriesKey_.layers && k.type == entriesKey_.type && k.search == entriesKey_.search && k.own == entriesKey_.own;
         if (!same)
         {
             buildEntriesNow(entriesCache_);
@@ -1035,7 +1046,13 @@ private:
             searchFilter(e);
             return;
         }
-        // keygroup, CV, MIDI, audio: LEARN only (as the seqs); the slot's learned parameter if it is on this track
+        if (ty == "cv")   // user 2026-12-28
+        {
+            pbl::cvList(pb_, cvOwn(), [&](int id, const std::string& n) { e.push_back({PB_INST_PROG, id, n}); });
+            searchFilter(e);
+            return;
+        }
+        // MIDI, audio: LEARN only (as the seqs); the slot's learned parameter if it is on this track
         const Slot s = const_cast<DriftMod*>(this)->slotOf(slotIndex());
         if (s.t.on() && keys_.trackOf(s.t.track) == brTrack_ && !fxt::isCode(s.t.inst)) e.push_back({s.t.inst, s.t.id, s.line2});
         else e.push_back({-1, -1, "use LEARN"});
@@ -1224,7 +1241,7 @@ private:
         const int r = fams_[famOf_[id]][layer - 1];
         return r ? r : id;
     }
-    // ===== mix and send (every 10 ms, only changes; user 2026-12-09) ==============================================
+    // ===== mix and send (every 10 ms, only changes; user 2026-12-09; CV Out every audio block, user 2026-12-28) =====
     float lastVal_[kSlotsAll];
     dme::Target lastKey_[kSlotsAll];
     // review DM-1: true when every set() was queued (0 = the queue was full and the change is lost)
@@ -1261,6 +1278,46 @@ private:
                 if (rt_[(size_t)k].t.on() && rt_[(size_t)k].t.same(r.t)) { rt_[(size_t)k].lead = (int8_t)j; rt_[(size_t)last].next = (int8_t)k; last = k; }
         }
         rtGen_ = rowsGen_.load();
+        bool cv = false;
+        for (int j = 0; j < kSlotsAll; ++j) cv |= rt_[(size_t)j].lead == j && pbl::isCvOut(rt_[(size_t)j].t.inst, rt_[(size_t)j].t.id);
+        cv_.on.store(cv, std::memory_order_release);
+    }
+    // the sources as 0..1 (a BIPOLAR modulator enters as 0..1, user 2026-12-17)
+    void readSources(float* x) const
+    {
+        x[0] = 0.0f;
+        for (int m = 0; m < kMods; ++m)
+        {
+            const bool bip = m < kEnv ? getBool(ep(m, eBipolar)) : getBool(lp(m - kEnv, lBipolar));
+            x[m + 1] = dmx::srcValue(out_[m].load(std::memory_order_relaxed), bip);
+        }
+    }
+    // the value of lead row j: the centre and the rows on its target, sent when it changed enough: by 1/1000 (review
+    // DM-16, user 2026-12-19: the 0-1000 scale of our seqs), a CV Out by 1 mV (5 V range); 0 and 1 always go out
+    void sendRow(int j, const float* x)
+    {
+        const RowRt& lead = rt_[(size_t)j];
+        float v = lead.centre;
+        for (int k = j; k >= 0; k = rt_[(size_t)k].next)
+        {
+            const dmx::RowCfg& c = rt_[(size_t)k].c;
+            if (c.src) v += dmx::rowOut(c, x[c.src], x[c.via]);
+        }
+        v = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+        if (!lastKey_[j].same(lead.t)) { lastKey_[j] = lead.t; lastVal_[j] = -1.0f; }
+        if (v == lastVal_[j]) return;
+        if (pbl::isCvOut(lead.t.inst, lead.t.id) ? dcv::tooSmall(v, lastVal_[j])
+                                                 : lastVal_[j] >= 0.0f && std::fabs(v - lastVal_[j]) < 0.001f && v != 0.0f && v != 1.0f) return;
+        if (pbSend(lead.t, v)) lastVal_[j] = v;   // review DM-1: a lost value is sent again next pass
+    }
+    // between two ticks: only the CV Out targets (the send thread; the rows as the last tick made them)
+    void sendCvPass()
+    {
+        if (rtGen_ != rowsGen_.load()) return;   // the rows change: the next tick takes them
+        float x[kMods + 1];
+        readSources(x);
+        for (int j = 0; j < kSlotsAll; ++j)
+            if (rt_[(size_t)j].lead == j && pbl::isCvOut(rt_[(size_t)j].t.inst, rt_[(size_t)j].t.id)) sendRow(j, x);
     }
     void sendPass()
     {
@@ -1269,14 +1326,8 @@ private:
         if (rtGen_ != rowsGen_.load()) rebuildRt();
         std::vector<std::pair<dme::Target, float>> rest;
         { std::lock_guard<std::mutex> l(slotM_); if (!restore_.empty()) rest.swap(restore_); }
-        // the sources as 0..1 (a BIPOLAR modulator enters as 0..1, user 2026-12-17)
         float x[kMods + 1];
-        x[0] = 0.0f;
-        for (int m = 0; m < kMods; ++m)
-        {
-            const bool bip = m < kEnv ? getBool(ep(m, eBipolar)) : getBool(lp(m - kEnv, lBipolar));
-            x[m + 1] = dmx::srcValue(out_[m].load(std::memory_order_relaxed), bip);
-        }
+        readSources(x);
         const uint32_t goneRows = fxGoneRows_.load(std::memory_order_acquire);
         // first: a target without rows gets its centre once (not when an All Layers row still covers it)
         for (auto& r : rest)
@@ -1290,18 +1341,7 @@ private:
             const RowRt& lead = rt_[(size_t)j];
             if (lead.lead != j) continue;   // no target, or not the first row on it
             if (goneRows >> j & 1u) { lastVal_[j] = -1.0f; continue; }   // its insert has another effect: nothing is sent
-            float v = lead.centre;
-            for (int k = j; k >= 0; k = rt_[(size_t)k].next)
-            {
-                const dmx::RowCfg& c = rt_[(size_t)k].c;
-                if (c.src) v += dmx::rowOut(c, x[c.src], x[c.via]);
-            }
-            v = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-            if (!lastKey_[j].same(lead.t)) { lastKey_[j] = lead.t; lastVal_[j] = -1.0f; }
-            if (v == lastVal_[j]) continue;
-            // review DM-16 (user 2026-12-19): a 1/1000 dead band (the 0-1000 scale of our seqs); 0 and 1 always go out
-            if (lastVal_[j] >= 0.0f && std::fabs(v - lastVal_[j]) < 0.001f && v != 0.0f && v != 1.0f) continue;
-            if (pbSend(lead.t, v)) lastVal_[j] = v;   // review DM-1: a lost value is sent again next pass
+            sendRow(j, x);
         }
     }
     // does slot target a write parameter r? (the same target, or an All Layers target of r's family)

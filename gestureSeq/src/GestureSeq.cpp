@@ -54,6 +54,7 @@
 #include "../../common/alsa_out.h"
 #include "../../common/alsa_in.h"
 #include "../../common/rt_util.h"
+#include "../../common/direct_cv.h"   // CV Out targets after every audio block (user 2026-12-28)
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
 #include "../../common/finger_list.h"
 #include "../../common/rel_knob.h"   // Q-Links that step: the clicks of a turn
@@ -551,6 +552,7 @@ public:
     {
         quit_.store(true);
         wake_.post();
+        cv_.post();
         if (midiThread_.joinable()) midiThread_.join();
         if (ctlThread_.joinable()) ctlThread_.join();
         if (sendThread_.joinable()) sendThread_.join();
@@ -577,6 +579,7 @@ public:
 
     void process(mpc::ProcessContext& ctx) override
     {
+        const dcv::BlockEnd cvEnd{cv_};
         // Outputs are already zeroed: this plugin makes no sound.
         const MpeTable& t = acquireTable();
         curT_ = &t;
@@ -2130,12 +2133,20 @@ private:
     // review MPE-6 / DM-2 (user 2026-12-19: a second thread): the 100 Hz modulation goes out on its own thread, so the
     // control thread's blocking paramBridge calls (LEARN, the track and plugin lists, up to about 1 s) do not freeze it
     std::atomic<bool> resendAll_{false};   // every value goes out again (set by the control thread)
+    // Direct CV (user 2026-12-28): while a row has a CV Out target (cv_.on), process() wakes this thread after every audio
+    // block, and those rows go out then
+    dcv::Pacer cv_;
+    int64_t cvAt_ = 0;   // send thread: the last pass
     void sendLoop()
     {
         while (!quit_.load())
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(kTickMs));
-            if (pb_) bridgePass();
+            const bool tick = cv_.waitTick(kTickMs);
+            const int64_t now = rt::monoNs();
+            const float dt = cvAt_ ? (float)((double)(now - cvAt_) * 1e-6) : (float)kTickMs;
+            if (!pb_ || (!tick && !cv_.on.load())) continue;
+            cvAt_ = now;
+            bridgePass(!tick, dt);
         }
     }
 public:
@@ -2384,6 +2395,7 @@ private:
             }
             else return;
         }
+        listReq_ = true;   // a CV track: the row of a learned target goes when another is picked
         slotsChanged_.store(true);
         statusAssign();
     }
@@ -2410,7 +2422,7 @@ private:
         listReq_ = false;
         std::vector<PrEntry> e;
         bool noMatch = false;
-        buildEntries(e, noMatch);
+        buildEntries(e, noMatch, slotOwn(asSlot_));
         { std::lock_guard<std::mutex> l(textMutex_); prEntries_.swap(e); }
         prNoMatch_.store(noMatch);
         setDisp(kSrNoMatch, noMatch ? 1.0f : 0.0f);
@@ -2420,12 +2432,14 @@ private:
     // track's type, plugin and parameter count, PAD / KG, LAYER, the search text, the layer table); a scroll step reuses
     // it. The two calls below keep it live (a plugin change shows at once); the costly part (4096 ids, every name) is
     // skipped when nothing changed.
-    struct EntriesKey { unsigned fx = 0; int first = -1, tgt = -1, layer = -1, np = -2; bool layers = false; std::string ty, pn, search; };
+    struct EntriesKey { unsigned fx = 0; int first = -1, tgt = -1, layer = -1, np = -2; bool layers = false; std::string ty, pn, search; int own = -1; };
     EntriesKey entriesKey_;
     std::vector<PrEntry> entriesCache_;
     bool entriesNoMatch_ = false, entriesValid_ = false;
     unsigned entriesBuilds_ = 0;   // how often the list was made (the tests read it)
-    void buildEntries(std::vector<PrEntry>& e, bool& noMatch)
+    // own: a program-level target that LEARN gave the slot (the list of a CV track shows it when it is not a CV Out), else -1
+    int slotOwn(int slot) { std::lock_guard<std::mutex> l(textMutex_); const Slot& s = slots_[(size_t)slot]; return s.on() && s.inst == PB_INST_PROG ? s.id : -1; }
+    void buildEntries(std::vector<PrEntry>& e, bool& noMatch, int own)
     {
         EntriesKey k;
         k.first = getInt(kFirstTrack);
@@ -2436,18 +2450,19 @@ private:
         k.ty = ty; k.pn = pn;
         k.np = std::strcmp(ty, "plugin") == 0 ? pb_->plug_param_count(k.first) : -1;
         k.tgt = getInt(kAsTarget); k.layer = getInt(kAsLayer); k.layers = layersReady_.load(); k.search = kbd_.text;
-        const bool same = entriesValid_ && k.fx == entriesKey_.fx && k.first == entriesKey_.first && k.tgt == entriesKey_.tgt && k.layer == entriesKey_.layer
+        k.own = std::strcmp(ty, "cv") == 0 ? own : -1;
+        const bool same = entriesValid_ && k.own == entriesKey_.own && k.fx == entriesKey_.fx && k.first == entriesKey_.first && k.tgt == entriesKey_.tgt && k.layer == entriesKey_.layer
                           && k.np == entriesKey_.np && k.layers == entriesKey_.layers && k.ty == entriesKey_.ty && k.pn == entriesKey_.pn
                           && k.search == entriesKey_.search;
         if (!same)
         {
             entriesCache_.clear(); entriesNoMatch_ = false;
-            buildEntriesNow(entriesCache_, entriesNoMatch_);
+            buildEntriesNow(entriesCache_, entriesNoMatch_, k.own);
             entriesKey_ = k; entriesValid_ = true; ++entriesBuilds_;
         }
         e = entriesCache_; noMatch = entriesNoMatch_;
     }
-    void buildEntriesNow(std::vector<PrEntry>& e, bool& noMatch)
+    void buildEntriesNow(std::vector<PrEntry>& e, bool& noMatch, int own)
     {
         const int first = getInt(kFirstTrack);
         char ty[16] = {0}, pn[64] = {0};
@@ -2499,6 +2514,8 @@ private:
                     if (id && pbl::ok(pb_, ty, tgt, id)) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
                 }
         }
+        else if (std::strcmp(ty, "cv") == 0)   // user 2026-12-28
+            pbl::cvList(pb_, own, [&](int id, const std::string& n) { e.push_back({PB_INST_PROG, id, n}); });
         else if (drumKg && pbl::safeLists(pb_))   // Prog, API 9: paramBridge's program list (2026-12-20)
             pbl::progList(pb_, ty, [&](int id, const std::string& n) { e.push_back({PB_INST_PROG, id, n}); });
         else if (std::strcmp(ty, "drum") == 0 || (drumKg && layersOk()))   // Prog: the program parameters
@@ -2743,12 +2760,17 @@ private:
             for (int k = j + 1; k < kRows; ++k)
                 if (rt_[(size_t)k].id == r.id && rt_[(size_t)k].inst == r.inst) { rt_[(size_t)k].lead = (int8_t)j; rt_[(size_t)last].next = (int8_t)k; last = k; }
         }
+        bool cv = false;
+        for (int j = 0; j < kRows; ++j) cv |= rt_[(size_t)j].lead == j && pbl::isCvOut(rt_[(size_t)j].inst, rt_[(size_t)j].id);
+        cv_.on.store(cv, std::memory_order_release);
     }
     // At most one write per target per voice per tick (10 ms = 100 Hz, user 2026-12-01), only when the value changed and
     // a source of its rows has sent something since the plugin started. The rows on one target add up from 0 (the values
     // stay absolute: one row with AMT 100 sends Min + (Max - Min) x as before) and the sum is clamped to 0..1.
-    void bridgePass()
+    // cvOnly: between two ticks, only the rows on CV Out targets; dtMs: the time since the last pass (their Smooth glide)
+    void bridgePass(bool cvOnly = false, float dtMs = (float)kTickMs)
     {
+        if (cvOnly && rtGen_ != rowsGen_.load()) return;   // the rows change: the next tick takes them
         if (resendAll_.exchange(false, std::memory_order_acquire)) for (auto& sl : lastSent_) for (float& v : sl) v = -1.0f;
         if (rtGen_ != rowsGen_.load()) rebuildRt();
         const int first = getInt(kFirstTrack), count = voiceTracks();
@@ -2776,6 +2798,8 @@ private:
             {
                 const RowRt& lead = rt_[(size_t)j];
                 if (lead.lead != j) continue;   // no target, or not the first row on it
+                const bool cv = pbl::isCvOut(lead.inst, lead.id);
+                if (cvOnly && !cv) continue;
                 float sum = 0.0f;
                 bool any = false;
                 for (int k = j; k >= 0; k = rt_[(size_t)k].next)
@@ -2790,7 +2814,11 @@ private:
                 const float target = sum < 0.0f ? 0.0f : (sum > 1.0f ? 1.0f : sum);
                 // Smooth (user 2026-12-01): glide to each new value in 10 ms steps (one write per tick, as before)
                 Glide& g = glide_[j][v];
-                if (lastSent_[j][v] < 0.0f || smoothTicks <= 1) { g.left = 0; g.target = target; }
+                if (cv && lastSent_[j][v] >= 0.0f && smoothTicks > 1)   // the same glide time, in steps of an audio block
+                {
+                    if (target != g.target) { g.target = target; g.left = smoothTicks; g.ms = (float)(smoothTicks * kTickMs); }
+                }
+                else if (lastSent_[j][v] < 0.0f || smoothTicks <= 1) { g.left = 0; g.target = target; }
                 else if (target != g.target)
                 {
                     g.target = target;
@@ -2798,8 +2826,13 @@ private:
                     g.step = (target - lastSent_[j][v]) / (float)smoothTicks;
                 }
                 float val = target;
-                if (g.left > 0) { val = --g.left == 0 ? g.target : lastSent_[j][v] + g.step; }
-                if (val == lastSent_[j][v]) continue;
+                if (cv && g.left > 0)
+                {
+                    if (dtMs < g.ms) { val = lastSent_[j][v] + (g.target - lastSent_[j][v]) * dtMs / g.ms; g.ms -= dtMs; }
+                    else g.left = 0;
+                }
+                else if (g.left > 0) { val = --g.left == 0 ? g.target : lastSent_[j][v] + g.step; }
+                if (val == lastSent_[j][v] || (cv && dcv::tooSmall(val, lastSent_[j][v]))) continue;
                 const int tid = lead.id;
                 bool ok = false;
                 // user 2026-12-16: all 8 layers. Review MPE-6: sent only when every layer took it (a full queue: all again next tick)
@@ -2921,7 +2954,7 @@ private:
         echo(kAsLayer, (float)(s.inst >= 0 && s.inst < 128 ? layerStepOf(s.id) : 0));
         std::vector<PrEntry> e;
         bool nm = false;
-        buildEntries(e, nm);
+        buildEntries(e, nm, slotOwn(row));
         int k = -1;
         for (int i = 0; i < (int)e.size(); ++i) if (e[(size_t)i].inst == fx_.pb(s.inst) && e[(size_t)i].id == s.id) { k = i; break; }
         int n = k;
@@ -3348,7 +3381,7 @@ private:
     // control-thread state
     float computed_[kNumAll], lastSeen_[kNumAll];
     float lastSent_[kRows][kMaxVoices];
-    struct Glide { float target = -1.0f, step = 0.0f; int left = 0; };
+    struct Glide { float target = -1.0f, step = 0.0f; int left = 0; float ms = 0.0f; };   // ms: a CV Out row's time left
     Glide glide_[kRows][kMaxVoices];
     std::atomic<bool> notify_[kNumAll];
     int notifyCursor_ = 0;
@@ -3562,7 +3595,14 @@ public:
         slotsChanged_.store(true);
     }
     std::string testText(int i) { std::string s; formatValue(i, get(i), s); return s; }
+    void testCvPass(float dt) { bridgePass(true, dt); }   // Direct CV (2026-12-28)
+    bool testCvOn() const { return cv_.on.load(); }
+    bool testCvPosted() const { return cv_.posted(); }
     void testPickParam(int e) { pickParam(e); }   // insert effects (2026-12-26)
+    std::vector<std::string> testPrNames() { std::lock_guard<std::mutex> l(textMutex_); std::vector<std::string> v; for (auto& e : prEntries_) v.push_back(e.name); return v; }   // CV list (2026-12-28)
+    std::string testPrLit() { for (int r = 0; r < kPrRows; ++r) if (getBool(kPrSel0 + r)) return testText(kPrRow0 + r); return "-"; }
+    std::pair<int, int> testSlotTarget(int s) { std::lock_guard<std::mutex> l(textMutex_); const Slot& x = slots_[(size_t)s]; return x.on() ? std::make_pair(x.inst, x.id) : std::make_pair(-1, -1); }
+    void testShowSlot() { prShowSlot_ = true; listReq_ = true; }
     static constexpr int kTestMin0 = kMin0, kTestMax0 = kMax0, kTestScTX = kScTX, kTestScRow0 = kScRow0,
                          kTestScSel0 = kScSel0, kTestStatus = kStatus, kTestAsBtn0 = kAsBtn0, kTestAsOpen = kAsOpen,
                          kTestPrTX = kPrTX, kTestPrRow0 = kPrRow0, kTestVoices = kVoices, kTestNum = kNumAll,

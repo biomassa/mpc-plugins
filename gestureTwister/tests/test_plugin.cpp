@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #define private public
+#include "../../common/tests/cv_list_test.h"
 #include "../src/GestureTwister.cpp"
 #undef private
 #include "../../common/tests/fake_inserts.h"
@@ -660,6 +661,53 @@ int main()
         run(k2, 1950.0, 1951.1);
         g_sets.clear(); cc(k2, 1, 40, 1951.2); run(k2, 1951.2, 1951.21);
         CHECKF(sets(5, fakefx::inst(2, "AIR Reverb")) == 1 && k2.textOf(kCellLine1) == "Return 1: AIR Reverb", "inserts: a loaded project ('%s')", k2.textOf(kCellLine1).c_str());
+    }
+    // ---- the PARAM list of a CV track (user 2026-12-28; common/tests/cv_list_test.h) ----
+    {
+        static PbApi api = fakecv::make(g_api6);
+        GestureTwister& k = *make();
+        k.pb_ = &api;
+        double at = 1980.0;
+        auto go = [&](double s) { run(k, at, at + s); at += s + 0.001; };
+        go(0.05);
+        k.openPanel(0); k.populateReq_ = true; go(0.6);
+        k.brTrack_ = fakecv::kTrack; k.targetFromSlot(); k.listsDirty_ = true; go(0.05);
+        fakecv::Hooks h;
+        h.names = [&] { std::vector<std::string> v; for (auto& e : k.prEntries_) v.push_back(e.name); return v; };
+        h.amber = [&] { for (int r = 0; r < kPrRows; ++r) if (k.getBool(kPrSel0 + r)) return k.textOf(kPrRow0 + r); return std::string("-"); };
+        h.pick = [&](int r) { k.pickParam(r); k.prShowSlot_ = true; go(0.05); };
+        h.target = [&] { const auto t = k.slotOf(0).t; return std::array<int, 3>{t.on() ? k.keys_.trackOf(t.track) : 0, t.inst, t.id}; };
+        h.learn = [&](int id) {
+            k.setNormalised(kAsLearn, 1.0f); go(0.4);
+            g_wTr = fakecv::kTrack; g_wIn = PB_INST_PROG; g_wId = id; g_pollReady = 1; go(0.3); };
+        h.key = [&](int i) {
+            const skbd::KeyBox b = skbd::keyBox(i);
+            const float x = (b.x + b.w / 2.0f - skbd::kPadX) / skbd::kPadW, y = 1.0f - (b.y + b.h / 2.0f - skbd::kPadY) / skbd::kPadH;
+            for (auto q : {std::make_pair(x, 0.0f), std::make_pair(x, y), std::make_pair(0.0f, y), std::make_pair(0.0f, 0.0f)}) { k.setNormalised(kKbdX, q.first); k.setNormalised(kKbdY, q.second); go(0.03); }
+        };
+        h.check = [&](bool ok, const std::string& m) { CHECK(ok, m.c_str()); };
+        fakecv::test(h);
+        g_sets.clear(); cc(k, 1, 77, at); go(0.02);
+        CHECKF(setsOf(fakecv::kTrack, 1424) == 1, "CV list: the knob writes CV Out 8 of track 2 (%d)", setsOf(fakecv::kTrack, 1424));
+        // Direct CV (user 2026-12-28): a loop on a CV Out goes out at every wake (here 1 ms), by 1 mV steps; the same loop on
+        // another target every 10 ms
+        CHECK(!k.cv_.on.load(), "Direct CV: off while no loop plays");
+        k.assign(1, {k.slots_[0].t.track, PB_INST_PROG, fakecv::kOther}, "2 cv", "Track Volume");
+        for (int c : {17, 18}) cc(k, c, 127, at);   // knobs 1 and 2: press, turn, release
+        go(0.01);
+        for (int v = 0; v <= 100; v += 10) { cc(k, 1, v, at); cc(k, 2, v, at); go(0.04); }
+        for (int c : {17, 18}) cc(k, c, 0, at);
+        go(0.05);
+        CHECK(k.eng_.k[0].state == gte::kPlay && k.cv_.on.load(), "Direct CV: on while the loop plays");
+        g_sets.clear(); go(0.2);
+        const int cvN = setsOf(fakecv::kTrack, 1424), otherN = setsOf(fakecv::kTrack, fakecv::kOther);
+        CHECKF(cvN > 150 && otherN >= 15 && otherN <= 21, "Direct CV: 200 ms of the loop: %d CV writes, %d to the other target", cvN, otherN);
+        bool even = true;
+        float last = -1;
+        for (auto& e : g_sets) if (e.id == 1424) { if (last >= 0 && std::fabs(e.v - last) > 0.01f && std::fabs(e.v - last) < 0.5f) even = false; last = e.v; }
+        CHECK(even, "Direct CV: the ramp between two knob steps has small steps");
+        k.assign(0, decltype(k.slots_[0].t)(), "", ""); go(0.05);
+        CHECK(!k.cv_.on.load(), "Direct CV: off again without a CV Out target");
     }
     // the panel's list Q-Links as the MPC turns them (common/tests/mpc_qlink.h), up and back
     {

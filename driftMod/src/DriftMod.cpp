@@ -4,8 +4,8 @@
 // Signal flow (no audio: the two outputs stay silent):
 //   MIDI notes (pads 1-8 = MSEGs, 9-12 = envelopes, 13-16 = LFOs, bank A) -> dm_engine.h Bank, once per audio block
 //   -> 16 outputs (atomics) -> control thread every 10 ms: mix per target (centre + amounts), send changed values
-//   through paramBridge (param_bridge_api.h), screen texts and pictures (at most 6 screen reports per 10 ms, as
-//   gestureSeq), pad colours (as driftLoop).
+//   through paramBridge (param_bridge_api.h; CV Out targets after every audio block), screen texts and pictures (at
+//   most 6 screen reports per 10 ms, as gestureSeq), pad colours (as driftLoop).
 // User decisions: ~/Dropbox/MPC/notes/mpc-plugins/driftmod-decisions.md.
 
 #include "mpc_plugin.h"
@@ -35,6 +35,7 @@
 #include "../../common/param_bridge_api.h"
 #include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
 #include "../../common/rt_util.h"
+#include "../../common/direct_cv.h"   // CV Out targets after every audio block (user 2026-12-28)
 #include "../../common/track_keys.h"   // review PB-15: targets follow their track by name
 #include "../../common/insert_targets.h"   // insert effects as targets (user 2026-12-26)
 #include "../../common/keep_automation.h"   // automation targets (user 2026-12-12)
@@ -458,6 +459,7 @@ public:
             lfoRaw_[i].store(bank_.lfo[i].raw, std::memory_order_relaxed);   // review DM-13: the value the tick computed
         }
         blocks_.fetch_add(1, std::memory_order_relaxed);
+        cv_.block();   // CV Out targets: send now
         // the outputs stay silent (the framework cleared them)
     }
 

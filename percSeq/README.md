@@ -320,7 +320,7 @@ The lists: tap a row to pick it; drag a list up or down with the finger to move 
 
 Mode: Off removes the assignment. Fixed and Row Pad change an assigned slot; an empty slot waits for a PARAM touch. Row Pad: the target is the pad of the source's row on the Drum Track (SETUP), or, for an All rows source, the pad of the row that plays. ALL ROWS gives the matrix row the All rows source of the slot: one row then serves all 16 rows, and Mode Off on it clears it for all rows. Mode Off on a matrix row that ASSIGN made, with no target and with the default settings, makes the row free again.
 
-PARAM shows "empty" for a plugin track without a plugin, the parameters of a keygroup track (paramBridge 0.7.0 or later), "use LEARN" for CV tracks, and "TODO" for MIDI and audio tracks (not measured yet). Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number.
+PARAM shows "empty" for a plugin track without a plugin, the parameters of a keygroup track (paramBridge 0.7.0 or later), and "TODO" for MIDI and audio tracks (not measured yet). CV tracks show CV Out 1 to CV Out 8. The two outputs of a socket are together: 1 and 5, 2 and 6, 3 and 7, 4 and 8. Built-in plugins (for example Solina) show numbers only. MPC parameters without a name show as "id" and the parameter number.
 
 Values are 0-1000 (0-1000 = the whole range of the parameter).
 

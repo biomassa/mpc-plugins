@@ -54,7 +54,7 @@ Each knob has a MODE (in the knob panel).
 
 ## Rates
 
-- A loop writes its target at most 100 times per second, and only when the value changes.
+- A loop writes its target at most 100 times per second, and only when the value changes. CV Out targets are faster: after every audio block.
 - A loop sends its ring position to the Twister at most 50 times per second, and only when the value changes.
 - The colours change only when the state of a knob changes.
 
@@ -88,7 +88,8 @@ The panel opens when you touch a cell. X closes it.
 - PARAM: touch a parameter to make it the target. [none] removes the target. On a plugin track, the PARAM list shows only the parameters that the plugin reports as automatable. "no targets": the plugin has none.
   - Plugin tracks: the names of the plugin's parameters.
   - Drum and keygroup tracks: with PAD / KG on Prog, the parameters of the program. With a pad or a keygroup, its parameters or the parameters of the LAYER. With paramBridge 0.8.0, these lists show only the parameters that paramBridge allows for the track type.
-  - CV, MIDI and audio tracks: use LEARN.
+  - CV tracks: CV Out 1 to CV Out 8. The two outputs of a socket are together: 1 and 5, 2 and 6, 3 and 7, 4 and 8. LEARN also works.
+  - MIDI and audio tracks: use LEARN.
 - The Q-Links work only while the panel is open. Q-Links 13-16: MODE, DIVISION, PARAM PAGE (moves the PARAM list by 9 rows per step), PARAM (1 row per step). Q-Links 9 and 10: PAD / KG and LAYER.
 - When a knob gets a target, the ring shows the target's value. Your next turn continues from there.
 
@@ -138,7 +139,7 @@ sh plugins/gestureTwister/tests/run.sh
 ## CPU
 
 - The audio thread only reads the transport.
-- The control thread works every 10 ms, and at once when a Twister message comes.
+- The control thread works every 10 ms, and at once when a Twister message comes. While a loop plays on a CV Out target, it also works after every audio block.
 - Not measured on the MPC yet.
 
 ## Licence

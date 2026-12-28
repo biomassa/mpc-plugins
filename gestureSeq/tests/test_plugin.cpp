@@ -1,6 +1,7 @@
 // Unit tests for gestureSeq (the scalaMPE part) (runs on the Mac/Linux build machine, no ALSA, no paramBridge: a fake API).
 // Build + run: sh tests/run.sh
 #define GESTURESEQ_TEST 1
+#include "../../common/tests/cv_list_test.h"
 #include "../src/GestureSeq.cpp"
 #include "../../common/tests/mpc_qlink.h"
 #include "../../common/tests/fake_inserts.h"
@@ -624,6 +625,61 @@ int main()
         g_moves = {{4, want, PB_PLUG_ID_BASE + 1}, {2, fakefx::inst(4, "AIR Delay"), PB_PLUG_ID_BASE + 2}};
         ticks(25);
         CHECK(p.testText(mxr(0, rLine1)) == "AIR Delay" && p.testText(mxr(0, rLine2)) == "FxPar 2" && g_moves.empty(), "inserts: LEARN ('%s')", p.testText(mxr(0, rLine1)).c_str());
+    }
+    // --- 7e. the PARAM list of a CV track (user 2026-12-28; common/tests/cv_list_test.h): voices on tracks 2 and 3 ----------
+    {
+        static PbApi api = fakecv::make(g_fake6);
+        GestureSeq p; perVoice(p);
+        trackInput(p);
+        int tick = 0;
+        p.testSetBridge(&api);
+        auto ticks = [&](int n) { for (int k = 0; k < n; ++k) p.ctlTick(++tick); };
+        ticks(6);
+        p.setNormalised(GestureSeq::kTestAsBtn0 + 4, 1.0f); ticks(4);   // Z1
+        p.setNormalised(mx(mxPage), p.param(mx(mxPage)).toNormalised(1)); ticks(2);   // rows 5-8 (Z1 = row 5)
+        mpcq::Qlink<GestureSeq> ql(p, [&] { ticks(1); });   // as the MPC turns a Q-Link
+        fakecv::Hooks h;
+        h.names = [&] { return p.testPrNames(); };
+        h.amber = [&] { return p.testPrLit(); };
+        h.pick = [&](int k) { p.testPickParam(k); p.testShowSlot(); ticks(3); };
+        h.target = [&] { const auto t = p.testSlotTarget(4); return std::array<int, 3>{t.second < 0 ? 0 : fakecv::kTrack, t.first, t.second}; };   // the row has no track: First Track
+        h.learn = [&](int id) {
+            p.setNormalised(GestureSeq::kTestLearn, 1.0f); g_moves = {{fakecv::kTrack, PB_INST_PROG, id}}; ticks(25);
+            p.testShowSlot(); ticks(3); };
+        h.key = [&](int i) {
+            const skbd::KeyBox b = skbd::keyBox(i);
+            const float x = (b.x + b.w / 2.0f - skbd::kPadX) / skbd::kPadW, y = 1.0f - (b.y + b.h / 2.0f - skbd::kPadY) / skbd::kPadH;
+            p.setNormalised(GestureSeq::kTestKbdX, x); p.setNormalised(GestureSeq::kTestKbdX + 1, y); ticks(1);
+            p.setNormalised(GestureSeq::kTestKbdX, 0); ticks(1); p.setNormalised(GestureSeq::kTestKbdX + 1, 0); ticks(3);
+        };
+        h.step = [&](int d) {   // on the MATRIX page: the panel is closed
+            p.setNormalised(GestureSeq::kTestAsOpen, 0.0f); ticks(2);
+            ql.click(mxr(0, rTgtStep), d); ticks(1);
+            p.setNormalised(GestureSeq::kTestAsBtn0 + 4, 1.0f); ticks(4); };
+        h.check = [&](bool ok, const std::string& m) { CHECK(ok, "%s", m.c_str()); };
+        fakecv::test(h);
+        for (int ch = 2; ch <= 3; ++ch) run(p, {on(ch, 58 + ch)});
+        g_sets6.clear();
+        for (int ch = 2; ch <= 3; ++ch) run(p, {at(ch, 50)});
+        ticks(1);
+        auto n = [&](int t) { int k = 0; for (auto& s : g_sets6) k += s[0] == t && s[1] == PB_INST_PROG && s[2] == 1424; return k; };
+        CHECK(n(2) == 1 && n(3) == 1, "CV list: each voice writes CV Out 8 on its own track (%d %d)", n(2), n(3));
+        // Direct CV (user 2026-12-28): between two ticks only the CV Out rows go out; Smooth (20 ms) glides in block steps
+        p.testAssign(5, PB_INST_PROG, fakecv::kOther, "Track Volume");   // Z2: the same pressure on another target
+        ticks(6);
+        CHECK(p.testCvOn(), "Direct CV: on with a CV Out target");
+        g_sets6.clear();
+        for (int ch = 2; ch <= 3; ++ch) run(p, {at(ch, 120)});
+        CHECK(p.testCvPosted(), "Direct CV: process() wakes the send thread");
+        for (int k = 0; k < 6; ++k) p.testCvPass(2.9f);
+        CHECK(n(2) == 6 && n(3) == 6 && g_sets6.size() == 12, "Direct CV: one step per audio block, no other target (%d %d %zu)", n(2), n(3), g_sets6.size());
+        p.testCvPass(2.9f);
+        const int n7 = n(2);
+        for (int k = 0; k < 5; ++k) p.testCvPass(2.9f);
+        CHECK(n7 == 7 && n(2) == 7, "Direct CV: the glide ends after the Smooth time (%d, %d)", n7, n(2));
+        p.testAssign(4, -1, -1, "");
+        ticks(3);
+        CHECK(!p.testCvOn(), "Direct CV: off without a CV Out target");
     }
     // --- 8. LEARN: a move on a voice track is taken, a move on another track is not ---------------------------------
     {

@@ -162,6 +162,7 @@
         echo(up(uAsTarget), (float)knobOfInst(s.t.inst));
         echo(kAsLayer, (float)layerStepOf(s.t));
         std::vector<PrEntry> e;
+        asRow_ = row;   // the list of a CV track has the row's own target
         buildEntries(e);
         int k = -1;
         for (int i = 0; i < (int)e.size(); ++i) if (e[(size_t)i].inst == fx_.pb(s.t.inst) && e[(size_t)i].id == s.t.id) { k = i; break; }
@@ -170,7 +171,6 @@
             do n += dir; while (n >= 0 && n < (int)e.size() && e[(size_t)n].id < 0);
         if (k >= 0 && n >= 0 && n < (int)e.size())
         {
-            asRow_ = row;
             assign({s.t.track, s.t.inst, e[(size_t)n].id}, s.line1, slotName(e[(size_t)n].id, e[(size_t)n].name));
         }
         asRow_ = keepRow; brTrack_ = keepTrack;

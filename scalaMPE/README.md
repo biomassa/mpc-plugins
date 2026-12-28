@@ -71,7 +71,7 @@ The function keys: TUNE, EXPR, FADERS (with CC OUT), MATRIX, SETUP.
 
 ### SETUP
 
-- Bank 1: **Voices** (1-4, default 3), **First Track** (1-32, default 2: the track of voice 1, for paramBridge), **Velocity** (1-200 %), **Smooth** (Off, 1-50 ms, default 20: the paramBridge targets glide to each new value in steps of 10 ms; below 20 ms no glide; the MIDI output is not smoothed).
+- Bank 1: **Voices** (1-4, default 3), **First Track** (1-32, default 2: the track of voice 1, for paramBridge), **Velocity** (1-200 %), **Smooth** (Off, 1-50 ms, default 20: the paramBridge targets glide to each new value in steps of 10 ms, CV Out targets in steps of an audio block; below 20 ms no glide; the MIDI output is not smoothed).
 - Bank 2: **Bend Up**, **Bend Down** (1-24 semitones, must be equal to the targets' bend range), **Curve** (Symmetric for keygroups, OPx-4 for OPx-4), **Input** (Direct or Track, default Direct; see [How it works](#how-it-works)).
 - **SEND CONFIG**: sends the LinnStrument global settings stored in `Content/LinnStrument/linnstrument-globals.json` (65 settings, not the split), then saves them in the LinnStrument.
 - **FADERS**: turns the LinnStrument's right split into 8 CC faders, or off again. Lit while the LinnStrument shows the faders.
@@ -121,7 +121,8 @@ next to the title: the rows on one target add up from 0 (see [MATRIX](#matrix)).
   - Keygroup tracks: TARGET Prog shows the program parameters. TARGET KG 1-KG 128 shows the parameters of that keygroup.
   - With paramBridge 0.8.0 or later, these lists show only the parameters that paramBridge allows for the track type.
   - Built-in MPC synths: "built-in: use LEARN".
-  - Other tracks (CV ...): use LEARN.
+  - CV tracks: CV Out 1 to CV Out 8. The two outputs of a socket are together: 1 and 5, 2 and 6, 3 and 7, 4 and 8. LEARN also works.
+  - Other tracks (MIDI, audio): use LEARN.
   - "touch POPULATE": the names are not read yet.
 - **TARGET** (drum and keygroup tracks, and tracks with insert effects): a pad (A01-H16), a keygroup (KG 1-KG 128),
   Prog, or an insert effect: Insert 1 to Insert 4 with the name of the effect. The list shows the inserts of the track of
@@ -211,7 +212,7 @@ Without paramBridge:
 - The EXPR and FADERS assignments do nothing.
 - scalaMPE still plays the notes (with the release velocity in the note-off, Input Direct), the pitch bend, Y, Z and the fader CCs as MIDI.
 
-- scalaMPE writes a target at most one time each 10 ms (100 times per second), and only when the value changes. With Smooth, a new value is reached in steps over the Smooth time.
+- scalaMPE writes a target at most one time each 10 ms (100 times per second), and only when the value changes. With Smooth, a new value is reached in steps over the Smooth time. CV Out targets are faster: after every audio block, when the voltage changes by 1 mV or more.
 - A slot writes nothing until its source sends a value (a note for X, Y, Z; a note-off for R; a fader move for the faders). Thus loading a project does not change the target parameters.
 
 ## Parameters and automation
@@ -224,7 +225,7 @@ All other parameters are saved with the project, but are not in the MPC's automa
 - The plugin does no work for each audio sample.
 - For each MIDI event, it reads a table and interpolates between two values.
 - A control thread does the rest each 10 ms: scale changes, the lists, the pages.
-- A send thread does the paramBridge writes each 10 ms. Thus a slow paramBridge call of the control thread (LEARN, POPULATE, the lists: up to about 1 s) does not stop the writes.
+- A send thread does the paramBridge writes each 10 ms, and those of CV Out targets after every audio block. Thus a slow paramBridge call of the control thread (LEARN, POPULATE, the lists: up to about 1 s) does not stop the writes.
 
 ## Build and test
 

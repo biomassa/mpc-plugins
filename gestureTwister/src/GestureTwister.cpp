@@ -32,6 +32,7 @@
 #include "../../common/rel_knob.h"   // Q-Links that step: the clicks of a turn
 #include "../../common/param_bridge_api.h"
 #include "../../common/pb_lists.h"   // the targets paramBridge allows (API 9, 2026-12-20)
+#include "../../common/direct_cv.h"   // CV Out targets after every audio block (user 2026-12-28)
 #include "../../common/rt_util.h"
 #include "../../common/track_keys.h"   // review PB-15: targets follow their track by name
 #include "../../common/insert_targets.h"   // insert effects as targets (user 2026-12-26)
@@ -177,6 +178,7 @@ public:
     // ===== audio thread: only the transport ==========================================================================
     void process(mpc::ProcessContext& ctx) override
     {
+        const dcv::BlockEnd cvEnd{cv_};
         const mpc::Transport& t = ctx.transport;
         // review GT-17: one consistent snapshot (sequence count odd while written); the control thread reads it again if
         // the count moved
@@ -280,7 +282,7 @@ public:
 
     // ===== control thread (public for the tests) =====================================================================
     static double nowSec() { return rt::monoNs() * 1e-9; }   // review GT-17: the same clock as rt::SampleClock
-    void wake() { { std::lock_guard<std::mutex> l(wakeM_); woken_ = true; } wakeCv_.notify_one(); }
+    void wake() { cv_.post(); }
     gte::Transport transport() const
     {
         gte::Transport t;
@@ -319,6 +321,7 @@ public:
             if (own) { resyncAfterLoad_ = true; for (float& v : lastSent_) v = -1.0f; }
         }
         inputPass(now, tr);
+        if (now < nextTick_ && own && cv_.on.load()) cvPass(now, tr);
         if (now >= nextTick_)
         {
             nextTick_ = now + kTick;
@@ -357,18 +360,15 @@ private:
     std::atomic<bool> quit_{false}, testMode_{false};
     std::thread in_, ctl_;
     bool started_ = false;   // review GT-12 (host thread)
-    std::mutex wakeM_;
-    std::condition_variable wakeCv_;
-    bool woken_ = false;
+    // the control thread's sleep: input and the panel wake it at once; Direct CV: while a loop plays on a CV Out target
+    // (cv_.on), so does every audio block
+    dcv::Pacer cv_;
     void ctlLoop()
     {
         while (!quit_.load())
         {
-            {
-                std::unique_lock<std::mutex> l(wakeM_);
-                wakeCv_.wait_for(l, std::chrono::milliseconds(10), [this] { return woken_ || quit_.load(); });
-                woken_ = false;
-            }
+            // with the wakes of the audio blocks the 10 ms tick still comes on time
+            cv_.sleepMs(cv_.on.load() ? std::max(1, std::min(10, (int)std::ceil((nextTick_ - nowSec()) * 1000.0))) : 10);
             if (quit_.load()) break;
             if (testMode_.load()) continue;
             if (!isOwner()) { GestureTwister* none = nullptr; owner().compare_exchange_strong(none, this); }   // the first instance left
@@ -458,6 +458,7 @@ private:
         if (!tr) return;                         // its track is gone: nothing is sent (user 2026-12-19)
         if (fxGone_[(size_t)i]) return;          // its insert has another effect: the same (user 2026-12-26)
         if (v01 == lastSent_[i]) return;   // only changes
+        if (pbl::isCvOut(t.inst, t.id) && dcv::tooSmall(v01, lastSent_[i])) return;   // 1 mV
         // user 2026-12-16: All Layers writes the 8 layers. Review GT-5: sent only when every write was queued (a full queue
         // or no layer table: the value goes out again next time)
         bool ok;
@@ -520,6 +521,16 @@ private:
         lastSendT_ = now;
         for (int i = 0; i < kKnobs; ++i)
             if (eng_.k[(size_t)i].state == gte::kPlay) writeTarget(i, eng_.k[(size_t)i].value / 127.0f);
+        bool cv = false;
+        for (int i = 0; i < kKnobs; ++i) cv |= cvLoop(i);
+        cv_.on.store(cv, std::memory_order_release);
+    }
+    // Direct CV (user 2026-12-28): the loops on CV Out targets, after every audio block between two ticks
+    bool cvLoop(int i) const { const Target& t = slots_[(size_t)i].t; return eng_.k[(size_t)i].state == gte::kPlay && t.on() && pbl::isCvOut(t.inst, t.id); }
+    void cvPass(double now, const gte::Transport& tr)
+    {
+        for (int i = 0; i < kKnobs; ++i)
+            if (cvLoop(i)) { eng_.play(i, now, tr); writeTarget(i, eng_.k[(size_t)i].value / 127.0f); }
     }
     // rings follow playing loops 50 per s, only changes
     void ringPass(double now)
@@ -1116,8 +1127,8 @@ private:
     bool noMatch_ = false;
     struct EntriesKey
     {
-        int track = -1, tgt = -1, layer = -1, gen = -1; bool layers = false; int knob = -1; std::string search;
-        bool operator==(const EntriesKey& o) const { return track == o.track && tgt == o.tgt && layer == o.layer && gen == o.gen && layers == o.layers && knob == o.knob && search == o.search; }
+        int track = -1, tgt = -1, layer = -1, gen = -1; bool layers = false; int knob = -1; std::string search; int own = -1;
+        bool operator==(const EntriesKey& o) const { return track == o.track && tgt == o.tgt && layer == o.layer && gen == o.gen && layers == o.layers && knob == o.knob && search == o.search && own == o.own; }
     };
     EntriesKey entriesKey_;
     int popGen_ = 0;
@@ -1125,6 +1136,12 @@ public:
     int entriesBuilds_ = 0;   // review GT-7 (tests)
     int cellPasses_ = 0;      // review GT-16 (tests)
 private:
+    // the knob's program-level target on the browsed track, if that is a CV track (LEARN can give one that is not a CV Out)
+    int cvOwn() const
+    {
+        const Slot& s = slots_[(size_t)asKnob_];
+        return typeOf(brTrack_) == "cv" && s.t.on() && s.t.inst == PB_INST_PROG && keys_.trackOf(s.t.track) == brTrack_ ? s.t.id : -1;
+    }
     void buildEntries(std::vector<PrEntry>& e)
     {
         e.clear();
@@ -1169,6 +1186,8 @@ private:
                     if (id && pbl::ok(pb_, ty.c_str(), tgt, id)) e.push_back({tgt, L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
                 }
         }
+        else if (ty == "cv")   // user 2026-12-28
+            pbl::cvList(pb_, cvOwn(), [&](int id, const std::string& n) { e.push_back({PB_INST_PROG, id, n}); });
         else if (pb_ && (ty == "drum" || ty == "keygroup") && pbl::safeLists(pb_))   // Prog, API 9: paramBridge's program list (2026-12-20)
             pbl::progList(pb_, ty.c_str(), [&](int id, const std::string& n) { e.push_back({PB_INST_PROG, id, n}); });
         else if (pb_ && (ty == "drum" || (ty == "keygroup" && layersOk())))   // Prog: the program parameters
@@ -1354,7 +1373,7 @@ private:
         {   // review GT-7: rebuilt only when the browsed track, PAD / KG, LAYER, the populate, the layer table or the search changed
             std::string search;
             { std::lock_guard<std::mutex> l(textM_); search = srText_; }
-            EntriesKey k{brTrack_, getInt(kAsTgt), getInt(kAsLayer), popGen_, layersReady_, asKnob_, search};
+            EntriesKey k{brTrack_, getInt(kAsTgt), getInt(kAsLayer), popGen_, layersReady_, asKnob_, search, cvOwn()};
             if (!(k == entriesKey_)) { entriesKey_ = k; buildEntries(prEntries_); ++entriesBuilds_; }
         }
         setDisp(kSrNoMatch, noMatch_ ? 1.0f : 0.0f);

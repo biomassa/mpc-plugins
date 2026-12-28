@@ -3,6 +3,7 @@
 #define PERCSEQ_TEST 1
 #define SEQBUS_NAME "/blackdingus-seqbus-test-psq"
 #include <thread>
+#include "../../common/tests/cv_list_test.h"
 #include "../src/PercSeq.cpp"
 #include "../../common/tests/mpc_qlink.h"
 #include "../../common/tests/fake_inserts.h"
@@ -1359,7 +1360,7 @@ int main()
                   "CV LEARN: Prog, Target hidden (%s)", nt.c_str());
             CHECK(u.get(kLayerOn) == 0, "a CV track hides LAYER");
             settle();
-            CHECK(rowTxt(0) == "CV Out 1" && u.get(kPrSel0) == 1, "CV PARAM row: the parameter, amber (%s)", rowTxt(0).c_str());
+            CHECK(rowTxt(0) == "[none]" && rowTxt(1) == "CV Out 1" && rowTxt(2) == "CV Out 5" && rowTxt(3) == "CV Out 2" && u.get(kPrSel0 + 1) == 1 && u.get(kPrSel0) == 0, "CV PARAM: [none], then the outputs by socket, the learned one amber (%s)", rowTxt(1).c_str());
             knob(kAsTrack, 4); settle();
             CHECK(rowTxt(0) == "[none]" && u.get(kPrSel0) == 1 && (int)std::lround(u.get(kAsTarget)) == 128 && u.get(kLayerOn) == 0,
                   "a keygroup track at Prog (from the CV slot): [none] amber, LAYER hidden (%s)", rowTxt(0).c_str());
@@ -2831,6 +2832,45 @@ int main()
     }
 
 
+    // ---- the PARAM list of a CV track (user 2026-12-28; common/tests/cv_list_test.h) ----
+    {
+        static PbApi api = fakecv::make(fakepb::api);
+        PercSeq u;
+        u.internalSetSampleRate(48000); u.internalSetBlockSize(64); u.internalResume();
+        u.testSetPb(&api);
+        waitWorker(); block(u, {});
+        auto knob = [&](int i, float v) { u.set(i, v); block(u, {}); block(u, {}); };
+        auto settle = [&]() { for (int k = 0; k < 4; ++k) { waitWorker(); block(u, {}); } };
+        
+        knob(kAsPopulate, 1); settle(); settle();
+        knob(kAsSlot, 0); knob(kAsTrack, fakecv::kTrack); settle();
+        CHECK(u.get(kTgtOn) == 0 && u.get(kLayerOn) == 0, "CV list: TARGET and LAYER are hidden");
+        mpcq::Qlink<PercSeq> ql(u, [&] { block(u, {}); });   // as the MPC turns a Q-Link
+        fakecv::Hooks h;
+        h.names = [&] { return u.testPrNames(); };
+        h.amber = [&] { return u.testPrLit(); };
+        h.pick = [&](int k) { u.testPickParam(k); block(u, {}); settle(); };
+        h.target = [&] { const Target t = u.testSlotGet(0, 0, 0); return std::array<int, 3>{t.on() ? u.testKeys().trackOf(t.track) : 0, t.inst, t.id}; };
+        h.learn = [&](int id) {
+            fakepb::learnT = fakecv::kTrack; fakepb::learnI = PB_INST_PROG; fakepb::learnId = id;
+            knob(kAsLearn, 1);
+            for (int k = 0; k < 40 && h.target()[2] != id; ++k) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); block(u, {}); }
+            settle(); };
+        h.key = [&](int i) {
+            const skbd::KeyBox b = skbd::keyBox(i);
+            const float x = (b.x + b.w / 2.0f - skbd::kPadX) / skbd::kPadW, y = 1.0f - (b.y + b.h / 2.0f - skbd::kPadY) / skbd::kPadH;
+            u.set(kKbdX, x); u.set(kKbdY, y); block(u, {}); u.set(kKbdX, 0); block(u, {}); u.set(kKbdY, 0); block(u, {}); settle();
+        };
+        h.step = [&](int d) {
+            const int row = u.testMxOf(0, 0, 0);
+            knob(mx(mxPage), (float)(row / mmx::kRowsShown));
+            ql.click(mxr(row % mmx::kRowsShown, rTgtStep), d); settle(); };
+        h.check = [&](bool ok, const std::string& m) { CHECK(ok, "%s", m.c_str()); };
+        fakecv::test(h);
+        const auto t = h.target();
+        fakepb::setLog.clear(); u.testPbSend(t[0], t[1], t[2], 500);
+        CHECK(fakepb::setLog.size() == 1 && fakepb::setLog[0] == (std::array<int, 3>{fakecv::kTrack, PB_INST_PROG, 1424}), "CV list: a value goes to CV Out 8 of track 2");
+    }
     // ---- insert effects as targets (user 2026-12-26; paramBridge API 10) ----
     {
         static PbApi a10 = fakefx::make(fakepb::api, 5);   // tracks 1, 2 drum, 3 plugin, 4 keygroup, 5 cv

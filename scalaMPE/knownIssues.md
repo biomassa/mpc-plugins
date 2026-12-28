@@ -68,3 +68,4 @@
 - The output port is not part of the official SDK host contract. A future MPC OS can change this behavior.
 - While the assign panel is open, the Min and Max knobs of the first slot of each row (X1, Y1, Z1, R1, F1.1-F8.1) rest in the middle and show 500. The slot still sends its real range. The knob pop-up shows its Min or Max name.
 - Some effects change their parameters while they run (for example when you load another effect in a slot of vastFX). A target keeps the number of the parameter. It can then control a different parameter and still show the old name. Touch POPULATE and pick the target again.
+- With MPEtoOneTrk off, each voice sets the picked CV output on its own CV track. The MPC then sends the values of all these tracks for the same output. What the jack does with them is not measured. Set MPEtoOneTrk on for CV.

@@ -7,6 +7,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- CV outputs in the PARAM list: on a CV track, PARAM shows CV Out 1 to CV Out 8. The two outputs of a socket are together:
+  1 and 5, 2 and 6, 3 and 7, 4 and 8. LEARN still works. A learned parameter that is not a CV output has its own row
+  after the outputs.
+
+### Changed
+
+- A loop on a CV Out target sends a new value after every audio block, not every 10 ms, for changes of 1 mV or more.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

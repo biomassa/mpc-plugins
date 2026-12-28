@@ -20,11 +20,11 @@
 - Colour value 0 shows the knob's "off" colour of the Twister settings, not black.
 - The MPC app also receives the Twister's messages. A track or a MIDI Learn that listens to the Twister also reacts to them.
 - gestureTwister opens an own MIDI output port in the MPC ("gestureTwister"). The MPC lists it. gestureTwister sends nothing to that port; it sends straight to the Twister.
-- A loop writes its target at most 100 times per second. Fast gestures play back in small steps.
+- A loop writes its target at most 100 times per second. Fast gestures play back in small steps. CV Out targets are faster: after every audio block.
 - The value that a loop writes replaces the value of the target. When you turn the target's own knob on the MPC, the loop sets it back at its next change.
 - paramBridge 0.8.0 and 0.9.0 work only on MPC OS 3.11.0.12 (Gen 2); paramBridge 0.5.0 and older work only on 3.10.1.12. See the known issues of paramBridge.
 - On a plugin track without parameter names (the MPC's own plugins), use LEARN. The PARAM list shows "built-in: use LEARN".
-- CV, MIDI and audio tracks: use LEARN.
+- MIDI and audio tracks: use LEARN.
 - Targets follow their track by its name (paramBridge 0.8.0 or later). With an older paramBridge, a target on a track that you delete or move keeps the old track number.
 - If two tracks swap their names in one step, their targets are not told apart.
 - gestureTwister keeps up to 64 track names. When all 64 are in use, a new target takes the place of a track that is gone. The old targets of that track then move the new track.

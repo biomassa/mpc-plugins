@@ -2025,15 +2025,24 @@ private:
         if (asTargetKnob_ >= fxt::kKnobFirst) return std::string();   // an insert effect has a list on every track
         const std::string& ty = trackType_[std::max(1, std::min(64, asTrackKnob_)) - 1];
         if (ty == "keygroup" && layersOk()) return std::string();   // user 2026-12-16: keygroups get lists (API 6)
+        if (ty == "cv") return std::string();   // user 2026-12-28: CV Out 1-8
         return ty.empty() || ty == "drum" || ty == "plugin" ? std::string() : ty;
     }
     // the PARAM list (user 2026-12-16): built on the worker thread for the browsed track, TARGET, LAYER and search
     // text, read under asMutex_ by the rows, a PARAM touch and the Param knob text. id < 0: a row that is not a target.
     struct PrE { int id; std::string name; };
     std::vector<PrE> prList_;                 // under asMutex_
+    int prOwn_ = -1;                          // under asMutex_: the learned target on a CV track prList_ was built for (-1 none)
     int prKey_[4] = {-1, -1, -1, -1};         // under asMutex_: TARGET, track, LAYER, search count prList_ was built for
     std::atomic<bool> prNoMatch_{false};      // the search matched nothing (the audio thread shows "no match")
-    void buildList(std::vector<PrE>& out, bool& noMatch, int* key)   // worker thread; key: what it was built for
+    // the slot's target on the browsed track, if that is a CV track (the PARAM list shows it when it is not a CV Out)
+    int cvOwn() const   // under asMutex_
+    {
+        const int trk = std::max(1, std::min(64, asTrackKnob_));
+        if (trackType_[trk - 1] != "cv" || !sigOn_.load() || sigMode_.load() != 1 || sigTrack_.load() != trk || sigInst_.load() != PB_INST_PROG) return -1;
+        return sigId_.load();
+    }
+    void buildList(std::vector<PrE>& out, bool& noMatch, int* key, int own)   // worker thread; key: what it was built for
     {
         out.clear();
         noMatch = false;
@@ -2090,6 +2099,8 @@ private:
                     if (id && pbl::ok(pb_, ty.c_str(), inst, id)) out.push_back({L >= 9 ? (id | kAllLayers) : id, famNames_[f]});
                 }
         }
+        else if (ty == "cv")   // user 2026-12-28
+            pbl::cvList(pb_, own, [&](int id, const std::string& n) { out.push_back({id, n}); });
         else if (pb_ && inst == PB_INST_PROG && (ty == "drum" || ty == "keygroup") && pbl::safeLists(pb_))   // API 9 (2026-12-20)
             pbl::progList(pb_, ty.c_str(), [&](int id, const std::string& n) { out.push_back({id, n}); });
         else if (pb_)
@@ -2117,7 +2128,7 @@ private:
     std::string paramRowText(int r) const
     {
         const std::string ut = unmeasuredType();
-        if (ut == "keygroup" || ut == "cv")   // user 2026-11-29: LEARN-only tracks: the slot's parameter here, or a hint
+        if (ut == "keygroup")   // user 2026-11-29: LEARN-only tracks: the slot's parameter here, or a hint
         {
             if (r != 0) return "";
             if (!(sigOn_.load() && sigMode_.load() == 1 && sigTrack_.load() == asTrackKnob_)) return "use LEARN";
@@ -2126,7 +2137,7 @@ private:
             std::string nm = targetName(t, true);
             const size_t p = nm.find(": ");
             nm = p == std::string::npos ? nm : nm.substr(p + 2);
-            return ut == "keygroup" && t.inst < 128 ? "KG " + std::to_string(t.inst + 1) + ": " + nm : nm;
+            return t.inst < 128 ? "KG " + std::to_string(t.inst + 1) + ": " + nm : nm;
         }
         if (!ut.empty()) return r == 0 ? (ut == "empty" ? "empty" : "TODO") : "";   // user 2026-11-28
         const int k = prScroll_.load() + r;   // shown entry: 0 = [none], k = prList_[k - 1]
@@ -3824,6 +3835,8 @@ private:
             if (prKey_[0] != targetKnobOf(t.inst) || prKey_[1] != keys_.trackOf(t.track)) return;   // not this row's list yet
             int k = -1;
             for (int i = 0; i < (int)prList_.size(); ++i) if (prList_[i].id == t.id) { k = i; break; }
+            if (k < 0 && t.inst == PB_INST_PROG && !pbl::isCvOut(t.inst, t.id) && prOwn_ != t.id
+                && trackType_[std::max(1, std::min(64, prKey_[1])) - 1] == "cv") return;   // a CV track: the learned row is on its way
             if (k < 0) { mxStepTries_ = 0; return; }
             const int dir = mxStepDir_ > 0 ? 1 : -1;
             for (int left = std::abs(mxStepDir_), n = k + dir; left > 0 && n >= 0 && n < (int)prList_.size(); n += dir)
@@ -4552,15 +4565,17 @@ private:
         if (tgt == lwTgt_ && trk == lwTrk_ && pop == lwPop_ && gen == lwGen_ && sg == lwSig_ && lay == lwLayer_ && sgen == lwSearch_) return;
         const bool browsed = tgt != lwTgt_ || trk != lwTrk_ || pop != lwPop_ || gen != lwGen_ || lay != lwLayer_;
         const bool searched = sgen != lwSearch_;
-        const bool rebuild = browsed || searched;
+        int own, had;
+        { std::lock_guard<std::mutex> l(asMutex_); own = cvOwn(); had = prOwn_; }
+        const bool rebuild = browsed || searched || own != had;
         lwTgt_ = tgt; lwTrk_ = trk; lwPop_ = pop; lwGen_ = gen; lwSig_ = sg; lwLayer_ = lay; lwSearch_ = sgen;
         if (rebuild)   // the list: only when what it shows changed (user 2026-12-16)
         {
             std::vector<PrE> e;
             bool nm = false;
             int key[4];
-            buildList(e, nm, key);
-            { std::lock_guard<std::mutex> l(asMutex_); prList_.swap(e); for (int k = 0; k < 4; ++k) prKey_[k] = key[k]; }
+            buildList(e, nm, key, own);
+            { std::lock_guard<std::mutex> l(asMutex_); prList_.swap(e); prOwn_ = own; for (int k = 0; k < 4; ++k) prKey_[k] = key[k]; }
             prNoMatch_.store(nm);
         }
         bool special;
@@ -4572,7 +4587,7 @@ private:
         {
             std::lock_guard<std::mutex> l(asMutex_);
             const std::string& ty = trackType_[std::max(1, std::min(64, trk)) - 1];
-            if (ty == "keygroup" || ty == "cv") hi = 0;
+            if (ty == "keygroup") hi = 0;
         }
         const int sInst = sigInst_.load(), sMode = sigMode_.load();
         const bool instOk = sMode == 2 ? tgt < 128 : browsedIs(tgt, trk, sInst);
@@ -4877,6 +4892,8 @@ public:
     int testTrRows() { std::lock_guard<std::mutex> l(asMutex_); return populatedTracks_; }   // insert effects (2026-12-26)
     std::string testTrRow(int row) { std::lock_guard<std::mutex> l(asMutex_); return trackLabel(trackAtRow(row)); }
     void testPickParam(int k) { prScroll_.store(0); pickParam(k); }
+    std::vector<std::string> testPrNames() { std::lock_guard<std::mutex> l(asMutex_); std::vector<std::string> v; for (auto& e : prList_) v.push_back(e.name); return v; }   // CV list (2026-12-28)
+    std::string testPrLit() { const int h = prHi_.load(); if (h == 0) return "[none]"; std::lock_guard<std::mutex> l(asMutex_); return h > 0 && h <= (int)prList_.size() ? prList_[(size_t)h - 1].name : "-"; }
     void testPbSend(int t, int in, int id, int v) { pbSend(t, in, id, v); }   // 2026-11-29: All Layers
     std::vector<TestParam> testParams_;   // direct-params: parameter changes (resolved target, 0..1000)
     std::mutex testMutex_;

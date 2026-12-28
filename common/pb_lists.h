@@ -41,4 +41,23 @@ template <class F> void progList(const PbApi* pb, const char* ty, F add)
         }
 }
 
+// ---- CV tracks (user 2026-12-28): the 8 CV jacks of the MPC, "CV Out 1" to "CV Out 8", program level ----
+constexpr int kCvOut1 = 1417, kCvOuts = 8;
+inline bool isCvOut(int inst, int id) { return inst == PB_INST_PROG && id >= kCvOut1 && id < kCvOut1 + kCvOuts; }
+
+// The PARAM list of a CV track: add(id, name) for the 8 outputs, the two of each socket together as on the MPC's panel
+// (1 5, 2 6, 3 7, 4 8; user 2026-12-29), then for own, the target that LEARN gave the slot, if it is another parameter of
+// the track (own < 0: none)
+template <class F> void cvList(const PbApi* pb, int own, F add)
+{
+    auto name = [&](int id, const std::string& other) {
+        char nm[96] = {0};
+        if (pb && pb->version >= 3) pb->param_name(id, nm, sizeof nm, nullptr, nullptr);
+        return nm[0] && !std::strchr(nm, '%') ? std::string(nm) : other;
+    };
+    for (int k = 0; k < kCvOuts / 2; ++k)
+        for (int o : {k, k + 4}) add(kCvOut1 + o, name(kCvOut1 + o, "CV Out " + std::to_string(o + 1)));
+    if (own >= 0 && !isCvOut(PB_INST_PROG, own)) add(own, name(own, "id " + std::to_string(own)));
+}
+
 }  // namespace pbl
