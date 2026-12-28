@@ -725,7 +725,7 @@ private:
         info.name         = "scalaMPE";
         info.vendor       = "blackdingus";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC(kUid[0], kUid[1], kUid[2], kUid[3]);
-        info.version      = 600;   // 0.6.0 = plugin.json (review MPE-13; user 2026-12-19)
+        info.version      = 700;   // 0.7.0 = plugin.json (review MPE-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs    = 0;
         info.numOutputs   = 2;

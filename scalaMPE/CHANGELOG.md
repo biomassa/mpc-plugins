@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
 ### Added
 
 - REL CC 119 on the SETUP page: the release velocity of each note also goes out as CC 119, before the note-off. It is on at

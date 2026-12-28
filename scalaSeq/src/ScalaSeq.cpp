@@ -1299,7 +1299,7 @@ private:
         info.name = "scalaSeq";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'y', 'Z', 'q');
-        info.version = 3500;   // plugin.json (review PS-15 / GS-13; user 2026-12-19)
+        info.version = 3600;   // plugin.json (review PS-15 / GS-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;

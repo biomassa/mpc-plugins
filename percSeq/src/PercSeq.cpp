@@ -1311,7 +1311,7 @@ private:
         info.name = "percSeq";
         info.vendor = "blackdingus";
         info.uniqueId = MPC_FOURCC('B', 'x', 'P', 'q');
-        info.version = 2400;   // plugin.json (review PS-15 / GS-13; user 2026-12-19)
+        info.version = 2500;   // plugin.json (review PS-15 / GS-13; user 2026-12-19)
         info.isInstrument = true;
         info.numInputs = 0;
         info.numOutputs = 2;
