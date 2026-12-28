@@ -123,7 +123,11 @@ next to the title: the rows on one target add up from 0 (see [MATRIX](#matrix)).
   - Built-in MPC synths: "built-in: use LEARN".
   - Other tracks (CV ...): use LEARN.
   - "touch POPULATE": the names are not read yet.
-- **TARGET** (drum and keygroup tracks): a pad (A01-H16), a keygroup (KG 1-KG 128) or Prog.
+- **TARGET** (drum and keygroup tracks, and tracks with insert effects): a pad (A01-H16), a keygroup (KG 1-KG 128),
+  Prog, or an insert effect: Insert 1 to Insert 4 with the name of the effect. The list shows the inserts of the track of
+  voice 1. With MPEtoOneTrk off, each voice uses the same insert on its own track. If a voice's track has a different
+  effect in that insert, scalaMPE sends nothing for this voice. With MPEtoOneTrk on, only the insert on the track First
+  Track is used. Insert effects need paramBridge 0.9.0 or later.
 - **LAYER** (drum and keygroup tracks, TARGET not Prog): Pad or Keygroup (the parameters of the pad or keygroup),
   Layer 1-8 (the parameters of that layer), or All Layers (one target that writes the parameter on all 8 layers). A
   layer target shows as "L2 Level", an All Layers target as "All Layers Level". When the slot has a layer parameter of

@@ -67,15 +67,17 @@ Run `pbctl` on the MPC: `/data/mpc-addins/paramBridge/pbctl <command> ...`. You 
 |---|---|
 | `hello` | Shows the version and the number of tracks in the app's track list (normal and master tracks). |
 | `tracks` | Lists the normal tracks: number, type, plugin name, track name. Master tracks (submixes, returns, outputs) are not listed. |
+| `inserts` | Lists the loaded insert effects of the tracks, returns, submixes and outputs. |
 | `params [word]` | Lists the MPC parameter ids. A word filters by name. |
 | `params <track> plug [word]` | Lists the parameters of the plugin on a track. |
+| `params <track> ins1 [word]` | Lists the parameters of an insert effect (`ins1` to `ins4`). |
 | `get <track> <target> <param>` | Reads a value. |
 | `set <track> <target> <param> <value>` | Sets a value. |
 | `ramp <track> <target> <param> <value> <ms> [lin\|exp\|log]` | Moves a value to a new value over a time. |
 | `stop [<track> <target> <param>]` | Stops one ramp, or all ramps. |
 | `tempo [<bpm> [direct]]` | Shows the running tempo, or sets it (20 to 999 BPM). Without `direct`, the change has an undo step, as the tempo Q-Link. With `direct`, it sets the tempo of the current sequence without an undo step. |
 | `seq` | Shows the current sequence and its tempo, for example `OK seq=3 tempo=114.133`. |
-| `watch [seconds]` | Waits until a parameter on a normal track changes (default 10 s, at most 120 s). Then it shows the track, the target, the id and the new value. Use it to find the id of a parameter: start `watch`, then move the parameter on the MPC. |
+| `watch [seconds]` | Waits until a parameter on a normal track or of an insert effect changes (default 10 s, at most 120 s). Then it shows the track, the target, the id and the new value. Use it to find the id of a parameter: start `watch`, then move the parameter on the MPC. |
 | `latency <track> <target> <param> <value> [repeats]` | A measurement command. It sets the value and reads it every 0.1 ms until the new value shows (at most 1 s). It shows the time in microseconds. With repeats (1 to 50), it goes between the old and the new value and shows the minimum, median and maximum. At the end, it sets the old value again. |
 
 While `watch` or `latency` runs, paramBridge does not answer other commands. It continues to send the queued changes of the plugins and to move the ramps.
@@ -88,11 +90,12 @@ On a keygroup track, 34 program-level ids (for example Filter Cutoff) store a va
 
 ### Words
 
-- **track**: the track number, from 1, as on the screen. Normal tracks come first.
+- **track**: the track number, from 1, as on the screen. Normal tracks come first. Submixes, returns and outputs come after them: use `inserts` to find the number.
 - **target**:
   - `A01` to `H16`: a pad (bank and pad number).
   - `prog`: the program level.
   - `plug`: the plugin on a plugin track.
+  - `ins1` to `ins4`: an insert effect of the track.
   - A number from 0 to 257.
 - **param**:
   - On pads and `prog`: an id number, or a name from the id table, for example `Tuning` or `"Filter Cutoff"`.
@@ -167,10 +170,11 @@ A plugin loads paramBridge with `pb_load()` from [`src/param_bridge_api.h`](src/
   - Version 7 (paramBridge 0.8.0): `seq_tempo_set()`.
   - Version 8 (paramBridge 0.8.0): `track_name()`.
   - Version 9 (paramBridge 0.8.0): the safe-list bits of `param_flags()` (`PB_PF_PAD_OK`, `PB_PF_KEYGROUP_OK`, `PB_PF_PROG_DRUM_OK`, `PB_PF_PROG_KEYGROUP_OK`). On drum and keygroup tracks, `get()` gives -1 and `set()` changes nothing for an id without the bit.
+  - Version 10 (paramBridge 0.9.0): insert effects (`insert_info()`, `insert_param_name()`, `insert_param_automatable()`) and the tracks after the normal ones (`track_count_all()`, `track_any()`).
   - paramBridge 0.3.4 and later accept clients of version 2 and 3.
   - paramBridge 0.4.1 and later accept clients of version 2, 3 and 4. A client of version 4 gets no API from an older paramBridge, unless it uses `pb_load()`: it then gets API 3.
   - paramBridge 0.5.0 and later accept clients of version 2 to 5.
-  - paramBridge 0.7.0 accepts clients of version 2 to 6. paramBridge 0.8.0 accepts clients of version 2 to 9.
+  - paramBridge 0.7.0 accepts clients of version 2 to 6. paramBridge 0.8.0 accepts clients of version 2 to 9. paramBridge 0.9.0 accepts clients of version 2 to 10.
 - One LEARN at a time: while one thread uses `watch_begin` / `watch_poll`, the calls of another thread give -1. Try again later. A snapshot that its thread does not poll for 2 s is free again.
 - An API call that comes back into paramBridge on a thread that already works in paramBridge fails at once.
 

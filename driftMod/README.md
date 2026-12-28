@@ -115,7 +115,8 @@ Touch a row of a row list, + ADD, or TARGET on the MATRIX page. The TARGET panel
 
 1. Touch POPULATE. The TRACK list shows the tracks of the project: number and plugin name, or the track type (drum, keygroup, cv ...). The TRACK list shows 4 rows.
 2. Touch a track in the TRACK list.
-3. On a drum track, set TARGET: a pad (A01 to H16) or Prog (the program). On a keygroup track, set TARGET: a keygroup (KG 1 to KG 128) or Prog. On a plugin track TARGET is not shown.
+3. On a drum track, set TARGET: a pad (A01 to H16) or Prog (the program). On a keygroup track, set TARGET: a keygroup (KG 1 to KG 128) or Prog. On a plugin track without insert effects, TARGET is not shown.
+   For an insert effect, turn TARGET past Prog: Insert 1 to Insert 4 with the name of the effect. Empty inserts are skipped. The PARAM list then shows the parameters of the effect that can be automated. Returns, submixes and outputs are in the TRACK list, after the tracks, if they have an insert effect. If a different effect is in the insert, the target shows "? " and the name (for example "? vastFX") and driftMod sends nothing to it. The target works again when the effect is back in that insert. Insert effects need paramBridge 0.9.0 or later.
 4. On a drum or keygroup track with a pad or a keygroup as TARGET, set LAYER (under the TRACK list): Pad (or Keygroup), Layer 1-8 or All Layers. The PARAM list shows the parameters of the pad or keygroup, of one layer, or of all layers. All Layers writes the parameter on all 8 layers. LAYER needs paramBridge 0.7.0 or later.
 5. Touch a parameter in the PARAM list. [none] at the top clears the target of the row. On a plugin track, the PARAM list shows only the parameters that the plugin reports as automatable. "no targets": the plugin has none.
 6. Or use LEARN: touch LEARN, then move the parameter on the MPC. driftMod ignores its own parameters and the changes in the first 0.3 s.

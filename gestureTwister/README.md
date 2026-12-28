@@ -1,8 +1,8 @@
 # gestureTwister
 
-gestureTwister is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.11.0.12). It is a gesture looper for the DJ TechTools Midi Fighter Twister. Hold a Twister knob to record its turns. Release it, and the recorded gesture plays as a loop. Each knob moves one MPC parameter: a parameter of a plugin, a drum pad, a drum program, a keygroup or a CV output.
+gestureTwister is an instrument plugin for Akai MPC standalone hardware (MPC OS 3.11.0.12). It is a gesture looper for the DJ TechTools Midi Fighter Twister. Hold a Twister knob to record its turns. Release it, and the recorded gesture plays as a loop. Each knob moves one MPC parameter: a parameter of a plugin, an insert effect, a drum pad, a drum program, a keygroup or a CV output.
 
-gestureTwister needs paramBridge. It sets the target parameters through paramBridge. paramBridge 0.8.0 works only on MPC OS 3.11.0.12 (see the known issues of paramBridge).
+gestureTwister needs paramBridge. It sets the target parameters through paramBridge. paramBridge 0.8.0 and 0.9.0 work only on MPC OS 3.11.0.12 (see the known issues of paramBridge).
 
 See the [changelog](CHANGELOG.md) and the [known issues](knownIssues.md).
 
@@ -81,7 +81,8 @@ The panel opens when you touch a cell. X closes it.
 - LEARN: touch it, then move a parameter on the MPC. The parameter becomes the target of this knob.
 - POPULATE: reads the track list and the names of the plugin parameters. Touch it once after you load a project. After that, gestureTwister reads them again by itself when the track list changes. The loops continue to play while POPULATE works.
 - TRACK: touch a track to show its parameters in PARAM. The list shows 4 rows.
-- PAD / KG (drum and keygroup tracks only): Prog (the program, the default), a pad A01-H16, or a keygroup KG 1-128.
+- PAD / KG (drum and keygroup tracks, and tracks with insert effects): Prog (the program, the default), a pad A01-H16, or a keygroup KG 1-128.
+  - For an insert effect, turn PAD / KG past Prog: Insert 1 to Insert 4 with the name of the effect. Empty inserts are skipped. The PARAM list then shows the parameters of the effect that can be automated. Returns, submixes and outputs are in the TRACK list, after the tracks, if they have an insert effect. If a different effect is in the insert, the target shows "? " and the name (for example "? vastFX") and gestureTwister sends nothing to it. The target works again when the effect is back in that insert. Insert effects need paramBridge 0.9.0 or later.
 - LAYER (when PAD / KG is a pad or a keygroup): Pad or Keygroup (the parameters of the pad or keygroup itself), Layer 1-8, or All Layers. An All Layers target writes the parameter on all 8 layers. The target name shows the layer, for example "L2 Level" or "All Layers Level". LAYER needs paramBridge 0.7.0 or later.
 - SEARCH: touch the field over the PARAM list to open a keyboard (letters, 123 for digits, SPACE, DEL, CLEAR). DONE closes it. PARAM then shows only the parameters whose name contains the text (any letter case), or "no match". The search is cleared when the panel opens or closes.
 - PARAM: touch a parameter to make it the target. [none] removes the target. On a plugin track, the PARAM list shows only the parameters that the plugin reports as automatable. "no targets": the plugin has none.

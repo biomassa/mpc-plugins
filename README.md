@@ -36,7 +36,7 @@ Code that more than one plugin uses is in `common/`.
 
 ## paramBridge
 
-paramBridge is an add-in for the MPC app. It lets a plugin set and read MPC parameters directly. It works on pad parameters of drum tracks, program parameters, keygroup parameters and the parameters of plugins (VST plugins and the MPC's own plugins). You do not need MIDI Learn.
+paramBridge is an add-in for the MPC app. It lets a plugin set and read MPC parameters directly. It works on pad parameters of drum tracks, program parameters, keygroup parameters, the parameters of plugins (VST plugins and the MPC's own plugins) and the parameters of insert effects. You do not need MIDI Learn.
 
 These plugins use paramBridge: percSeq, scalaSeq, scalaMPE, gestureSeq, scalaCV, driftMod, gestureTwister and tempoDrift. Each plugin README tells what paramBridge adds and what does not work without it.
 

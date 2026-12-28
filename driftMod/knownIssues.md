@@ -2,8 +2,8 @@
 
 ## Tested
 
-- Tested only on the computer: unit tests with a test paramBridge, and the host simulator.
-- Not tested on the MPC yet. Not proven on the MPC:
+- Tested on the computer: unit tests with a test paramBridge, and the host simulator. Tested on the MPC One G2: an LFO on insert effects (AIR Delay, vastFX) and on a return, LEARN on an insert effect, and a removed or replaced effect.
+- Not proven on the MPC:
   - the skin (the knob names, the "°" sign, the "LFO 3" / "ENV 3" headers, long target names in the slot fields);
   - the TARGET knob steps on drum tracks (A01 to H16, Prog);
   - LEARN with driftMod's own moving screen parameters on the same project;
